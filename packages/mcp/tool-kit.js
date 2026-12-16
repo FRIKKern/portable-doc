@@ -21,7 +21,7 @@ export const VALIDATE_DOC = { description: 'Any JSON value. Invalid PortableDoc 
 // MCP README's error table is written from this one (readme.mjs).
 export const ERROR_CODES = Object.freeze({
   not_a_doc: 'a doc argument is not an object with a blocks array, or a blocks array',
-  too_large: 'an argument or the reply is over a size limit: the bytes one MCP message carries or the JSON values',
+  too_large: 'an argument or the reply is over a size limit: the bytes one MCP message carries, the JSON values, or the steps of an explain error path (a pointer, not a doc, so not too_deep)',
   too_deep: 'an argument nests deeper than MAX_VALUE_DEPTH (1000) JSON levels; for a doc, the reason validate gives too',
   too_many: 'a list holds more entries than the tool takes',
   time_limit: 'matching took longer than its time limit and was stopped',

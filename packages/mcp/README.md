@@ -151,7 +151,7 @@ MCP client ──stdio──► portable-doc-mcp
 
 Every tool declares the MCP annotations `readOnlyHint: true` and `idempotentHint: true`: nothing is stored, and the same arguments give the same answer. Only `render` sets `openWorldHint: true`, because with `BARKPARK_URL` set its `html` format posts the doc to Barkpark; the others set it to `false`.
 
-Bad arguments are `InvalidParams` (-32602), and so are an unknown `format` or block `type`, and `tools/call` params that are not `{ name, arguments: {…} }`; `apply_ops`, `render` and `diff` need a blocks array (`{ blocks: [...] }` or `[...]`), while `validate` accepts any JSON value and returns validator diagnostics for invalid shapes. A refused op, a doc that does not validate and a failed render are tool results with `isError`.
+Bad arguments are `InvalidParams` (-32602), and so are an unknown `format` or block `type`, and `tools/call` params that are not `{ name, arguments: {…} }`; `apply_ops`, `render` and `diff` need a blocks array (`{ blocks: [...] }` or `[...]`), while `validate` accepts any JSON value and returns validator diagnostics for invalid shapes, and `explain` takes any JSON value as its optional doc. A refused op, a doc that does not validate and a failed render are tool results with `isError`.
 
 Each of those errors names why, by a code from one table (`ERROR_CODES` in `tool-kit.js`), so an agent branches on the code, not the words: an `InvalidParams` error a tool raises carries it as `data.code` (`bad_argument` unless another fits), and a tool error result built in `tool-kit.js`, such as a reply too large to send, is `{ error: { code, message } }`. A tool's own refusals (an `apply_ops` op, a `render` of a broken doc) keep their own shapes, below.
 
@@ -161,7 +161,7 @@ Each of those errors names why, by a code from one table (`ERROR_CODES` in `tool
 | `code` | When |
 |---|---|
 | `not_a_doc` | a doc argument is not an object with a blocks array, or a blocks array |
-| `too_large` | an argument or the reply is over a size limit: the bytes one MCP message carries or the JSON values |
+| `too_large` | an argument or the reply is over a size limit: the bytes one MCP message carries, the JSON values, or the steps of an explain error path (a pointer, not a doc, so not too_deep) |
 | `too_deep` | an argument nests deeper than MAX_VALUE_DEPTH (1000) JSON levels; for a doc, the reason validate gives too |
 | `too_many` | a list holds more entries than the tool takes |
 | `time_limit` | matching took longer than its time limit and was stopped |
@@ -216,7 +216,7 @@ Two ops succeed with the doc unchanged: `remove-block` on an unknown id, and `mo
 
 Every answer is JSON in `content[0].text`, because many clients read only `content`. `structuredContent` repeats it when both copies fit in one reply. A reply stays under 10 MiB − 256 KiB on the wire, inside the 10 MiB an MCP stdio client reads per message. An answer too big to send twice comes as compact JSON text alone, with no `structuredContent`. One too big to send once is a tool error that gives its size.
 
-Other limits: 16 MiB per message in, and per doc (every tool but `validate` and `explain` refuses a bigger doc with `InvalidParams`), 200,000 JSON values per call, a doc no deeper than `MAX_VALUE_DEPTH` (1,000 JSON levels) for `apply_ops`, `render` and `diff`, so the arguments that wrap it may nest 1,001 levels of arrays and objects (`validate` takes any depth and answers `too_deep`; every other tool refuses a deeper doc with `InvalidParams` and `data.code` `too_deep`, the same reason). A call with a table edit also counts the JSON inside strings that start with `[` or `{`, where Barkpark's normalizer puts it when it decodes the string: a list in the string's place, a map one level down, wrapped in a list. An `explain` location is at most 1,000 characters: a deep path keeps its innermost steps, and long keys, types and ids are cut at 100.
+Other limits: 16 MiB per message in, and per doc (every tool but `validate` and `explain` refuses a bigger doc with `InvalidParams` and `data.code` `too_large`), 200,000 JSON values per call (`too_large`, every tool), and a doc or other argument no deeper than `MAX_VALUE_DEPTH` (1,000 JSON levels), so the arguments that wrap it may nest 1,001 levels of arrays and objects. Every tool but `validate` and `explain` refuses a deeper one with `InvalidParams` and `data.code` `too_deep`, the reason `validate` gives that doc. `validate` takes any depth and answers `too_deep` with the path. `explain` takes its optional doc at any depth, reads it only to name blocks and never answers `too_deep`; an error `path` of more than 1,000 steps is `too_large` there, because it limits a pointer, not a doc. A call with a table edit also counts the JSON inside strings that start with `[` or `{`, where Barkpark's normalizer puts it when it decodes the string: a list in the string's place, a map one level down, wrapped in a list. An `explain` location is at most 1,000 characters: a deep path keeps its innermost steps, and long keys, types and ids are cut at 100.
 
 ## Prompts
 
