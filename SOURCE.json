@@ -1,6 +1,6 @@
 {
   "repo": "FRIKKern/barkpark",
-  "commit": "ac11094cf6d7d308bd1075b8bd238057dd010450",
+  "commit": "b40e0f86a53f5d0499180a45250a766e1b442caa",
   "path": "api/priv/portable_doc",
   "license": "Apache-2.0",
   "files": {
@@ -195,16 +195,16 @@
     "goldens/place/08-relations.json": "a99aa7798e94f7576b4318a64586cf83ab5b7843d23b8619ac38a39d0aa3ae49",
     "goldens/place/09-focal.json": "374c13024a5f49ed2948b2b0d2d9f54b9df9263cf26ae95a6485fd699c4162ca",
     "goldens/place/10-nested.json": "140be6fc1130047a6ef96c85e5ea2bb9dc777545823c1168a3d1e2a4c8b61fd5",
-    "goldens/stamp.json": "77c19bb86ec243e292ffd39c01b67dfe810ecdc2b4bb37ef64b5772787fba12e",
+    "goldens/stamp.json": "a0e00a60d2fa8cba9192f65df8f34675c9f3bb73800ff7cd221cccf8a5b5d8e1",
     "conformance/CONFORMANCE.md": "7b841678dfdf4852cc008e79ceb1198ee85a45a61c002324997f996f77c3a5db",
     "conformance/conformance.d.mts": "329e10732e815fb0b9c68c78f635de0c35ae6d2c34fad8057422d8f0a3490a76",
     "conformance/conformance.mjs": "1367153fe311640800ecff6ef7eeb2f725e56e0ecce54b0dcc83a3b31af4e597",
-    "conformance/editor-canvas.json": "3b1475530d7a41dc93b20713881a688d8dd6fdbd4383455e0b9af28bb6b18fab",
-    "conformance/elixir.json": "916ee78b834e6430b4f30ea5af84fab6e6876b22b6779cdd192d3849ee479d6e",
-    "conformance/mobile.json": "e2351261a3d277e119ef41349ab7d48711bf77328aed4bfa821fcaca31346936",
-    "conformance/pdrender-wasm.json": "6a717fecb8d68fcb75188452ab945ca0d178f0cc0a76edf9b0bd037bff593053",
-    "conformance/pdrender.json": "bfb787d704585846e448c95ce212d4f4f1f7d566917a69a12ccdf5eb50b9467d",
-    "conformance/react.json": "786559dc503994fd08821057cca0466a4f4ceac5f03cec8b64103bf3cf33345f"
+    "conformance/editor-canvas.json": "7692cb8b68c369bf00e94aaee987e52c4e24bdf7acfac9122ec173992f40eeea",
+    "conformance/elixir.json": "fb2ebe338ae727b321f9ac3b8f6b541e5781cfe6ef4335893384f286e2f501fb",
+    "conformance/mobile.json": "0606cadd09457daabde333e70def0652d39c7e37222a57b39d965cf1f060807e",
+    "conformance/pdrender-wasm.json": "0867abe12cf4a25f898a0fe6f0efef72856c6ff9833e3121d63a2335e81f9355",
+    "conformance/pdrender.json": "9c1812938e87befdeeaeb06d7fadf26ed92b1707f6150e29a9f18b0f8173aafc",
+    "conformance/react.json": "1f7159c14a88a735d7c86b70698be89dc7df1c66b89b17d69aaf9a4a8bcb0692"
   },
   "editor": {
     "path": "api/assets/paper-editor",
