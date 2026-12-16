@@ -1,0 +1,45 @@
+{
+  "title": "Field notes",
+  "blocks": [
+    { "type": "heading", "level": 1, "text": "Field notes" },
+    {
+      "type": "paragraph",
+      "content": [
+        { "type": "text", "value": "Owner: " },
+        {
+          "type": "link",
+          "href": "https://example.com/people",
+          "children": [
+            { "type": "text", "value": "see " },
+            { "type": "field-ref", "doc_id": "doc-1", "doc_type": "person", "id": "ref-1", "path": "/name" }
+          ]
+        },
+        { "type": "text", "value": ", read with " },
+        { "type": "wikilink", "target": "Style guide", "alias": "the guide" },
+        { "type": "text", "value": " and " },
+        { "type": "text", "value": "the glossary", "marks": [{ "type": "wikilink", "target": "Glossary" }] },
+        { "type": "text", "value": "." }
+      ]
+    },
+    { "type": "image", "src": "https://cdn.example.com/wide.png", "alt": "A wide harbour", "width": 1600, "height": 600, "bleed": true },
+    { "type": "heading", "level": 2, "text": "Steps" },
+    {
+      "type": "list",
+      "ordered": true,
+      "items": [
+        { "content": [{ "type": "text", "value": "Fetch the doc" }], "children": [{ "type": "list", "ordered": false, "items": [[{ "type": "text", "value": "from the store" }]] }] },
+        [{ "type": "text", "value": "Render it" }]
+      ]
+    },
+    {
+      "type": "table",
+      "head": [[{ "type": "text", "value": "Package" }], [{ "type": "text", "value": "Gives" }]],
+      "rows": [
+        [[{ "type": "text", "value": "react" }], [{ "type": "text", "value": "HTML" }]],
+        [[{ "type": "text", "value": "text" }], [{ "type": "text", "value": "Markdown and plain text" }]]
+      ]
+    },
+    { "type": "callout", "tone": "warn", "title": "Mind the gap", "content": [{ "type": "text", "value": "Escape < > & in text." }] },
+    { "type": "code", "language": "js", "value": "const html = renderPortableDocument(doc.blocks)\nif (html.includes('<h1>')) done()" }
+  ]
+}
