@@ -1,18 +1,22 @@
 import assert from 'node:assert/strict';
 import { execFile, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import { builtinModules } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { parse } from 'acorn';
 import { packedFiles } from './lib/npm-pack.mjs';
 
 // F05: a new app renders a doc with one npm i and at most 10 lines. scripts/ten-lines.test.mjs holds the
 // example to the npm release; this file holds this checkout's packages to the same promise. The app is a
 // folder outside the repo whose node_modules has only what `npm pack` would ship of @portable-doc/react,
 // text and validate (copied, never linked, so a file left out of a pack or an import reaching outside a
-// package fails here), and links to the third-party packages they name. In it run the example's own
+// package fails here; validate's after its own prepack ran on a copy of it), and links to the third-party
+// packages they name. Each import in the packed code, read by parsing it, stays inside its pack or names
+// node or a dependency its package.json lists. In it run the example's own
 // render.mjs and fixtures/f05/app.mjs, 10 lines over all three packages, on every golden block input and
 // on fixtures/f05/features.json (synthetic). Pure Node: no browser, no network.
 
@@ -40,16 +44,25 @@ const goldenDocs = () =>
   });
 
 // validate's prepack (scripts/pack-validate-schema.mjs in) copies the schema into the package and points
-// schema.js at the copy; `npm pack --ignore-scripts` lists the files before that runs, so do it here.
-const FROM_SPEC = "export { default } from '../../spec/blocks.schema.json' with { type: 'json' };";
-const FROM_COPY = "export { default } from './blocks.schema.json' with { type: 'json' };";
+// schema.js at the copy. Run in the repo it would change files other tests read meanwhile, so it runs, as
+// npm runs it, in a copy of validate laid out as the repo is (its folder, the script and the schema), and
+// validate's pack is that copy's after it ran.
+function preparedValidate() {
+  const mirror = path.join(tmp, 'mirror');
+  const dir = path.join(mirror, 'packages/validate');
+  fs.cpSync(at('packages/validate'), dir, { recursive: true, filter: (src) => !/[/\\]node_modules([/\\]|$)/.test(src) });
+  for (const file of ['scripts/pack-validate-schema.mjs', 'spec/blocks.schema.json']) fs.cpSync(at(file), path.join(mirror, file));
+  const r = spawnSync('npm', ['run', 'prepack', '--silent'], { cwd: dir, encoding: 'utf8', timeout: 60000 });
+  assert.equal(r.status, 0, `validate's prepack failed: ${r.stderr}`);
+  return dir;
+}
 
 before(() => {
   assert.ok(fs.existsSync(at('packages/react/dist/index.mjs')), 'packages/react/dist is not built: run npm run react:build (npm test and npm run check build it first)');
   fs.mkdirSync(docs);
   const third = new Set();
   for (const name of PACKAGES) {
-    const dir = at('packages', name);
+    const dir = name === 'validate' ? preparedValidate() : at('packages', name);
     const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
     for (const dep of Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies })) if (!dep.startsWith('@portable-doc/')) third.add(dep);
     for (const file of packedFiles(dir)) {
@@ -59,10 +72,8 @@ before(() => {
     }
   }
   const validate = path.join(app, 'node_modules/@portable-doc/validate');
-  const schemaJs = fs.readFileSync(path.join(validate, 'schema.js'), 'utf8');
-  assert.ok(schemaJs.includes(FROM_SPEC), `packages/validate/schema.js no longer ends with ${FROM_SPEC}; update this test with scripts/pack-validate-schema.mjs`);
-  fs.copyFileSync(at('spec/blocks.schema.json'), path.join(validate, 'blocks.schema.json'));
-  fs.writeFileSync(path.join(validate, 'schema.js'), schemaJs.replace(FROM_SPEC, FROM_COPY));
+  assert.ok(fs.existsSync(path.join(validate, 'blocks.schema.json')), "validate's pack has no blocks.schema.json after its prepack");
+  assert.equal(fs.readFileSync(path.join(validate, 'blocks.schema.json'), 'utf8'), read('spec/blocks.schema.json'), "validate's packed schema is not spec/blocks.schema.json");
   // A third-party package resolves its own dependencies from its real path, the repo's node_modules.
   for (const dep of third) {
     const to = path.join(app, 'node_modules', dep);
@@ -96,6 +107,24 @@ test('render.mjs and app.mjs each have at most 10 non-blank lines and import onl
   assert.deepEqual(imports, PACKAGES.map((p) => `@portable-doc/${p}`));
 });
 
+/**
+ * Each specifier a file's code names: in JS, parsed, every import, re-export, dynamic import and require of a
+ * string, so a quote in a comment or a string cannot hide one; in a .d.ts, every from, import and require.
+ */
+function specifiers(file, text) {
+  if (/\.d\.(m|c)?ts$/.test(file)) return [...text.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)['"]([^'"]+)['"]/g)].map((m) => m[1]);
+  const out = [];
+  const walk = (node) => {
+    if (Array.isArray(node)) return node.forEach(walk);
+    if (!node || typeof node.type !== 'string') return;
+    if (/^(Import|ExportNamed|ExportAll)Declaration$|^ImportExpression$/.test(node.type) && typeof node.source?.value === 'string') out.push(node.source.value);
+    if (node.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'require' && typeof node.arguments[0]?.value === 'string') out.push(node.arguments[0].value);
+    for (const v of Object.values(node)) if (v && typeof v === 'object') walk(v);
+  };
+  walk(parse(text, { ecmaVersion: 'latest', sourceType: file.endsWith('.cjs') ? 'script' : 'module' }));
+  return out;
+}
+
 test('each relative import in a packed file names a file in the same pack', () => {
   const missing = [];
   let checked = 0;
@@ -105,7 +134,7 @@ test('each relative import in a packed file names a file in the same pack', () =
     assert.ok(files.length > 0, `@portable-doc/${name}: no code in the pack`);
     for (const file of files) {
       const text = fs.readFileSync(path.join(pkg, file), 'utf8');
-      for (const [, spec] of text.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)['"](\.{1,2}\/[^'"]+)['"]/g)) {
+      for (const spec of specifiers(file, text).filter((s) => /^\.{1,2}\//.test(s))) {
         checked++;
         const target = path.resolve(path.dirname(path.join(pkg, file)), spec);
         const candidates = [target, target.replace(/\.(m|c)?js$/, '.d.$1ts'), target.replace(/\.js$/, '.d.ts')];
@@ -115,6 +144,24 @@ test('each relative import in a packed file names a file in the same pack', () =
   }
   assert.ok(checked > 0, 'no relative import was checked');
   assert.deepEqual(missing, []);
+});
+
+test('each bare import in a packed file is node, the package itself or a dependency its package.json names', () => {
+  const stray = [];
+  let checked = 0;
+  for (const name of PACKAGES) {
+    const pkg = path.join(app, 'node_modules/@portable-doc', name);
+    const manifest = JSON.parse(fs.readFileSync(path.join(pkg, 'package.json'), 'utf8'));
+    const named = [manifest.name, ...Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies })];
+    for (const file of fs.readdirSync(pkg, { recursive: true }).filter((f) => /\.(m|c)?js$/.test(f))) {
+      for (const spec of specifiers(file, fs.readFileSync(path.join(pkg, file), 'utf8')).filter((s) => !/^\.{1,2}\//.test(s))) {
+        checked++;
+        if (!spec.startsWith('node:') && !builtinModules.includes(spec) && !named.some((dep) => spec === dep || spec.startsWith(`${dep}/`))) stray.push(`@portable-doc/${name}/${file}: ${spec}`);
+      }
+    }
+  }
+  assert.ok(checked > 0, 'no bare import was checked');
+  assert.deepEqual(stray, [], 'a packed file imports a package its package.json does not name');
 });
 
 test('every export of the three packages loads in the app by import and by require, from its own node_modules', async () => {

@@ -135,12 +135,14 @@ describe('F03 over SDK stdio', () => {
       assert.deepEqual(applied.check, js, `${name}: apply_ops check`);
       held++;
     }
-    assert.ok(held >= 30, `only ${held} broken docs reached check, render and apply_ops`);
+    // 31 fixtures (34 less 3 not_a_doc) and MANY; the value-depth case past the limit never reaches them.
+    assert.equal(held, 32, `${held} broken docs reached check, render and apply_ops, not the 32 the cases hold`);
   });
 
   test('check, render and apply_ops refuse what validate calls not_a_doc or too_deep with that code', async () => {
     const past = refused.filter((c) => !isDoc(c.doc) || !reachesTools(c));
     assert.ok(past.some((c) => !isDoc(c.doc)) && past.some((c) => isDoc(c.doc)), 'not-a-doc and too-deep cases');
+    assert.equal(past.length, 4, 'three not_a_doc fixtures and the value-depth case past the limit');
     for (const { name, doc } of past) {
       const reasons = new Set(validate(doc).errors.map((e) => e.code));
       const code = isDoc(doc) ? 'too_deep' : 'not_a_doc';
