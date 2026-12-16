@@ -2,12 +2,13 @@
 // says takes a doc, a list of docs or a list of { name, doc }, the call through tools/call gets a
 // string, a number, an object without blocks, a doc over the 16 MiB a message carries, a doc
 // nested just past MAX_VALUE_DEPTH and 100,000 deep, and a list of 200,000 empty objects. Each
-// is an InvalidParams McpError with a one-line message and no stack, within a second of CPU;
+// is an InvalidParams McpError with a one-line message and no stack, within a second of CPU, and
+// its data.code says why: not_a_doc and too_deep are the reasons validate gives the same doc.
 // validate and explain, which take any JSON value as their doc, may answer with their reply
-// instead. Synthetic docs.
+// instead; validate's reply then names that reason. Synthetic docs.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
+import { CODES, MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { MAX_MESSAGE_BYTES } from './stdio.js';
@@ -63,6 +64,16 @@ const BAD = {
   'a doc nested 100,000 deep': { blocks: nest(100_000) },
   'an array of 200,000 empty objects': Array.from({ length: 200_000 }, () => ({})),
 };
+// The code each refusal above carries; the validate reason codes among them are what validate says.
+const WHY = {
+  'a string': 'not_a_doc',
+  'a number': 'not_a_doc',
+  'an object without blocks': 'not_a_doc',
+  'a doc over the byte limit': 'too_large',
+  'a doc nested just past MAX_VALUE_DEPTH': 'too_deep',
+  'a doc nested 100,000 deep': 'too_deep',
+  'an array of 200,000 empty objects': 'too_large',
+};
 
 /** Each argument of each tool that takes a doc: { tool, key, any, place(bad) → the call's arguments }. */
 function docArguments() {
@@ -88,6 +99,11 @@ function docArguments() {
 
 const ARGUMENTS = docArguments();
 
+test('every bad doc has the code its refusal carries', () => {
+  assert.deepEqual(Object.keys(WHY), Object.keys(BAD));
+  assert.ok(['not_a_doc', 'too_deep'].every((code) => CODES.includes(code) && Object.values(WHY).includes(code)));
+});
+
 test('every tool that takes a doc is found, and each takes its base call', async () => {
   assert.ok(ARGUMENTS.length >= 40, `only ${ARGUMENTS.length} doc arguments found`);
   for (const { tool, key, place } of ARGUMENTS) {
@@ -98,19 +114,21 @@ test('every tool that takes a doc is found, and each takes its base call', async
 });
 
 for (const [what, bad] of Object.entries(BAD)) {
-  test(`every tool refuses ${what} with a plain InvalidParams within a second`, async () => {
+  test(`every tool refuses ${what} with a plain InvalidParams ${WHY[what]} within a second`, async () => {
     for (const { tool, key, any, place } of ARGUMENTS) {
       const where = `${tool.name}.${key} given ${what}`;
       // The handler runs before callTool's promise is made, so underBudget measures all of its work.
       const outcome = await underBudget(1000, () => callTool({}, tool.name, place(bad)).then((reply) => ({ reply }), (error) => ({ error })));
       if (any && outcome.reply) {
         assert.equal(outcome.reply.isError, undefined, `${where}: a tool error, not the tool's reply: ${outcome.reply.content[0].text}`);
+        if (tool.name === 'validate' && CODES.includes(WHY[what])) assert.ok(outcome.reply.structuredContent.errors.some((e) => e.code === WHY[what]), `${where}: validate does not say ${WHY[what]}`);
         continue;
       }
       const { error } = outcome;
       assert.ok(error, `${where}: answered instead of refusing: ${outcome.reply?.content[0].text.slice(0, 200)}`);
       assert.ok(error instanceof McpError, `${where}: a raw ${error?.constructor?.name}: ${error?.message}`);
       assert.equal(error.code, ErrorCode.InvalidParams, `${where}: code ${error.code}: ${error.message}`);
+      assert.equal(error.data?.code, WHY[what], `${where}: data.code ${error.data?.code}: ${error.message}`);
       assert.doesNotMatch(error.message, /\n/, `${where}: the message is more than one line: ${error.message}`);
       assert.ok(error.message.length < 400, `${where}: the message is ${error.message.length} characters`);
     }
