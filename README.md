@@ -59,11 +59,12 @@ The [specification](SPEC.md) defines the blocks. [Conformance reports](conforman
 ## What happened
 
 <!-- timeline:start -->
-- **Today** · 3 changes · The last CPU ratio tests use the thread clock, and raw-html-fuzz measures past the young-heap step ([#3138](https://github.com/FRIKKern/portable-doc/pull/3138))
-- **Yesterday** · 2 changes · docs(news): Friday 11 December ([#3134](https://github.com/FRIKKern/portable-doc/pull/3134))
-- **This week** · 70 changes · mcp: a pattern V8 runs out of stack compiling is InvalidParams, not an internal error ([#3130](https://github.com/FRIKKern/portable-doc/pull/3130))
-- **Last week** · 1616 changes, 1 milestone closed
-- **Last month** · 100 changes, 101 milestones closed
+- **Today** · 7 changes · F05: a new app renders every golden with this checkout's packed packages in 10 lines ([#3180](https://github.com/FRIKKern/portable-doc/pull/3180))
+- **Yesterday** · 12 changes · Sync Barkpark ac11094cf6d7 and validate nested inline field references (Decision 0013) ([#3172](https://github.com/FRIKKern/portable-doc/pull/3172))
+- **This week** · 10 changes, 2 milestones closed · CI builds, typechecks and tests packages/editor on GitHub's hosted runners ([#3157](https://github.com/FRIKKern/portable-doc/pull/3157))
+- **Last week** · 76 changes
+- **This month** · 1239 changes, 1 milestone closed
+- **Last month** · 477 changes, 101 milestones closed
 - **Earlier** · 3 changes, 5 milestones closed
 <!-- timeline:end -->
 
