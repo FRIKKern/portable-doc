@@ -322,6 +322,33 @@ test('a comment opener in an enclosing link suffix keeps the trailing word', () 
   assert.deepEqual(content(`${source}(u "<!--")w3x-->`), [t('w3x-->')]);
 });
 
+test('a comment opener in the suffix of an enclosing label keeps the trailing word (#3099)', () => {
+  // A browser reads the ']' after the raw-only label as the enclosing label's,
+  // and the suffix as that link's destination or title: what follows shows.
+  for (const [source, kept] of [
+    ['[[<script>]</script>]("<!--)w3x-->', '[[]("<!--)w3x-->'],
+    ['a [x [<style>]</style>]("<!--)w3x-->', 'a [x []("<!--)w3x-->'],
+    ['[[<script>]</script>](x "<!--")w3x-->', '[[](x "<!--")w3x-->'],
+    ['![[<script>]</script>]("<!--)w3x-->', '![[]("<!--)w3x-->'],
+    // An instruction or CDATA section opens there as a comment does.
+    ['[[<script>]</script>]("<?)w3x?>', '[[]("<?)w3x?>'],
+    ['[[<STYLE>]</STYLE>]("<![CDATA[)w3x]]>', '[[]("<![CDATA[)w3x]]>'],
+  ]) {
+    assert.deepEqual(content(source), [t(kept)], source);
+    assert.match(browserWords(source), /\bw3x$/, source);
+  }
+  assert.equal(importWords(read('[[<script>]</script>]("<!--)w3x-->')), browserWords('[[<script>]</script>]("<!--)w3x-->'));
+  // With no enclosing label, or a link the browser's checks refuse, the
+  // suffix is text to a browser, and the comment hides what follows.
+  for (const [source, kept] of [
+    ['[<script>]</script>]("<!--)w3x-->', '[]("'],
+    ['[[<script>]</script>](javascript:"<!--)w3x-->', '[[](javascript:"'],
+  ]) {
+    assert.deepEqual(content(source), [t(kept)], source);
+    assert.doesNotMatch(browserWords(source), /w3x/, source);
+  }
+});
+
 test('retrying an enclosing link suffix keeps text after an earlier raw opener', () => {
   assert.deepEqual(content('[a [<style>][</style>]() w3x](<style>)'), [t('[a []() w3x](')]);
   assert.deepEqual(content('[[<style>][</style>]()w3x](<style>)'), [t('[[]()w3x](')]);
@@ -1103,6 +1130,35 @@ test('nested empty links with rejected raw labels scale with the source length',
   // Week 51's H pass follows each raw opener in a label to its close (raw_past_container), about 1.35x main's
   // CPU here: fastest of 7 on one Air, main 540-677 ms, week 51 766-856 ms. 600 ms failed it at load 80.
   assert.deepEqual(underBudget(800, () => content(source)), expected(16000));
+});
+
+test('labels that never close are walked once, not by every label around them (#3095, #3099)', () => {
+  // In the import's reading each piece's first '[' stays open, so every label
+  // scan used to walk on through the later pieces, up to markdown-it's nesting
+  // limit (some 200 pieces): quadratic below it. The '[]' pairs make each
+  // piece's walk long; 48 and 192 pieces stay under that limit.
+  const pad = ' []'.repeat(16);
+  const shapes = [
+    ['[[>[<style>]</style>](x)]()', (n) => [t(`[[>[](x)]()${pad} `.repeat(n).trimEnd())]],
+    ['[[<script>][</script>]()](/<script>)<style></script>w3x', undefined],
+  ];
+  for (const [piece, expected] of shapes) {
+    const source = (n) => `${piece}${pad} `.repeat(n);
+    const first = content(source(192));
+    if (expected) assert.deepEqual(first, expected(192), piece);
+    // Each repeat keeps its trailing word.
+    else assert.equal((JSON.stringify(first).match(/w3x/g) ?? []).length, 192, piece);
+    const measure = (n) => {
+      const text = source(n);
+      const start = threadCpu();
+      for (let read = 0; read < 8; read++) content(text);
+      return threadMicrosSince(start);
+    };
+    measure(48);
+    // Linear is 4x; quadratic would be 16x. growthRatio reads it from paired runs (decision 0020).
+    const ratio = growthRatio(measure, 48, 192);
+    assert.ok(ratio < 6, `${piece}: 4× input used ${ratio.toFixed(2)}× CPU`);
+  }
 });
 
 test('raw closes inside marks opened in the raw body scale with the source length (#3100)', () => {
