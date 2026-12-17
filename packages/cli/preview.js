@@ -599,6 +599,8 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
       watcher.close();
       server.close(() => resolve());
       const ended = [...clients].map((res) => new Promise((done) => {
+        // A stream already finished or destroyed has sent its finish or close: nothing left to wait for.
+        if (res.writableFinished || res.destroyed) return done();
         res.once('finish', done);
         res.once('close', done);
         res.end();
