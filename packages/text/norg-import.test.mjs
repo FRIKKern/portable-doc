@@ -7,6 +7,7 @@ import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { format } from './formats/norg.js';
 import { fromNorg } from './norg-import.js';
+import { toNorg } from './writers/norg.js';
 
 const t = (value) => ({ type: 'text', value });
 const link = (href, words) => ({ type: 'link', href, children: [t(words)] });
@@ -127,6 +128,37 @@ test('{ } < > in the note stay text, as written', () => {
   assert.deepEqual(doc.blocks[2].items, [[t('{y} <z>')]]);
 });
 
+test('a \\ before punctuation keeps it as text, so what toNorg escapes reads back as written', () => {
+  const doc = {
+    blocks: [
+      { type: 'paragraph', content: [t('use *ptr* and a -b- c, {x} [1] | <y> /z/ _u_ ^s^ path\\to')] },
+      { type: 'paragraph', content: [t('* not a heading')] },
+      { type: 'paragraph', content: [t('see '), link('https://example.com/a', 'list [x] {y} here'), t('.')] },
+      { type: 'paragraph', content: [{ type: 'strong', children: [t('a * b')] }, t(' and '), { type: 'code', value: 'a\\' }, t(' and '), { type: 'code', value: 'x*y' }] },
+      { type: 'paragraph', content: [t('note x '), { type: 'text', value: '[1]', marks: ['sup'] }, t(' and y '), { type: 'text', value: 'a^b', marks: ['sup'] }] },
+    ],
+  };
+  const norg = toNorg(doc, { body: true });
+  assert.deepEqual(fromNorg(norg), { doc: { blocks: doc.blocks }, notices: [] });
+});
+
+test('\\\\ is one backslash, an escaped closer never ends a mark or link, and any other \\ stays as written', () => {
+  const read = (s) => fromNorg(s).doc.blocks[0].content;
+  assert.deepEqual(read('\\\\ *b* and \\\\\\*b\\* end'), [t('\\ '), { type: 'strong', children: [t('b')] }, t(' and \\*b* end')]);
+  assert.deepEqual(read('*a \\* b* c'), [{ type: 'strong', children: [t('a * b')] }, t(' c')]);
+  assert.deepEqual(read('/*a \\/ b*/'), [{ type: 'em', children: [{ type: 'strong', children: [t('a / b')] }] }]);
+  assert.deepEqual(read('{https://example.com/q?a=1&b=2}[see \\{x\\} \\] at https://example.com/z]'), [link('https://example.com/q?a=1&b=2', 'see {x} ] at https://example.com/z')]);
+  assert.deepEqual(read('C:\\Users\\me and https://example.com/a_b-c?x=1 is *fine*'), [t('C:\\Users\\me and https://example.com/a_b-c?x=1 is '), { type: 'strong', children: [t('fine')] }]);
+  assert.deepEqual(read('`a\\*b` and `a\\` and *`x`*'), [{ type: 'code', value: 'a\\*b' }, t(' and '), { type: 'code', value: 'a\\' }, t(' and '), { type: 'strong', children: [{ type: 'code', value: 'x' }] }]);
+  const sup = (value) => ({ type: 'text', value, marks: ['sup'] });
+  assert.deepEqual(read('x ^x \\[1\\]^ y'), [t('x '), sup('x [1]'), t(' y')]);
+  assert.deepEqual(read('x ^a \\^ b^ y'), [t('x '), sup('a ^ b'), t(' y')]);
+  assert.deepEqual(read('x ^C:\\\\^ y'), [t('x '), sup('C:\\'), t(' y')]);
+  assert.deepEqual(read('x ^C:\\Users^ y'), [t('x '), sup('C:\\Users'), t(' y')]);
+  assert.deepEqual(read('a\\'), [t('a\\')]);
+  assert.deepEqual(read('\\\\\\'), [t('\\\\')]);
+});
+
 test('the format file reads its sample as import, convert, MCP and the playground do', () => {
   const { doc, notices } = format.read(format.sample);
   assert.deepEqual(notices, []);
@@ -140,6 +172,7 @@ test('hostile inputs end with the budget notice in under 1 s, every word kept', 
     ['60,000 nested - markers', `${'-'.repeat(60_000)} top\n${Array.from({ length: 60_000 }, (_, i) => `${'-'.repeat(1 + (i % 100))} word`).join('\n')}`, { budget: 2_000_000 }, 'word'],
     ['100,000 unclosed / runs', `${'/word '.repeat(50_000)}\n\n${'/word\n\n'.repeat(50_000)}`, { budget: 500_000 }, 'word'],
     ['an unclosed @code of 1 MB', `@code js\n${'some code here\n'.repeat(70_000)}`, { budget: 500_000 }, 'some code here'],
+    ['40,000 escaped marks', 'see \\*x\\* and *bold \\* star* now\n\n'.repeat(20_000), { budget: 200_000 }, 'bold'],
   ];
   for (const [what, input, limits, word] of hostile) {
     const { doc, notices } = underBudget(1000, () => fromNorg(input, limits));
@@ -149,7 +182,7 @@ test('hostile inputs end with the budget notice in under 1 s, every word kept', 
     assert.ok(strings(doc).join(' ').includes(word), what);
   }
   // Unclosed openers, each closer searched for once: 300 kB of each reads in under 1 s.
-  for (const unit of ['*a ', '/a ', '`a ', '{a ', '{x}[a ', '@code\n', '- (x) _a\n', '> -a\n', '$ ^a\n', '~']) {
+  for (const unit of ['*a ', '/a ', '`a ', '{a ', '{x}[a ', '@code\n', '- (x) _a\n', '> -a\n', '$ ^a\n', '~', '\\', '\\*', '*\\* ', '{x}[\\]', '\\\\*a ']) {
     const { doc } = underBudget(1000, () => fromNorg(unit.repeat(Math.ceil(300_000 / unit.length))));
     assert.equal(validate(doc).ok, true, unit);
   }
