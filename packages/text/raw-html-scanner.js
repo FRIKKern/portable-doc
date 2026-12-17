@@ -372,9 +372,27 @@ export function installRawHtmlScanner(parser) {
   // there (tokenText): then the passes after it read them as a browser does.
   // With `to`, up to `to.start` only, where the import's tokens stop at
   // `to.tokens` with `to.pending` still to come, and a browser's top-level
-  // token starts (chainRetry).
+  // token starts (chainRetry). The walks over one state share markdown-it's
+  // caches, which hold only what the source gives: its skipToken ends, and
+  // the backtick runs it finds over the whole source. A walk of its own per
+  // check would read them again for each conflict a retry reads again.
+  const browserWalks = new WeakMap();
   function tokensAsBrowser(state, tokens, from, to) {
     const walk = new browser.inline.State(state.src, browser, state.env, []);
+    const shared = browserWalks.get(state);
+    if (shared) {
+      walk.cache = shared.cache;
+      walk.backticks = shared.backticks;
+      walk.backticksScanned = shared.backticksScanned;
+    }
+    try {
+      return walkAsBrowser(walk, tokens, from, to);
+    } finally {
+      browserWalks.set(state, { cache: walk.cache, backticks: walk.backticks, backticksScanned: walk.backticksScanned });
+    }
+  }
+
+  function walkAsBrowser(walk, tokens, from, to) {
     walk.pos = from.start;
     walk.pending = from.pending;
     if (to) {

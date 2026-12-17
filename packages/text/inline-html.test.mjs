@@ -1324,7 +1324,11 @@ test('r2 then r1, and r1 and r2 alternating, keep each word once, in linear time
   }
   assert.deepEqual(content(`${r2(3)} ${r1(4)}`), [t('[[](/w3x w4x')]);
   assert.deepEqual(content([r1(4), r2(3), r1(5), r2(6)].join(' ')), [t('w4x [[](/w3x w5x [[](/w6x')]);
-  for (const pair of [`${r2(3)} ${r1(4)} `, `${r1(4)} ${r2(3)} `, `${r2(3)}${r1(4)}`]) {
+  // Each conflict read again checks the tokens before it against a browser's
+  // (tokensAsBrowser): an unmatched ![ scans on, and a backtick has
+  // markdown-it read the whole source's runs, once per source, not per check.
+  for (const pair of [`${r2(3)} ${r1(4)} `, `${r1(4)} ${r2(3)} `, `${r2(3)}${r1(4)}`, `${r2(3)} ${r1(4)} ![ `,
+    `${r1(4)} ${r2(3)} ![ `, `${r1(4)} ${r2(3)} \` `]) {
     const measure = (n) => {
       const source = pair.repeat(n);
       const start = threadCpu();
