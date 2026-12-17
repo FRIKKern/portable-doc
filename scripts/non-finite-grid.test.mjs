@@ -9,6 +9,7 @@
 // Barkpark's paper editor, so what they write is fixed there. Finite digits are pinned elsewhere,
 // by the goldens and the pinned writer cases.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { test } from 'node:test';
 import { allForms } from '../packages/text/block-forms.mjs';
 import { MIN_BLOCK_GOLDENS } from './lib/pack.mjs';
@@ -73,10 +74,12 @@ test('no writer shows a number that is not finite, and no style property loses i
       }
     }
   }
-  // At least 40 written blocks a base form (39000 over 958 forms before Barkpark's split), so a walk that
-  // stops early fails however many types the spec has.
-  assert.ok(forms.length >= MIN_BLOCK_GOLDENS, `${forms.length} base forms`);
-  assert.ok(blocks > 40 * forms.length, `${blocks} blocks over ${forms.length} base forms`);
+  // 39000 with the 80 block goldens before Barkpark's split; with fewer, at least 40 written blocks a base form
+  // (39000 over 958 forms), so a walk that stops early fails however many types the spec has.
+  const goldens = fs.readdirSync(new URL('../goldens/blocks/', import.meta.url)).filter((f) => f.endsWith('.golden.json')).length;
+  assert.ok(goldens >= MIN_BLOCK_GOLDENS && forms.length >= MIN_BLOCK_GOLDENS, `${goldens} block goldens, ${forms.length} base forms`);
+  const floor = goldens >= 80 ? 39_000 : 40 * forms.length;
+  assert.ok(blocks > floor, `${blocks} blocks over ${forms.length} base forms (floor ${floor})`);
   assert.deepEqual([...wrong].map(([key, first]) => `${key} (first: ${first})`), []);
 });
 

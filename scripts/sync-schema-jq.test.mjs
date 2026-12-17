@@ -122,6 +122,18 @@ for (const [name, [value, message]] of Object.entries(refused)) {
   });
 }
 
+test('both refuse a pack group that core holds as something other than an object, false and null included', () => {
+  for (const value of [false, null, 0, 'x', []]) {
+    const base = { ...core(), definitions: { ...core().definitions, extra: value } };
+    const dir = spec({ 'blocks.schema.json': base, 'core.schema.json': base, 'packs/bad.schema.json': { definitions: { blocks: {}, extra: { x: {} } } } });
+    const message = /spec\/packs\/bad\.schema\.json: definitions\.extra is not an object in core/;
+    assert.throws(() => readBlockSchema(path.join(dir, 'spec')), message, JSON.stringify(value));
+    const r = jqExpected(dir);
+    assert.notEqual(r.code, 0, `jq refused core extra = ${JSON.stringify(value)} too`);
+    assert.match(r.err, message);
+  }
+});
+
 test('a pack naming __proto__ reaches no prototype, and changes neither argument', () => {
   const evil = JSON.parse('{"definitions":{"blocks":{},"__proto__":{"polluted":{"type":"object"}}}}');
   const base = core();

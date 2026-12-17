@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
+import { readBlockSchema } from '../packages/validate/spec-schema.js';
 import { explainWith, readCodes } from '../packages/mcp/explain-words.js';
 import { blockPathOf, fieldsOf, setField, valueOf } from './playground/block-form.js';
 
@@ -26,8 +27,10 @@ const doc = () => ({
 test('fields for an image block are src, alt, width, height and bleed, each with an input that fits', () => {
   const FIVE = ['src', 'alt', 'width', 'height', 'bleed'];
   const all = fieldsOf(image);
-  // A field the spec adds beside the five (Barkpark's image gains a binding object) is one the pane shows read-only.
-  assert.deepEqual(all.filter((f) => !FIVE.includes(f.key)).map((f) => [f.key, f.kind]), all.filter((f) => !FIVE.includes(f.key)).map((f) => [f.key, 'read-only']), 'another image field is shown read-only');
+  // Every other property the spec gives image (Barkpark's split adds a binding object), read from the schema, not
+  // from the pane: the pane shows each one, read-only. The shared ones (type, id, locked, role) are never fields.
+  const others = Object.keys(readBlockSchema().definitions.blocks.image.properties).filter((key) => !FIVE.includes(key) && !['type', 'id', 'locked', 'role'].includes(key));
+  assert.deepEqual(all.filter((f) => !FIVE.includes(f.key)).map((f) => [f.key, f.kind]), others.map((key) => [key, 'read-only']), 'each other image field the spec has, shown read-only');
   const fields = all.filter((f) => FIVE.includes(f.key));
   assert.deepEqual(fields.map((f) => f.key), FIVE);
   assert.deepEqual(fields.map((f) => f.kind), ['text', 'text', 'text', 'text', 'checkbox']);

@@ -191,13 +191,13 @@ jobs:
               def rows($g): map(select(target | startswith("#/definitions/\($g)/"))) | sort_by(.if.properties.type.const);
               def refuse($m): error("\(input_filename): \($m)");
               def reserved: IN("__proto__", "constructor", "prototype");
-              reduce inputs as $p ({out: ($core[0] | .definitions //= {}), types: ($core[0].properties.type.enum // []), rows: ($core[0].allOf // [])};
+              reduce inputs as $p ({out: ($core[0] | .definitions |= (if . == null then {} else . end)), types: ($core[0].properties.type.enum // []), rows: ($core[0].allOf // [])};
                 if ($p.definitions.blocks | type) != "object" then refuse("no definitions.blocks") else . end
                 | reduce ($p.definitions | to_entries[]) as $g (.;
                     if ($g.key | reserved) then refuse("definitions.\($g.key) is a name no group may have")
                     elif ($g.value | type) != "object" then refuse("definitions.\($g.key) is not an object")
                     else . end
-                    | (.out.definitions[$g.key] // {}) as $into
+                    | (if .out.definitions | has($g.key) then .out.definitions[$g.key] else {} end) as $into
                     | if ($into | type) != "object" then refuse("definitions.\($g.key) is not an object in core") else . end
                     | reduce ($g.value | keys_unsorted[]) as $k (.;
                         if ($k | reserved) then refuse("definitions.\($g.key).\($k) is a name no definition may have")
