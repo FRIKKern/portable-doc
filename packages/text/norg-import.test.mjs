@@ -188,6 +188,14 @@ test('a mark closes past the code or link it holds, so marked code with its own 
   };
   assert.deepEqual(marked('*a /`x* y` b* c/'), [{ type: 'strong', children: [t('a /'), code('x* y'), t(' b')] }, t(' c/')]);
   assert.deepEqual(marked('*_/`x* y`_ b/'), [t('*'), { type: 'underline', children: [t('/'), code('x* y')] }, t(' b/')]);
+  // Code right inside two marks that open only one in another: each closes past it, so the ` opens code.
+  assert.deepEqual(marked('/-`x`-/'), [{ type: 'em', children: [{ type: 'strikethrough', children: [code('x')] }] }]);
+  assert.deepEqual(marked('*/-`x* y`-/*'), [{ type: 'strong', children: [{ type: 'em', children: [{ type: 'strikethrough', children: [code('x* y')] }] }] }]);
+  // Where one of them never closes, neither opens and the ` is text, so no closer is hidden.
+  assert.deepEqual(marked('-/`a/ b`/- and *a -/`x* y`/ b*'), [{ type: 'strikethrough', children: [{ type: 'em', children: [code('a/ b')] }] }, t(' and '), { type: 'strong', children: [t('a -/`x')] }, t(' y`/ b*')]);
+  const nested = { blocks: [{ type: 'paragraph', content: [{ type: 'strong', children: [{ type: 'em', children: [{ type: 'strikethrough', children: [code('x* y')] }] }] }] }] };
+  assert.equal(toNorg(nested, { body: true }), '*/-`x* y`-/*\n');
+  assert.deepEqual(fromNorg(toNorg(nested, { body: true })), { doc: nested, notices: [] });
 });
 
 test('the format file reads its sample as import, convert, MCP and the playground do', () => {

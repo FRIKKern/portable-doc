@@ -155,11 +155,15 @@ export function fromNorg(norg, limits) {
           stop = link.stop;
         }
       } else if (s[j] === '`') {
-        const m = s[j - 1];
-        const lead = j === 0 || BEFORE.test(m);
-        const marked = !lead && Boolean(MARKS[m]) && opens(j - 1, m);
-        const end = opens(j, '`', 0, s.length, lead || marked) ? ahead('`', j + 2) : -1;
-        if (end !== -1 && (lead || past(m, end + 1) !== -1)) {
+        // The / and - right before it, which open only after a space, a bracket, a quote or another mark: at
+        // most one of each (a second would close the first), and each must close past the code, as each then
+        // opens in the words of the one before it, so /-`x`-/ is em strikethrough code.
+        let t = j;
+        while (t > 0 && j - t < 3 && MARKS[s[t - 1]] && !BEFORE.test(s[t - 1])) t--;
+        const chain = s.slice(t, j);
+        const lead = (t === 0 || BEFORE.test(s[t - 1])) && new Set(chain).size === chain.length;
+        const end = opens(j, '`', 0, s.length, lead) ? ahead('`', j + 2) : -1;
+        if (end !== -1 && [...chain].every((m) => past(m, end + 1) !== -1)) {
           codeEnd.set(j, end);
           stop = end + 1;
         }
