@@ -70,13 +70,15 @@ function link(href, label) {
   if (url === null || url.startsWith('#')) return esc(words);
   return words === '' || words === url ? `[[${addr(url)}]]` : `[[${addr(url)}][${esc(words)}]]`;
 }
-// =code= when nothing in it would end it; else <code> around the source as written: Muse reads no markup
-// in <code>, so a <verbatim> there would show. Each </ is parted over two <code> runs, which the reader
-// joins again, so no </code>, </quote> or other closer in the source ends anything.
+// =code= when nothing in it would end it or make its line a table row or a term; else <code> around the
+// source as written: Muse reads no markup in <code>, so a <verbatim> there would show. Each </, and each
+// | or :: after a space, is parted over two <code> runs, which the reader joins again, so no </code> or
+// </quote> in the source ends anything and no | or :: makes a table cell or a term.
+const PART = /<\/| (?:\||::)/g;
 const mono = (v) => {
   const s = oneLine(v);
   if (s === '') return v === '' ? '' : ' ';
-  return /^[^=<>[\]]+$/.test(s) ? `=${s}=` : `<code>${s.replaceAll('</', '<</code><code>/')}</code>`;
+  return /^[^=<>[\]]+$/.test(s) && !/ (?:\||::)/.test(s) ? `=${s}=` : `<code>${s.replace(PART, (m) => `${m[0]}</code><code>${m.slice(1)}`)}</code>`;
 };
 
 const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');

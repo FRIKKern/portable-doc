@@ -142,3 +142,26 @@ test('code that =code= cannot hold goes in <code> as written, no <verbatim> in i
   assert.equal(toMuse([p(t('a=b', ['code']))]), '<code>a=b</code>\n');
   assert.equal(toMuse([p(t('x</code>y', ['code']))]), '<code>x<</code><code>/code>y</code>\n');
 });
+
+test('a mark around <code> closes after it, and a | or :: in code makes no table row or term, so each reads back as written', () => {
+  const cases = [
+    [t('a**=b', ['bold', 'code']), [{ type: 'strong', children: [{ type: 'code', value: 'a**=b' }] }]],
+    [t('a*=b', ['italic', 'code']), [{ type: 'em', children: [{ type: 'code', value: 'a*=b' }] }]],
+    [t('a_=b', ['underline', 'code']), [{ type: 'underline', children: [{ type: 'code', value: 'a_=b' }] }]],
+    [t('a=b | c', ['code']), [{ type: 'code', value: 'a=b | c' }]],
+    [t('a=b :: c', ['code']), [{ type: 'code', value: 'a=b :: c' }]],
+    [t('ls || grep x', ['code']), [{ type: 'code', value: 'ls || grep x' }]],
+  ];
+  for (const [node, want] of cases) {
+    const out = toMuse([p(t('Run '), node, t(' now.'))]);
+    const back = fromMuse(out).doc;
+    assert.equal(validate(back).ok, true, out);
+    assert.deepEqual(back.blocks, [{ type: 'paragraph', content: [t('Run '), ...want, t(' now.')] }], out);
+  }
+  assert.equal(toMuse([p(t('a=b | c', ['code']))]), '<code>a=b </code><code>| c</code>\n');
+  // In a table cell too: the | in the code parts no cells.
+  const table = { type: 'table', head: [[t('A')], [t('B')]], rows: [[[t('ls | grep', ['code'])], [t('x :: y', ['code'])]]] };
+  const back = fromMuse(toMuse([table])).doc;
+  assert.equal(validate(back).ok, true);
+  assert.deepEqual(back.blocks, [{ type: 'table', head: [[t('A')], [t('B')]], rows: [[[{ type: 'code', value: 'ls | grep' }], [{ type: 'code', value: 'x :: y' }]]] }]);
+});
