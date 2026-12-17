@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // fromDokuWiki: a DokuWiki page (a .txt file under data/pages/) as a doc. Read line by line:
 //   ====== Title ====== to == Five ==        headings, six = level 1, two level 5; a lone first level 1 the title
-//   **b** //i// __u__ ''mono'' <del>s</del>  strong, em, underline, code, strike; %%…%% and <nowiki> as written
+//   **b** //i// __u__ ''mono'' <del>s</del>  strong, em, underline, code, strike; <sup> <sub> text marked sup, sub
+//   %%…%% and <nowiki>…</nowiki>             as written; a mark's closer inside one (**a%%**%%b**) is its words
 //   [[ns:page#part|words]]                   a link to that page's doc, ./ns/page.json#part from the page's own
 //                                            namespace (`page`); [[https://x|words]] a web link, never fetched
 //   {{ns:img.png?200|alt}}                   an image at ./ns/img.png with its width, never read; {{page>x}} its words
@@ -12,7 +13,9 @@
 //   ~~NOTOC~~ and other ~~macros~~           dropped, one dokuwiki_macro_dropped notice per name
 // Every line is charged to the import's work meter (import-work.js) before it is read, and every inline run
 // and table cell as it is read; where the work passes the budget the rest is one plain paragraph with the
-// budget's notice. Each closer is searched once: a closer missing from a point is missing from every later one.
+// budget's notice. A link's, image's, %%'s or <nowiki>'s closer is searched once: one missing from a point is
+// missing from every later one. A mark's closer is the first not inside a %% %%, <nowiki>, [[ ]] or {{ }} run
+// (DokuWiki reads those whole first); each run's answer is kept, so the searches of one text are O(n) in all.
 
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { safeImageUrl, safeUrl } from './util.js';
@@ -22,23 +25,26 @@ const BLANK = /^[ \t]*$/;
 const ITEM = /^((?: |\t)+)([*-])(?:[ \t]+(.*))?$/;
 const CODE = /^[ \t]*<(code|file)\b([^>]*)>(.*)$/i;
 const MACRO = /~~([A-Z][A-Z_]*)(?::[^~\n]*)?~~/g;
-const TOKEN = /\[\[|\{\{|\*\*|\/\/|__|''|<del>|%%|<nowiki>|(?:https?|ftp):\/\/[^\s[\]{}|<>"']+/g;
-const CLOSE = { '[[': ']]', '{{': '}}', '**': '**', '//': '//', __: '__', "''": "''", '<del>': '</del>', '%%': '%%', '<nowiki>': '</nowiki>' };
+const TOKEN = /\[\[|\{\{|\*\*|\/\/|__|''|<del>|<sup>|<sub>|%%|<nowiki>|(?:https?|ftp):\/\/[^\s[\]{}|<>"']+/g;
+const CLOSE = { '[[': ']]', '{{': '}}', '**': '**', '//': '//', __: '__', "''": "''", '<del>': '</del>', '<sup>': '</sup>', '<sub>': '</sub>', '%%': '%%', '<nowiki>': '</nowiki>' };
 const MARK = { '**': 'strong', '//': 'em', __: 'underline', '<del>': 'strike' };
+const TEXT_MARK = { '<sup>': 'sup', '<sub>': 'sub' };
+// Runs DokuWiki reads whole, so no mark closes inside one: each opener and its closer.
+const RUNS = [['%%', '%%'], ['<nowiki>', '</nowiki>'], ['[[', ']]'], ['{{', '}}']];
 const IMAGE = /\.(?:png|jpe?g|gif|svg|webp|avif|bmp|ico)$/i;
 const MOST_INDENTS = 8;
 
 function merge(nodes) {
   const out = [];
   for (const n of nodes) {
-    if (n.type === 'text' && out.at(-1)?.type === 'text') out.at(-1).value += n.value;
+    if (n.type === 'text' && !n.marks && out.at(-1)?.type === 'text' && !out.at(-1).marks) out.at(-1).value += n.value;
     else if (n.type !== 'text' || n.value !== '') out.push(n);
   }
   return out;
 }
 const unfile = (nodes) => merge(nodes.map((n) => (n.type === 'file' ? text(n.image.alt ?? '') : n)));
 function flat(nodes) {
-  const out = merge(unfile(nodes).map((n) => (n.type === 'text' ? text(n.value.replace(/\s+/g, ' ')) : n)));
+  const out = merge(unfile(nodes).map((n) => (n.type === 'text' ? { ...n, value: n.value.replace(/\s+/g, ' ') } : n)));
   if (out[0]?.type === 'text') out[0].value = out[0].value.trimStart();
   if (out.at(-1)?.type === 'text') out.at(-1).value = out.at(-1).value.trimEnd();
   return out.filter((n) => n.type !== 'text' || n.value !== '');
@@ -47,6 +53,55 @@ const plain = (nodes) => nodes.map((n) => (n.type === 'text' || n.type === 'code
 // A DokuWiki id's part as its file name: lowercase, spaces as _, no slash and no leading dot.
 const clean = (part) => part.trim().toLowerCase().replace(/\s+/g, '_').replace(/[/\\]/g, '_').replace(/^\.+/, '');
 const indent = (s) => s.replace(/\t/g, '  ').length;
+
+/** For text `s`, closerOf(close, from): where the first `close` at or past `from` stands that is not inside a
+ * %% %%, <nowiki>, [[ ]] or {{ }} run read from `from` on, or -1. A run is one the inline reader would take
+ * whole: its closer the first after it, with something between. Each run's answer is kept per closer, so every
+ * search walks a run once: O(n) for the text, however many openers ask. */
+function closerOf(s) {
+  const n = s.length;
+  const nextRun = new Int32Array(n + 1).fill(n);
+  const runEnd = new Int32Array(n);
+  // The nearest three of each closer at or past i: a %% at i is its own nearest, and one may start at i + 1 (%%%).
+  const near = RUNS.map(() => [n, n, n]);
+  for (let i = n - 1; i >= 0; i--) {
+    nextRun[i] = nextRun[i + 1];
+    RUNS.forEach(([open, close], k) => {
+      if (s.startsWith(close, i)) near[k] = [i, near[k][0], near[k][1]];
+      if (!s.startsWith(open, i)) return;
+      const c = near[k].find((p) => p >= i + open.length) ?? n;
+      if (c < n && c > i + open.length) (nextRun[i] = i), (runEnd[i] = c + close.length);
+    });
+  }
+  const kept = new Map();
+  return (close, from) => {
+    let k = kept.get(close);
+    if (!k) {
+      const at = new Int32Array(n + 1).fill(n);
+      for (let i = n - 1; i >= 0; i--) at[i] = s.startsWith(close, i) ? i : at[i + 1];
+      kept.set(close, (k = { at, after: new Int32Array(n).fill(-2) }));
+    }
+    const walked = [];
+    let found = -1;
+    for (let x = from; x < n; ) {
+      const c = k.at[x];
+      const r = nextRun[x];
+      if (c < r) {
+        found = c;
+        break;
+      }
+      if (r === n) break;
+      if (k.after[r] !== -2) {
+        found = k.after[r];
+        break;
+      }
+      walked.push(r);
+      x = runEnd[r];
+    }
+    for (const r of walked) k.after[r] = found;
+    return found;
+  };
+}
 
 /** A DokuWiki page as { doc, notices }. `limits`: the import's limits or meter; `page`: the page's id (ns:sub:name), whose namespace page links are relative to. Never throws. */
 export function fromDokuWiki(dokuwiki, limits, { page } = {}) {
@@ -101,11 +156,17 @@ export function fromDokuWiki(dokuwiki, limits, { page } = {}) {
     return [{ type: 'file', image }];
   }
 
-  // Inline nodes; `linked` inside a link's words, where links and images are their words.
+  // Inline nodes; `linked` inside a link's words, where links and images are their words. `starved` once a run
+  // finds the budget spent: what it read is then its words as written, never a block's whole form.
+  let starved = false;
   function inline(s, linked = false) {
-    if (!meter.spend(s.length + 1)) return [text(s)];
+    if (!meter.spend(s.length + 1)) {
+      starved = true;
+      return [text(s)];
+    }
     const out = [];
     const missing = new Set();
+    let marked;
     const re = new RegExp(TOKEN.source, 'g');
     let at = 0;
     for (let m = re.exec(s); m; m = re.exec(s)) {
@@ -116,16 +177,17 @@ export function fromDokuWiki(dokuwiki, limits, { page } = {}) {
         at = re.lastIndex;
         continue;
       }
-      const end = missing.has(tok) ? -1 : s.indexOf(CLOSE[tok], re.lastIndex);
+      const isMark = tok === "''" || tok in MARK || tok in TEXT_MARK;
+      const end = isMark ? (marked ??= closerOf(s))(CLOSE[tok], re.lastIndex) : missing.has(tok) ? -1 : s.indexOf(CLOSE[tok], re.lastIndex);
       if (end === -1 || end === re.lastIndex) {
-        if (end === -1) missing.add(tok);
+        if (end === -1 && !isMark) missing.add(tok);
         re.lastIndex = m.index + 1;
         continue;
       }
       const inner = s.slice(re.lastIndex, end);
       out.push(text(s.slice(at, m.index)));
       at = re.lastIndex = end + CLOSE[tok].length;
-      const nodes = tok === '[[' ? link(inner, linked) : tok === '{{' ? media(inner, linked) : tok === "''" ? [{ type: 'code', value: plain(inline(inner, true)) }] : MARK[tok] ? [{ type: MARK[tok], children: unfile(inline(inner, linked)) }] : [text(inner)];
+      const nodes = tok === '[[' ? link(inner, linked) : tok === '{{' ? media(inner, linked) : tok === "''" ? [{ type: 'code', value: plain(inline(inner, true)) }] : TEXT_MARK[tok] ? [{ type: 'text', value: plain(inline(inner, true)), marks: [TEXT_MARK[tok]] }] : MARK[tok] ? [{ type: MARK[tok], children: unfile(inline(inner, linked)) }] : [text(inner)];
       for (const n of nodes) out.push(n);
     }
     out.push(text(s.slice(at)));
@@ -155,13 +217,20 @@ export function fromDokuWiki(dokuwiki, limits, { page } = {}) {
   const starter = (l) => BLANK.test(l) || isHeading(l.trim()) || /^[ \t]*-{4,}[ \t]*$/.test(l) || CODE.test(l) || /^[ \t]*[\^|>]/.test(l) || /^(?: {2}|\t)/.test(l);
   const missingClose = {};
   let cut = null;
+  // Line k and every line after it as one plain paragraph, as written, with the budget's notice.
+  const cutAt = (k) => {
+    const words = all.slice(k).join(' ').replace(/\s+/g, ' ').trim();
+    if (words) own({ type: 'paragraph', content: [text(words)] }, k + 1);
+    cut = budgetNotice(meter, `/blocks/${Math.max(0, blocks.length - 1)}`, k + 1, all.length - k);
+  };
   for (let k = 0; k < all.length;) {
     if (!pay(k)) {
-      const words = all.slice(k).join(' ').replace(/\s+/g, ' ').trim();
-      if (words) own({ type: 'paragraph', content: [text(words)] }, k + 1);
-      cut = budgetNotice(meter, `/blocks/${Math.max(0, blocks.length - 1)}`, k + 1, all.length - k);
+      cutAt(k);
       break;
     }
+    // A block whose inline runs ran out of budget is half read: it is dropped, and the cut starts at its first line.
+    const first = k;
+    const held = blocks.length;
     const l = all[k];
     const t = l.trim();
     const line = k + 1;
@@ -253,6 +322,11 @@ export function fromDokuWiki(dokuwiki, limits, { page } = {}) {
         }
       }
       flush();
+    }
+    if (starved) {
+      blocks.length = starts.length = held;
+      cutAt(first);
+      break;
     }
   }
 

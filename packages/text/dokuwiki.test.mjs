@@ -88,6 +88,23 @@ test('doc text DokuWiki reads as markup is wrapped in %% %%, so it embeds no HTM
   assert.ok(!/javascript|evil/.test(unsafe), unsafe);
 });
 
+test("a mark holding any mark's markup reads back as written: its closer in %% %% or <nowiki> never ends it", () => {
+  const plain = (nodes) => nodes.map((n) => (n.type === 'text' || n.type === 'code' ? n.value : plain(n.children ?? []))).join('');
+  for (const mark of ['strong', 'em', 'underline', 'strike', 'sup', 'sub', 'code']) {
+    for (const value of ['a**b', 'a//b', 'a__b', "a''b", 'a</del>b', 'a</sup>b', 'a</sub>b', 'a%%b', 'a</nowiki>b', '**//__', "a''%%b", 'a%%</nowiki>**b']) {
+      const out = toDokuWiki([para(t('x '), t(value, mark), t(' y'))]);
+      const content = fromDokuWiki(out).doc.blocks[0].content;
+      assert.equal(content.length, 3, `${mark} ${value}: ${out}`);
+      const [, read] = content;
+      assert.equal(mark === 'sup' || mark === 'sub' ? read.marks?.[0] : read.type, mark, `${mark} ${value}: ${out}`);
+      assert.equal(plain([read]), value, `${mark} ${value}: ${out}`);
+    }
+  }
+  // The bug as first seen: bold holding ** is **a%%**%%b**.
+  assert.equal(toDokuWiki([para(t('a**b', 'strong'))]), '**a%%**%%b**\n');
+  assert.deepEqual(fromDokuWiki('**a%%**%%b**').doc.blocks[0].content, [{ type: 'strong', children: [t('a**b')] }]);
+});
+
 test('a hostile doc of every markup run, 2,000 blocks, writes in under 1 s', () => {
   const run = '**//__\'\'[[{{((~~<php>%%</nowiki>^|\\\\ ';
   const blocks = Array.from({ length: 2000 }, (_, i) => (i % 3 ? para(t(run.repeat(20)), linked(run, `https://example.com/${i}`)) : { type: 'table', rows: [[[t(run)], [t(':::')]]] }));
