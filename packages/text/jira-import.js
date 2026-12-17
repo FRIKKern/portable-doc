@@ -75,25 +75,44 @@ export function fromJira(jira, limits) {
     const opensAt = (k) => !space(k.end) && (k.v === '^' || k.v === '~' || k.at === 0 || !WORD.test(s[k.at - 1]));
     const closesAt = (k) => !space(k.at - 1) && (k.v === '^' || k.v === '~' || !WORD.test(s[k.end] ?? ''));
     // A bare address takes _ - + ^ ~, so one ending a marked run (_see https://a.example/b_) would swallow
-    // its closer: the address gives back its last character when that character closes a mark opened
-    // earlier on the line and not closed since. One pass, each token looked at once.
+    // its closers: past any . , : ; ? at its end, the address gives back each last character that closes a
+    // mark opened earlier on the line and not closed since, innermost first (_-see https://a.example/b-_.).
+    // Marks inside {{code}} or a [link] open nothing outside it, and an address there keeps every character.
+    // One pass, each token and each address character looked at a bounded number of times.
+    const found = [...s.matchAll(TOKEN)].map((m) => ({ at: m.index, end: m.index + m[0].length, v: m[0] }));
+    const lastOf = (v) => found.findLastIndex((k) => k.v === v);
+    const ends = { '{{': lastOf('}}'), '[': lastOf(']') };
     const toks = [];
     const open = {};
-    for (const m of s.matchAll(TOKEN)) {
-      const k = { at: m.index, end: m.index + m[0].length, v: m[0] };
-      const last = k.v.at(-1);
-      if (/^[a-z]+:/i.test(k.v) && MARK[last] && open[last] && k.v.length > k.v.indexOf('//') + 3) {
-        const closer = { at: k.end - 1, end: k.end, v: last };
-        if (closesAt(closer)) {
-          toks.push({ ...k, end: closer.at, v: k.v.slice(0, -1) }, closer);
-          open[last] = false;
-          continue;
-        }
+    let shut = null;
+    found.forEach((k, i) => {
+      if (shut !== null) {
+        toks.push(k);
+        if (k.v === shut) shut = null;
+        return;
       }
-      toks.push(k);
-      if (MARK[k.v] && closesAt(k)) open[k.v] = false;
-      else if (MARK[k.v] && opensAt(k)) open[k.v] = true;
-    }
+      if (ends[k.v] > i) {
+        toks.push(k);
+        shut = k.v === '[' ? ']' : '}}';
+        return;
+      }
+      if (MARK[k.v]) {
+        toks.push(k);
+        if (open[k.v] && closesAt(k)) open[k.v] = false;
+        else if (opensAt(k)) open[k.v] = true;
+        return;
+      }
+      const least = /^[a-z]+:/i.test(k.v) ? k.v.indexOf('//') + 3 : k.v.length;
+      let e = k.v.length;
+      while (e > least && '.,:;?'.includes(k.v[e - 1])) e--;
+      const closers = [];
+      for (let c; e > least && MARK[(c = k.v[e - 1])] && open[c] && closesAt({ at: k.at + e - 1, end: k.at + e, v: c }); e--) {
+        closers.unshift({ at: k.at + e - 1, end: k.at + e, v: c });
+        open[c] = false;
+      }
+      toks.push(closers.length ? { ...k, end: k.at + e, v: k.v.slice(0, e) } : k);
+      for (const c of closers) toks.push(c);
+    });
     const opens = (t) => opensAt(toks[t]);
     const closes = (t) => closesAt(toks[t]);
     // Each closer's token indexes, ascending: the first after `t` and the last before `b` by binary search.

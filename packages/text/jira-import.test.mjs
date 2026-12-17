@@ -210,3 +210,34 @@ test('a marked run ending in a web address keeps its mark: the address gives bac
   const many = underBudget(1000, () => fromJira('_x https://example.com/a_ '.repeat(20_000))).doc.blocks;
   assert.equal(many[0].content.filter((n) => n.type === 'em').length, 20_000);
 });
+
+test('an address ending a marked run gives back nested closers past trailing punctuation, sup after a word, and never closes a mark opened in {{code}} or a [link]', () => {
+  const a = (href) => ({ type: 'link', href, children: [t(href)] });
+  const em = (...children) => ({ type: 'em', children });
+  // What toJira writes for strike in em, and for em then a full stop, reads back with both.
+  for (const [doc, jira, back] of [
+    [[p(em({ type: 'strike', children: [t('see https://example.com/a')] }))], '_-see https://example.com/a-_\n', [p(em({ type: 'strike', children: [t('see '), a('https://example.com/a')] }))]],
+    [[p(em(t('see https://example.com/a')), t('.'))], '_see https://example.com/a_.\n', [p(em(t('see '), a('https://example.com/a')), t('.'))]],
+  ]) {
+    assert.equal(toJira({ blocks: doc }), jira);
+    const read = fromJira(jira);
+    assert.deepEqual(read.doc.blocks, back);
+    assert.equal(toPlainText(read.doc), toPlainText({ blocks: doc }));
+    assert.ok(validate(read.doc).ok);
+  }
+  for (const [jira, back] of [
+    ['a^see https://example.com/a^', [p(t('a'), { type: 'text', value: 'see https://example.com/a', marks: ['sup'] })]],
+    ['{{_x}} https://example.com/a_', [p({ type: 'code', value: '_x' }, t(' '), a('https://example.com/a_'))]],
+    ['[_x|https://example.com/x] https://example.com/a_', [p({ type: 'link', href: 'https://example.com/x', children: [t('_x')] }, t(' '), a('https://example.com/a_'))]],
+    ['see https://example.com/a. ok', [p(t('see '), a('https://example.com/a.'), t(' ok'))]],
+  ]) {
+    const read = fromJira(jira);
+    assert.deepEqual(read.doc.blocks, back, jira);
+    assert.ok(validate(read.doc).ok);
+  }
+  // A 200,000-character run of full stops after the address, and 20,000 {{_x}} spans before an address, read in linear time.
+  const dots = underBudget(1000, () => fromJira(`_x https://example.com/a_${'.'.repeat(200_000)}`)).doc.blocks;
+  assert.equal(dots[0].content[0].type, 'em');
+  const spans = underBudget(1000, () => fromJira(`${'{{_x}} '.repeat(20_000)}https://example.com/a_`)).doc.blocks;
+  assert.equal(spans[0].content.at(-1).href, 'https://example.com/a_');
+});
