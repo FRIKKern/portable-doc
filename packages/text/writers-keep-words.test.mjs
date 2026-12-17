@@ -170,6 +170,7 @@ test('every writer keeps every word of every shared case, or lists where it lost
   let bigSeen = 0;
   // Words in a callout's body that its writer wrote, so a field names their loss, not the place.
   const namedInBody = [];
+  const bleedLosses = [];
   for (const [name, blocks, words = textWords(blocks)] of await cases()) {
     seen++;
     // A writer whose file says this test does not read it (keeps['words'].unread, with why) is left out.
@@ -189,6 +190,7 @@ test('every writer keeps every word of every shared case, or lists where it lost
       const uncounted = missing.filter(([w, key, path]) => {
         const row = `${writer.name}: ${lossKind(writer.name, name, key, path, blocks, lostIn)}`;
         if (!counted.has(row)) return true;
+        if (name.includes('-value-bleed-')) bleedLosses.push([name, row, w, path]);
         if (path.includes('/slots/body/') && !row.endsWith(': a callout body')) namedInBody.push(`${row}: ${w} at ${path} of ${name}`);
         counted.set(row, counted.get(row) + 1);
         return false;
@@ -198,6 +200,14 @@ test('every writer keeps every word of every shared case, or lists where it lost
   }
   if (process.env.WORDS_DUMP) fs.writeFileSync(process.env.WORDS_DUMP, drops.join('\n'));
   assert.deepEqual(drops, []);
+  // The schema adds two cases per block with bleed. Only the chart and paragraph
+  // repeat existing losses. Pin each word so a different loss cannot replace it.
+  assert.deepEqual(bleedLosses, [
+    ...[true, false].flatMap((bleed) => ['W1', 'W2', 'W3', 'W4'].map((word, i) =>
+      [`round-trip-chart-value-bleed-${bleed}`, 'editor export: a chart label', word, `/blocks/0/axes/xLabels/${i}`])),
+    ...[true, false].map((bleed) =>
+      [`round-trip-paragraph-value-bleed-${bleed}`, 'editor source: a link address', 'mark', '/blocks/0/content/3/marks/0/href']),
+  ]);
   // The words in a callout's body whose loss its field names, because the writer wrote the body:
   // the export's x-axis labels of the chart in one case (moved from "a callout body" to "a chart
   // label" when the export came to write a callout's body, its total unchanged).

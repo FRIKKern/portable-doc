@@ -31,11 +31,19 @@ const refused = (r, code, target) => {
   if (target !== undefined) assert.deepEqual(r.error.target, target);
 };
 
+// The nine verbs every pack has held, and the five seam 2 verbs Barkpark's pack added (place, relate,
+// unrelate, pin-frame, turn-into: ops/arrange.js and ops/turn-into.js). The pack holds the nine, or all
+// fourteen once the sync brings the five; any other set fails.
+const CLASSIC_VERBS = [
+  'append-block', 'insert-after', 'move-block', 'patch-block', 'patch-card-body',
+  'patch-table-cells', 'patch-table-structure', 'remove-block', 'replace-block',
+];
+const SEAM2_VERBS = ['pin-frame', 'place', 'relate', 'turn-into', 'unrelate'];
+
 test('every op golden: before plus op gives exactly after, one golden per edit verb', () => {
-  assert.deepEqual(goldens.map((g) => g.op.op).sort(), [
-    'append-block', 'insert-after', 'move-block', 'patch-block', 'patch-card-body',
-    'patch-table-cells', 'patch-table-structure', 'remove-block', 'replace-block',
-  ]);
+  const verbs = goldens.map((g) => g.op.op).sort();
+  const packs = [CLASSIC_VERBS, [...CLASSIC_VERBS, ...SEAM2_VERBS].sort()];
+  assert.ok(packs.some((want) => JSON.stringify(want) === JSON.stringify(verbs)), `op goldens hold ${verbs.join(', ')}`);
   for (const g of goldens) assert.deepEqual(ok(applyOp(g.before, g.op)), g.after, g.file);
 });
 

@@ -3,7 +3,8 @@
 // quoted, a tool diff as a diff. Both read the blocks through the readers plain text uses (blocks-apps.js).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { toEmailHtml, toMarkdown } from './index.js';
+import { fromMarkdown, toEmailHtml, toMarkdown, toPlainText } from './index.js';
+import { inlineText } from './inline.js';
 
 const plan = { type: 'chat-plan', title: 'Ship the parser', preview: 'Split the lexer, then add tests.', approval_status: 'approved' };
 const todo = {
@@ -36,6 +37,17 @@ test('todos write a checklist, done items checked, each with its status', () => 
 test('an approval writes the tool, the summary and the outcome on one line', () => {
   assert.equal(toMarkdown([approval]), '**Bash** · npm publish — ⊘ Denied\n');
   assert.equal(toMarkdown([{ type: 'chat-approval', tool_name: 'Edit', summary: 'a.js' }]), '**Allow Edit?** · a.js — Pending\n');
+});
+
+test('unknown chat statuses are written as words even when they name inherited properties', () => {
+  for (const [status, label] of [['constructor', 'Constructor'], ['__proto__', '__Proto__'], ['toString', 'ToString']]) {
+    const blocks = [{ ...approval, approval_status: status }];
+    assert.equal(toPlainText(blocks), `Bash — ${status}\n\nnpm publish\n`);
+    const [paragraph] = fromMarkdown(toMarkdown(blocks));
+    const expected = `Bash · npm publish — ${label}`;
+    assert.equal(inlineText(paragraph.content), expected);
+    assert.equal(textOf(toEmailHtml(blocks)).replace(/\s+/g, ' ').trim(), expected);
+  }
 });
 
 test("a question writes its options as a list under it", () => {

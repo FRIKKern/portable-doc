@@ -2,7 +2,7 @@
 // The explain MCP tool. tools.js lists this file as the tool explain, at its order; the bin's --help
 // and the README's tool table are built from help, flow and readme. See tools.js.
 
-import { CODES, MAX_ERRORS } from '@portable-doc/validate';
+import { CODES, MAX_ERRORS, MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { explain } from '../explain.js';
 import { VALIDATE_DOC, LOCAL, bad, isMap, result } from '../tool-kit.js';
 
@@ -17,7 +17,11 @@ function checkErrors(errors) {
   errors.forEach((e, i) => {
     if (!isMap(e)) throw bad(`errors[${i}] must be an object`);
     if (!CODES.includes(e.code)) throw bad(`errors[${i}].code must be one of ${CODES.join(', ')}`);
-    if (typeof e.path !== 'string' || (e.path !== '' && !e.path.startsWith('/'))) throw bad(`errors[${i}].path must be a JSON pointer`);
+    if (typeof e.path !== 'string' || (e.path !== '' && !e.path.startsWith('/')) || /~(?![01])/.test(e.path)) throw bad(`errors[${i}].path must be a JSON pointer`);
+    let at = -1;
+    for (let steps = 0; (at = e.path.indexOf('/', at + 1)) !== -1; steps++) {
+      if (steps >= MAX_VALUE_DEPTH) throw bad(`errors[${i}].path has more than ${MAX_VALUE_DEPTH} steps`, 'too_large');
+    }
     if (Object.hasOwn(e, 'message') && typeof e.message !== 'string') throw bad(`errors[${i}].message must be a string`);
   });
 }

@@ -114,9 +114,27 @@ test('a text or regex over 4096 characters is InvalidParams before any pattern i
   }
 });
 
-test('plain words are matched under the same limit, and words that fold too long are InvalidParams, not an internal error', async () => {
-  const slow = await underBudget(1000, () => callTool({}, 'find', { doc: [para('a'.repeat(1_000_000))], text: `${'a'.repeat(4000)}b` }).then(() => null, (e) => e));
-  assert.ok(invalid(/took longer than \d+ ms/)(slow));
+// Whether this Node compiles `source` with the i and u flags. V8 compiles a pattern when it is first used, and some
+// builds run out of stack there long before MAX_PATTERN: Homebrew's node@22 from about 2,000 plain letters, where
+// the official Node 22 compiles 32,000. The tool refuses such a pattern as too large (time-limit.js, tooDeep).
+function compiles(source) {
+  try {
+    new RegExp(source, 'iu').test('');
+    return true;
+  } catch (error) {
+    if (/: Stack overflow$/.test(error.message)) return false;
+    throw error;
+  }
+}
+
+test('plain words are matched under the same limit, and words that fold too long are InvalidParams, not an internal error', async (ctx) => {
+  const text = `${'a'.repeat(4000)}b`;
+  const slow = await underBudget(1000, () => callTool({}, 'find', { doc: [para('a'.repeat(1_000_000))], text }).then(() => null, (e) => e));
+  if (compiles(text)) assert.ok(invalid(/took longer than \d+ ms/)(slow), String(slow));
+  else {
+    ctx.diagnostic(`this Node (${process.execPath}) runs out of stack compiling 4001 letters with the i and u flags, so the clock is not reached; the refusal is checked instead`);
+    assert.ok(invalid(/too large \(this Node ran out of stack compiling the pattern/)(slow), String(slow));
+  }
   // ﷽ folds (NFKD) to 18 letters, so 4000 of them make a pattern V8 will not compile.
   const wide = await underBudget(1000, () => callTool({}, 'find', { doc: [para('hello')], text: '﷽'.repeat(4000) }).then(() => null, (e) => e));
   assert.ok(wide === null || invalid(/too large|took longer than/)(wide), String(wide));

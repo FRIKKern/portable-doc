@@ -66,6 +66,18 @@ test('every golden and valid doc renders to clean, non-empty, deterministic text
 
 const text = (value, marks) => ({ type: 'text', value, ...(marks ? { marks } : {}) });
 
+test('lineage shows a unit only with a value, including zero', () => {
+  const blocks = [{ type: 'lineage', nodes: [{ title: 'Planned', unit: ' kg ' }, { title: 'Measured', value: 0, unit: ' kg ' }] }];
+  assert.equal(toPlainText(blocks), '1. Planned\n2. Measured — 0 kg\n');
+  assert.equal(toMarkdown(blocks), '1. **Planned**\n2. **Measured** — 0 kg\n');
+});
+
+test('literal angle-bracketed email addresses do not become Markdown links', () => {
+  const value = 'Compare <3@x.example> and <.x@y.example> when 1 < 2.';
+  const blocks = [{ type: 'paragraph', content: [text(value)] }];
+  assert.deepEqual(fromMarkdown(toMarkdown(blocks)), blocks);
+});
+
 test('headings, marks and links come out as Markdown and as plain text', () => {
   const doc = {
     blocks: [

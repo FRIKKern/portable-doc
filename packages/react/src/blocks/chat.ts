@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Barkpark contributors
 //
-// Chat block emitters — the JS twins of components.ex chat_tool_diff_html/1,
-// chat_todo_html/1, chat_thinking_html/1 (charter D25). These are STYLE-INVARIANT
-// `_raw` rows (mono, evergreen `var(--…)` tokens) rendered BYTE-EXACT to the
-// Elixir emitters, including the @chat_diff_budget=20 details/summary fold. The
-// derivations are ported verbatim: the LCS line diff (Papers.TextDiff.diff_lines),
-// the shape classify (ChatToolRenderer.classify), and the todo glyph — no engine
-// is reinvented, so the two surfaces fold at the same row.
+// Chat block emitters mirror components.ex chat_tool_diff_html/1,
+// chat_todo_html/1, and chat_thinking_html/1 (charter D25), including the
+// @chat_diff_budget=20 details/summary fold. Input shapes follow
+// ChatToolRenderer.classify and multi-edit row order matches the text writer.
 
 import type { RenderCtx } from './chrome'
 import { type Block, escapeHtml, str, asList, isMap } from '../inline'
@@ -33,10 +30,11 @@ export function splitLines(s: unknown): string[] {
   return arr
 }
 
-function diffWithin(a: string[], b: string[], left: number): [DiffLine[], number] {
+// Standalone edits use the row order in the synced chat-tool-diff golden.
+function diffWithin(a: string[], b: string[], left: number, removalsFirst = false): [DiffLine[], number] {
   const m = a.length
   const n = b.length
-  if (m === 0 && n === 0) return [[], left]
+  if (m === n && a.every((line, i) => line === b[i])) return [a.map((text) => ({ op: '=', text })), left]
   if (m > MAX_DIFF_LINES || n > MAX_DIFF_LINES || m * n > left) {
     // Oversized: coarse whole-block diff (all removed, then all added).
     return [[...a.map((t) => ({ op: '-', text: t })), ...b.map((t) => ({ op: '+', text: t }))], left]
@@ -60,12 +58,17 @@ function diffWithin(a: string[], b: string[], left: number): [DiffLine[], number
       out.unshift({ op: '=', text: a[i - 1]! })
       i--
       j--
-    } else if (dp[i - 1]![j]! >= dp[i]![j - 1]!) {
-      out.unshift({ op: '-', text: a[i - 1]! })
-      i--
     } else {
-      out.unshift({ op: '+', text: b[j - 1]! })
-      j--
+      const keepOld = dp[i]![j - 1]!
+      const keepNew = dp[i - 1]![j]!
+      // Taking an addition on a tie puts the removal first in the forward order.
+      if (keepOld > keepNew || (removalsFirst && keepOld === keepNew)) {
+        out.unshift({ op: '+', text: b[j - 1]! })
+        j--
+      } else {
+        out.unshift({ op: '-', text: a[i - 1]! })
+        i--
+      }
     }
   }
   while (i > 0) {
@@ -101,7 +104,7 @@ function multiEditLines(edits: unknown): DiffLine[] {
   const hunks = edits
     .filter(isMap)
     .map((e) => {
-      const [hunk, rest] = diffWithin(splitLines(e.old_string), splitLines(e.new_string), left)
+      const [hunk, rest] = diffWithin(splitLines(e.old_string), splitLines(e.new_string), left, true)
       left = rest
       return hunk
     })

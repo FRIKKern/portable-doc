@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { frame, framer } from './lsp-core.js';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { MAX_LINK_CHECKS, documentLinks, linkDiagnostics } from './lsp-links.js';
@@ -15,7 +15,7 @@ const STUB = `data:text/javascript,${encodeURIComponent("globalThis.fetch = asyn
 
 /** portable-doc lsp as a child with fetch stubbed: send, ask, next(predicate), its stderr and its exit. */
 function client() {
-  const child = spawn(process.execPath, ['--import', STUB, BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = lspChild(['--import', STUB, BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'pipe'] });
   const seen = [];
   const waiting = [];
   let stderr = '';
@@ -58,7 +58,7 @@ const rows = [
   '}',
 ];
 
-test('lsp gives a target for each link and a dead-link warning for each #anchor or .json path that names nothing, without fetching', async () => {
+test('lsp gives a target for each link and a dead-link warning for each #anchor or .json path that names nothing, without fetching', { timeout: LSP_TIMEOUT_MS }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-lsp-links-'));
   fs.writeFileSync(path.join(dir, 'other.json'), '{ "blocks": [{ "type": "paragraph", "text": "Other" }] }\n');
   const uri = pathToFileURL(path.join(dir, 'guide.json')).href;
@@ -95,12 +95,12 @@ test('lsp gives a target for each link and a dead-link warning for each #anchor 
   assert.doesNotMatch(lsp.stderr(), /FETCHED/, 'no web address is fetched');
 });
 
-test('at most MAX_LINK_CHECKS links are checked per change', () => {
+test('at most MAX_LINK_CHECKS links are checked per change', { timeout: LSP_TIMEOUT_MS }, () => {
   const blocks = Array.from({ length: MAX_LINK_CHECKS + 10 }, () => ({ type: 'paragraph', content: [{ type: 'text', value: 'x', marks: [{ type: 'link', href: '#nowhere' }] }] }));
   assert.equal(linkDiagnostics(JSON.stringify({ blocks }), null).length, MAX_LINK_CHECKS);
 });
 
-test('document links answer in linear time on 5,000 #anchor links that name nothing and 5,000 that name one heading', () => {
+test('document links answer in linear time on 5,000 #anchor links that name nothing and 5,000 that name one heading', { timeout: LSP_TIMEOUT_MS }, () => {
   const linked = (href) => ({ type: 'paragraph', content: [{ type: 'text', value: 'x', marks: [{ type: 'link', href }] }] });
   const blocks = [{ type: 'heading', level: 2, text: 'H' }, { type: 'paragraph', id: 'top', text: 'Top' }];
   for (let i = 0; i < 5000; i++) blocks.push(linked('#nope'), linked('#h'));
@@ -114,7 +114,7 @@ test('document links answer in linear time on 5,000 #anchor links that name noth
   assert.equal(links.at(-1).range.start.line, 10003);
 });
 
-test('links and dead-link warnings stay linear on 20,000 headings with the same words', () => {
+test('links and dead-link warnings stay linear on 20,000 headings with the same words', { timeout: LSP_TIMEOUT_MS }, () => {
   const blocks = Array.from({ length: 20000 }, () => ({ type: 'heading', level: 2, text: 'a' }));
   blocks.push({ type: 'paragraph', content: [{ type: 'text', value: 'x', marks: [{ type: 'link', href: '#a-20000' }] }] });
   blocks.push({ type: 'paragraph', content: [{ type: 'text', value: 'x', marks: [{ type: 'link', href: '#a-20001' }] }] });

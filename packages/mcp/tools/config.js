@@ -80,8 +80,10 @@ export function handler(args) {
   if (Object.hasOwn(args, 'files') && !isMap(args.files)) throw bad('files must be an object: each extended file\'s path from the config\'s folder to its portable-doc.json object');
   const files = new Map();
   for (const [key, value] of Object.entries(args.files ?? {})) {
-    if (key === '' || path.posix.isAbsolute(key)) throw bad(`files takes paths from the config's folder; not ${JSON.stringify(clip(key))}`);
-    files.set(norm(key), value);
+    if (key === '' || key.includes('\0') || path.posix.isAbsolute(key)) throw bad(`files takes paths from the config's folder; not ${JSON.stringify(clip(key))}`);
+    const normalized = norm(key);
+    if (files.has(normalized)) throw bad(`files gives ${JSON.stringify(clip(normalized))} more than once`);
+    files.set(normalized, value);
   }
   // A shared file extending the config back is a cycle, as the CLI finds it, whether or not files holds the config.
   if (!files.has(FILE)) files.set(FILE, args.config);

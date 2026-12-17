@@ -362,6 +362,64 @@ test('--help and --version print and exit 0', async () => {
   assert.match((await call(['render', '--help'])).stdout, /--format/);
 });
 
+test('surface checkpoints are discoverable and report success from files and stdin', async () => {
+  const doc = {
+    preheader: 'A week at the harbour',
+    blocks: [{ type: 'section', blocks: [{ type: 'h1', text: 'Harbour notes' }, { type: 'divider' }] }],
+  };
+  const file = write('surface-checkpoints.json', doc);
+  for (const command of ['email-audit', 'tui-surface', 'web-audit']) {
+    assert.match((await call(['--help'])).stdout, new RegExp(`^  ${command} \\[file\\] \\[--json\\]`, 'm'));
+    const help = await call(['help', command]);
+    assert.equal(help.status, 0);
+    assert.match(help.stdout, new RegExp(`^Usage: portable-doc ${command}`));
+
+    const args = [command, '--json'];
+    const onDisk = run([...args, file]);
+    assert.equal(onDisk.status, 0, onDisk.stderr);
+    const expected = { status: onDisk.status, stdout: onDisk.stdout, stderr: onDisk.stderr };
+    const { status, stdout, stderr } = run([...args, '-'], JSON.stringify(doc));
+    assert.deepEqual({ status, stdout, stderr }, expected);
+    assert.deepEqual(await call(args, JSON.stringify(doc)), expected);
+    const report = JSON.parse(onDisk.stdout);
+    if (command === 'email-audit') assert.deepEqual(report, { ok: true, surface: 'email', stage: 'safe-checkpoint', issues: [] });
+    else {
+      assert.equal(report.stage1.ok, true);
+      assert.deepEqual(report.stage1.viewports.map(({ columns, width }) => columns ?? width),
+        command === 'tui-surface' ? [80, 100, 160] : [1280, 768, 375]);
+      assert.deepEqual(report.stage2.hints.map(({ path }) => path), ['/blocks/0/blocks/1']);
+    }
+  }
+});
+
+test('surface checkpoint findings and input failures have distinct exit codes', async () => {
+  const email = await call(['email-audit'], JSON.stringify({ title: 'Harbour notes', preheader: 'A preview', blocks: [] }));
+  assert.deepEqual(email, { status: 1, stderr: '', stdout: '<stdin>: empty_body at /blocks: Add content to the email body.\n' });
+  const tui = await call(['tui-surface'], JSON.stringify([{ type: 'code', value: 'x'.repeat(77) }]));
+  assert.equal(tui.status, 1);
+  assert.match(tui.stdout, /80×24: overflows\n    code-overflow at \/blocks\/0 \(needs 77 cells, has 76\)\n  100×32: fits/);
+  assert.equal(tui.stderr, '');
+
+  const web = await call(['web-audit'], JSON.stringify([{ type: 'code', value: 'x'.repeat(39) }]));
+  assert.equal(web.status, 1);
+  assert.match(web.stdout, /768px: fits\n  375px: overflow risk\n    code-overflow at \/0 \(needs 348px, has 343px\)/);
+  assert.equal(web.stderr, '');
+
+  for (const command of ['email-audit', 'tui-surface', 'web-audit']) {
+    for (const [args, input, diagnostic] of [
+      [['--json'], '{}', /not a doc/],
+      [[], '{', /bad JSON/],
+      [['a.json', 'b.json'], '', /takes one file/],
+      [['--wrong'], '[]', /unknown option --wrong/],
+    ]) {
+      const result = await call([command, ...args], input);
+      assert.equal(result.status, 2);
+      assert.equal(result.stdout, '');
+      assert.match(result.stderr, diagnostic);
+    }
+  }
+});
+
 test('a file named --help after -- is read as a file, not taken as a help request', async () => {
   const r = await call(['validate', '--', '--help']);
   assert.equal(r.status, 2);

@@ -102,6 +102,27 @@ check("a mouse click keeps the roving tabindex in step", () => {
   assert.deepEqual(tabs.map((t) => t.tabIndex), [-1, 0, -1]);
 });
 
+check("a hydrated strip can be wired once its missing panel arrives", () => {
+  const host = document.createElement("div");
+  host.innerHTML = `
+    <div class="bp-tabs" data-hydrated="true">
+      <div role="tablist"><button class="bp-tabs__tab" role="tab" aria-selected="true">One</button></div>
+    </div>`;
+  const group = host.firstElementChild;
+  const tab = group.querySelector('[role="tab"]');
+  assert.equal(wireAllTabs(host), 0);
+  assert.equal(tab.getAttribute("aria-controls"), null);
+  assert.equal(group.hasAttribute("data-tabs-wired"), false);
+
+  const panel = document.createElement("div");
+  panel.className = "bp-tabs__panel";
+  group.append(panel);
+  assert.equal(wireAllTabs(host), 1);
+  assert.equal(tab.getAttribute("aria-controls"), panel.id);
+  assert.equal(panel.getAttribute("aria-labelledby"), tab.id);
+  assert.equal(tab.tabIndex, 0);
+});
+
 window.close();
 if (failures) {
   console.log(`${failures} failure(s)`);

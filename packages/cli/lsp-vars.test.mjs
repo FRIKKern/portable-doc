@@ -4,12 +4,12 @@
 // a {{name}} in a code block or code mark gets nothing, and portable-doc.json changed to 2.4 moves the hint.
 
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { frame, framer } from './lsp-core.js';
 
 const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
@@ -36,7 +36,7 @@ const position = (text, at) => {
 
 /** portable-doc lsp over stdio: send, ask, the next diagnostics it publishes for a uri, stop and kill. */
 function client(cwd) {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { cwd, stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { cwd, stdio: ['pipe', 'pipe', 'inherit'] });
   const seen = [];
   const waiting = [];
   const settle = () => {
@@ -75,7 +75,7 @@ function client(cwd) {
   };
 }
 
-test('lsp hints, completes and warns on {{vars}} from portable-doc.json, as check resolves them', async () => {
+test('lsp hints, completes and warns on {{vars}} from portable-doc.json, as check resolves them', { timeout: LSP_TIMEOUT_MS }, async () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-lsp-vars-')));
   fs.mkdirSync(path.join(dir, '.git'));
   const config = path.join(dir, 'portable-doc.json');

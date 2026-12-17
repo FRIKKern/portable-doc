@@ -5,6 +5,7 @@ export const MAX_BODY_BYTES = 2 * 1024 * 1024;
 
 export function readerUrl(base) {
   if (!base) return { error: 'render needs BARKPARK_URL, the Barkpark base URL whose reader renders the doc' };
+  if (typeof base !== 'string' || base.includes('\0')) return { error: 'BARKPARK_URL is not a URL' };
   let url;
   try {
     url = new URL(base);

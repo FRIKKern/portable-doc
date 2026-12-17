@@ -58,15 +58,16 @@ export interface WalkDepthOptions {
 /**
  * The one way JSON depth is counted: arrays and objects are one level each, a
  * scalar none, the root is level 1. Iterative and cycle-safe. Returns the
- * deepest level reached, at most limit + 1.
+ * deepest level reached, at most limit + 1. Walks own data properties only.
  */
 export function walkDepth(root: unknown, options?: WalkDepthOptions): number;
 
 /**
  * Checks a doc, a blocks array or an object with a `blocks` array, against
  * `blockSchema` and returns every error found, up to MAX_ERRORS. Keeps no
- * state between calls and never throws for a JSON value, a BigInt or a cycle;
- * only a getter that throws can make it throw.
+ * state between calls. Reads own data properties of plain objects and arrays.
+ * Accessors in those positions are refused without calling them. Node.js also
+ * refuses proxies before looking at their properties.
  */
 export function validate(doc: unknown): Result;
 /** The PortableDoc block schema (spec/blocks.schema.json) that `validate` checks against. Deep-frozen. */

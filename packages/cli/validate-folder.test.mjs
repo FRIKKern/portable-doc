@@ -54,3 +54,17 @@ test('a folder with no .json file in it exits 2', async () => {
   assert.equal(r.status, 2);
   assert.match(r.stderr, /no \.json file in /);
 });
+
+test('a relative folder follows file symlinks only within that folder', { skip: process.platform === 'win32' }, async () => {
+  put('symlinks/inside.txt', '[]');
+  put('outside.json', '{');
+  fs.symlinkSync('inside.txt', path.join(tmp, 'symlinks', 'inside.json'));
+  fs.symlinkSync('../outside.json', path.join(tmp, 'symlinks', 'outside.json'));
+
+  const valid = await call(['validate', '-C', tmp, 'symlinks', '--json']);
+  assert.equal(valid.status, 0, valid.stdout + valid.stderr);
+  assert.deepEqual(JSON.parse(valid.stdout).files, [{ file: path.join('symlinks', 'inside.json'), ok: true, errors: [] }]);
+
+  const checked = await call(['check', '-C', tmp, 'symlinks', '--json']);
+  assert.deepEqual([checked.status, JSON.parse(checked.stdout)], [0, []]);
+});

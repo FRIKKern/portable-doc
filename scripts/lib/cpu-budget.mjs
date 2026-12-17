@@ -1,56 +1,54 @@
 import assert from 'node:assert/strict';
+import { reference } from './cpu-reference.mjs';
+import { threadCpu, threadMicrosSince } from './thread-cpu.mjs';
 
 // A budget here guards against a square or a missing cut: a quadratic walk, or a hostile input read to its end,
-// takes tens to thousands of times its budget. It is not a benchmark. CPU time on a shared runner still moves
-// (the collector's and compiler's threads count, and a busy neighbour slows every instruction), and a budget set
-// at the edge of a fast runner's time failed main on a slow one by 1 to 35 percent. So a run passes under its
-// budget times HEADROOM. Past that, the runner's speed is measured on the spot, on REFERENCE (fixed work of the
-// same kind: objects, strings, JSON), and the budget is scaled by how much slower than REFERENCE_MS the runner is
-// now, by at most MAX_SLOWDOWN. A run fails only past all of that: at most HEADROOM * MAX_SLOWDOWN (4.5) times
-// its budget, still far short of what a square costs.
+// takes tens to thousands of times its budget. It is not a benchmark. Time is this thread's CPU (thread-cpu.mjs),
+// so V8's compiler and collector threads do not count. Budgets are set on the owner's Mac Studio, where main's
+// check runs, in that machine's milliseconds. A run passes under its budget times HEADROOM. Past that, the
+// machine's speed is measured on the spot, on REFERENCE (cpu-reference.mjs: fixed work of the same kind as the
+// code under test), and the budget is scaled by how much slower than the Studio's REFERENCE_MS the machine is
+// now, by at most MAX_SLOWDOWN. So every machine gets the same budget in units of its own REFERENCE time, and a
+// run fails only past HEADROOM * MAX_SLOWDOWN (4.5) times its budget, still far short of what a square costs
+// (decision 0019).
 export const HEADROOM = 1.5;
 export const MAX_SLOWDOWN = 3;
-// REFERENCE's CPU time on a GitHub-hosted ubuntu runner at its usual speed, the median of REFERENCE_RUNS.
-export const REFERENCE_MS = 20;
-const REFERENCE_RUNS = 5;
-
-/** Fixed work, about REFERENCE_MS of CPU on a usual runner: 20,000 small blocks to JSON and back, their words counted. */
-function reference() {
-  const blocks = [];
-  for (let i = 0; i < 20_000; i++) blocks.push({ id: `b${i}`, type: 'paragraph', text: `word ${i} `.repeat(4) });
-  let words = 0;
-  for (const b of JSON.parse(JSON.stringify(blocks))) words += b.text.split(' ').length;
-  return words;
-}
+// REFERENCE's CPU time on the Studio, as its check runs it: the median of REFERENCE_RUNS, read in a run of the
+// whole suite. scripts/cpu-budget.test.mjs pins REFERENCE with it: change one, measure and change the other.
+export const REFERENCE_MS = 9;
+const REFERENCE_RUNS = 7;
 
 /** REFERENCE's CPU time now, in ms: the median of REFERENCE_RUNS runs after one to warm it. */
 export function referenceMs() {
   reference();
   const times = [];
   for (let i = 0; i < REFERENCE_RUNS; i++) {
-    const started = process.cpuUsage();
+    const started = threadCpu();
     reference();
-    const { user, system } = process.cpuUsage(started);
-    times.push((user + system) / 1000);
+    times.push(threadMicrosSince(started) / 1000);
   }
   return times.sort((a, b) => a - b)[REFERENCE_RUNS >> 1];
 }
 
-/** How much slower than usual this runner is now: REFERENCE's time over REFERENCE_MS, from 1 to MAX_SLOWDOWN. */
+// The slowdown this process measured last, 1 before the first. A run under it passes without measuring again,
+// so a slow machine pays for REFERENCE once per file, not once per budget; a run over it measures again first.
+let lastSlowdown = 1;
+
+/** How much slower than the Studio this machine is now: REFERENCE's time over REFERENCE_MS, from 1 to MAX_SLOWDOWN. */
 export function runnerSlowdown() {
-  return Math.min(MAX_SLOWDOWN, Math.max(1, referenceMs() / REFERENCE_MS));
+  lastSlowdown = Math.min(MAX_SLOWDOWN, Math.max(1, referenceMs() / REFERENCE_MS));
+  return lastSlowdown;
 }
 
 /**
- * Run `work` and fail when it used more CPU time (user + system) than `limitMs` allows (withinBudget).
+ * Run `work` and fail when this thread used more CPU time (user + system) in it than `limitMs` allows (withinBudget).
  * CPU time, not wall time: the gate runs test files side by side, and on a loaded machine wall time measures the queue.
  * Returns what `work` returns.
  */
 export function underBudget(limitMs, work) {
-  const started = process.cpuUsage();
+  const started = threadCpu();
   const result = work();
-  const { user, system } = process.cpuUsage(started);
-  withinBudget(limitMs, user + system);
+  withinBudget(limitMs, threadMicrosSince(started));
   return result;
 }
 
@@ -65,6 +63,8 @@ export function fitsBudget(limitMs, usedMicros, slowdown = runnerSlowdown) {
 function allowance(limitMs, usedMicros, slowdown) {
   const usedMs = usedMicros / 1000;
   if (usedMs < limitMs * HEADROOM) return { fits: true };
+  // The slowdown measured last, only for the measure this file shares; a slowdown passed in is always asked.
+  if (slowdown === runnerSlowdown && usedMs < limitMs * HEADROOM * lastSlowdown) return { fits: true };
   const times = slowdown();
   return { fits: usedMs < limitMs * HEADROOM * times, times, usedMs };
 }

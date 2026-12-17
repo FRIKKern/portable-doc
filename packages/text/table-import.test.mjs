@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { growthRatio } from '../../scripts/lib/growth-ratio.mjs';
+import { threadMicros } from '../../scripts/lib/thread-cpu.mjs';
 import { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, fromMarkdown, readHtml, readMarkdown, toMarkdown } from './index.js';
 
 const t = (value) => ({ type: 'text', value });
@@ -105,6 +107,73 @@ test('a nested table, or a block element in a cell, stays as its words with its 
   const para = read('<table><tr><td><p>a</p></td></tr></table>');
   assert.deepEqual(para.blocks, [{ type: 'paragraph', content: [t('a')] }]);
   assert.deepEqual(para.notices.map((n) => n.why), ['block']);
+});
+
+test("a cell's Markdown stays its words, and an address in angle brackets is a tag there, as a browser reads it", () => {
+  const { blocks, notices } = read('<table><tr><td>See <https://e.x/docs> or <me@e.x> *now* [d](e) `c`</td></tr></table>');
+  assert.deepEqual(blocks, [{ type: 'table', rows: [[[t('See  or  *now* [d](e) `c`')]]] }]);
+  assert.deepEqual(notices, []);
+});
+
+test('a tag markdown-it would show as text, or read with a space a browser does not see, shows nothing; its contents show', () => {
+  const { blocks } = read('<table><tr><td><b x"y>bold</b> and <span\u00a0title=x>a</span> <a href=u>link</a> <b:x>c</b:x></td></tr></table>');
+  assert.deepEqual(blocks, [{ type: 'table', rows: [[[t('bold and a link c')]]] }]);
+});
+
+test('a bogus comment, CDATA and </ x> show nothing, but CDATA in an <svg> shows its words', () => {
+  const { blocks } = read('<table><tr><td><![CDATA[gone]]> <?pi?> </ x> </> kept <svg><![CDATA[shown]]></svg></td></tr></table>');
+  assert.deepEqual(blocks, [{ type: 'table', rows: [[[t('kept shown')]]] }]);
+});
+
+test('a tag ends at its first > outside a quoted value, as in a browser, even past a cell close', () => {
+  const { blocks } = read('<table><tr><td>one <wx two</td><td>three</td><td title="a>b">four</td></tr></table>');
+  assert.deepEqual(blocks, [{ type: 'table', rows: [[[t('one')], [t('three')], [t('four')]]] }]);
+});
+
+test('a comment, tag or quoted value left open in a cell ends the table there: a browser hides the rest', () => {
+  for (const open of ['<!-- note', '<b title="x', "<b title='x"]) {
+    const { blocks, notices } = read(`<table><tr><td>a ${open}</td><td>b</td></tr></table>`);
+    assert.deepEqual(blocks, [{ type: 'table', rows: [[[t('a')]]] }], open);
+    assert.deepEqual(notices, [], open);
+  }
+  // A bogus comment ends at the first '>', the cell close's: the next cell shows.
+  for (const bogus of ['<!x', '<?x', '</ x']) {
+    assert.deepEqual(read(`<table><tr><td>a ${bogus}</td><td>b</td></tr></table>`).blocks, [{ type: 'table', rows: [[[t('a')], [t('b')]]] }], bogus);
+  }
+  // A cell's own tag left open: the cells before it are the table.
+  assert.deepEqual(read('<table><tr><td>a</td><td title="x>b</td></tr></table>').blocks, [{ type: 'table', rows: [[[t('a')]]] }]);
+  // Open past the table's close: no table.
+  assert.deepEqual(read('<table><tr><td>a</td></tr></table><!-- x</table>').blocks, [{ type: 'paragraph', content: [t('a')] }]);
+});
+
+test('a table after a block that leaves a tag or quote open is read from inside it; one after a closed comment as a browser reads it', () => {
+  // A browser reads it from inside the tag left open (raw-text-blocks.js): the quote never closes, so nothing shows.
+  assert.deepEqual(read("<div title='x>\n\n<table><tr><td>a <https://e.x/b> *c*</td></tr></table>").blocks, []);
+  // The tag takes in <table>: the cells after the close are words, with no table.
+  assert.deepEqual(read("<div title='x>\n\n<table><tr><td title='y'>a</td><td>b</td></tr></table>").blocks, [{ type: 'paragraph', content: [t('a b')] }]);
+  assert.deepEqual(read('<div title=x\n\n<table><tr><td>a</td><td>b</td></tr></table>').blocks, [{ type: 'paragraph', content: [t('a b')] }]);
+  // A comment across blocks is the cross-block pass's: the table past its close is read as a browser reads it.
+  const after = read('<!-- open\n\n<table><tr><td>a</td></tr></table>\n\n-->\n\n<table><tr><td><https://e.x/b> c</td></tr></table>');
+  assert.deepEqual(after.blocks, [{ type: 'table', rows: [[[t('c')]]] }]);
+});
+
+test('a Markdown pipe table still reads its cells as Markdown', () => {
+  const { blocks } = read('| a | b |\n| - | - |\n| *x* | <https://e.x/y> |');
+  assert.deepEqual(blocks[0].rows, [[[{ type: 'em', children: [t('x')] }], [{ type: 'link', href: 'https://e.x/y', children: [t('https://e.x/y')] }]]]);
+});
+
+test('reading a table is linear: 4x the cells, malformed tags and comments cost under 6x the CPU', () => {
+  const cells = (n) => `<table>\n${'<tr><td>See <https://e.x/a> *b* <b title="c>d">e</b> <!-- f --> <![CDATA[g]]> <h i"j>k</td></tr>\n'.repeat(n)}</table>`;
+  const measure = (n) => {
+    const md = cells(n);
+    return threadMicros(() => {
+      for (let k = 0; k < 3; k++) readMarkdown(md);
+    });
+  };
+  measure(1000);
+  // Linear is 4x; quadratic would be 16x. growthRatio reads it from paired runs (decision 0020).
+  const ratio = growthRatio(measure, 2000, 8000);
+  assert.ok(ratio < 6, `4x the input cost ${ratio.toFixed(2)}x`);
 });
 
 test('a table whose spans would spread past 100,000 cells stays as its words, with a notice, within a second of CPU', () => {
@@ -275,5 +344,33 @@ test('HTML character references in rowspan and colspan attributes decode before 
     assert.deepEqual(validate({ blocks: out.blocks }), { ok: true });
     assert.deepEqual(out.blocks, [{ type: 'table', rows: [[[t('A')], [t('B')]]] }]);
     assert.deepEqual(out.notices, []);
+  }
+});
+
+// The week-50 fuzz batch's census (fixed seeds, 600,000 inputs) found two inputs where this file's
+// reading loses words main showed; in each it also ends leaks main has. Reduced, and pinned exactly:
+// - an <img> after an <svg> in a table: the cells show no alt past it (htmlTable's opensUnlikeBody,
+//   as for any table a cell of which opens one); main kept this table, its quote left open, as text.
+// - a table kept as text, its quote left open, past a <template> as written: its HTML block is not
+//   known to start in plain HTML, so it reads as main read such a block, a comment on to its -->
+//   where a browser ends it at --!>; main read it as cells.
+const tableCensusLosses = new Map([
+  ['<table><td colspan="2"><svg><img src="i.png" alt="w0x"><b title="w1x_<details></table>', ['w0x']],
+  ["<template></template>\n<table><td colspan=\"2\"><!-- w0x --!>w1x</script><b title='w2x<!---></table>", ['w1x']],
+  ["<template></template>\n<table><td colspan=\"2\"><!-- w0x --!>~~w1x~~</td>*<b title='w2x<!---></table>", ['w1x']],
+]);
+
+test('the table losses the week-50 census found stay pinned, and leak nothing', async () => {
+  const { default: MarkdownIt } = await import('markdown-it');
+  const { parseFragment } = await import('parse5');
+  const browser = new MarkdownIt({ html: true });
+  const shown = (node) => node.nodeName === '#text' ? node.value : node.tagName === 'script' || node.tagName === 'style' ? ''
+    : node.tagName === 'img' ? node.attrs.find((a) => a.name === 'alt')?.value ?? '' : (node.childNodes ?? []).map(shown).join(' ');
+  const words = (text) => [...new Set(text.match(/w[0-9]+x/g) ?? [])].sort();
+  for (const [source, expected] of tableCensusLosses) {
+    const visible = words(shown(parseFragment(browser.render(source))));
+    const imported = words(JSON.stringify(fromMarkdown(source)));
+    assert.deepEqual(visible.filter((word) => !imported.includes(word)), expected, source);
+    assert.deepEqual(imported.filter((word) => !visible.includes(word)), [], source);
   }
 });

@@ -1,10 +1,10 @@
 // portable-doc lsp's checklists (lsp-checklist.js), over the stdio server: a lens "N of M done" above each
 // checklist, none on a plain list, and Check all, Uncheck all and Check this item, each edit laid out as format writes it.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { validate } from '@portable-doc/validate';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { frame, framer } from './lsp-core.js';
 
 const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
@@ -12,7 +12,7 @@ const URI = 'file:///tmp/portable-doc-lsp-checklist/release.json';
 
 /** portable-doc lsp as a child: request(method, params) for its reply, open(text), stop() for its exit code and kill(). */
 function client() {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
   const replies = new Map();
   let id = 0;
   child.stdout.on('data', framer((m) => m.id !== undefined && m.method === undefined && replies.get(m.id)?.(m)));
@@ -59,7 +59,7 @@ const ROWS = [
 const DOC = ROWS.join('\n');
 const FOURTH = 10;
 
-test('lsp lenses a checklist "3 of 5 done" and offers Check all, Uncheck all and Check this item; a plain list gets neither', async () => {
+test('lsp lenses a checklist "3 of 5 done" and offers Check all, Uncheck all and Check this item; a plain list gets neither', { timeout: LSP_TIMEOUT_MS }, async () => {
   const lsp = client();
   try {
     await lsp.request('initialize', { processId: null, rootUri: null, capabilities: {} });

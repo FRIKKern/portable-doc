@@ -48,9 +48,10 @@ export function stampOf(file) {
 
 /**
  * Whether the index file `saved` (parsed) was written from `files` as they are now: the same files in the same
- * order, each with its stamped size and mtime, or, where those moved, the same bytes (its sha256). Never throws.
+ * order, each with its stamped size and mtime, or the same bytes (its sha256). `needsHash(file)` can require
+ * the hash even when size and mtime match. Never throws.
  */
-export function isCurrent(saved, files) {
+export function isCurrent(saved, files, needsHash) {
   const stamps = saved?.format === INDEX_FORMAT && saved.version === INDEX_VERSION ? saved.stamps : undefined;
   if (!Array.isArray(stamps) || stamps.length !== files.length) return false;
   try {
@@ -58,7 +59,7 @@ export function isCurrent(saved, files) {
       const [name, size, time, hash] = Array.isArray(stamps[i]) ? stamps[i] : [];
       if (name !== file) return false;
       const now = fs.statSync(file);
-      return (now.size === size && now.mtimeMs === time) || hashOf(file) === hash;
+      return (now.size === size && now.mtimeMs === time && !needsHash?.(file)) || hashOf(file) === hash;
     });
   } catch {
     return false;

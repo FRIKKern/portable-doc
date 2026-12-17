@@ -11,10 +11,11 @@ import { CASES as HEADINGS } from '../../fixtures/headings/cases.mjs';
 import { CASES as LIST_SPLIT } from '../../fixtures/list-split/cases.mjs';
 import { CASES as NESTING } from '../../fixtures/nesting/cases.mjs';
 import { CUT, CUT_GENERATED, FIRST, WORK, WORK_GENERATED } from '../../fixtures/text-work/cases.mjs';
-import { plan } from '../../fixtures/text-work/rule-reader.mjs';
+import { linesOf, plan } from '../../fixtures/text-work/rule-reader.mjs';
 import { RULES } from '../../fixtures/text-work/rules.mjs';
 import { IMPORT_WORK, MAX_LINE_NOTICES, planText } from './import-work.js';
 import { CASES as HOSTILE, seeded } from './import-work-cases.mjs';
+import { parsedWork } from './from-markdown.js';
 import { readMarkdown } from './index.js';
 import { LIST_TYPES } from './blocks-prose.js';
 import { readField, readItem } from './read-aliases.js';
@@ -67,7 +68,7 @@ test('callouts nest to 100 deep: in the 101-deep case the 100th keeps the 101st 
   assert.deepEqual([depth, at.content], [100, [{ type: 'text', value: 'h99 [!info] h100' }]]);
 });
 
-test('the text-work rules, done from their words alone, give planText\'s work and notices on every shared case and a seeded sweep', () => {
+test('the shared cases and seeded sweep agree on source work and line cuts, and fence replays fit the parse budget', () => {
   const docs = [];
   for (const markdown of Object.values(WORK)) for (const lineBytes of [null, 40, 7]) docs.push([markdown, { budget: 16_000_000, lineBytes }]);
   for (const [markdown, limits] of Object.values(CUT)) docs.push([markdown, limits]);
@@ -85,9 +86,25 @@ test('the text-work rules, done from their words alone, give planText\'s work an
   }
   const key = (notices) => JSON.stringify(notices.map(({ rule, line, lines, runs, cut }) => ({ rule, line, lines, runs, cut })).sort((a, b) => a.rule.localeCompare(b.rule)));
   const differ = docs.filter(([markdown, limits]) => {
-    const words = plan(markdown, limits);
-    const code = planText(markdown, { ...limits, notice: 'import_work_spent' });
-    return words.work !== code.work || key(words.notices) !== key(code.notices);
+    const code = planText(markdown, limits);
+    const unbounded = { ...limits, budget: Infinity };
+    const source = plan(markdown.replace(/[`~]/g, 'x'), unbounded);
+    if (!source.notices.length || !/(?:`{3}|~{3})/.test(markdown)) {
+      const words = plan(markdown, limits);
+      return words.work !== code.work || key(words.notices) !== key(code.notices);
+    }
+    // The fixture rule charges a lexical fence as soon as a line is cut. The parse plan
+    // charges the opener when it is emitted, with the containers it will actually reopen.
+    const full = planText(markdown, unbounded);
+    const budgetCut = code.notices.find((n) => n.rule === 'budget');
+    const beforeBudget = budgetCut ? linesOf(markdown).slice(0, budgetCut.line - 1).join('\n') : markdown;
+    const cuts = plan(beforeBudget, unbounded).notices;
+    const parsed = (parts) => parts.reduce((sum, part) => sum + (part.read === undefined ? 0 : parsedWork(part.read)), 0);
+    return source.work > full.work
+      || key(source.notices) !== key(full.notices)
+      || key(cuts) !== key(code.notices.filter((n) => n.rule === 'line'))
+      || parsed(full.parts) > full.work
+      || parsed(code.parts) > Math.min(code.work, limits.budget);
   });
   assert.deepEqual(differ.slice(0, 3), [], `${differ.length} of ${docs.length} texts`);
 });

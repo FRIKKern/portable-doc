@@ -25,6 +25,8 @@ npm run fences
 npm run check
 ```
 
+A root test file sits directly in `scripts/` or `packages/<name>/`; the run looks no deeper, and `scripts/test-files.mjs` refuses to start while a `*.test.mjs` is in a subfolder, naming where to move it. A test that starts `portable-doc lsp --stdio` does it with `lspChild` from `scripts/lib/lsp-child.mjs` and gives each test `{ timeout: LSP_TIMEOUT_MS }`, so a failed assertion cannot leave the server running and hang the run.
+
 GitHub runs `npm run check` on every push to `main` and every pull request ([check workflow](.github/workflows/check.yml)), split into two parallel jobs: one runs `npm run check:fast` and half the root tests, the other the rest. The job named `check` is green only when both are. When the repository variable `USE_STUDIO_RUNNER` is `true`, pushes and pull requests from branches in this repository run on the owner's Mac Studio (self-hosted, label `studio-pd`); pull requests from forks run on GitHub's `ubuntu-latest`, need the owner's approval to run at all, and are refused by the Studio runners themselves if a fork's edited workflow asks for them. Setting the variable to `false` sends everything back to `ubuntu-latest`. A red run on `main` is fixed before anything else lands.
 
 ## Run it

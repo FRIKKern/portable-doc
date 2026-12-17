@@ -35,6 +35,8 @@
   | File | Command |
   |---|---|
   | `docs/images/roadmap.svg` | `npm run roadmap` |
+  | README wordmarks, milestone strips and hero in `docs/images/brand/` and `docs/images/hero.svg` | `npm run hero` after a roadmap or artwork change. Housekeeping refreshes the strips with the roadmap. |
+  | [Five-line demo](docs/images/ten-lines.gif) | `uv run scripts/record-ten-lines.py` uses the public npm release in a temporary folder. The tests check the recording offline. |
   | `docs/images/conformance.svg` | `npm run heatmap` |
   | README timeline block | `npm run timeline`, on main only: `npm run check` fails a branch whose block differs from main's |
   | README News block | the news tool, within `docs/news/limits.json` |

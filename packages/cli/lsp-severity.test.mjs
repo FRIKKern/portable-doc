@@ -3,12 +3,12 @@
 // rule, as check does: error as an Error, warning as a Warning, off not at all, and follows the file's edits.
 
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { frame, framer } from './lsp-core.js';
 
 const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
@@ -24,7 +24,7 @@ const DOC = `${JSON.stringify({ blocks: [heading(1, 'Tides'), heading(3, 'Spring
 
 /** portable-doc lsp over stdio: send, ask, the next diagnostics it publishes for a uri (those in CODES), stop and kill. */
 function client(cwd) {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { cwd, stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { cwd, stdio: ['pipe', 'pipe', 'inherit'] });
   const seen = [];
   const waiting = [];
   const settle = () => {
@@ -57,7 +57,7 @@ function client(cwd) {
   };
 }
 
-test('lsp publishes heading-jump as an Error and no long-sentence when lint.severity says so, and a Warning once the config changes', async () => {
+test('lsp publishes heading-jump as an Error and no long-sentence when lint.severity says so, and a Warning once the config changes', { timeout: LSP_TIMEOUT_MS }, async () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-lsp-severity-')));
   fs.mkdirSync(path.join(dir, '.git'));
   const config = path.join(dir, 'portable-doc.json');
@@ -81,7 +81,7 @@ test('lsp publishes heading-jump as an Error and no long-sentence when lint.seve
   }
 });
 
-test('with no lint.severity, lsp publishes both lint problems as Warnings', async () => {
+test('with no lint.severity, lsp publishes both lint problems as Warnings', { timeout: LSP_TIMEOUT_MS }, async () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-lsp-severity-')));
   fs.mkdirSync(path.join(dir, '.git'));
   fs.writeFileSync(path.join(dir, 'guide.json'), DOC);

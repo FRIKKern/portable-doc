@@ -1,6 +1,6 @@
 {
   "name": "@portable-doc/react",
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0-alpha.2",
   "description": "The canonical React renderer for PortableDoc documents.",
   "type": "module",
   "license": "Apache-2.0",
@@ -41,6 +41,7 @@
         "default": "./dist/embed.cjs"
       }
     },
+    "./next-starter.css": "./dist/next-starter.css",
     "./paper-surface.css": "./dist/paper-surface.css",
     "./package.json": "./package.json"
   },
@@ -51,7 +52,8 @@
     "SOURCE.json"
   ],
   "sideEffects": [
-    "./dist/paper-surface.css"
+    "./dist/paper-surface.css",
+    "./dist/next-starter.css"
   ],
   "engines": {
     "node": ">=22"

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The line diff a chat-tool-diff block shows: an LCS diff of an edit's old and
 // new text (a write is all additions; a multi-edit is its hunks, separated by a
-// gap). Oversized inputs fall back to all-removed-then-all-added, as the
+// gap). Oversized changes fall back to all-removed-then-all-added, as the
 // renderer does (packages/react/src/blocks/chat.ts). Where a change could be
 // shown either way, the removed line comes first, as in a unified diff.
 
@@ -20,6 +20,7 @@ function splitLines(s) {
 function diffWithin(a, b, left) {
   const m = a.length;
   const n = b.length;
+  if (m === n && a.every((line, i) => line === b[i])) return [a.map((text) => ({ op: '=', text })), left];
   if (m > MAX_DIFF_LINES || n > MAX_DIFF_LINES || m * n > left) {
     return [[...a.map((text) => ({ op: '-', text })), ...b.map((text) => ({ op: '+', text }))], left];
   }

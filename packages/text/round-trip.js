@@ -10,7 +10,7 @@ import { dataHandlers } from './blocks-data.js';
 import { appHandlers } from './blocks-apps.js';
 import { currentNames } from './current-names.js';
 import { checkFence } from './from-markdown.js';
-import { frontLiteral } from './front-matter.js';
+import { frontLiteral, frontMatter } from './front-matter.js';
 import { FORM, FORMS } from './front-matter-forms.js';
 import { fromMarkdown } from './heading-attrs.js';
 import { MAX_DEPTH } from '@portable-doc/validate';
@@ -196,10 +196,15 @@ function collect(level, levels, out = []) {
  * is lost. Never throws for a lost block.
  */
 export function roundTrip(doc, write) {
+  const writeBody = (blocks) => {
+    const body = write(blocks);
+    // A leading --- with another one later is taken as front matter. *** is also a thematic break.
+    return body.startsWith('---\n') && frontMatter(body).lines > 0 ? '***' + body.slice(3) : body;
+  };
   const levels = new Map();
-  const top = planLevel(doc, '/blocks', write, levels);
+  const top = planLevel(doc, '/blocks', writeBody, levels);
   claimIds(top, new Set(), levels);
-  const markdown = write(top.plan);
+  const markdown = writeBody(top.plan);
   // Never silently lossy: if the whole still does not come back and no block is listed, list
   // every block written in its own form and every callout written so, the only ones a neighbour
   // can have changed.

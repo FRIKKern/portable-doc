@@ -97,14 +97,15 @@ export class RedactRefused extends Error {
  * order, path the JSON pointer of the string (or the private block) in `input`, length its characters; never the text found.
  * `keep` the kinds left alone, `allow` the strings never redacted, `allowHosts` lint.allowHosts.
  * Fails closed: throws RedactRefused for a value nested deeper than MAX_VALUE_DEPTH (by walkDepth, as validate and
- * the MCP argument check count it; a cycle counts as too deep) or holding an object that is not a plain JSON one.
+ * the MCP argument check count it; a cycle counts as too deep), code too_deep as validate's, or holding an object
+ * that is not a plain JSON one, code bad_argument.
  */
 export function redactDoc(input, { keep = [], allow = [], allowHosts = [] } = {}) {
-  if (walkDepth(input) > MAX_VALUE_DEPTH) throw new RedactRefused(`nested deeper than ${MAX_VALUE_DEPTH} levels`, 'too_large');
+  if (walkDepth(input) > MAX_VALUE_DEPTH) throw new RedactRefused(`nested deeper than ${MAX_VALUE_DEPTH} levels`, 'too_deep');
   if (!keep.includes('private') && isPrivate(input)) throw new RedactRefused('the doc itself is private; nothing of it can go out', 'bad_argument');
   const doc = structuredClone(input);
   const deeper = (depth) => {
-    if (depth >= MAX_VALUE_DEPTH) throw new RedactRefused(`nested deeper than ${MAX_VALUE_DEPTH} levels`, 'too_large');
+    if (depth >= MAX_VALUE_DEPTH) throw new RedactRefused(`nested deeper than ${MAX_VALUE_DEPTH} levels`, 'too_deep');
   };
   const skip = new Set(keep);
   const allowed = new Set(allow);

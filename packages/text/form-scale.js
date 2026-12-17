@@ -25,8 +25,8 @@ function bound(v, dflt) {
  */
 export function scaleOptions(scale) {
   const s = isMap(scale) ? scale : {};
-  const min = bound(s.min, 1);
-  const max = bound(s.max, 5);
+  const min = Object.hasOwn(s, 'min') ? bound(s.min, 1) : 1;
+  const max = Object.hasOwn(s, 'max') ? bound(s.max, 5) : 5;
   const options = [];
   for (let k = 0; k < SCALE_MAX_OPTIONS; k++) {
     const v = min + k;

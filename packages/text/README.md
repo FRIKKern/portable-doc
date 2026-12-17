@@ -384,6 +384,13 @@ toExcerpt(doc, { chars: 20 }); // 'Release notes Read…'
 
 ## Email
 
+The [email example](../../examples/email/src/email.mjs) writes both parts of
+one message. After `npm ci` at the repo root, run `npm --prefix examples/email start`
+and open `examples/email/out/starter.eml` in a mail app. The plain-text part
+wraps at 72 cells and puts links in numbered notes. The HTML part uses the
+same document. Blocks without their own email layout, such as columns,
+fields and embeds, keep their words as text.
+
 `toEmailHtml(doc)` writes the doc as the HTML body of an email: one 600px
 column, every element styled inline, with the style strings of
 [`goldens/email.html`](../../goldens/email.html), so a mail app with no
@@ -962,7 +969,17 @@ is a quote and `> [!tone]` a callout, `---` a divider. A paragraph that is
 only `![alt](src)`, or an HTML block of one `<img>` (in `<p>`, `<div>` or
 `<center>` tags, and no text), is an `image` block, with the tag's `alt`,
 `width` and `height`; an image among words, a linked image or a row of badges
-stays inline. Such an image whose address is a base64 `data:image` (png, jpeg,
+stays inline. An inline `<img>` with alt text reads as `![alt](src)` does, a
+link to it labelled by its alt, and an HTML block's words hold each `<img>`'s
+alt; with an address the import refuses, or none, the alt stays as words and
+the address goes, as a browser shows the alt of a picture it cannot load. An
+`<img>` with an empty or no alt shows nothing; past a `<template>`, `<select>`,
+`<textarea>` or the like, or in a block after an `<svg>` or `<math>`, an
+`<img>` reads as before, with no alt, unless the page's tags, read as a browser
+reads them, show that element closed again before it (in a later block, or among
+a paragraph's tags): then its alt shows. An image's alt is its label's words; an alt that holds HTML is
+the alt a browser shows, an attribute, so its HTML as written, a script's or a
+comment's text too. Such an image whose address is a base64 `data:image` (png, jpeg,
 gif, webp or svg), as a pasted screenshot or Google Docs' `![][image1]` with
 `[image1]: <data:image/png;base64,…>` at the end, keeps that address as its
 `src`; `portable-doc import -o` writes it out as a file. An HTML block that is one `<figure>` holding one picture (an
@@ -1231,9 +1248,104 @@ Where it differs from Barkpark, on purpose:
   and block tags (`div`, `p`, `li`, `td`, ...) leave a space between the
   words on each side, so `<div>foo</div><div>bar</div>` reads `foo bar`. An
   inline `<script>` or `<style>` opened in a link's label or in a mark
-  (emphasis, strong, strikethrough) and not closed there ends with it; a link
-  or mark inside a script or style goes with it, whole. Text kept as text
-  reads them the same way.
+  (emphasis, strong, strikethrough), or in a wikilink a browser reads as
+  text and a tag (`[[<style>]]`), and not closed there, runs on as a
+  browser's raw text does: past the label or mark, to the first close of it
+  in the HTML the browser gets. A close in a code span, a link's address or
+  an image's alt is none. The words up to the close are hidden, in later
+  blocks too, and the words after it show. With no close after it, the rest
+  of the text is hidden. Where the import cannot tell which of its own
+  tokens holds that close, the rest of the block is the browser's text, as
+  plain text. So is the whole block where a browser opens such a raw text in
+  a label the import reads otherwise (an image where a browser reads a
+  link, say) and the import would show a word the browser hides. A link or
+  mark inside a script or style goes with it, whole. Text kept as text
+  reads them the same way. This holds in blocks that end
+  before the first line that opens an `<svg>`, `<math>`, `<template>`,
+  `<select>` or an element whose text is raw or RCDATA; past that, such a
+  raw text ends with its label or mark, as before.
+
+  - `a [<script>](/x) b` → `a ` and the link (`b` is hidden).
+  - `a [<script>](/x) b </script> c` → `a `, the link and ` c`.
+
+  During Markdown import, the body of a closed `<style>`, `<script>` or HTML
+  comment is opaque, but for one a link's label or a mark opens (above), and
+  for a backtick in a `<style>` or `<script>` (below).
+  Its text never becomes visible, and any `*`, `_` or `]` inside the body
+  cannot pair with Markdown outside it.
+  In a block with a backtick, a `<style>` or `<script>` ends where a
+  browser's does, as its markdown-it reads that block. A backtick in the body
+  can open a code span that takes the close, which is then no close: the raw
+  text runs on to the next close outside code, or to the end of the text. A
+  mark the body opens can pair past the close too. From the close the block
+  reads as the import reads it where its tokens are the browser's, else as
+  the text the browser shows. This holds in blocks that end before the first
+  line that opens an `<svg>`, `<math>`, `<template>`, `<select>` or an
+  element whose text is raw or RCDATA; past that, the body stays opaque.
+  A nested tag has the same result as its escaped form (`<span>` or `\<span>`).
+  Only HTML whitespace (tab, line feed, form feed, carriage return and space)
+  can separate the closing tag name from `>`. A no-break space in `</style >`
+  leaves the raw body open, as in a browser.
+
+  - `a*<style>*hidden</style>z` → `a*z` (the asterisk stays literal).
+  - `` a <style>/**`</style>b` c `` → `a ` (the close is code, and the raw
+    text runs to the end).
+  - `` a <style>`x</style> b `` → `a  b` (no run pairs with the backtick).
+  - `` [a<script>const s = `x](/inner)y`;</script> b](/outer) `` → `a b`
+    (the link still points to `/outer`).
+
+  As in a browser, a close inside a tag's attribute or a comment ends the
+  raw text, and the rest of that tag shows: its text, and bare tags (`<i>`)
+  as tags. So does a close in the label of a link opened in the raw body (a
+  browser reads the anchor as raw text), and an end tag with attributes
+  (`</style a=b>`). Where the import cannot show that the rest reads as a
+  browser reads it, the later close still ends the raw text.
+
+  - `a <script><b title="</script x>">b</script> c` → `a ">b c`.
+
+  A `<style>`, `<script>` or comment that a block leaves open runs on, as in
+  a browser, through the blocks after it: paragraphs, quotes, list items,
+  headings, code and tables go, to the block it closes in, or to the end of
+  the text. That block keeps its text from the close on, as the browser
+  shows it (plain text where the import's own reading would show other
+  words). A `<textarea>` or `<title>` left open hides nothing. A bogus
+  comment (`<?x`, `<!x`) left open ends at the next `>`: the next block tag,
+  or, where none comes between, in the next block's text. In an HTML block
+  read from plain HTML, on any page, a tag, quoted value or bogus comment
+  left open (`</1 b`, `<div title='a`) hides the rest of the block, as it
+  does in a browser, in `<svg>` and `<math>` too (where `<![CDATA[` is text
+  instead). It runs on through the blocks after it, as a browser's
+  markdown-it writes them, to the `>` or quote that ends it: a `"` from a
+  link, an image, a fence's language, a list's start or a column's align, a
+  `'` from any text, a `>` from any tag (a `"` in text is written `&quot;`
+  and ends nothing). The blocks inside it go, and the block it ends in
+  shows its text from there on. An `<img>` left open shows its alt where its
+  tag ends, the words of the blocks inside it included. Where the import
+  reads a block unlike a browser's markdown-it (an admonition, a tab, a
+  `%%` comment), what is left open is not known, and the rest of the text
+  goes.
+  [#3109](https://github.com/FRIKKern/portable-doc/issues/3109)
+
+  - `<div align="center>` + a blank line + `w1x` → nothing: the quote runs
+    to the end, as in a browser.
+
+  - `a <style>` + a blank line + `b </style> c` → `a ` and ` c`.
+
+  A self-closed `<style/>` or `<script/>` reads as `<style>` or `<script>`:
+  a browser ignores the slash on an HTML element and opens raw text, inline,
+  in a link's label and across blocks. Where the import reads that open tag
+  unlike a browser (a no-break-space close it recovers at, say), and the
+  reading would show a word the tag read closed hides, the paragraph reads
+  the tag closed instead. In `<svg>` or `<math>` the slash closes the tag,
+  and it hides nothing; but not in an element there whose content is HTML
+  (`<title>`, `<desc>` or `<foreignObject>` in `<svg>`; `<mi>`, `<mo>`,
+  `<mn>`, `<ms>` or `<mtext>` in `<math>`), nor after a `</p>` or `</br>`,
+  which leaves them. In an HTML block where a tag or comment may end
+  elsewhere than in a browser (`<g =">`, where the `=` starts a name and
+  the tag ends at the first `>`), the tag hides, as an HTML one does.
+
+  - `a <style/> b` → `a `.
+  - `<div>` + `<svg><style/> a</svg> b` + `</div>` → `a b`.
 - The parser is markdown-it, not Earmark. No visible word is ever left out,
   however deep it is nested. Blocks nest as deep as validate's `MAX_DEPTH`
   (100): one Markdown level is one format level, a list, a list in a list
@@ -1252,7 +1364,13 @@ Where it differs from Barkpark, on purpose:
   of only `<th>` cells, is the head; `<tfoot>` rows come last. Each cell's
   inline HTML (`<a>`, `<b>`, `<strong>`, `<i>`, `<em>`, `<code>`, `<del>`,
   `<br>`) is read as its Markdown form is; its words are HTML text, so
-  `*a*`, `` `c` `` or `[d](e)` in a cell stay those words. A column's first `align` or
+  `*a*`, `` `c` `` or `[d](e)` in a cell stay those words. Its tags and
+  comments are read as a browser's tokenizer reads them: `<https://e.x>` in a
+  cell is a tag, not a link, and shows nothing; a tag markdown-it would show as
+  text is dropped; and a comment, tag or quoted value left open ends the table
+  there, since a browser hides the rest. A table after an HTML block that
+  leaves a tag or quoted value open, which a browser may read from inside that
+  tag, is read as before. A column's first `align` or
   `text-align` style (center or right) is set on each of its cells as
   `{ content, align }`. A `colspan` or `rowspan` cell (up to 100) is spread
   over empty cells, and one in the body is kept as the table's `spans`

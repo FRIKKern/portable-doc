@@ -64,7 +64,7 @@ export function handler(args, size) {
     names.add(entry.name);
     checkDoc(entry.doc, size, `docs[${i}].doc`);
   });
-  const what = args.what ?? 'both';
+  const { what = 'both' } = args;
   if (!WHAT.includes(what)) throw bad(`what must be tags, summary or both, not ${held(what)}`);
   const top = whole(args.top ?? 3, 'top');
   const sentences = whole(args.sentences ?? 2, 'sentences');

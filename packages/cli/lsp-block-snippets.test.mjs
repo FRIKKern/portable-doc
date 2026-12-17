@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { validate } from '@portable-doc/validate';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { frame, framer } from './lsp-core.js';
 
 const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
@@ -10,7 +10,7 @@ const LABELS = ['paragraph', 'heading', 'list', 'checklist', 'callout', 'code', 
 
 /** portable-doc lsp as a child: request(method, params) for its reply, send(message), and stop() for its exit code. */
 function client() {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
   const replies = new Map();
   let id = 0;
   child.stdout.on('data', framer((m) => m.id !== undefined && replies.get(m.id)?.(m)));
@@ -35,7 +35,7 @@ function applied(text, { range, newText }) {
   return lines.join('\n');
 }
 
-test('lsp offers block snippets at a new element of a blocks array, each valid once filled, and none outside one', async () => {
+test('lsp offers block snippets at a new element of a blocks array, each valid once filled, and none outside one', { timeout: LSP_TIMEOUT_MS }, async () => {
   const uri = 'file:///tmp/portable-doc-lsp-block-snippets/notes.json';
   const lsp = client();
   await lsp.request('initialize', { processId: null, capabilities: {} });

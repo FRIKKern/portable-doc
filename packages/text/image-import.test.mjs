@@ -1,6 +1,7 @@
 // A picture on a line of its own imports as an image block: a paragraph that is only ![alt](src),
 // or an HTML block of one <img>. An image among words, a linked image, a row of badges and a refused
-// address read as before, and round-trip mode keeps an image of src and alt in its own Markdown.
+// address read as before, an <img>'s alt shows where a browser shows it, and round-trip mode keeps
+// an image of src and alt in its own Markdown.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { renderPortableDocument } from '@portable-doc/react';
@@ -39,10 +40,11 @@ test('an image beside words, a linked image, a row of badges and a refused addre
     assert.deepEqual(blocks.map((b) => b.type), ['paragraph'], md);
     assert.match(JSON.stringify(blocks), /"type":"link"/, md);
   }
+  // A refused address gives no image; its alt shows as words, as a browser shows it.
   assert.deepEqual(read('![d](javascript:alert(1))'), [{ type: 'paragraph', content: [t('d')] }]);
-  assert.deepEqual(read('<p><img src="javascript:alert(1)" alt="d"></p>'), []);
-  // Text, a second picture, or a link around it: not one picture, so the HTML block's text is kept as before.
-  assert.deepEqual(read('<p><img src="/a.png" alt="A"> Logo</p>'), [{ type: 'paragraph', content: [t('Logo')] }]);
+  assert.deepEqual(read('<p><img src="javascript:alert(1)" alt="d"></p>'), [{ type: 'paragraph', content: [t('d')] }]);
+  // Text, a second picture, or a link around it: not one picture, so the HTML block is its text, an alt with it.
+  assert.deepEqual(read('<p><img src="/a.png" alt="A"> Logo</p>'), [{ type: 'paragraph', content: [t('A Logo')] }]);
   assert.deepEqual(read('<p><img src="/a.png"><img src="/b.png"></p>'), []);
   assert.deepEqual(read('<p><a href="/x"><img src="/a.png"></a></p>'), []);
 });
@@ -75,4 +77,25 @@ test('a linked badge image preserves both URLs through round-trip Markdown and r
   assert.deepEqual(fromMarkdown(markdown), blocks);
   const html = renderPortableDocument(blocks);
   assert.equal(html, '<p><a href="https://example.com/build"><span>Build</span></a></p>');
+});
+
+test('an HTML <img> whose address is refused or missing keeps its alt as words, and never its address', () => {
+  // A browser shows the alt of a picture it cannot load: the import keeps it as text.
+  for (const src of ['javascript:alert(1)', 'JaVaScRiPt:x', 'java&#x09;script:x', '&#106;avascript:x', 'vbscript:x', 'data:text/html,x', '//evil.example/a.png', '']) {
+    for (const md of [`<img src="${src}" alt="Logo">`, `<p align="center"><img src="${src}" alt="Logo"></p>`, `Logo is <img src="${src}" alt="Logo"> here`]) {
+      const blocks = read(md);
+      const json = JSON.stringify(blocks);
+      assert.match(json, /Logo/, md);
+      assert.doesNotMatch(json, /script:|data:text|evil\.example|&#/i, md);
+      assert.doesNotMatch(json, /"(?:src|href)"/, md);
+    }
+  }
+  assert.deepEqual(read('<img alt="Logo">'), [{ type: 'paragraph', content: [t('Logo')] }]);
+  assert.deepEqual(read('<div><img alt="A &amp; B"><img alt=C></div>'), [{ type: 'paragraph', content: [t('A & BC')] }]);
+  // An empty, blank or missing alt shows nothing, as in a browser.
+  for (const alt of ['alt=""', 'alt="  "', 'alt', '']) assert.deepEqual(read(`<img src="javascript:x" ${alt}>`), [], alt);
+  // A figure whose picture is refused is its words: the alt and the caption.
+  assert.deepEqual(read('<figure><img src="javascript:x" alt="Chart"><figcaption>Sales</figcaption></figure>'), [{ type: 'paragraph', content: [t('Chart Sales')] }]);
+  // A safe address still gives the image block.
+  assert.deepEqual(read('<img src="/a.png" alt="Logo">'), [{ type: 'image', src: '/a.png', alt: 'Logo' }]);
 });

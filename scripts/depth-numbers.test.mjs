@@ -30,6 +30,7 @@ export const OWN = {
   'packages/react/src/inline.tsx MAX_VALUE_DEPTH': { why: "a copy pinned equal to validate's MAX_VALUE_DEPTH, how deep the words under a cut wrapper are read: the React package does not depend on validate", pinned: MAX_VALUE_DEPTH },
   'packages/mcp/catalog.js MAX_NEST': { why: "not the format's depth: how many levels of schema object properties the tool catalog spells out" },
   'packages/cli/commands/types.js MAX_NEST': { why: "not the format's depth: how many levels of nested field types the types command prints" },
+  'packages/cli/email-audit.js MAX_BLOCK_DEPTH': { why: 'the Email Safe Checkpoint flags deeper layouts for readability in a 600px column', pinned: 4 },
   'packages/mcp/limits.js ARGS_LEVEL': { why: "not the format's depth: the one level the arguments object wraps a doc in" },
   'packages/text/pandoc-import.js MAX_DIV_DEPTH': { why: "not the format's depth: how many Pandoc fenced divs deep the pass re-counts colons for; deeper divs keep their fence lines as text, so the colons it writes stay linear in the text" },
   'packages/text/sitemap-import.js DEPTH': { why: "not the format's depth: the six heading levels a page path is grouped under; the 6th holds the rest of a deeper path joined, so headings never pass level 6" },

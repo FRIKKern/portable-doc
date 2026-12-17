@@ -30,7 +30,7 @@ export function oldNameFixtures(names = fs.readdirSync(path.join(root, 'fixtures
 // The menu label of each `new --template` starter (packages/cli/templates.js).
 const templateLabels = { guide: 'Guide', changelog: 'Changelog', meeting: 'Meeting notes' };
 
-// The playground's example menu: two starter docs, then the docs `new --template`
+// The playground's example menu: the tour, both README examples and a broken doc, then the docs `new --template`
 // writes, one doc per golden block type
 // holding that golden's input, one broken doc per reason code that has a fixture,
 // then one doc per field stored under its old name alone, to try Use current names
@@ -38,6 +38,8 @@ const templateLabels = { guide: 'Guide', changelog: 'Changelog', meeting: 'Meeti
 export function playgroundExamples() {
   const starters = [
     { id: 'starter', group: 'Start here', label: 'A tour of the format', doc: read('scripts', 'playground', 'starter.json') },
+    { id: 'onboarding', group: 'Start here', label: 'Onboarding from the README', doc: read('goldens', 'ops', 'insert-after.json').after },
+    { id: 'ten-lines', group: 'Start here', label: 'Hello, PortableDoc from the README', doc: read('examples', 'ten-lines', 'doc.json') },
     { id: 'three-mistakes', group: 'Start here', label: 'Three mistakes for the checker', doc: read('fixtures', 'broken', 'mixed-three-codes.json').doc },
     ...Object.keys(TEMPLATES).map((name) => {
       const label = templateLabels[name] ?? name;

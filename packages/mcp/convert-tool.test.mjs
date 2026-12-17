@@ -8,6 +8,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 import { withinBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { threadCpu, threadMicrosSince } from '../../scripts/lib/thread-cpu.mjs';
 import { main } from '../cli/index.js';
 import { FORMATS as FROM } from './tools/import.js';
 import { TOOLS, callTool } from './tools.js';
@@ -119,10 +120,9 @@ test('a text past the import budget, from markdown and from rst, answers within 
     rst: `${'= '.repeat(8000)}=\n${'a\n'.repeat(8000)}`,
   };
   for (const [from, text] of Object.entries(hostile)) {
-    const started = process.cpuUsage();
+    const started = threadCpu();
     const { markdown, notices } = await ok({ text, from, to: 'markdown' });
-    const { user, system } = process.cpuUsage(started);
-    withinBudget(2000, user + system, `convert from ${from}`);
+    withinBudget(2000, threadMicrosSince(started), `convert from ${from}`);
     assert.equal(typeof markdown, 'string', from);
     assert.ok(notices.some((n) => n.code === 'import_work_spent' && n.rule === 'budget'), `${from}: ${JSON.stringify(notices).slice(0, 300)}`);
   }

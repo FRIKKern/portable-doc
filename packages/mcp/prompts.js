@@ -1,5 +1,6 @@
-import fs from 'node:fs';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
+import { TOOLS } from './tools.js';
+import { argumentText } from './tool-kit.js';
 
 // The safe path the README describes, as one prompt: draft in Markdown, import, check, fix, render.
 // Tool names are in backticks and a tool's arguments are written name: value after it; prompts.test.mjs
@@ -77,7 +78,7 @@ const ACCESS_STEPS = (lang) => [
 
 // The reorganise path for a set of docs: map it, propose, then move, rename or split, and fix the links last.
 // move_section, rename_doc and split are named only when their file is in tools/, so the prompt never names a missing tool.
-export const hasTool = (name) => fs.existsSync(new URL(`./tools/${name}.js`, import.meta.url));
+export const hasTool = (name) => TOOLS.some((tool) => tool.name === name);
 export const REORGANISE_STEPS = (has = hasTool) => {
   const apply = [
     has('move_section') && 'To move a section to another doc, call `move_section` with docs: every doc, from, section: its heading id or anchor, and to; it rewrites each #link to what moved. Keep the docs it gives and send those to the next call.',
@@ -245,7 +246,7 @@ export const listPrompts = () => ({ prompts: PROMPTS.map(({ name, description, a
 /** What prompts/get gives: the prompt's messages. An unknown name or a missing argument is InvalidParams naming it. */
 export function getPrompt(name, args = {}) {
   const prompt = PROMPTS.find((p) => p.name === name);
-  if (!prompt) throw new McpError(ErrorCode.InvalidParams, `no prompt ${JSON.stringify(String(name).slice(0, 100))}; prompts: ${PROMPTS.map((p) => p.name).join(', ')}`);
+  if (!prompt) throw new McpError(ErrorCode.InvalidParams, `no prompt ${JSON.stringify(argumentText(name).slice(0, 100))}; prompts: ${PROMPTS.map((p) => p.name).join(', ')}`);
   for (const arg of prompt.arguments) {
     if (!arg.required) continue;
     const value = args?.[arg.name];

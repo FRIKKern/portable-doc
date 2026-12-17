@@ -7,11 +7,12 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { BARKPARK_PACK, BARKPARK_REPO, VSCODE_SCHEMA, hashes, sha256 } from './lib/pack.mjs';
 import { BARKPARK_EDITOR, EDITOR_DIR, editorHashes } from './lib/editor.mjs';
-import { editor, pack, syncScripts, write } from './lib/synthetic.mjs';
+import { RENDERERS, editor, pack, report, stamp, syncScripts, write } from './lib/synthetic.mjs';
 
 const scripts = path.dirname(fileURLToPath(import.meta.url));
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pack test-'));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+fs.symlinkSync(path.join(scripts, '..', 'node_modules'), path.join(tmp, 'node_modules'), 'junction');
 let n = 0;
 
 const blocked = path.join(tmp, 'blocked');
@@ -58,6 +59,13 @@ function editReport(root, renderer, edit) {
 }
 
 const resynced = (edit) => (root) => { edit(root); source(root); };
+
+function restampGoldens(root) {
+  stamp(root);
+  const packStamp = sha256(path.join(root, 'goldens/stamp.json'));
+  for (const { renderer } of RENDERERS) editReport(root, renderer, (value) => { value.pack_stamp = packStamp; });
+  source(root);
+}
 
 function repo(opts) {
   const root = pack(syncScripts(path.join(tmp, `repo-${n++}`)), opts);
@@ -177,6 +185,48 @@ test('check fails on fewer than 80 block goldens, even when the stamp agrees', (
   assert.match(r.out, /goldens\/blocks: 79 block goldens, need at least 80/);
 });
 
+test('empty and malformed JSON do not count toward the block golden minimum', () => {
+  const root = repo();
+  for (let i = 1; i < 79; i++) write(path.join(root, `goldens/blocks/b${i}.golden.json`), '');
+  write(path.join(root, 'goldens/blocks/b79.golden.json'), '{');
+  restampGoldens(root);
+  const r = check(root);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /goldens\/blocks: 1 block goldens, need at least 80/);
+  assert.match(r.out, /goldens\/blocks\/b1\.golden\.json: invalid JSON/);
+  assert.match(r.out, /goldens\/blocks\/b79\.golden\.json: invalid JSON/);
+});
+
+for (const json of ['null', '{}', '[]', '""']) {
+  test(`80 block goldens containing ${json} fail even when the pack records agree`, () => {
+    const root = repo();
+    for (let i = 0; i < 80; i++) write(path.join(root, `goldens/blocks/b${i}.golden.json`), `${json}\n`);
+    restampGoldens(root);
+    const r = check(root);
+    assert.equal(r.code, 1, r.out);
+    const lines = r.out.trim().split('\n');
+    assert.equal(lines.pop(), 'goldens/blocks: 0 block goldens, need at least 80');
+    assert.equal(lines.length, 80, r.out);
+    assert.ok(lines.every((line) => /^goldens\/blocks\/b\d+\.golden\.json: invalid block golden/.test(line)), r.out);
+  });
+}
+
+test('each required block golden field must be present', () => {
+  const root = repo();
+  const fields = ['type', 'input', 'expectedHtml', 'shape'];
+  for (const [i, field] of fields.entries()) {
+    const file = path.join(root, `goldens/blocks/b${i}.golden.json`);
+    const golden = JSON.parse(fs.readFileSync(file, 'utf8'));
+    delete golden[field];
+    write(file, `${JSON.stringify(golden)}\n`);
+  }
+  restampGoldens(root);
+  const r = check(root);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /goldens\/blocks: 76 block goldens, need at least 80/);
+  for (const i of fields.keys()) assert.match(r.out, new RegExp(`goldens/blocks/b${i}\\.golden\\.json: invalid block golden`));
+});
+
 test('--against passes when the pack matches Barkpark and fails when Barkpark moved', () => {
   const root = repo();
   assert.match(check(root, '--against', barkpark()).out, /^pack ok: stamp [0-9a-f]{12}, 85 files, 2 conformance reports, editor 3 files, same as Barkpark\n$/);
@@ -190,6 +240,47 @@ test('--against fails when the Barkpark path holds no pack', () => {
   const r = check(repo(), '--against', path.join(tmp, 'nowhere'));
   assert.equal(r.code, 1, r.out);
   assert.match(r.out, /stale, removed in Barkpark/);
+});
+
+test('--against with an empty path fails instead of omitting the comparison', () => {
+  const r = check(repo(), '--against=');
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /--against needs a Barkpark directory/);
+});
+
+test('the stamp may name only files under goldens', () => {
+  const root = repo();
+  const file = path.join(root, 'goldens/stamp.json');
+  const entry = JSON.parse(fs.readFileSync(file, 'utf8'));
+  entry.files['../spec/blocks.schema.json'] = sha256(path.join(root, 'spec/blocks.schema.json'));
+  write(file, JSON.stringify(entry));
+  for (const renderer of ['ref', 'text-b']) editReport(root, renderer, (value) => { value.pack_stamp = sha256(file); });
+  source(root);
+  const r = check(root);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /stamp.*invalid path.*\.\.\/spec\/blocks\.schema\.json/);
+});
+
+test('other files under blocks cannot stand in for block goldens', () => {
+  const root = repo({ blocks: 1 });
+  for (let i = 0; i < 79; i++) write(path.join(root, `goldens/blocks/note-${i}.txt`), 'synthetic\n');
+  stamp(root);
+  for (const renderer of RENDERERS) report(root, renderer, ['b0'], () => ({ status: 'pass' }));
+  source(root);
+  const r = check(root);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /goldens\/blocks: 1 block goldens, need at least 80/);
+});
+
+test('a synced directory replaced with a symlink fails even when the bytes match', () => {
+  const root = repo();
+  const goldens = path.join(root, 'goldens');
+  const elsewhere = path.join(tmp, `goldens-${n++}`);
+  fs.renameSync(goldens, elsewhere);
+  fs.symlinkSync(elsewhere, goldens, 'junction');
+  const r = check(root);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /goldens: a symlink/);
 });
 
 test('sync copies Barkpark, records the commit, and names old and new stamp', () => {

@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict'
-import { access, cp, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { access, cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 
 const root = resolve(import.meta.dirname, '..')
 const scratch = await mkdtemp(join(tmpdir(), 'portable-doc-react-smoke-'))
-const app = join(scratch, 'app')
+// The example app reads the playground starter doc from its repo-relative path
+// (examples/react-app/src/render.mjs), so the scratch copy keeps that layout.
+const app = join(scratch, 'examples/react-app')
+const starter = join(scratch, 'scripts/playground/starter.json')
 
 function run(command, args, cwd) {
   const result = spawnSync(command, args, { cwd, encoding: 'utf8' })
@@ -32,6 +35,9 @@ try {
     tarball = join(scratch, basename(packed.filename))
   }
   await cp(join(root, 'examples/react-app'), app, { recursive: true })
+  await rm(join(app, 'out'), { recursive: true, force: true })
+  await mkdir(dirname(starter), { recursive: true })
+  await cp(join(root, 'scripts/playground/starter.json'), starter)
   const manifestPath = join(app, 'package.json')
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
   manifest.dependencies['@portable-doc/react'] = `file:${tarball}`
@@ -41,8 +47,16 @@ try {
     await readFile(join(app, 'node_modules/@portable-doc/react/package.json'), 'utf8'),
   )
   assert.equal(installedManifest.dependencies, undefined)
-  const html = run('npm', ['start', '--silent'], app)
-  assert.match(html, /^<div class="bp-paper-surface"><h1>Hello PortableDoc<\/h1><\/div>$/)
+  assert.match(run('npm', ['start', '--silent'], app), /^wrote .*[\\/]out[\\/]index\.html$/)
+  const html = await readFile(join(app, 'out/index.html'), 'utf8')
+  assert.match(html, /^<!doctype html>\n/)
+  assert.match(html, /<title>Hello, PortableDoc<\/title>/)
+  assert.match(html, /<nav aria-label="Contents">/)
+  assert.match(html, /<div class="bp-paper-surface"><h1 id="[^"]+">Hello, PortableDoc<\/h1>/)
+  assert.deepEqual(
+    await readFile(join(app, 'out/paper-surface.css')),
+    await readFile(join(app, 'node_modules/@portable-doc/react/dist/paper-surface.css')),
+  )
   for (const load of [
     "const load = (name) => import(name)",
     "const load = (name) => Promise.resolve(require(name))",

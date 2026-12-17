@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { frame, framer } from './lsp-core.js';
 
 const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
 
 /** portable-doc lsp as a child: request(method, params) for its reply, notify(method, params), and stop() for its exit code. */
 function client() {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
   const replies = new Map();
   let id = 0;
   child.stdout.on('data', framer((m) => m.id !== undefined && m.method === undefined && replies.get(m.id)?.(m)));
@@ -48,7 +48,7 @@ const setup = lines(
 const taken = setup.replace('{ "type": "paragraph",', '{ "type": "paragraph", "id": "install",');
 const at = (line) => ({ start: { line, character: 4 }, end: { line, character: 4 } });
 
-test('lsp: Copy link to this heading returns ./guide/setup.json#install; Give this heading an id adds install, or install-2 when taken, and only where no id is set', async () => {
+test('lsp: Copy link to this heading returns ./guide/setup.json#install; Give this heading an id adds install, or install-2 when taken, and only where no id is set', { timeout: LSP_TIMEOUT_MS }, async () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-lsp-heading-link-')));
   const lsp = client();
   try {

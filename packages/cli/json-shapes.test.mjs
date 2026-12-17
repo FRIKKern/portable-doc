@@ -64,6 +64,7 @@ const RUNS = {
   convert: { args: (d) => ['convert', `${d}/a.json`, `${d}/a.md`, '--report', '--json'] },
   diff: { args: (d) => ['diff', `${d}/a.json`, `${d}/b.json`, '--json'] },
   doctor: { args: (d) => ['doctor', d, '--json'] },
+  'email-audit': { args: (d) => ['email-audit', `${d}/a.json`, '--json'] },
   excerpt: { args: (d) => ['excerpt', d, '--json'] },
   explain: { args: (d) => ['explain', d, '--json'] },
   find: { args: (d) => ['find', 'tides', d, '--json'] },
@@ -95,6 +96,15 @@ const RUNS = {
   // b.nb.json lacks b.json's section and a.json has no nb: an incomplete and a missing problem.
   translations: { args: (d) => (fs.writeFileSync(`${d}/b.nb.json`, '{"blocks":[]}'), ['translations', d, '--json']) },
   tree: { args: (d) => ['tree', `${d}/a.json`, '--json'] },
+  'tui-surface': { args: (d) => ['tui-surface', `${d}/a.json`, '--json'] },
+  'web-audit': {
+    args: () => ['web-audit', '--json'],
+    stdin: JSON.stringify({ blocks: [
+      { type: 'heading', role: 'main', level: 1, text: 'Harbour notes' },
+      { type: 'image', src: 'boat.png', alt: 'A boat' },
+      { type: 'code', value: 'x'.repeat(80) },
+    ] }),
+  },
   types: { args: () => ['types', '--json'] },
   upgrade: { args: (d) => ['upgrade', '--check', d, '--json'] },
   validate: { args: (d) => ['validate', d, '--json', '--no-config'] },

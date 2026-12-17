@@ -130,3 +130,27 @@ test('check --cache never writes through a .portable-doc-cache.json that is a sy
     fs.rmSync(away, { recursive: true, force: true });
   }
 });
+
+test('check --cache reports deeply nested JSON like an uncached check', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'check-cache-deep-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const deep = '['.repeat(12_000) + '0' + ']'.repeat(12_000);
+  fs.writeFileSync(path.join(dir, 'deep.json'), `{"blocks":[{"type":"paragraph","text":"Hello.","extra":${deep}}]}`);
+  const plain = await call(dir, ['check', '--no-config', '--json', 'deep.json']);
+  assert.equal(plain.status, 1, plain.stderr);
+  assert.ok(JSON.parse(plain.stdout).some((p) => p.rule === 'too_deep'));
+  const cached = await call(dir, ['check', '--no-config', '--json', '--cache', 'deep.json']);
+  assert.deepEqual([cached.status, cached.stdout, cached.stderr], [1, plain.stdout, '']);
+});
+
+test('check --cache-file refuses to replace a file given as a doc', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'check-cache-doc-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const doc = path.join(dir, 'doc.json');
+  const content = JSON.stringify(docOf(1));
+  fs.writeFileSync(doc, content);
+  const r = await call(dir, ['check', 'doc.json', '--cache', '--cache-file', './doc.json']);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stderr, /--cache-file would overwrite an input/);
+  assert.equal(fs.readFileSync(doc, 'utf8'), content);
+});

@@ -7,7 +7,8 @@
 import { MAX_DEPTH, MAX_VALUE_DEPTH, validate, walkDepth } from '@portable-doc/validate';
 import { everyBlockAllowed } from './fence-blocks.js';
 import { IMPORT_WORK, LINE_NOTICES_CAPPED, MAX_LINE_NOTICES, isWorkMeter, normalize, planText, workMeter } from './import-work.js';
-import { attr, flattenText, inline, langOf, merge, parser, text, tree, visibleText, WORDS_ONLY } from './from-markdown-inline.js';
+import { attr, flattenText, htmlBlockText, inline, langOf, merge, parser, text, tree, WORDS_ONLY } from './from-markdown-inline.js';
+import { IMG_ALT, NO_IMG_ALT, opensUnlikeBody } from './inline-html.js';
 import { renderInline } from './inline.js';
 import { currentNames } from './current-names.js';
 import { frontMatter } from './front-matter.js';
@@ -19,7 +20,7 @@ import { fenceTypeBlock } from './fence-types-import.js';
 import { aside } from './aside-import.js';
 import { notionLead, notionToggles } from './notion-import.js';
 import { htmlMedia, IFRAME_NOT_EMBEDDED, paragraphVideo } from './media-import.js';
-import { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, htmlTable } from './table-import.js';
+import { AFTER_OPEN, HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, htmlTable, markAfterOpen } from './table-import.js';
 import { alertTitle } from './alert-title.js';
 import { toneOf } from './admonition-import.js';
 import { liquidToMarkdown } from './liquid-import.js';
@@ -152,7 +153,8 @@ function listItem(item, depth, base, level, ids) {
 }
 
 // `[ ] rest` / `[x] rest` at the head of an item: { content, checked }, else null.
-function taskItem(content) {
+function taskItem(content, head) {
+  if (!/^\[[ xX]\](?:\s|$)/.test(paragraphSource(head))) return null;
   const first = content[0];
   const m = first?.type === 'text' ? /^\[( |x|X)\]\s+(.*)$/s.exec(first.value) : null;
   if (!m) return null;
@@ -172,9 +174,12 @@ function list(node, depth, notes, base, level, ids) {
   const ordered = node.type === 'ordered_list';
   const items = node.children
     .filter((c) => c.type === 'list_item')
-    .flatMap((li) => listItem(li, depth, base, level, ids))
-    // `[ ]` opens a task only at the head of an item in the source, never of a split-off one
-    .map((it) => ({ ...it, task: ordered || it.moved ? null : taskItem(it.content) }))
+    .flatMap((li) => {
+      const parts = listItem(li, depth, base, level, ids);
+      // Only the first part can start with a task marker in the source.
+      if (!ordered) parts[0].task = taskItem(parts[0].content, li.children[0]);
+      return parts;
+    })
     // An item a notice names (a fence kept in it as code or text) is kept, empty or not, so the notice's path is there.
     .filter((it) => it.children.length || !blank(it.task?.content ?? it.content) || it.notes.some((n) => n.path === ''));
   if (!items.length) return [];
@@ -206,15 +211,18 @@ function list(node, depth, notes, base, level, ids) {
 
 const joined = (parts) => merge(parts.flatMap((p, i) => [...(i ? [text(' ')] : []), ...p]));
 
-// `[!type]` (or `[!type]+`, `[!type]-`) at the head of a quote: { tone, fold, rest }, else null.
+// `[!type]` (or `[!type]+`, `[!type]-`) at the head of a quote.
 // `fold` is the callout's fields for Obsidian's fold sign: `-` folded, `+` foldable and open.
-function calloutMarker(content) {
+function calloutMarker(content, head) {
+  const source = paragraphSource(head);
+  const m = /^\[!(\w+)\]([+-]?)/.exec(source);
   const first = content[0];
-  const m = first?.type === 'text' ? /^\[!(\w+)\]([+-]?)[ \t]*(.*)$/s.exec(first.value) : null;
-  if (!m) return null;
+  if (!m || first?.type !== 'text' || !first.value.startsWith(m[0])) return null;
   const tone = toneOf(m[1]);
   const fold = m[2] === '-' ? { collapsible: true, collapsed: true } : m[2] === '+' ? { collapsible: true } : {};
-  return { tone, fold, rest: merge([text(m[3]), ...content.slice(1)]) };
+  const onOwnLine = /^[ \t]*\n/.test(source.slice(m[0].length));
+  const rest = first.value.slice(m[0].length).replace(/^[ \t]*/, '');
+  return { tone, fold, onOwnLine, rest: merge([text(rest), ...content.slice(1)]) };
 }
 
 // A quote's last paragraph "— Name", as toMarkdown writes a cite: its words decide that it is one
@@ -274,10 +282,10 @@ function quote(node, state, head = undefined) {
   if (notion) state.count.visits++;
   const lead = head && children[0]?.type !== 'paragraph' ? 0 : 1; // the children read as `first`
   const first = notion ? notion.content : lead && children.length ? read(children[0], 'place') : [];
-  const marker = head ?? (notion && { tone: notion.tone, fold: {} }) ?? calloutMarker(first);
+  const marker = head ?? (notion && { tone: notion.tone, fold: {} }) ?? calloutMarker(first, children[0]);
   if (marker && state.depth + 1 < MAX_DEPTH) {
     // A GitHub alert's bold title (alertTitle): the paragraph after it is the content.
-    const title = head ? head.title : notion ? notion.title : alertTitle(children[0]);
+    const title = head ? head.title : notion ? notion.title : marker.onOwnLine ? alertTitle(children[0]) : null;
     const next = !head && !notion && title !== null && children[1]?.type === 'paragraph' ? 1 : 0;
     const content = head || notion ? first : title === null ? marker.rest : next ? read(children[1], 'place') : [];
     const { at, blocks } = state;
@@ -299,7 +307,7 @@ function quote(node, state, head = undefined) {
   }
   if (marker) {
     if (children.length > 1) state.past.past = true;
-    return [{ type: 'callout', tone: marker.tone, ...marker.fold, content: calloutMarker(content).rest }];
+    return [{ type: 'callout', tone: marker.tone, ...marker.fold, content: calloutMarker(content, children[0]).rest }];
   }
   // A last paragraph "— Name" is the quote's cite (citeOf).
   const last = children.at(-1);
@@ -506,8 +514,7 @@ function block(node, state) {
     case 'table': return [table(node, state.past, state.level, !!state.aligned?.has(lineOf(node.tok, 0, state.base)))];
     case 'hr': return [{ type: 'divider' }];
     case 'html_block': {
-      // Its line wraps are soft: a "\n" in text would be a hard break.
-      const visible = visibleText(node.tok.content).replace(/\s+/g, ' ').trim();
+      const visible = htmlBlockText(node.tok);
       return htmlImage(node.tok.content) ?? paragraph(visible ? [text(visible)] : []);
     }
     default: {
@@ -549,7 +556,8 @@ function tabs(node, state) {
 // words adds an HTML_TABLE_KEPT_AS_TEXT notice naming why; one whose spans were spread, one
 // HTML_TABLE_SPANS_SPREAD. A notice only names a block that is there.
 function htmlTableBlock(node, i, state) {
-  const read = htmlTable(node.tok.content, state.level, state.past);
+  // A cell's <img> shows its alt where the block may, and no cell opens a <template>, <select>… (table-import.js).
+  const read = htmlTable(node.tok.content, state.level, state.past, node.tok[IMG_ALT] === true, node.tok[AFTER_OPEN] === true);
   if (!read) return null;
   const blocks = read.why ? block(node, state) : [read.table];
   const where = whereOf(node, state);
@@ -616,7 +624,8 @@ function shortcodeBlock(node, state) {
 // A paired Hugo shortcode (notice, alert, hint, callout, admonition) from the paragraph at nodes[i],
 // as { blocks: [callout], end }, else null. Its inline Markdown is read at the level it lands at.
 function shortcodeCalloutBlock(nodes, i, state) {
-  const readInline = (source) => inline(tree(parser.parseInline(source, {})), state.level + 1, state.past);
+  // Its <img> tags read as before, with no alt: this parse has no place in the page's (inline-html.js NO_IMG_ALT).
+  const readInline = (source) => inline(tree(parser.parseInline(source, { [NO_IMG_ALT]: true })), state.level + 1, state.past);
   return shortcodeCallout(nodes, i, state, convert, readInline, state.depth + 1 < MAX_DEPTH);
 }
 
@@ -841,10 +850,18 @@ export function readPlan(plan, limits, aligned = undefined) {
   // The paths of the paragraphs notices start at, and only those: a text can cut a great many lines.
   const paths = {};
   const lineStarts = new Set(plan.notices.filter((n) => n.rule === 'line').map((n) => n.line));
+  let noImgAlt = false; // a part before opened a <template>, <select>… (inline-html.js NO_IMG_ALT)
+  let open = false; // a part before left a tag open (table-import.js AFTER_OPEN)
   for (const part of plan.parts) {
     state.base = part.line;
-    if (part.read !== undefined) convert(tree(parser.parse(part.read, { net, base: part.line, comments }), state.count), state, blocks, net);
-    else {
+    if (part.read !== undefined) {
+      const env = { net, base: part.line, comments, ...(noImgAlt ? { [NO_IMG_ALT]: true } : {}) };
+      const tokens = parser.parse(part.read, env);
+      open = markAfterOpen(tokens, open);
+      convert(tree(tokens, state.count), state, blocks, net);
+      noImgAlt ||= env[NO_IMG_ALT] === true;
+    } else {
+      noImgAlt ||= opensUnlikeBody(part.plain);
       if (part.rule !== 'line' || lineStarts.has(part.line + 1)) paths[`${part.rule}:${part.line + 1}`] ??= `/blocks/${blocks.length}`;
       blocks.push({ type: 'paragraph', content: [text(part.plain)] });
     }

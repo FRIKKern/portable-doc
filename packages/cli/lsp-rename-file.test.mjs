@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { frame, framer } from './lsp-core.js';
 
 const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
 
 /** portable-doc lsp as a child over stdio: ask(method, params) gives the response, notes the notifications. */
 function client() {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'pipe'] });
   const waiting = new Map();
   const notes = [];
   child.stdout.on('data', framer((m) => (m.id !== undefined && waiting.has(m.id) ? waiting.get(m.id)(m) : notes.push(m))));
@@ -58,7 +58,7 @@ function workspace() {
   return dir;
 }
 
-test('willRenameFiles rewrites the relative links and file-name wikilinks to a renamed doc, #anchors kept', async () => {
+test('willRenameFiles rewrites the relative links and file-name wikilinks to a renamed doc, #anchors kept', { timeout: LSP_TIMEOUT_MS }, async () => {
   const dir = workspace();
   const uri = (name) => pathToFileURL(path.join(dir, name)).href;
   const lsp = client();
@@ -83,7 +83,7 @@ test('willRenameFiles rewrites the relative links and file-name wikilinks to a r
   await lsp.close();
 });
 
-test('willRenameFiles for a folder rewrites the links into and out of every doc under it', async () => {
+test('willRenameFiles for a folder rewrites the links into and out of every doc under it', { timeout: LSP_TIMEOUT_MS }, async () => {
   const dir = workspace();
   const uri = (name) => pathToFileURL(path.join(dir, name)).href;
   const lsp = client();

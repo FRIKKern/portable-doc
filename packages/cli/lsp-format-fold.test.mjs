@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { frame, framer } from './lsp-core.js';
 import { canonicalFor, formatting } from './lsp-format.js';
 
@@ -14,7 +15,7 @@ const BAD = 'file:///tmp/portable-doc-lsp-format/bad.json';
 
 /** portable-doc lsp as a child: send(message), ask(method, params) for its answer, and its exit. */
 function client() {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
   const seen = [];
   const waiting = [];
   const settle = () => {
@@ -40,7 +41,7 @@ function client() {
 const oneLine = '{"title":"Guide","blocks":[{"type":"heading","level":2,"text":"Setup"},{"type":"paragraph","text":"Install it."},{"type":"heading","level":2,"text":"Usage"},{"type":"paragraph","text":"Run it."}]}';
 const span = (a, b, c, d) => ({ start: { line: a, character: b }, end: { line: c, character: d } });
 
-test('lsp formats a doc as format does, folds it by block and section, and grows a selection from a value to its section', async () => {
+test('lsp formats a doc as format does, folds it by block and section, and grows a selection from a value to its section', { timeout: LSP_TIMEOUT_MS }, async () => {
   const lsp = client();
   const init = await lsp.ask('initialize', { processId: null, rootUri: null, capabilities: {} });
   const caps = init.result.capabilities;
@@ -86,7 +87,7 @@ test('lsp formats a doc as format does, folds it by block and section, and grows
   assert.equal(await lsp.exited, 0);
 });
 
-test('lsp formats with --canonical key order when portable-doc.json asks for it', () => {
+test('lsp formats with --canonical key order when portable-doc.json asks for it', { timeout: LSP_TIMEOUT_MS }, () => {
   const text = '{"blocks":[{"id":"a","text":"x","type":"paragraph"}],"title":"T"}';
   assert.equal(formatting(text, false)[0].newText, '{\n  "blocks": [\n    {\n      "id": "a",\n      "text": "x",\n      "type": "paragraph"\n    }\n  ],\n  "title": "T"\n}\n');
   assert.equal(formatting(text, true)[0].newText, '{\n  "title": "T",\n  "blocks": [\n    {\n      "type": "paragraph",\n      "id": "a",\n      "text": "x"\n    }\n  ]\n}\n');
@@ -103,7 +104,7 @@ test('lsp formats with --canonical key order when portable-doc.json asks for it'
   }
 });
 
-test('lsp indents as the editor asks: tabSize spaces, or a tab when insertSpaces is false', async () => {
+test('lsp indents as the editor asks: tabSize spaces, or a tab when insertSpaces is false', { timeout: LSP_TIMEOUT_MS }, async () => {
   const lsp = client();
   await lsp.ask('initialize', { processId: null, rootUri: null, capabilities: {} });
   lsp.send({ method: 'initialized', params: {} });

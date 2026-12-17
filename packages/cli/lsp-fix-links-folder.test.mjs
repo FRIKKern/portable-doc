@@ -1,11 +1,11 @@
 // portable-doc lsp's Fix dead links in folder: one workspace edit with the fixes links --check --fix makes, nothing fetched.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { main } from './index.js';
 import { frame, framer } from './lsp-core.js';
 import { lineStarts, offsetAt } from './lsp-text.js';
@@ -14,7 +14,7 @@ const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
 
 /** portable-doc lsp as a child, with `stub` imported first: send, ask, the next message a test waits for, and its exit. */
 function client(stub, env) {
-  const child = spawn(process.execPath, ['--import', pathToFileURL(stub).href, BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, ...env } });
+  const child = lspChild(['--import', pathToFileURL(stub).href, BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, ...env } });
   const seen = [];
   const waiting = [];
   const settle = () => {
@@ -51,7 +51,7 @@ const heading = (value) => ({ type: 'heading', level: 2, content: [{ type: 'text
 const linked = (href) => ({ type: 'paragraph', content: [{ type: 'text', value: 'see', marks: [{ type: 'link', href }] }] });
 const write = (file, blocks) => (fs.mkdirSync(path.dirname(file), { recursive: true }), fs.writeFileSync(file, JSON.stringify({ blocks })));
 
-test('Fix dead links in folder returns one edit with every fix links --check --fix makes, lists the ambiguous link and fetches nothing', async () => {
+test('Fix dead links in folder returns one edit with every fix links --check --fix makes, lists the ambiguous link and fetches nothing', { timeout: LSP_TIMEOUT_MS }, async () => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-lsp-fix-folder-'));
   const ws = path.join(base, 'ws');
   // setup.json was renamed set-up.json; three docs link the old name. #cat is as near #bat as #hat, so it is left.

@@ -1,0 +1,103 @@
+# Builds, typechecks and tests packages/editor (@portable-doc/editor), Barkpark's paper editor that the sync copies
+# here (decision 0012). The root run (scripts/test-files.mjs, so check.yml) leaves that folder out because its tests
+# need their own install; this job gives them one, on a pull request or push to main that touches the editor or a
+# file its tests read, and on demand.
+# The editor's tests read files by their Barkpark paths: the pack under api/priv/portable_doc, and fixtures under
+# api/test/support/fixtures and .demo-content, which the sync does not copy. So the job stages a Barkpark-shaped
+# tree in RUNNER_TEMP: the editor and the pack from this checkout (git archive of HEAD, so tracked files only), and
+# only those fixtures from Barkpark (a public repo, read without a token) at the commit SOURCE.json records, the one
+# the editor was copied from. Nothing is written under packages/editor; the last step fails if the checkout changed.
+# Steps: npm ci at the root (only for its pinned TypeScript) and in the editor (its own lockfile; it is not a
+# workspace), npm run build, a strict tsc --noEmit of index.d.ts and contract.d.ts, npm test (scripts/test-chain.mjs:
+# it runs every src/**/__*.test.mjs and stops at the first failure), held to the chain's own file count so an empty
+# or short run cannot pass, and npm run pack:check (prepack's build and notices check, npm pack, and the tarball
+# checks). Not hosts or hosts:test: those drive a browser.
+# Runner: GitHub's ubuntu-24.04 only, never the self-hosted Studio runners, whatever USE_STUDIO_RUNNER says.
+# Read-only: the job holds contents: read and nothing else, reads no secret or token, and uploads, pushes or
+# publishes nothing. Not a required check; that is the owner's call.
+# scripts/editor-ci-workflow.test.mjs holds this shape in place.
+name: editor-ci
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'packages/editor/**'
+      - 'spec/**'
+      - 'goldens/**'
+      - 'conformance/**'
+      - 'SOURCE.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/editor-ci.yml'
+  pull_request:
+    paths:
+      - 'packages/editor/**'
+      - 'spec/**'
+      - 'goldens/**'
+      - 'conformance/**'
+      - 'SOURCE.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/editor-ci.yml'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: editor-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  editor:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    # The test chain runs its files one at a time: about 8 min on a laptop.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      # The Barkpark commit the editor was copied from, read before any repo code runs; anything but a full sha is refused.
+      - id: source
+        run: |
+          commit=$(jq -r .commit SOURCE.json)
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::SOURCE.json records no Barkpark commit"; exit 1; }
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: FRIKKern/barkpark
+          ref: ${{ steps.source.outputs.commit }}
+          path: .barkpark
+          sparse-checkout: |
+            api/test/support/fixtures
+            .demo-content
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22 }
+      - name: Stage the editor in a Barkpark-shaped tree
+        run: |
+          set -euo pipefail
+          BP="$RUNNER_TEMP/barkpark"
+          EDITOR="$BP/api/assets/paper-editor"
+          mkdir -p "$EDITOR" "$BP/api/priv/portable_doc" "$BP/api/test/support"
+          git archive --format=tar HEAD:packages/editor | tar -x -C "$EDITOR"
+          git archive --format=tar HEAD spec goldens conformance | tar -x -C "$BP/api/priv/portable_doc"
+          cp -R .barkpark/api/test/support/fixtures "$BP/api/test/support/fixtures"
+          cp -R .barkpark/.demo-content "$BP/.demo-content"
+          echo "EDITOR=$EDITOR" >> "$GITHUB_ENV"
+      - run: npm ci
+      - run: cd "$EDITOR" && npm ci
+      - run: cd "$EDITOR" && npm run build
+      - run: cd "$EDITOR" && "$GITHUB_WORKSPACE/node_modules/.bin/tsc" --noEmit --strict --target es2022 --lib es2022,dom --module esnext --moduleResolution bundler index.d.ts contract.d.ts
+      - name: npm test runs every file in the chain, and each passes
+        run: |
+          set -euo pipefail
+          cd "$EDITOR"
+          files=$(node scripts/test-chain.mjs --list | grep -c .)
+          [ "$files" -gt 0 ] || { echo "::error::the editor's test chain lists no files"; exit 1; }
+          npm test 2>&1 | tee "$RUNNER_TEMP/editor-test.log"
+          grep -qx "npm test: $files files passed" "$RUNNER_TEMP/editor-test.log" || { echo "::error::npm test did not report $files files passed"; exit 1; }
+      - run: cd "$EDITOR" && npm run pack:check
+      - name: The checkout is as it was
+        run: |
+          git diff --exit-code
+          left=$(git status --porcelain --untracked-files=all)
+          [ -z "$left" ] || { echo "$left"; echo "::error::the run changed the checkout"; exit 1; }

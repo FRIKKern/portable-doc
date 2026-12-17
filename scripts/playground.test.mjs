@@ -19,6 +19,8 @@ import { docFromHtml } from './playground/paste-html.js';
 import { shiftLines } from './playground/editing.js';
 import * as waysIn from './playground/ways-in.js';
 import { JSDOM } from 'jsdom';
+import MarkdownIt from 'markdown-it';
+import { DOCS_SITE } from '../packages/cli/lsp-explain.js';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { toMarkdown, toPlainText } from '@portable-doc/text';
@@ -494,6 +496,44 @@ test('every door holds the cap on the real page: a byte over leaves the editor a
   assert.deepEqual([...new Set(DOORS.map((d) => d.way))].sort(), Object.keys(waysIn.WAYS_IN).sort(), 'a door for every way in ways-in.js, and no door without one');
   const page = await mountPage();
   for (const door of DOORS) await holds(page, door);
+});
+
+test('the README links to the docs and opens its editable callout in the playground', async () => {
+  const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+  const doc = JSDOM.fragment(new MarkdownIt({ html: true }).render(readme));
+  assert.ok(doc.querySelector(`a[href="${DOCS_SITE}"]`), 'missing docs link');
+  const link = doc.querySelector(`a[href="${DOCS_SITE}playground.html#example=onboarding"]`);
+  assert.ok(link, 'missing playground link to Onboarding');
+
+  const page = await mountPage({ cap: MAX_DOC_BYTES, hash: link.hash, examples: playgroundExamples() });
+  const { after } = JSON.parse(fs.readFileSync(path.join(root, 'goldens/ops/insert-after.json'), 'utf8'));
+  assert.deepEqual(JSON.parse(page.text()), after);
+  assert.deepEqual(validate(after), { ok: true });
+  const callout = () => page.window.document.querySelector('#pg-panel-render .bp-callout span')?.textContent;
+  assert.match(callout(), /five minutes/);
+  typeIn(page, page.text().replace('five minutes', 'ten minutes'));
+  await page.until(() => callout()?.includes('ten minutes'), () => 'the edited callout in the preview');
+  page.click('Markdown');
+  const markdown = () => page.window.document.querySelector('#pg-panel-markdown:not([hidden]) pre')?.textContent;
+  await page.until(() => markdown()?.includes('ten minutes'), () => 'the edit in Markdown');
+});
+
+test('the README five-line example opens the same JSON and renders edits in the playground', async () => {
+  const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+  const doc = JSDOM.fragment(new MarkdownIt({ html: true }).render(readme));
+  const link = doc.querySelector(`a[href="${DOCS_SITE}playground.html#example=ten-lines"]`);
+  assert.ok(link, 'missing playground link to the five-line example');
+
+  const page = await mountPage({ cap: MAX_DOC_BYTES, hash: link.hash, examples: playgroundExamples() });
+  const example = JSON.parse(fs.readFileSync(path.join(root, 'examples/ten-lines/doc.json'), 'utf8'));
+  assert.deepEqual(JSON.parse(page.text()), example);
+  assert.deepEqual(validate(example), { ok: true });
+  const preview = page.window.document.querySelector('#pg-panel-render');
+  assert.equal(preview.querySelector('h1').textContent, example.blocks[0].text);
+  assert.equal(preview.querySelector('p').textContent, example.blocks[1].content[0].value);
+  example.blocks[0].text = 'Hello, reader!';
+  typeIn(page, JSON.stringify(example));
+  await page.until(() => preview.querySelector('h1')?.textContent === 'Hello, reader!', () => 'the edited heading');
 });
 
 test('a share link on load holds the cap too: a byte over opens the first example and says why; a doc at the cap opens', async () => {

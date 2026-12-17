@@ -13,6 +13,12 @@ test('a finite number shows its digits; NaN, Infinity and -Infinity show nothing
   assert.deepEqual([numberText(2.25, 1), numberText(-0.5, 3), numberText(1e21, 'whole'), numberText(-42, 'whole')], ['2.3', '-0.500', '1000000000000000000000', '-42']);
 });
 
+test('rounding a finite number to significant digits can still show its digits past the numeric limit', () => {
+  assert.equal(numberText(Number.MAX_VALUE, { significant: 2 }), '1.8e+308');
+  assert.equal(numberText(-Number.MAX_VALUE, { significant: 1 }), '-2e+308');
+  assert.equal(numberText(1.25, { significant: 6 }), '1.25');
+});
+
 test('stringOf writes a value as String does, each number in it through numberText', () => {
   assert.deepEqual([stringOf(3), stringOf(NaN), stringOf('NaN'), stringOf(true), stringOf(null)], ['3', '', 'NaN', 'true', 'null']);
   assert.deepEqual([stringOf([1, NaN, [2, Infinity]]), stringOf([1, null, undefined, 'a']), String([1, null, undefined, 'a'])], ['1,,2,', '1,,,a', '1,,,a']);

@@ -9,6 +9,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { withinBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { threadMicros } from '../../scripts/lib/thread-cpu.mjs';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
 import { WRITERS } from '../../scripts/lib/writers.mjs';
 
@@ -33,15 +34,12 @@ const FLOOR_MS = 100;
 const SPREAD = 4;
 const GROWTH = 8;
 // Rounds of the growth check before it fails, the best time of each size kept: a collection pause
-// (CPU time counts the collector's threads) can slow one run, a square slows every one.
+// (this thread's CPU time still counts the collector's work on it) can slow one run, a square slows every one.
 const ROUNDS = 5;
 
 const t = (value) => [{ type: 'text', value }];
 const cpuMs = (work) => {
-  const started = process.cpuUsage();
-  work();
-  const { user, system } = process.cpuUsage(started);
-  return (user + system) / 1000;
+  return threadMicros(work) / 1000;
 };
 
 // Each block, its ids made its own for the `round`-th time it is in the doc.

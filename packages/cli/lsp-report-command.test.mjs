@@ -2,19 +2,20 @@
 // OS temp folder and returns its file: address; nothing is written into the workspace, and a "Folder health" lens names it.
 // portable-doc.json's baseline holds problems back as report's does, its paths from that file's folder.
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { frame, framer } from './lsp-core.js';
 
 const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
 
 /** portable-doc lsp as a child: request(method, params) for its reply, notify(method, params), and stop() for its exit code. */
 function client() {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
   const replies = new Map();
   child.stdout.on('data', framer((m) => m.method === undefined && replies.get(m.id)?.(m)));
   const exited = new Promise((resolve) => child.on('exit', (code) => resolve(code)));
@@ -39,7 +40,7 @@ const listing = (dir) =>
     });
 const rows = (html) => html.split('<details class="row').length - 1;
 
-test('lsp: Show folder health writes report\'s page for the workspace to a temp file, returns its address, writes nothing into the workspace and rewrites the same file', async () => {
+test('lsp: Show folder health writes report\'s page for the workspace to a temp file, returns its address, writes nothing into the workspace and rewrites the same file', { timeout: LSP_TIMEOUT_MS }, async () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-lsp-report-')));
   const lsp = client();
   let page = null;
@@ -96,7 +97,7 @@ test('lsp: Show folder health writes report\'s page for the workspace to a temp 
   }
 });
 
-test('lsp: Show folder health holds back portable-doc.json\'s baseline as report does, with doc paths from its folder', async () => {
+test('lsp: Show folder health holds back portable-doc.json\'s baseline as report does, with doc paths from its folder', { timeout: LSP_TIMEOUT_MS }, async () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-lsp-report-baseline-')));
   // The server starts in another folder than the workspace, as an editor starts it.
   const lsp = client();

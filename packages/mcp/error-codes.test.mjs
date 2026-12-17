@@ -79,7 +79,7 @@ test('every code the tool sources name is in ERROR_CODES', () => {
     for (const m of text.matchAll(/\bbad\([^\n]*?, '([a-z_]+)'\)/g)) used.add(m[1]);
     for (const m of text.matchAll(/\btoolError\('([a-z_]+)'/g)) used.add(m[1]);
   }
-  for (const code of ['not_a_doc', 'too_large', 'too_many', 'time_limit', 'unknown_format', 'unknown_name']) assert.ok(used.has(code), `no tool source sends ${code}`);
+  for (const code of ['not_a_doc', 'too_large', 'too_deep', 'too_many', 'time_limit', 'unknown_format', 'unknown_name']) assert.ok(used.has(code), `no tool source sends ${code}`);
   assert.deepEqual([...used].filter((code) => !Object.hasOwn(ERROR_CODES, code)), []);
 });
 

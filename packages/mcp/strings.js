@@ -2,11 +2,8 @@
 // The strings tool: a doc's words out as XLIFF 2.0 or PO, and a translated file back in, as portable-doc strings does.
 
 import { validate } from '@portable-doc/validate';
-import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { LANG, applyStrings, extract, readPo, readXliff, toPo, toXliff } from '../cli/commands/strings.js';
-
-const bad = (message) => new McpError(ErrorCode.InvalidParams, message);
-const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+import { argumentText, bad, isMap } from './tool-kit.js';
 const FORMATS = ['xliff', 'po'];
 const NAME = 'doc.json';
 
@@ -39,7 +36,7 @@ const only = (args, action, keys) => {
   if (wrong) throw bad(`${wrong} applies only to action ${action === 'export' ? 'import' : 'export'}`);
 };
 const langOf = (v, key) => {
-  if (typeof v !== 'string' || !LANG.test(v)) throw bad(`${key} must be a language tag such as nb or pt-BR, got ${JSON.stringify(String(v).slice(0, 40))}`);
+  if (typeof v !== 'string' || !LANG.test(v)) throw bad(`${key} must be a language tag such as nb or pt-BR, got ${JSON.stringify(argumentText(v).slice(0, 40))}`);
   return v;
 };
 

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { frame, framer } from './lsp-core.js';
 import { lineStarts, offsetAt } from './lsp-text.js';
 
@@ -12,7 +12,7 @@ const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
 
 /** portable-doc lsp as a child: send, ask and its exit. */
 function client() {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
   const seen = [];
   const waiting = [];
   const settle = () => {
@@ -59,7 +59,7 @@ const rows = [
 ];
 const hrefsOf = (text) => JSON.parse(text).blocks.slice(3).map((b) => b.content[0].marks[0].href);
 
-test('lsp offers a quickfix on each dead link with one clear match and a Fix all dead links action, as links --check --fix picks', async () => {
+test('lsp offers a quickfix on each dead link with one clear match and a Fix all dead links action, as links --check --fix picks', { timeout: LSP_TIMEOUT_MS }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-lsp-fix-links-'));
   fs.writeFileSync(path.join(dir, 'setup.json'), '{ "blocks": [{ "type": "paragraph", "text": "Setup" }] }\n');
   const uri = pathToFileURL(path.join(dir, 'guide.json')).href;

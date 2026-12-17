@@ -54,7 +54,14 @@ test('the text\'s count is never below what markdown-it does, for each case and 
     // markdown-it's own count behind the text's, at budgets that cut the text and at the bound.
     for (const budget of [Math.floor(work / 3), Math.floor(work / 2), work]) {
       for (const lineBytes of [null, 40]) {
-        if (netNotices(readMarkdown(md, { ...IMPORT_WORK, budget, lineBytes })).length) nets.push(`${name}, budget ${budget}, lineBytes ${lineBytes}`);
+        const limits = { ...IMPORT_WORK, budget, lineBytes };
+        const label = `${name}, budget ${budget}, lineBytes ${lineBytes}`;
+        if (lineBytes !== null) {
+          const plan = planText(md, limits);
+          const real = plan.parts.reduce((sum, part) => sum + (part.read === undefined ? 0 : parsedWork(part.read)), 0);
+          if (Math.min(plan.work, budget) < real) below.push(label);
+        }
+        if (netNotices(readMarkdown(md, limits)).length) nets.push(label);
       }
     }
   };
@@ -164,6 +171,435 @@ test('a long line inside an open code fence ends the code before it, and the cod
   assert.deepEqual(read(`- \`\`\`js\n  one\n  ${X(41)}\n  two\n  \`\`\`\n- b`), [list([{ type: 'code', value: 'one' }]), p(`  ${X(41)}`), list([{ type: 'code', value: 'two' }], [t('b')])]);
   // A line that leaves the quote ends the fence with it, so a long line after that opens nothing.
   assert.deepEqual(read(`> \`\`\`\n> code\nplain\n${X(41)}\nmore`), [quote('code'), p('plain'), p(X(41)), p('more')]);
+});
+
+test('a cut closing fence ends the code, and a fence with no code after a cut is not reopened', () => {
+  const long = X(41);
+  const code = { type: 'code', value: 'first', lang: 'js' };
+  for (const closing of [X(41, '`'), '```' + X(39, ' ')]) {
+    assert.deepEqual(readMarkdown(['```js', 'first', closing, 'after'].join('\n'), LINE).blocks, [code, p(closing), p('after')]);
+  }
+  const closing = X(41, '`');
+  assert.deepEqual(readMarkdown(['```js', 'first', closing, '~~~sh', 'second', long, 'last', '~~~'].join('\n'), LINE).blocks, [
+    code, p(closing), { type: 'code', value: 'second', lang: 'sh' }, p(long), { type: 'code', value: 'last', lang: 'sh' },
+  ]);
+  for (const tail of ['', '\n', '\n```\nafter', '\n\n```\nafter']) {
+    const blocks = readMarkdown(`\`\`\`js\nfirst\n${long}${tail}`, LINE).blocks;
+    assert.deepEqual(blocks, tail.endsWith('after') ? [code, p(long), p('after')] : [code, p(long)]);
+  }
+  assert.deepEqual(readMarkdown(['```js', 'first', long, '', 'last', '```'].join('\n'), LINE).blocks, [
+    code, p(long), { type: 'code', value: '\nlast', lang: 'js' },
+  ]);
+});
+
+test('a fence is reopened only for a continuation in its container, with its original info string', () => {
+  const long = X(41);
+  assert.deepEqual(
+    readMarkdown(`> \`\`\`js\n> first\n> ${long}\nafter`, LINE).blocks,
+    [{ type: 'blockquote', content: [t('first')] }, p(`> ${long}`), p('after')],
+  );
+  assert.deepEqual(
+    readMarkdown(['~~~js title="a`b.js"', 'first', long, '~~~ has info', 'last'].join('\n'), LINE).blocks,
+    [
+      { type: 'code', value: 'first', lang: 'js', filename: 'a`b.js' },
+      p(long),
+      { type: 'code', value: '~~~ has info\nlast', lang: 'js', filename: 'a`b.js' },
+    ],
+  );
+});
+
+test('a marker indented four columns inside a top-level fence stays in the code', () => {
+  const long = X(41);
+  for (const indented of ['    ```', '\t```']) {
+    assert.deepEqual(readMarkdown(['```js', 'first', indented, long, 'last', '```', 'after'].join('\n'), LINE).blocks, [
+      { type: 'code', value: `first\n${indented}`, lang: 'js' },
+      p(long),
+      { type: 'code', value: 'last', lang: 'js' },
+      p('after'),
+    ]);
+  }
+});
+
+test('a four-column marker after a cut stays inside a fence opened with two spaces', () => {
+  const long = X(41);
+  for (const marker of ['    ```', '\t```']) {
+    const markdown = ['  ```js', '  first', long, marker, '  last', '   ```', 'after'].join('\n');
+    assert.deepEqual(readMarkdown(markdown, LINE).blocks, [
+      { type: 'code', value: 'first', lang: 'js' },
+      p(long),
+      { type: 'code', value: '  ```\nlast', lang: 'js' },
+      p('after'),
+    ]);
+  }
+});
+
+test('a four-column marker after a cut stays inside a list item fence', () => {
+  const listCode = (value) => ({ type: 'list', ordered: false, items: [[{ type: 'code', value }]] });
+  for (const [padding, indent] of [[1, '    '], [1, '\t  '], [3, '    ']]) {
+    const content = X(padding + 1, ' ');
+    const long = content + X(41);
+    const start = ['-' + X(padding, ' ') + '```js', `${content}first`, long];
+    const marker = indent + '```';
+    const closer = content + '   ```';
+    assert.deepEqual(readMarkdown([...start, content + marker, `${content}last`, closer, 'after'].join('\n'), LINE).blocks, [
+      listCode('first'), p(long), listCode(`${marker}\nlast`), p('after'),
+    ]);
+    assert.deepEqual(readMarkdown([...start, closer, 'after'].join('\n'), LINE).blocks, [listCode('first'), p(long), p('after')]);
+  }
+});
+
+test('a four-column marker after a cut stays inside a blockquote fence', () => {
+  const long = `> ${X(41)}`;
+  const quote = (value) => ({ type: 'blockquote', content: [t(value)] });
+  const start = ['> ```js', '> first', long];
+  const closer = '>    ```';
+  for (const marker of ['>     ```', '> \t  ```', '>\t  ```']) {
+    const markdown = [...start, marker, '> last', closer, 'after'].join('\n');
+    assert.deepEqual(readMarkdown(markdown, LINE).blocks, [quote('first'), p(long), quote('```\nlast'), p('after')]);
+  }
+  assert.deepEqual(readMarkdown([...start, closer, 'after'].join('\n'), LINE).blocks, [quote('first'), p(long), p('after')]);
+});
+
+test('a marker at the start of indented code does not reopen after a cut', () => {
+  const long = X(41);
+  assert.deepEqual(readMarkdown(['', '    ```js', long, 'after'].join('\n'), LINE).blocks, [
+    { type: 'code', value: '```js' }, p(long), p('after'),
+  ]);
+});
+
+test('an indented code marker after a paragraph and a blank line is kept once', () => {
+  const long = X(41);
+  for (const code of [['    ```js'], ['    first', '    ```js']]) {
+    const markdown = ['before', '', ...code, long, 'after'].join('\n');
+    assert.deepEqual(readMarkdown(markdown, LINE).blocks, [
+      p('before'), { type: 'code', value: code.map((line) => line.slice(4)).join('\n') }, p(long), p('after'),
+    ]);
+  }
+});
+
+test('indented code in quotes and list continuations keeps its literal fence marker once across a cut', () => {
+  const limits = { ...NO_LIMIT, lineBytes: 24 };
+  for (const [head, indent] of [
+    [[], '>     '], [[], '>\t  '],
+    [['- item', ''], '      '], [['- item', ''], '\t  '],
+    [['> - item', '>'], '>       '], [['> - item', '>'], '> \t    '],
+    [['> 1.   item', '>'], '>          '],
+    [['-', ''], '    '], [['- - -'], '    '], [['text', '2. item', ''], '    '],
+  ]) {
+    const before = [...head, indent + '~~~'].join('\n');
+    const long = indent + X(25);
+    const tail = indent + 'tail';
+    const md = [before, long, tail].join('\n');
+    const read = readMarkdown(md, limits);
+    const headBlocks = readMarkdown(before).blocks;
+    assert.deepEqual(read.blocks, [...headBlocks, p(long), ...readMarkdown(tail).blocks], JSON.stringify(md));
+    assert.deepEqual(read.notices, [lineNotice(`/blocks/${headBlocks.length}`, head.length + 2)]);
+  }
+});
+
+test('a closer three columns inside a continued list item ends its fence across a cut', () => {
+  const limits = { ...NO_LIMIT, lineBytes: 24 };
+  const em = { type: 'em', children: [t('outside')] };
+  const quote = (...content) => ({ type: 'blockquote', content });
+  const long = '>   ' + X(25);
+  const start = ['> - item', '>   ~~~', long];
+  const end = ['>      ~~~', '>   *outside*'];
+  assert.deepEqual(readMarkdown([...start, ...end].join('\n'), limits).blocks, [quote(t('item')), p(long), quote(em)]);
+  assert.deepEqual(readMarkdown([...start, '>   inside', ...end].join('\n'), limits).blocks, [
+    quote(t('item')), p(long), quote(t('inside\noutside')),
+  ]);
+
+  // Tabs and list-marker padding determine the content column. The opener's own indent
+  // is two more columns, so reopening must preserve both when reading the code.
+  const listLong = '\t ' + X(25);
+  const md = ['10.\t item', '\t   ~~~js', listLong, '\t    inside', '\t    ~~~', '\t *outside* [0]'].join('\n');
+  const { blocks, notices } = readMarkdown(md, limits);
+  assert.deepEqual(blocks.slice(1), [
+    p(listLong), { type: 'list', ordered: true, start: 10, items: [[{ type: 'code', value: ' inside' }, t(' '), em, t(' [0]')]] },
+  ]);
+  assert.deepEqual(notices, [lineNotice('/blocks/1', 3)]);
+});
+
+test('an ordered list after a reference definition reopens its fence across a cut', () => {
+  const long = '   ' + X(25);
+  const lines = ['[r]: /a', '2. ~~~', long, '   tail', '   ~~~', '*after*'];
+  const { blocks, notices } = readMarkdown(lines.join('\n'), { lineBytes: 24 });
+  assert.deepEqual(blocks, [
+    p(long),
+    { type: 'list', ordered: true, start: 2, items: [[{ type: 'code', value: 'tail' }]] },
+    { type: 'paragraph', content: [{ type: 'em', children: [t('after')] }] },
+  ]);
+  assert.deepEqual(notices, [lineNotice('/blocks/0', 3)]);
+
+  for (const head of [['intro', lines[0]], ['[r]: /a invalid title']]) {
+    const markdown = [...head, ...lines.slice(1, 4)].join('\n');
+    assert.deepEqual(readMarkdown(markdown, { lineBytes: 24 }).blocks, [
+      p([...head, '2. ~~~'].join(' ')), p(long), p('tail'),
+    ]);
+  }
+});
+
+const smallLineLimit = { lineBytes: 24 };
+const emphasized = (value) => ({ type: 'paragraph', content: [{ type: 'em', children: [t(value)] }] });
+const cutListFence = (head, marker) => {
+  const indent = X(marker.length + 1, ' ');
+  const long = indent + X(25);
+  return { markdown: [...head, `${marker} ~~~`, long, indent + '*tail*', indent + '~~~', '*after*'].join('\n'), long };
+};
+const orderedFence = { type: 'list', ordered: true, start: 2, items: [[{ type: 'code', value: '*tail*' }]] };
+const emojiLine = '   ' + X(6, '😀');
+const cutOrderedFence = (prefix) => `${prefix}\n2. ~~~\n${emojiLine}\n   *tail*\n   ~~~\n*after*`;
+
+test('a lazy list paragraph can resume at its item indent before a new list fence', () => {
+  const { blocks, notices } = readMarkdown(cutOrderedFence('- a\nb\n    c'), smallLineLimit);
+  assert.deepEqual(blocks, [
+    { type: 'list', ordered: false, items: [[t('a b c')]] }, p(emojiLine), orderedFence, emphasized('after'),
+  ]);
+  assert.deepEqual(notices, [lineNotice('/blocks/1', 5)]);
+});
+
+test('a table ends before indented code and interrupts multiline reference lookahead', () => {
+  const quoted = readMarkdown(cutOrderedFence('> |a|\n> |-|\n>     b\nc'), smallLineLimit);
+  assert.deepEqual(quoted.blocks, [
+    { type: 'blockquote', content: [t('a b')] }, p('c 2. ~~~'), p(emojiLine), emphasized('tail'),
+    { type: 'code', value: '*after*' },
+  ]);
+  assert.deepEqual(quoted.notices, [lineNotice('/blocks/2', 6)]);
+
+  const reference = readMarkdown(cutOrderedFence('[a\n| b |\n| - |\nwords]: /a\nc'), smallLineLimit);
+  assert.deepEqual(reference.blocks, [
+    p('[a'), { type: 'table', head: [[t('b')]], rows: [[[t('words]: /a')]], [[t('c')]]] },
+    p(emojiLine), orderedFence, emphasized('after'),
+  ]);
+  assert.deepEqual(reference.notices, [lineNotice('/blocks/2', 7)]);
+});
+
+test('inline HTML keeps a quote paragraph open for a lazy line before a list fence', () => {
+  const { blocks, notices } = readMarkdown(cutOrderedFence('> a\n> <b>\nc'), smallLineLimit);
+  assert.deepEqual(blocks, [
+    { type: 'blockquote', content: [t('a  c')] }, p(emojiLine), orderedFence, emphasized('after'),
+  ]);
+  assert.deepEqual(notices, [lineNotice('/blocks/1', 5)]);
+
+  // Types 1–6 can interrupt an existing paragraph. Type 7 can only start a block.
+  const openers = ['<pre>', '<!-- hi -->', '<?hi?>', '<!DOCTYPE html>', '<![CDATA[hi]]>', '<div>'];
+  for (const prefix of [
+    ...openers.map((html) => `> a\n> ${html}\nc`), '> <b>\nc', '> a\n> <div>\n> b\nc', '<b>\n- a\nb',
+  ]) {
+    const { blocks } = readMarkdown(cutOrderedFence(prefix), smallLineLimit);
+    assert.deepEqual(blocks.slice(-3, -1), [p(emojiLine), emphasized('tail')], prefix);
+  }
+});
+
+test('standalone equals and double dashes keep a fence after inline HTML across a cut', () => {
+  const long = X(25);
+  for (const head of [
+    [], ['text', ''], ['# heading'], ['heading', '='], ['heading', '-'],
+    ['<!-- closed -->'], ['<div>', ''], ['***'], ['___'], ['---'], ['```', '```'],
+    ['[r]: /a'], ['    code'],
+  ]) {
+    for (const marker of ['=', '== \t', '--', ' -- \t']) {
+      const markdown = [...head, marker, '<b>', '~~~', long, '*t*'].join('\n');
+      const { blocks, notices } = readMarkdown(markdown, smallLineLimit);
+      assert.deepEqual(blocks.slice(-2), [p(long), { type: 'code', value: '*t*' }], markdown);
+      assert.deepEqual(notices, [lineNotice(`/blocks/${blocks.length - 2}`, head.length + 4)], markdown);
+    }
+  }
+});
+
+test('standalone HTML consumes fence markers after Setext headings, empty items and thematic breaks', () => {
+  const long = X(25);
+  for (const head of [
+    ['title', '='], ['title', '-'], ['title', '--'], ['title', '---'],
+    ['-'], ['---'], ['___'], ['# heading', '-'], ['text', '', '-'],
+  ]) {
+    const markdown = [...head, '<b>', '~~~', long, '*t*'].join('\n');
+    const { blocks } = readMarkdown(markdown, smallLineLimit);
+    assert.deepEqual(blocks.slice(-2), [p(long), emphasized('t')], markdown);
+  }
+});
+
+test('a reference definition can put its destination and title on later lines before a list fence', () => {
+  for (const head of [
+    ['[r]:', '/a'],
+    ['[r]: /a', '"title"'],
+    ['[r]:', '/a', '"title"'],
+    ['[r]: /a', '"title', 'continues"'],
+  ]) {
+    const { markdown, long } = cutListFence(head, '2.');
+    const { blocks, notices } = readMarkdown(markdown, smallLineLimit);
+    assert.deepEqual(blocks, [p(long), orderedFence, emphasized('after')], markdown);
+    assert.deepEqual(notices, [lineNotice('/blocks/0', head.length + 2)], markdown);
+  }
+
+  for (const [head, paragraph] of [
+    [['[r]:', '[not a destination]'], '[r]: [not a destination]'],
+    [['[r]: /a', '"unclosed title'], '"unclosed title'],
+    [['intro', '[r]:', '/a'], 'intro [r]: /a'],
+  ]) {
+    const { markdown, long } = cutListFence(head, '2.');
+    const { blocks, notices } = readMarkdown(markdown, smallLineLimit);
+    assert.deepEqual(blocks.slice(0, 3), [p(`${paragraph} 2. ~~~`), p(long), emphasized('tail')], markdown);
+    assert.deepEqual(notices, [lineNotice('/blocks/1', head.length + 2)], markdown);
+  }
+});
+
+test('multiline reference labels before an ordered list fence keep the code after a cut', () => {
+  for (const head of [
+    ['[two', 'words]: /a'],
+    ['[two', 'words]:', '/a'],
+    ['[two', 'words]: /a "title', 'continues"'],
+    ['[two', 'words]:', '/a', '"title', 'continues"'],
+    ['[two\\[', 'words\\]]: /a'],
+    ['[two\\', 'words]: /a'],
+    ['> [two', 'words]: /a'],
+    ['> [two', '>     words]: /a'],
+    ['>> [two', '>> words]:', '>> /a', '>> "title', '>> continues"'],
+    ['- [two', 'words]: /a'],
+    ['> - [two', '>   words]:', '>   /a', '>   "title', '>   continues"'],
+  ]) {
+    const { markdown, long } = cutListFence(head, '2.');
+    const { blocks, notices } = readMarkdown(markdown, smallLineLimit);
+    assert.deepEqual(blocks, [p(long), orderedFence, emphasized('after')], markdown);
+    assert.deepEqual(notices, [lineNotice('/blocks/0', head.length + 2)], markdown);
+  }
+});
+
+test('multiline reference labels leave room for a fence in the same quote or list item', () => {
+  const quote = { type: 'blockquote', content: [t('*tail*')] };
+  const list = { type: 'list', ordered: false, items: [{ content: [], children: [orderedFence] }] };
+  for (const [marker, prefix, block] of [['> ', '> ', quote], ['- ', '  ', list]]) {
+    const head = [marker + '[two', ...['words]:', '/a', '"title', 'continues"'].map((line) => prefix + line)];
+    const long = prefix + '   ' + X(25);
+    const markdown = [...head, prefix + '2. ~~~', long, prefix + '   *tail*', prefix + '   ~~~', '*after*'].join('\n');
+    const { blocks, notices } = readMarkdown(markdown, smallLineLimit);
+    assert.deepEqual(blocks, [p(long), block, emphasized('after')], markdown);
+    assert.deepEqual(notices, [lineNotice('/blocks/0', head.length + 2)], markdown);
+  }
+});
+
+test('multiline reference labels reject blank lines, unescaped inner brackets, and labels past 999 characters', () => {
+  // Each emoji is one label character and four bytes. The newline also counts.
+  const headAtLimit = ['[' + X(499, '😀'), X(499, '😀') + ']: /a'];
+  const limits = { lineBytes: 2004 };
+  const long = '   ' + X(2005);
+  const fence = ['2. ~~~', long, '   *tail*', '   ~~~', '*after*'];
+  const atLimit = readMarkdown([...headAtLimit, ...fence].join('\n'), limits);
+  assert.deepEqual(atLimit.blocks, [p(long), orderedFence, emphasized('after')]);
+  for (const head of [
+    ['[two', '', 'words]: /a'],
+    ['[two', '   ', 'words]: /a'],
+    ['[two', 'words[inside]]: /a'],
+    ['[two', 'words\\]: /a'],
+    ['[', ' ]: /a'],
+    [headAtLimit[0] + 'a', headAtLimit[1]],
+  ]) {
+    const { blocks } = readMarkdown([...head, ...fence].join('\n'), limits);
+    assert.deepEqual(blocks.slice(-3, -1), [p(long), emphasized('tail')], head.join('\n'));
+  }
+});
+
+test('lazy blockquote lines before ordered and unordered list fences stay in their quote', () => {
+  const unorderedFence = { type: 'list', ordered: false, items: orderedFence.items };
+  for (const head of [['> a', 'b'], ['> > a', '> b', 'c']]) {
+    const quote = { type: 'blockquote', content: [t(head.length === 2 ? 'a b' : 'a b c')] };
+    for (const [marker, list] of [['2.', orderedFence], ['-', unorderedFence]]) {
+      const { markdown, long } = cutListFence(head, marker);
+      const { blocks, notices } = readMarkdown(markdown, smallLineLimit);
+      assert.deepEqual(blocks, [quote, p(long), list, emphasized('after')], markdown);
+      assert.deepEqual(notices, [lineNotice('/blocks/1', head.length + 2)], markdown);
+    }
+  }
+});
+
+test('an indented quote paragraph continuation can be followed by a lazy line before a list fence', () => {
+  const quote = (value) => ({ type: 'blockquote', content: [t(value)] });
+  for (const [head, block] of [
+    [['> a', '>     b', 'c'], quote('a b c')],
+    [['>> a', '>>     b', 'c'], quote('a b c')],
+    [['> > a', '> >     b', '> c', 'd'], quote('a b c d')],
+    [['> a', '>\t   b', 'c'], quote('a b c')],
+    [['> - a', '>       b', 'c'], quote('a b c')],
+    [['- > a', '  >     b', 'c'], { type: 'list', ordered: false, items: [[t('a b c')]] }],
+    [['> a', '>     # b', 'c'], quote('a # b c')],
+  ]) {
+    const { markdown, long } = cutListFence(head, '2.');
+    const { blocks, notices } = readMarkdown(markdown, smallLineLimit);
+    assert.deepEqual(blocks, [block, p(long), orderedFence, emphasized('after')], markdown);
+    assert.deepEqual(notices, [lineNotice('/blocks/1', head.length + 2)], markdown);
+  }
+  for (const head of [['>>     b', 'c'], ['> a', '>', '>     b', 'c']]) {
+    const { markdown, long } = cutListFence(head, '2.');
+    const { blocks } = readMarkdown(markdown, smallLineLimit);
+    assert.deepEqual(blocks.slice(1, 4), [p('c 2. ~~~'), p(long), emphasized('tail')], markdown);
+  }
+});
+
+test('reference, table and lazy paragraph fence replays scale with the number of cases', (context) => {
+  const sample = [
+    cutListFence(['[two', 'words]: /a'], '2.').markdown,
+    cutListFence(['> - [two', '>   words]:', '>   /a', '>   "title', '>   continues"'], '2.').markdown,
+    cutListFence(['> a', '>     b', 'c'], '2.').markdown,
+    cutListFence(['>> a', '>>     b', 'c'], '2.').markdown,
+    cutOrderedFence('- a\nb\n    c'),
+    // The false replay leaves the standalone ~~~ after *tail* as an opener.
+    `${cutOrderedFence('> |a|\n> |-|\n>     b\nc')}\n~~~`,
+    cutOrderedFence('[a\n| b |\n| - |\nwords]: /a\nc'),
+    cutOrderedFence('> a\n> <b>\nc'),
+  ].join('\n\n') + '\n\n';
+  const limits = { ...IMPORT_WORK, ...smallLineLimit };
+  const firstWork = planText(sample, limits).work;
+  const workPerSample = planText(sample.repeat(2), limits).work - firstWork;
+  for (const count of [1000, 2000, 4000, 8000]) {
+    const samples = count / 8;
+    const markdown = sample.repeat(samples);
+    const { work, blocks, notices } = readMarkdown(markdown, limits);
+    assert.equal(work, firstWork + workPerSample * (samples - 1));
+    assert.equal(blocks.filter((block) => block.type === 'list' && block.items[0][0]?.value === '*tail*').length, samples * 7);
+    assert.deepEqual(notices.filter((notice) => notice.rule !== 'line'), []);
+    context.diagnostic(`${count} cases (${Buffer.byteLength(markdown)} bytes): ${work} work`);
+  }
+});
+
+test('reopening an indented quote fence keeps its list content column', () => {
+  const long = '  > ' + X(25);
+  const lines = ['- item', '   > ~~~', long, '  > tail', '  > ~~~', '  > *after*'];
+  const { blocks, notices } = readMarkdown(lines.join('\n'), { lineBytes: 24 });
+  assert.deepEqual(blocks, [
+    { type: 'list', ordered: false, items: [[t('item ')]] },
+    p(long),
+    { type: 'list', ordered: false, items: [[t('tail\nafter')]] },
+  ]);
+  assert.deepEqual(notices, [lineNotice('/blocks/1', 3)]);
+});
+
+test('fence replays fit the planned work on a fresh or shared meter', () => {
+  const limits = { ...NO_LIMIT, lineBytes: 15 };
+  const quote = (value) => ({ type: 'blockquote', content: [t(value)] });
+  const long = '> ' + X(14);
+  const md = ['> ~~~jjjjjjjjjj', '>     ~~~', long, '> a', long, '> a', '> ~~~'].join('\n');
+  const plan = planText(md, limits);
+  const parsed = readPlan(plan, limits);
+  assert.equal(parsed.parsed, 146);
+  assert.ok(plan.work >= parsed.parsed);
+  assert.deepEqual(parsed.blocks, [quote('~~~'), p(long), quote('a'), p(long), quote('a')]);
+
+  for (const prior of [0, 11]) {
+    for (const budget of [144, plan.work - 1, plan.work]) {
+      const meter = workMeter({ ...limits, budget: budget + prior });
+      meter.spend(prior);
+      const cutPlan = planText(md, { ...limits, budget });
+      const expected = readPlan(cutPlan, limits);
+      const read = readMarkdown(md, meter);
+      assert.ok(expected.parsed <= Math.min(budget, cutPlan.work));
+      assert.deepEqual(netNotices(read), []);
+      assert.deepEqual(read.blocks, expected.blocks);
+      assert.deepEqual(read.notices, expected.notices);
+      assert.equal(read.work, prior + cutPlan.work);
+      assert.equal(meter.spent, read.work);
+      assert.equal(meter.over, budget < plan.work);
+    }
+  }
 });
 
 test('past the budget, open containers close at the cut line, and the rest of the text is one plain top-level paragraph with one budget notice', () => {

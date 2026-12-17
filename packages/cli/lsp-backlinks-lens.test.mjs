@@ -3,19 +3,19 @@
 // from other docs in the workspace name it, as graph resolves them (relative links, #anchors, [[wikilinks]]), a heading
 // those links reach reads "N links here", the lens's command lists the linking places, and an edit moves the count.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { frame, framer } from './lsp-core.js';
 
 const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
 
 /** portable-doc lsp as a child: send, ask(method, params) for its reply, next(match) for the next message that matches. */
 function client() {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
   const seen = [];
   const waiting = [];
   const settle = () => {
@@ -54,7 +54,7 @@ const NOTES = doc('Notes', heading('Later'), wiki('Guide'));
 const SETUP = doc('Setup', link('install steps', './guide.json#install'));
 const INTRO_UNLINKED = doc('Intro', para('No links now.'));
 
-test('lsp lenses a doc with its backlinks and a linked heading with its links here, lists them on click, and follows edits', async () => {
+test('lsp lenses a doc with its backlinks and a linked heading with its links here, lists them on click, and follows edits', { timeout: LSP_TIMEOUT_MS }, async () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-lsp-backlinks-')));
   const lsp = client();
   try {

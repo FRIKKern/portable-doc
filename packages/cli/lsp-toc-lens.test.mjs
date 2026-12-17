@@ -2,12 +2,13 @@
 // stale-toc Information and the lens "Contents out of date — refresh"; running the lens's command sends the editor
 // toc --write's doc as workspace/applyEdit, and then the lens reads "Contents match the headings".
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { frame, framer } from './lsp-core.js';
 
 const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
@@ -15,7 +16,7 @@ const URI = 'file:///tmp/portable-doc-lsp-toc/harbour.json';
 
 /** portable-doc lsp as a child: request(method, params), notify, the next message of a method, answer(id, result), stop() and kill(). */
 function client() {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
   const replies = new Map();
   const waiting = [];
   let id = 0;
@@ -71,7 +72,7 @@ const DOC = [
 ].join('\n');
 const TOC_LINE = 3;
 
-test('lsp marks a stale toc with stale-toc and a refresh lens; the lens gives toc --write\'s doc, then reads Contents match the headings', async () => {
+test('lsp marks a stale toc with stale-toc and a refresh lens; the lens gives toc --write\'s doc, then reads Contents match the headings', { timeout: LSP_TIMEOUT_MS }, async () => {
   const lsp = client();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lsp-toc-lens-'));
   try {

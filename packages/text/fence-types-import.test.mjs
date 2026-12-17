@@ -70,3 +70,10 @@ test('a terminal of other blocks, or with a footer, keeps its readable form', ()
   const withFooter = toMarkdown([{ type: 'terminal', footer: 'q to quit', children: [{ type: 'code', value: '$ top', lang: 'console' }] }]);
   assert.ok(withFooter.includes('q to quit'), withFooter);
 });
+
+test('a terminal keeps its visible title and separate entries when a single console fence would merge them', () => {
+  const code = (value) => ({ type: 'code', lang: 'console', value });
+  const render = (...children) => toMarkdown([{ type: 'terminal', title: 'Build log', children }]);
+  assert.equal(render(code('All done.')), `**Build log**\n\n${fenced('console', 'All done.')}`);
+  assert.equal(render(code('$ make'), code('All done.')), `**Build log**\n\n${fenced('console', '$ make')}\n${fenced('console', 'All done.')}`);
+});

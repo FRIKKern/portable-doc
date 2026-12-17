@@ -1,7 +1,7 @@
 {
   "contract": "1.23.0",
   "editor": "0.1.0-alpha.2",
-  "build": "3d4ad878a54c",
+  "build": "2b1f4992bdbb",
   "declared": {
     "canvas": {
       "DOM attribute": [
@@ -514,6 +514,8 @@
       "bp-pipe",
       "bp-pipe-scroll",
       "bp-pipe__arr",
+      "bp-place",
+      "bp-place__cell",
       "bp-plink",
       "bp-plink__desc",
       "bp-plink__eyebrow",
