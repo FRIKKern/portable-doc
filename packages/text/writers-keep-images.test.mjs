@@ -4,7 +4,7 @@
 // figure, field-image and card media item of the goldens, of the shared cases (fixtures/) and of
 // the hard cases below is written alone by each writer in the registry (scripts/lib/writers.mjs),
 // the chat messages too, and by the email writer. An unsafe address (javascript:, //host, data:, an svg too) is
-// refused by one rule, safeImageUrl in util.js (React's safeImageSrc), and is in no output.
+// refused by one rule, safeImageUrl in util.js (React's safeMediaSrc), and is in no output.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
