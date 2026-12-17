@@ -177,6 +177,9 @@ test('a mark closes past the code or link it holds, so marked code with its own 
   assert.deepEqual(read('*a `b* c'), [{ type: 'strong', children: [t('a `b')] }, t(' c')]);
   assert.deepEqual(read('*a {b* c'), [{ type: 'strong', children: [t('a {b')] }, t(' c')]);
   assert.deepEqual(read('*a `b* c` d'), [t('*a '), code('b* c'), t(' d')]);
+  // A ` after a mark that never closes opens no code, so it hides no closer: / here is text, as it always was.
+  assert.deepEqual(read('*a /`x* y`'), [{ type: 'strong', children: [t('a /`x')] }, t(' y`')]);
+  assert.deepEqual(read('*/`x* y`/*'), [{ type: 'strong', children: [{ type: 'em', children: [code('x* y')] }] }]);
 });
 
 test('the format file reads its sample as import, convert, MCP and the playground do', () => {
@@ -200,6 +203,12 @@ test('hostile inputs end with the budget notice in under 1 s, every word kept', 
     assert.equal(notices.at(-1)?.code, 'import_work_spent', what);
     assert.equal(doc.blocks.at(-1).type, 'paragraph', what);
     assert.ok(strings(doc).join(' ').includes(word), what);
+  }
+  // A { inside another's target is no link, so no two targets share a character: 100 kB of { then spaces
+  // under one } reads in under 1 s.
+  {
+    const { doc } = underBudget(1000, () => fromNorg(`${'{'.repeat(50_000)}${' '.repeat(50_000)}}`));
+    assert.equal(validate(doc).ok, true);
   }
   // Unclosed openers, each closer searched for once: 300 kB of each reads in under 1 s.
   for (const unit of ['*a ', '/a ', '`a ', '{a ', '{x}[a ', '*`a ', '/`a* ', '*{x}[a* ', '*a `x*` ', '@code\n', '- (x) _a\n', '> -a\n', '$ ^a\n', '~', '\\', '\\*', '*\\* ', '{x}[\\]', '\\\\*a ']) {
