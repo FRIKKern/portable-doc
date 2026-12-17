@@ -170,11 +170,14 @@ export function fromPmWiki(source, limits) {
   const own = (b) => blocks.push(b);
   let title;
   let line = 1;
+  // The last line of the source the block being read is on: no directive in it is matched past it.
+  let last = 1;
+  const lastOf = (k) => (k + 1 < first.length ? first[k + 1] : rows);
   // The next (: of the source a directive is matched to. Directives are read in the source's order, so
-  // each takes the first one ahead with its name; with none near, the line its block starts on.
+  // each takes the first one ahead with its name, in its block; with none there, the line its block starts on.
   let mark = 0;
   const sourceLine = (name) => {
-    for (let d = mark; d < marks.length && d < mark + MARK_WINDOW; d++) {
+    for (let d = mark; d < marks.length && d < mark + MARK_WINDOW && marks[d].line <= last; d++) {
       if (marks[d].name === name) {
         mark = d + 1;
         return marks[d].line;
@@ -347,6 +350,7 @@ export function fromPmWiki(source, limits) {
   let noClose = false;
   for (let k = 0; k < all.length;) {
     line = first[k] + 1;
+    last = lastOf(k);
     while (mark < marks.length && marks[mark].line < line) mark++;
     if (!pay(k)) {
       const words = all.slice(k).join(' ').replace(/\s+/g, ' ').trim();
@@ -371,6 +375,7 @@ export function fromPmWiki(source, limits) {
       if (body[0].trim() === '') body.shift();
       if (body.at(-1)?.trim() === '') body.pop();
       own({ type: 'code', value: body.join('\n') });
+      last = lastOf(c);
       if (all[c].slice(at + 2).trim()) paragraph(all[c].slice(at + 2));
       k = c + 1;
     } else if ((m = HEADING.exec(l))) {
@@ -383,6 +388,7 @@ export function fromPmWiki(source, limits) {
     } else if (QUOTE.test(l)) {
       const words = [];
       for (; k < all.length && pay(k) && QUOTE.test(all[k]); k++) words.push(all[k].replace(QUOTE, ''));
+      last = lastOf(k - 1);
       const content = flat(unblock(inline(words.join(' '))));
       if (content.length) own({ type: 'blockquote', content });
     } else if (PRE.test(l)) {
@@ -417,9 +423,11 @@ export function fromPmWiki(source, limits) {
         const content = [];
         const definition = term && { type: 'paragraph', content: [] };
         last.list.items.push(definition ? { content, children: [definition] } : content);
-        items.push({ content, definition, term: term?.term, words: marker ? all[k].slice(marker[0].length) : term.words });
+        items.push({ content, definition, term: term?.term, words: marker ? all[k].slice(marker[0].length) : term.words, end: lastOf(k) });
       }
-      for (const { content, definition, term, words } of items) {
+      // Each item read up to its own last line, as a table's rows: the items can be lists of their own.
+      for (const { content, definition, term, words, end } of items) {
+        last = end;
         if (definition) {
           const head = flat(inline(term));
           if (head.length) content.push({ type: 'strong', children: head });
@@ -435,6 +443,7 @@ export function fromPmWiki(source, limits) {
       for (; k < all.length && pay(k); k++) {
         const definition = definitionLine(all[k]);
         if (!definition) break;
+        last = lastOf(k);
         const head = flat(inline(definition.term));
         const said = flat(unblock(inline(definition.words)));
         const item = merge([...(head.length ? [{ type: 'strong', children: head }] : []), ...(head.length && said.length ? [text(': ')] : []), ...said]);
@@ -447,6 +456,7 @@ export function fromPmWiki(source, limits) {
       for (; k < all.length && pay(k) && ROW.test(all[k]); k++) {
         const parts = cells(all[k]);
         if (!parts) continue;
+        last = lastOf(k);
         if (!meter.spend(parts.length * CELL_WORK)) break;
         rows.push(parts.map((p) => ({ head: p.startsWith('!'), cell: flat(unblock(inline(p.startsWith('!') ? p.slice(1) : p))) })));
       }
@@ -459,6 +469,7 @@ export function fromPmWiki(source, limits) {
     } else {
       const words = [l];
       for (k++; k < all.length && pay(k) && !BLANK.test(all[k]) && !opens(all[k]); k++) words.push(all[k]);
+      last = lastOf(k - 1);
       paragraph(words.join(' '));
     }
   }
