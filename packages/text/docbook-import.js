@@ -180,6 +180,29 @@ export function fromDocBook(text, limits) {
     notices.push({ code: 'markup_kept_as_text', importer: 'docbook', path: '/blocks', line: n.line, element: n.name, fix: `<${n.name}> has no block of its own; its words are kept` });
   };
   const notes = [];
+  // A footnote's number, given at the first marker that names it: its own place, or a footnoteref before it.
+  const noteNumber = new Map();
+  const numberOf = (n) => {
+    if (!noteNumber.has(n)) noteNumber.set(n, notes.push(squash(textOf(n))));
+    return noteNumber.get(n);
+  };
+  // The footnotes by xml:id, found the first time a footnoteref asks.
+  let noteIds = null;
+  const noteById = (id) => {
+    if (!noteIds) {
+      noteIds = new Map();
+      const walk = (e) => {
+        for (const k of e.kids) {
+          if (typeof k === 'string') continue;
+          const at = k.name === 'footnote' ? (k.attrs.get('xml:id') ?? k.attrs.get('id')) : undefined;
+          if (at && !noteIds.has(at)) noteIds.set(at, k);
+          walk(k);
+        }
+      };
+      walk(file.top);
+    }
+    return noteIds.get(id);
+  };
 
   // An element's children as one line of Markdown.
   const inline = (n) => n.kids.map((k) => (typeof k === 'string' ? esc(k) : mark(k))).join('');
@@ -195,10 +218,12 @@ export function fromDocBook(text, limits) {
     if (CODE.has(n.name)) return codeSpan(textOf(n));
     if ((n.name === 'link' || n.name === 'ulink' || n.name === 'xref') && (href || end) && !/[<>\s]/.test(href || end)) return `[${words() || esc(href || end)}](<${href || `#${end}`}>)`;
     if (n.name === 'quote') return `“${words()}”`;
-    if (n.name === 'footnote') {
-      // A note's text is taken as written, never read as markdown: its words plain, not escaped.
-      notes.push(squash(textOf(n)));
-      return `[^${notes.length}]`;
+    // A note's text is taken as written, never read as markdown: its words plain, not escaped.
+    if (n.name === 'footnote') return `[^${numberOf(n)}]`;
+    // A footnoteref is the marker of the footnote its linkend names, so a note marked twice keeps both markers.
+    if (n.name === 'footnoteref') {
+      const note = noteById(end);
+      return note ? `[^${numberOf(note)}]` : '';
     }
     if (n.name === 'inlinemediaobject') return esc(squash(textOf(kid(n, ['textobject', 'alt']) ?? { kids: [] })));
     const block = BLOCKISH.has(n.name) || BLOCKS.has(n.name);
