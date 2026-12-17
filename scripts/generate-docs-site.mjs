@@ -262,6 +262,69 @@ function localReferences(html) {
   return [...references].sort();
 }
 
+const unescapeHtml = (value) => value.replace(/&(amp|lt|gt|quot|#39);/g, (_, name) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" })[name]);
+const linkValues = (html) => [...html.matchAll(/\s(?:href|src)="([^"]*)"/g)].map((match) => match[1]);
+const decodeLink = (value) => {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+};
+
+// The links each page copies from the synced goldens, which point at Barkpark-local assets and headings the site
+// does not hold (the build manifest lists them). Only the pages holding that HTML may keep them.
+function goldenLinks() {
+  const allowed = new Map();
+  for (const [id] of variants) allowed.set(`fixtures/${id}.html`, new Set(linkValues(fs.readFileSync(path.join(root, 'goldens', 'pages', `${id}.html`), 'utf8'))));
+  const manual = new Set();
+  const folder = path.join(root, 'goldens', 'blocks');
+  for (const name of fs.readdirSync(folder).filter((file) => file.endsWith('.golden.json')).sort()) {
+    const links = linkValues(JSON.parse(fs.readFileSync(path.join(folder, name), 'utf8')).expectedHtml ?? '');
+    allowed.set(`blocks/${name.replace(/\.golden\.json$/, '.html')}`, new Set(links));
+    for (const link of links) manual.add(link);
+  }
+  allowed.set('manual.html', manual);
+  return allowed;
+}
+
+// Every local href and src on every page must reach a file in the site, and a #fragment an id or name on the
+// target page. A fragment holding '=' is state for the page's script (playground.html#example=…), not an anchor.
+export function siteLinkProblems(site, allowed = new Map()) {
+  const pages = fs.readdirSync(site, { recursive: true }).map(String).filter((file) => file.endsWith('.html')).map((file) => file.split(path.sep).join('/')).sort();
+  const anchors = new Map();
+  const anchorsOf = (file) => {
+    if (!anchors.has(file)) anchors.set(file, new Set([...fs.readFileSync(path.join(site, file), 'utf8').matchAll(/\s(?:id|name)="([^"]*)"/g)].map((match) => unescapeHtml(match[1]))));
+    return anchors.get(file);
+  };
+  const problems = [];
+  for (const file of pages) {
+    const known = allowed.get(file) ?? new Set();
+    for (const value of new Set(linkValues(fs.readFileSync(path.join(site, file), 'utf8')))) {
+      const link = unescapeHtml(value);
+      if (known.has(value) || /^[a-z][a-z\d+.-]*:|^\/\//i.test(link)) continue;
+      const hashAt = link.indexOf('#');
+      const target = (hashAt < 0 ? link : link.slice(0, hashAt)).replace(/[?].*$/, '');
+      const fragment = hashAt < 0 ? '' : decodeLink(link.slice(hashAt + 1));
+      let resolved = target === '' ? file : path.posix.normalize(target.startsWith('/') ? decodeLink(target).slice(1) : path.posix.join(path.posix.dirname(file), decodeLink(target)));
+      const onDisk = path.join(site, resolved);
+      if (resolved.startsWith('..') || !fs.existsSync(onDisk)) {
+        problems.push(`${file} links ${link}: no such file`);
+        continue;
+      }
+      if (fs.statSync(onDisk).isDirectory()) {
+        resolved = path.posix.join(resolved, 'index.html');
+        if (!fs.existsSync(path.join(site, resolved))) {
+          problems.push(`${file} links ${link}: a folder with no index.html`);
+          continue;
+        }
+      }
+      if (fragment && !fragment.includes('=') && resolved.endsWith('.html') && !anchorsOf(resolved).has(fragment)) problems.push(`${file} links ${link}: no id or name ${JSON.stringify(fragment)}`);
+    }
+  }
+  return problems;
+}
+
 // One schema node in a few words. The schema is the source; nothing here is written by hand per type.
 export function describeType(node) {
   if (node.$ref === '#') return 'block';
@@ -448,8 +511,10 @@ function writeBlockPages(staging, stamp) {
 
 // Every listing is sorted and every collation names its locale ('en'), so the bytes do not hang on the disk's
 // order, the time zone or the locale (scripts/docs-site-deterministic.test.mjs). `bundle: false` leaves the
-// playground's esbuild bundle out (a stub playground.js), for that test's speed.
-export function generateDocsSite(output = defaultOutput, { bundle = true } = {}) {
+// playground's esbuild bundle out (a stub playground.js), for that test's speed. The build refuses a page whose
+// local link or #anchor the site does not have (siteLinkProblems); `beforeCheck(staging)` lets a test change the
+// pages just before that check (scripts/docs-site-links.test.mjs).
+export function generateDocsSite(output = defaultOutput, { bundle = true, beforeCheck } = {}) {
   const out = safeOutput(output);
   const stamp = sha256(path.join(root, 'goldens', 'stamp.json'));
   const source = JSON.parse(fs.readFileSync(path.join(root, 'SOURCE.json'), 'utf8'));
@@ -537,6 +602,9 @@ export function generateDocsSite(output = defaultOutput, { bundle = true } = {})
     blockCount = blockPages.pages.length;
     // GitHub Pages serves the folder as it is, with no Jekyll pass (docs-site.yml deploys it on a push to main).
     fs.writeFileSync(path.join(staging, '.nojekyll'), '');
+    beforeCheck?.(staging);
+    const broken = siteLinkProblems(staging, goldenLinks());
+    if (broken.length) throw new Error(`${broken.length} broken local link${broken.length === 1 ? '' : 's'}: ${broken.join('; ')}`);
     writeMarker(staging);
     installGeneratedOutput(staging, out);
   } finally {
