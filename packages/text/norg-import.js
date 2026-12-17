@@ -40,6 +40,8 @@ const SPACE = /\s/;
 // What a \ before it keeps as text: ASCII punctuation, as the Neorg writer escapes it. A \ before a letter,
 // a digit or a space stays, so C:\Users reads as written.
 const ESCAPABLE = /^[!-/:-@[-`{-~]$/;
+// The same escapes read out of words kept as one string (a ^sup^), left to right: \\ is one backslash.
+const UNESCAPE = /\\([!-/:-@[-`{-~])/g;
 // What may stand before a mark's opener: a space, an opening bracket or quote, or another mark.
 const BEFORE = /[\s([{"'*_`^]/;
 // A path that leaves the note's folder: a .. step, or led by / \ ~ or $ (Neorg's workspace root).
@@ -138,7 +140,7 @@ export function fromNorg(norg, limits) {
         const inner = s.slice(i + 1, end);
         const type = MARKS[c];
         const node =
-          type === 'code' ? { type, value: inner } : type === 'sup' ? { type: 'text', value: inner, marks: ['sup'] } : { type, children: merge(inline(inner, linked, depth + 1)) };
+          type === 'code' ? { type, value: inner } : type === 'sup' ? { type: 'text', value: inner.replace(UNESCAPE, '$1'), marks: ['sup'] } : { type, children: merge(inline(inner, linked, depth + 1)) };
         i = put(i, end + 1, node);
       }
     }
