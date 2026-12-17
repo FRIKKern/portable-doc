@@ -165,42 +165,67 @@ test('an equation over several lines is written on one line, so no line of it ca
   assert.equal(eq('a &= b \\\\\nc &= d'), '\\[a &= b \\\\ c &= d\\]\n');
 });
 
-test('a marker inside a marked run that Org would read as its closer, before a space or punctuation, gets a zero-width space after it, so the mark reads back whole', () => {
+test('a marker inside a marked run that Org would read as its closer, before a space or punctuation, gets a zero-width space after it that fromOrg reads away, so the mark reads back whole and exact', () => {
   // On main, *Fields marked required*.* read back as bold "Fields marked required" and the text ".*".
-  const noZ = (x) => JSON.parse(JSON.stringify(x).replaceAll(Z, ''));
-  const back = (content) => noZ(fromOrg(toOrg([p(...content)])).doc.blocks);
+  const back = (...content) => fromOrg(toOrg([p(...content)])).doc.blocks;
   const strong = (...children) => ({ type: 'strong', children });
   const em = (...children) => ({ type: 'em', children });
+  const code = (value) => ({ type: 'code', value });
+  const href = 'https://example.com/a';
   const cases = [
     [[t('Fields marked required*.', ['bold'])], [strong(t('Fields marked required*.'))]],
     [[t('either/ or', ['italic'])], [em(t('either/ or'))]],
     [[t('snake_ case', ['underline'])], [{ type: 'underline', children: [t('snake_ case')] }]],
     [[t('was+, is', ['strike'])], [{ type: 'strikethrough', children: [t('was+, is')] }]],
-    // Two marks on one run, and nested nodes: each mark guards its own marker.
+    // Two marks on one run, and nested nodes: each mark breaks its own marker.
     [[t('a/ b*, c', ['bold', 'italic'])], [strong(em(t('a/ b*, c')))]],
+    [[t('* b', ['bold', 'italic'])], [strong(em(t('* b')))]],
     [[strong(t('5* rating '), em(t('and/ more')), t(' end'))], [strong(t('5* rating '), em(t('and/ more')), t(' end'))]],
-    // A link's words inside a mark, and inline code beside the marker.
-    [[strong(t('see '), { type: 'link', href: 'https://example.com/a', children: [t('it* now')] })], [strong(t('see '), { type: 'link', href: 'https://example.com/a', children: [t('it* now')] })]],
-    [[strong({ type: 'code', value: 'a* b' }), t(', then '), t('x', ['bold'])], [strong({ type: 'code', value: 'a* b' }), t(', then '), strong(t('x'))]],
+    // A link's words inside a mark; its address, holding the marker, as written.
+    [[strong(t('see '), { type: 'link', href, children: [t('it* now')] })], [strong(t('see '), { type: 'link', href, children: [t('it* now')] })]],
+    [[strong(t('go '), { type: 'link', href: 'https://example.com/a*b', children: [t('here')] })], [strong(t('go '), { type: 'link', href: 'https://example.com/a*b', children: [t('here')] })]],
+    // Inline code in a mark holding the mark's marker before a space: the code byte for byte, the mark whole.
+    [[t('a* b', ['bold', 'code'])], [strong(code('a* b'))]],
+    [[t('a/ b', ['italic', 'code'])], [em(code('a/ b'))]],
+    [[t('a_ b', ['underline', 'code'])], [{ type: 'underline', children: [code('a_ b')] }]],
+    [[t('a+ b', ['strike', 'code'])], [{ type: 'strikethrough', children: [code('a+ b')] }]],
+    [[strong(code('a= b'))], [strong(code('a= b'))]],
+    [[strong(code('a~ b'))], [strong(code('a~ b'))]],
+    [[strong(t('run '), code('x* y'), t(' then* .'))], [strong(t('run '), code('x* y'), t(' then* .'))]],
+    // A zero-width space the words hold where a break goes reads back too, and one at the end is kept.
+    [[t(`a*${Z} b and c*${Z}`, ['bold'])], [strong(t(`a*${Z} b and c*${Z}`))]],
+    [[t('a *, b', ['bold'])], [strong(t(`a ${Z}*, b`))]],
   ];
   assert.ok(cases.length > 0);
-  for (const [content, want] of cases) assert.deepEqual(back(content), [p(...want)], JSON.stringify(content));
-  // The guard is only where a closer would be: one at the run's end, before a letter or in a link's address is as written.
-  assert.equal(toOrg([p(t('a*b and a*', ['bold']))]), '*a*b and a**\n');
-  assert.equal(toOrg([p(strong(t('go '), { type: 'link', href: 'https://example.com/a*,b', children: [t('here')] })) ]), '*go [[https://example.com/a*,b][here]]*\n');
-  // Plain prose and addresses outside a mark gain nothing.
-  assert.equal(toOrg([p(t('see https://example.com/a_b/c and 2*3, 4/ 5'))]), '#+OPTIONS: ^:{}\n\nsee https://example.com/a_b/c and 2*3, 4/ 5\n');
+  for (const [content, want] of cases) assert.deepEqual(back(...content), [p(...want)], JSON.stringify(content));
+  // The code is written as it is, with no zero-width space in it.
+  assert.equal(toOrg([p(strong(code('a* b')), t(' and '), em(code('c/ d')))]), '*~a* b~* and /~c/ d~/\n');
+  // A break only where a closer would be: none at the run's end, before a letter, after a space, or in a link's address.
+  assert.equal(toOrg([p(t('a*b and a * b, a*', ['bold']))]), '*a*b and a * b, a**\n');
+  assert.equal(toOrg([p(strong(t('go '), { type: 'link', href: 'https://example.com/a*,b', children: [t('here')] }))]), '*go [[https://example.com/a*,b][here]]*\n');
+  // Plain prose and addresses outside a mark gain nothing, and read back as written.
+  const plain = 'see https://example.com/a_b/c and 2*3, 4/ 5';
+  assert.equal(toOrg([p(t(plain))]), `#+OPTIONS: ^:{}\n\n${plain}\n`);
+  assert.deepEqual(fromOrg(toOrg([p(t(plain))])).doc.blocks, [p(t(plain))]);
 });
 
-test('a marked run of 200 kB of markers that would close is written in linear time, and its Org past the import budget still gives the notice', () => {
-  for (const [mark, unit] of [['bold', 'a* '], ['italic', 'a/, '], ['underline', 'a_. ']]) {
-    const org = underBudget(1000, () => toOrg([p(t(unit.repeat(Math.ceil(200_000 / unit.length)), [mark]))]));
-    const spent = (notices) => notices.filter((n) => n.code === 'import_work_spent').map((n) => n.rule);
-    const { doc, notices } = fromOrg(org);
-    assert.deepEqual([doc.blocks.at(-1).content.length, spent(notices)], [1, []], mark);
+test('a marked run of 200 kB of markers that would close, or of [[ that never closes, is written and read in linear time, and past the import budget the notice stays', () => {
+  const spent = (notices) => notices.filter((n) => n.code === 'import_work_spent').map((n) => n.rule);
+  for (const [mark, unit] of [['bold', 'a* '], ['italic', 'a/, '], ['underline', 'a_. '], ['bold', '[['], ['italic', '[[a '], ['bold', '~a* ']]) {
+    const value = unit.repeat(Math.ceil(200_000 / unit.length));
+    const org = underBudget(1000, () => toOrg([p(t(value, [mark]))]));
+    const { doc, notices } = underBudget(1000, () => fromOrg(org));
+    assert.deepEqual([doc.blocks.at(-1).content.length, spent(notices)], [1, []], unit);
     // Past the budget: the notice, and the rest as its text, no mark half-read.
     const cut = fromOrg(`para\n\n${org}`, { budget: 20 });
-    assert.deepEqual(spent(cut.notices), ['budget'], mark);
-    assert.deepEqual(cut.doc.blocks.at(-1).content.map((n) => n.type), ['text'], mark);
+    assert.deepEqual(spent(cut.notices), ['budget'], unit);
+    assert.deepEqual(cut.doc.blocks.at(-1).content.map((n) => n.type), ['text'], unit);
+  }
+  // Inline code holding [[ with no ] in a mark, and a mark round 20 000 links.
+  const strong = (...children) => ({ type: 'strong', children });
+  const links = Array.from({ length: 20_000 }, (_, i) => ({ type: 'link', href: `https://example.com/${i}*`, children: [t('w* ')] }));
+  for (const content of [[t('[['.repeat(100_000), ['bold', 'code'])], [strong(...links)]]) {
+    const org = underBudget(1000, () => toOrg([p(...content)]));
+    assert.equal(underBudget(1000, () => fromOrg(org)).doc.blocks.at(-1).content.length, 1);
   }
 });
