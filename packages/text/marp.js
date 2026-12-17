@@ -38,14 +38,29 @@ function width(b) {
   return /^[1-9]\d{0,4}(?:\.\d+)?$/.test(w) ? `w:${Math.round(Number(w))}` : '';
 }
 
-// A line YAML reads as a mapping key that could name a directive: a word, maybe quoted or after a YAML
-// anchor or tag, and the colon that ends it. What comes before that colon holds no backtick, < or $,
-// so the colon is in no code, HTML, address or math, and a backslash before it is a Markdown escape.
-const YAML_KEY = /^([ \t]*(?:[[{"'][ \t]*|[&!][^\s`<$]*[ \t]+)*_?[A-Za-z][\w-]*["'\]}]*[ \t]*):(?=[ \t]|$)/;
+// What YAML lets come before a node on a line: a --- document start, then anchors (&a, ending at a
+// space, a { or a [) and tags (!!map, ending at a space; one holding a flow sign is a YAML error).
+const PROPS = '[ \\t]*(?:---[ \\t]+)?(?:&[^\\s{}[\\],]*(?:[ \\t]+|(?=[{[]))|![^\\s{}[\\],]*[ \\t]+)*';
+// A line YAML reads as a mapping key that could name a directive: a word, maybe quoted or in a flow
+// collection, or an alias, and the colon that ends it, which takes the backslash.
+const YAML_KEY = new RegExp(`^(${PROPS})((?:(?:[[{"'][ \\t]*)*_?[A-Za-z][\\w-]*["'\\]}]*|\\*[^\\s\`<$]+)[ \\t]*):(?=[ \\t]|$)`);
+// A line YAML reads as a flow mapping or a complex key: the { or ? takes the backslash.
+const YAML_OPEN = new RegExp(`^(${PROPS})()[{?]`);
 // A line Marp's loose YAML, and fromMarp, read as a directive though no space follows its colon: theme:gaia.
-const DIRECTIVE_KEY = new RegExp(`^([ \\t]*_?(?:${DIRECTIVE_NAMES.join('|')})[ \\t]*):`);
-// A line YAML reads as a flow mapping or a complex key; a backslash before its { or ? is a Markdown escape too.
-const YAML_OPEN = /^([ \t]*)([{?])/;
+const DIRECTIVE_KEY = new RegExp(`^([ \\t]*)(_?(?:${DIRECTIVE_NAMES.join('|')})[ \\t]*):`);
+
+// `line` with a backslash where `re` (two groups: the anchors and tags, then the rest of the key) says
+// a key or flow mapping starts. A backtick, < or $ in an anchor or tag may open code, HTML or maths,
+// where a backslash is no escape, so then the line's first sign (a &, ! or -) takes it instead: YAML
+// reads the line as a plain string, and Markdown reads that backslash as nothing too.
+function guard(line, re) {
+  const m = re.exec(line);
+  if (!m) return line;
+  if (/[`<$]/.test(m[1])) return line.replace(/\S/, '\\$&');
+  const at = m[1].length + m[2].length;
+  return `${line.slice(0, at)}\\${line.slice(at)}`;
+}
+
 // Any line led by a fence marker opens code; that line alone already makes the comment no YAML mapping.
 const FENCE = /^[ \t]*(`{3,}|~{3,})/;
 
@@ -70,7 +85,7 @@ function notes(b) {
         fence = mark;
         return line;
       }
-      return line.replace(YAML_OPEN, '$1\\$2').replace(YAML_KEY, '$1\\:').replace(DIRECTIVE_KEY, '$1\\:');
+      return guard(guard(guard(line, YAML_OPEN), YAML_KEY), DIRECTIVE_KEY);
     })
     .join('\n');
   return said.trim() === '' ? '' : `<!--\n${said}\n-->`;
