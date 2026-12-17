@@ -61,7 +61,10 @@ function guard(line, re) {
   return `${line.slice(0, at)}\\${line.slice(at)}`;
 }
 
-// Any line led by a fence marker opens code; that line alone already makes the comment no YAML mapping.
+// A line led by a fence marker opens code, whose lines are left as written: a fence at the margin is no
+// YAML key, so the comment is no mapping, and one in a list item is indented, its lines with it, so none
+// of them is a key at the top, where a directive is. A backtick fence holds no other backtick on its line
+// (CommonMark): ```x``y``` is code in the text, no fence.
 const FENCE = /^[ \t]*(`{3,}|~{3,})/;
 
 /**
@@ -76,7 +79,8 @@ function notes(b) {
     .replace(/--(?=!?>)/g, '- -')
     .split('\n')
     .map((line) => {
-      const mark = FENCE.exec(line)?.[1];
+      const m = FENCE.exec(line);
+      const mark = m && !(m[1][0] === '`' && line.indexOf('`', m[0].length) !== -1) ? m[1] : null;
       if (fence) {
         if (mark && mark[0] === fence[0] && mark.length >= fence.length && line.trim() === mark) fence = null;
         return line;

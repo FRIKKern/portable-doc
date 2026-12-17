@@ -157,6 +157,19 @@ test('a flow mapping after a YAML anchor, tag or --- in Notes is escaped, holds 
   assert.equal(validate(doc).ok, true, JSON.stringify(validate(doc)));
 });
 
+test('a code span of three backticks opens no fence in Notes, so a key line after it is still escaped', () => {
+  const said = [{ type: 'list', ordered: true, items: [[...t('a: b\n'), { type: 'text', value: 'x``y', marks: ['code'] }]] }, p('class: invert')];
+  const out = toMarp({ title: 'Deck', blocks: [h(2, 'One'), notes(...said)] });
+  const body = out.slice(out.indexOf('<!--\n') + 5, out.lastIndexOf('\n-->')).split('\n');
+  assert.ok(body.includes('   ```x``y```') && body.includes('class\\: invert'), out);
+  const { doc, notices } = fromMarp(out);
+  assert.deepEqual(notices.filter((n) => n.code === 'deck_directives_dropped').flatMap((n) => n.keys), ['marp', 'paginate'], out);
+  assert.equal(toMarkdown(doc.blocks.find((b) => b.type === 'expandable')?.blocks ?? []), toMarkdown(said), out);
+  assert.equal(validate(doc).ok, true, JSON.stringify(validate(doc)));
+  // A real fence still keeps its code as written.
+  assert.ok(toMarp({ blocks: [notes({ type: 'code', lang: 'yaml', value: 'class: invert' })] }).includes('```yaml\nclass: invert\n```'));
+});
+
 test('an empty doc and empty blocks write the front matter alone', () => {
   const front = '---\nmarp: true\npaginate: true\n---\n';
   for (const blocks of [[], [p('')], [{ type: 'heading', level: 2, content: [] }], [{ type: 'code', lang: '', value: '' }], [{ type: 'list', items: [] }]]) {
