@@ -15,7 +15,9 @@ import { MAX_DEPTH, TOO_DEEP, asList, isMap, nonblank, safeImageUrl, safeUrl, st
 import { cellContent, heldText, itemContent, listChildren, tableParts } from '../confluence.js';
 
 // Each character Haddock reads as markup anywhere, and a list, heading, table or code mark where a line starts.
-const MARKUP = /[\\/_@'"<>#*[\]|&]/g;
+// A [ is written \[ (no link, no [term]: definition opens there) and a ] as written: \[ ... \] is display
+// maths, so a \] after it would turn the words between into an equation.
+const MARKUP = /[\\/_@'"<>#*[|&]/g;
 const LINE_MARK = /^([ \t]*)(?:([-=+])|\((\d)(\d*\))|(\d+)\.(?=\s|$))/gm;
 const starts = (s) => s.replace(LINE_MARK, (_, pad, mark, d, rest, n) => (mark ? `${pad}\\${mark}` : d ? `${pad}(\\${d}${rest}` : `${pad}${n}\\.`));
 /**
