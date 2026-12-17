@@ -195,7 +195,9 @@ test('brackets inside a closed raw body leave the enclosing link or image destin
       assert.deepEqual(content(`[a<${tag}>x](/inner) y${close} tail`), [linked('/inner', 'a'), t(' tail')]);
       assert.deepEqual(content(`[a<${tag}>x](/inner) y${close} tail](/invalid`), [linked('/inner', 'a'), t(' tail](/invalid')]);
       assert.deepEqual(content(`see ![a<${tag}>x][inner] y${close} tail${definitions}`), [t('see '), linked('/inner', `a<${tag}>x`), t(' y tail')]);
-      assert.deepEqual(read(`![[<${tag}>](/inner) y${close} z](/outer) w](/image)`), [{ type: 'image', src: '/image', alt: ' z w' }]);
+      // In an image's label the raw tag is alt text, so the image ends at the first ']' past the
+      // link in it, as a browser's does: the image to /outer, as a link here (#3099).
+      assert.deepEqual(content(`![[<${tag}>](/inner) y${close} z](/outer) w](/image)`), [linked('/outer', `<${tag}> y${close} z`), t(' w](/image)')]);
       // A browser reads this image too: its alt shows its HTML as written (#3109).
       assert.deepEqual(read(`![[<${tag}>](/inner) y${close} w](/image)`), [{ type: 'image', src: '/image', alt: `<${tag}> y${close} w` }]);
     }
@@ -209,7 +211,8 @@ test('a hidden closing bracket cannot turn an otherwise empty raw label into a l
     assert.deepEqual(content(`a ![${raw}](u) z`), [t('a ![](u) z')]);
     // A browser reads [<script>] as text and its raw text runs past (/inner) to the close.
     assert.deepEqual(content(`[a [${raw}](/inner) z](/outer)`), [linked('/outer', 'a ['), t(' z](/outer)')]);
-    assert.deepEqual(read(`![a [${raw}](/inner) z](/outer)`), [{ type: 'image', src: '/outer', alt: 'a [](/inner) z' }]);
+    // In an image's label it is alt text: its ']' closes the image to /inner, as a browser's (#3099).
+    assert.deepEqual(content(`![a [${raw}](/inner) z](/outer)`), [linked('/inner', `a [${raw}`), t(' z](/outer)')]);
   }
 });
 
@@ -251,10 +254,18 @@ test('literal raw labels preserve syntax through nested empty and unsafe links',
       cases.push([`q ${prefix}![${raw}](u)/${suffix}`, `q ${prefix}![](u)/${suffix}`]);
     }
   }
-  for (const [source, expected] of cases) {
-    assert.deepEqual(content(source), [t(expected)], source);
-    assert.deepEqual(read(`![${source}](/image)`), [{ type: 'image', src: '/image', alt: expected }], source);
-  }
+  for (const [source, expected] of cases) assert.deepEqual(content(source), [t(expected)], source);
+  // In an image's label the raw tag is alt text: the ']' in it closes the nested label, and the
+  // image takes the first empty destination, as a browser's does (#3099). With unsafe links the
+  // refused links keep their words, as without the raw tag.
+  for (const [source, expected] of [
+    [`[[>[${raw}](x)]()]()`, `[>[${raw}]()](/image)`],
+    [`q [[![${raw}](u)/]()]() z`, `q [![${raw}/]() z](/image)`],
+    [`q [a [![${raw}](u)/]()]() z`, `q [a ![${raw}/]() z](/image)`],
+    [`q [[![${raw}](u)/](javascript:x)](javascript:x) z`, 'q [![/](javascript:x) z](/image)'],
+    [`q [a [![${raw}](u)/](javascript:x)](javascript:x) z`, 'q [a ![/](javascript:x) z](/image)'],
+  ]) assert.deepEqual(content(`![${source}](/image)`), [t(expected)], source);
+  assert.deepEqual(content('![q [[![x]y](u)/](javascript:x)](javascript:x) z](/image)'), [t('q [![x]y/](javascript:x) z](/image)')]);
 });
 
 test('rejected nested links keep the text after an earlier raw opening bracket', () => {
@@ -297,7 +308,9 @@ test('raw label recovery preserves empty and unsafe Markdown syntax', () => {
 
 test('an apparent image inside raw text cannot take the raw closing tag', () => {
   const source = 'a [<style>![</style>[[[<script>][</script>]()</script>][r]]]() tail.';
-  assert.deepEqual(content(source), [t('a [[[[][r]]]() tail.')]);
+  // A browser forms that image, its alt holding the close: the style runs to the end (#3099).
+  assert.deepEqual(content(source), [t('a [')]);
+  assert.equal(importWords(read(source)), browserWords(source));
 });
 
 test('raw tags in a rejected label destination stay literal and preserve the suffix', () => {
@@ -312,8 +325,9 @@ test('raw tags in an enclosing link suffix preserve text after a rejected raw la
   assert.deepEqual(content('[[<script>][</script>]()](/<script>)<style></script>w3x'), [t('[[](/w3x')]);
   assert.deepEqual(content(`a [<script>]</script>](u) z ${image}(<style>)w4x`), [t('a [](u) z w4x')]);
   assert.deepEqual(content('[[![<script>]</script>](javascript:)](<script>)w5x</script>'), [t('[w5x')]);
-  assert.deepEqual(content('![[![<style>]</style>](x)](<style>)w3x</style>'), [t('![w3x')]);
-  assert.deepEqual(content('![[![<style>]</style>](x)](<style>)w3x</style><script>hidden</script>w4x'), [t('![w3xw4x')]);
+  // In an image's label the raw tag is alt text: a browser forms the image, and shows its alt (#3099).
+  assert.deepEqual(content('![[![<style>]</style>](x)](<style>)w3x</style>'), [t('![<style>]</style>w3x')]);
+  assert.deepEqual(content('![[![<style>]</style>](x)](<style>)w3x</style><script>hidden</script>w4x'), [t('![<style>]</style>w3xw4x')]);
 });
 
 test('a comment opener in an enclosing link suffix keeps the trailing word', () => {
@@ -329,7 +343,8 @@ test('a comment opener in the suffix of an enclosing label keeps the trailing wo
     ['[[<script>]</script>]("<!--)w3x-->', '[[]("<!--)w3x-->'],
     ['a [x [<style>]</style>]("<!--)w3x-->', 'a [x []("<!--)w3x-->'],
     ['[[<script>]</script>](x "<!--")w3x-->', '[[](x "<!--")w3x-->'],
-    ['![[<script>]</script>]("<!--)w3x-->', '![[]("<!--)w3x-->'],
+    // In an image's label the raw tag is alt text: the image forms, as a browser's does.
+    ['![[<script>]</script>]("<!--)w3x-->', '[<script>]</script>w3x-->'],
     // An instruction or CDATA section opens there as a comment does.
     ['[[<script>]</script>]("<?)w3x?>', '[[]("<?)w3x?>'],
     ['[[<STYLE>]</STYLE>]("<![CDATA[)w3x]]>', '[[]("<![CDATA[)w3x]]>'],
@@ -418,10 +433,27 @@ test('a comment in the address of a link a browser does not form hides the text 
 test('a rejected raw label leaves its closing bracket available to an enclosing label', () => {
   const cases = [
     ['[<script>*</SCRIPT>w3x[<script>]</script>]([)](*)</SCRIPT>', '[w3x[]()'],
-    ['![[<script>_</SCRIPT>[<STYLE>]</style>](_)](<style>)</SCRIPT>w5x', '![[w5x'],
-    ['w0x ![[<STYLE>*</style >w3x[<script type=x>]</SCRIPT>](*)w2x](<script type=x>)w6x</style >w5x', 'w0x ![[w5x'],
+    // In an image's label the raw tags are alt text: the image forms, as a browser's does (#3099).
+    ['![[<script>_</SCRIPT>[<STYLE>]</style>](_)](<style>)</SCRIPT>w5x', '<script>_</SCRIPT>[<STYLE>]</style>w5x'],
+    ['w0x ![[<STYLE>*</style >w3x[<script type=x>]</SCRIPT>](*)w2x](<script type=x>)w6x</style >w5x', 'w0x <STYLE>*</style >w3x[<script type=x>]</SCRIPT>w2xw6xw5x'],
   ];
   for (const [source, expected] of cases) assert.deepEqual(content(source), [t(expected)], source);
+});
+
+test('a raw-only label inside an image label is alt text and keeps the words after the image (#3099)', () => {
+  // A browser opens no raw text in an image's label: the ']' in the raw body closes the nested
+  // label, the image forms and the words after it show. Main lost w7x.
+  for (const [source, kept] of [
+    ['![[<script>![<style>]</style>](x)]()w7x', '<script>![<style>]</style>w7x'],
+    ['![[<script>[<style>]</style>](x)]()w7x', '<script>[<style>]</style>w7x'],
+    ['![[<script>![<style>]</style>](x)](u)w7x', '<script>![<style>]</style>w7x'],
+    ['![a [<style>]</style> b](u) w7x', 'a [<style>]</style> b w7x'],
+    ['[![[<script>![<style>]</style>](x)]()w7x](u) w8x', '<script>![<style>]</style>w7x w8x'],
+  ]) {
+    assert.deepEqual(content(source), [t(kept)], source);
+    assert.match(browserWords(source), /\bw7x\b/, source);
+    assert.match(importWords(read(source)), /\bw7x\b/, source);
+  }
 });
 
 test('a rejected raw label suffix keeps comment and raw text hidden', () => {
@@ -1567,6 +1599,29 @@ test('an <img> alt after svg, math, template or select, in a block or past it, s
       }
     }
   });
+});
+
+test('images whose labels hold HTML, one after another, read in linear time (#3099)', () => {
+  // A browser's reading of each such image (browser_alt) used to index the whole paragraph's
+  // ']'s again: quadratic in the images (main: 2000 to 8000 pieces read about 10x).
+  const shapes = [
+    ['![a<b>w1x</b>](u)', 'w1x'],
+    ['![[<script>![<style>]</style>](x)]()w7x', 'w7x'],
+  ];
+  for (const [piece, word] of shapes) {
+    const source = (n) => `${piece} `.repeat(n);
+    assert.equal((JSON.stringify(content(source(64))).match(new RegExp(word, 'g')) ?? []).length, 64, piece);
+    const measure = (n) => {
+      const text = source(n);
+      const start = threadCpu();
+      fromMarkdown(text);
+      return threadMicrosSince(start);
+    };
+    measure(500);
+    // Linear is 4x; quadratic would be 16x. growthRatio reads it from paired runs (decision 0020).
+    const ratio = growthRatio(measure, 2000, 8000);
+    assert.ok(ratio < 6, `${piece}: 4× input used ${ratio.toFixed(2)}× CPU`);
+  }
 });
 
 test('an <img> past many closed <svg>s and <template>s reads in linear time', () => {

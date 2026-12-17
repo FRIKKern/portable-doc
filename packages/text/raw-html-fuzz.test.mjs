@@ -175,7 +175,6 @@ const pinnedSources = [
 // against an older import: a word an older import kept that a browser hides is
 // a leak fixed, not a loss.
 const expectedLosses = new Map([
-  [wrappedRawLabel, ['w7x']],
   // #3107: a browser shows w1x, but the import keeps skipping the link whole
   // when a later raw tag ends unlike a browser's (at a mark, or at a close it
   // recovers at), as ending the raw text earlier would leak w2x.
@@ -206,7 +205,6 @@ const expectedLosses = new Map([
   // ending such a raw text early would bring. Main also loses w5x and w4x-w6x;
   // it shows the third input's w4x and w5x through #3107's reading of a script
   // a browser never opens.
-  ['w0x <b title="-->"><!-- </script> --></style>![w1x<script>w2x](i)![a<b title="w3x">](i)</script>![w4x<script>w5x](i)<style><!-- </script> -->w6x</script ></style>--> w7x', ['w5x']],
   ['w0x [[w1x<!-- w2x -->](u)[-->--><!-- </script> -->![w3x<script>w4x](i)</style>![w5x<script>w6x](i)<style>]</script><script><b title="</script>"> w7x', ['w4x', 'w5x', 'w6x']],
   ['w0x ![w1x<script>w2x](i)<script>[x</script>w3x](u)<script><b title="<!--">] w4x <b title="-->">![w5x<script>w6x](i)[<b title="<!--<script>">[x</script>w7x](u) w8x', ['w2x', 'w3x']],
   ['w0x <script>*[x</script>w1x](u)<script>![w2x<script>w3x](i)<b title="<!--<script>">![a<b title="w4x">](i)</style>-->[</style>[x</script>w5x](u)[</style> w6x', ['w1x']],
@@ -612,7 +610,6 @@ const unicodeCloseLosses = new Map([
   ['w0x <style type=x></style\u00a0><!--<script></style >--> w1x </style x> w2x w3x', ['w1x', 'w2x', 'w3x']],
   ['w0x <style>/***<!--<script> </STYLE> </script>--></style\u00a0>]<!-- w1x --> w2x w3x', ['w2x', 'w3x']],
   ['w0x <style>/*_</style\u00a0><i title=\'</style>\'>w1x w2x', ['w1x', 'w2x']],
-  ['w0x [![[<script>][</script\u00a0>]()](/image.png)w2x](<script>)</script\u00a0>w5x', ['w5x']],
   ['w0x ` w1x ]</script>`<!--<script>[w2x](u)<b title="</style>"></script\u00a0><b title="</script>"></script\u00a0> w3x _ w4x w5x', ['w3x', 'w4x', 'w5x']],
   ['w0x `_[w1x*<!--<script></script\u00a0>**<script>**</style><b title="</script>"></style></script\u00a0> w2x ** w3x w4x', ['w2x', 'w3x', 'w4x']],
   // From the repo generators at seeds 3109, 9101, 4242 and 1234. Main showed
