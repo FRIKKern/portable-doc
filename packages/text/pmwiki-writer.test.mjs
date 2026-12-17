@@ -147,6 +147,39 @@ test('a bare URL in brackets, or after _, stays the words it was', () => {
   }
 });
 
+test('Attach: in doc text stays the words it was, never an image or a file link', () => {
+  const cases = [
+    ['See Attach:a.png', 'See [=Attach:a.png=]'],
+    ['[Attach:a.png]', '[=[Attach:a.png]=]'],
+    ['_Attach:a.png', '_[=Attach:a.png=]'],
+    ['é_Attach:a.png', 'é_[=Attach:a.png=]'],
+    ['(Attach:a.png)', '([=Attach:a.png)=]'],
+    ['Attach:a.png"alt"', '[=Attach:a.png=]"alt"'],
+    ['Attach:notes.txt', '[=Attach:notes.txt=]'],
+    ['x [Attach:notes.txt] y', 'x [=[Attach:notes.txt]=] y'],
+    ['[[Attach:a.png]]', '[=[[=][=Attach:a.png]=]]'],
+    ['reAttach:a.png', 're[=Attach:a.png=]'],
+    ['Attach: a.png', 'Attach: a.png'],
+  ];
+  for (const [words, written] of cases) {
+    const output = toPmWiki([p(t(words))]);
+    assert.equal(output, `${written}\n`, words);
+    assert.deepEqual(fromPmWiki(output).doc.blocks, [p(t(words))], words);
+  }
+  // Every other place doc text goes: a heading, a list item, a table cell, marked words.
+  const blocks = [
+    h(2, 'Use Attach:a.png'),
+    { type: 'list', items: [[t('[Attach:b.gif]')]] },
+    { type: 'table', head: [[t('_Attach:c.jpg')]], rows: [[[t('Attach:d.pdf')]]] },
+    p(t('Attach:e.png', ['strong'])),
+  ];
+  const back = fromPmWiki(toPmWiki(blocks)).doc.blocks;
+  assert.equal(back.some((b) => b.type === 'image'), false);
+  assert.equal(JSON.stringify(back).includes('"href"'), false);
+  assert.deepEqual(back[0], h(2, 'Use Attach:a.png'));
+  assert.deepEqual(back[3], p({ type: 'strong', children: [t('Attach:e.png')] }));
+});
+
 // What PmWiki shows of [= =]: the text inside, up to the first =].
 const shown = (s) => s.replace(/\[=(.*?)=\]/gs, '$1');
 
