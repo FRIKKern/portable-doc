@@ -36,6 +36,15 @@ const check = (root) => {
   return { code: r.status, out: r.stdout + r.stderr };
 };
 
+for (const arg of ['--help', '--unknown', 'file']) {
+  test(`check-links refuses ${arg} with usage`, () => {
+    const r = spawnSync(process.execPath, [path.join(scripts, 'check-links.mjs'), arg], { encoding: 'utf8' });
+    assert.equal(r.status, 2);
+    assert.equal(r.stderr, 'usage: node scripts/check-links.mjs\n');
+    assert.equal(r.stdout, '');
+  });
+}
+
 test('any committed symbolic link fails the check, named by its path', () => {
   let r = check(repo({ links: { node_modules: '/Users/someone/project/node_modules' } }));
   assert.equal(r.code, 1);
