@@ -12,6 +12,7 @@
 //   @code lang ... @end, @math ... @end   code with its language; display math
 //   ___                                a divider; --- and === closers are left out
 //   any other @tag or |tag ... @end    its words kept, one notice per tag name
+//   \* \{ \\ ...                       a \ before ASCII punctuation keeps it as text; any other \ stays
 // Every line is charged to the import's work meter (import-work.js) before it is read, every inline run as
 // it is read; where the work passes the budget the rest is one plain paragraph with the budget's notice.
 
@@ -36,6 +37,9 @@ const BOX = /^\(([ x\-=_!+?])\)[ \t]+/;
 const MARKS = { '*': 'strong', '/': 'em', _: 'underline', '-': 'strikethrough', '`': 'code', '^': 'sup' };
 const WORD = /[\p{L}\p{N}]/u;
 const SPACE = /\s/;
+// What a \ before it keeps as text: ASCII punctuation, as the Neorg writer escapes it. A \ before a letter,
+// a digit or a space stays, so C:\Users reads as written.
+const ESCAPABLE = /^[!-/:-@[-`{-~]$/;
 // What may stand before a mark's opener: a space, an opening bracket or quote, or another mark.
 const BEFORE = /[\s([{"'*_`^]/;
 // A path that leaves the note's folder: a .. step, or led by / \ ~ or $ (Neorg's workspace root).
@@ -93,13 +97,17 @@ export function fromNorg(norg, limits) {
   // Inline nodes of `s`; `linked` inside a link's words, where links are their words.
   function inline(s, linked = false, depth = 0) {
     if (!meter.spend(s.length + 1) || depth >= MAX_VALUE_DEPTH) return [text(s)];
-    // The next place from `from` on where `c` closes (a mark: after a non-space, before a non-word); one search forward per character.
+    // Which characters a \ escapes, read left to right in one pass: \\ is one backslash, so \\* leaves the * free.
+    const escaped = new Uint8Array(s.length + 1);
+    for (let j = 0; j < s.length; j++) if (s[j] === '\\' && ESCAPABLE.test(s[j + 1] ?? '')) escaped[++j] = 1;
+    // The next place from `from` on where `c` closes (not escaped, save the ` that ends code; a mark: after a
+    // non-space, before a non-word); one search forward per character.
     const found = new Map();
     const closer = (c, from) => {
       let at = found.get(c);
       if (at === undefined || (at !== -1 && at < from)) {
         at = s.indexOf(c, from);
-        while (at !== -1 && MARKS[c] && (SPACE.test(s[at - 1]) || WORD.test(s[at + 1] ?? ''))) at = s.indexOf(c, at + 1);
+        while (at !== -1 && ((escaped[at] && c !== '`') || (MARKS[c] && (SPACE.test(s[at - 1]) || WORD.test(s[at + 1] ?? ''))))) at = s.indexOf(c, at + 1);
         found.set(c, at);
       }
       return at;
@@ -113,7 +121,8 @@ export function fromNorg(norg, limits) {
     };
     for (let i = 0; i < s.length; i++) {
       const c = s[i];
-      if (c === '{') {
+      if (c === '\\' && escaped[i + 1]) i = put(i, i + 2, text(s[i + 1]));
+      else if (c === '{') {
         const end = closer('}', i + 1);
         if (end === -1) continue;
         const target = s.slice(i + 1, end);
