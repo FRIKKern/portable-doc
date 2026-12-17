@@ -63,7 +63,7 @@ export function safeUrl(href) {
 
 /** Whether `src` is a path with no scheme ('my pic.png', 'img/a.png'), read beside the page or
  * the file: no control character, no scheme (javascript:, data:, C:), and not opening with / \ . ? #,
- * so never //host. The React renderer's image emitters hold the same rule (safeImageSrc). */
+ * so never //host. The React renderer's image emitters hold the same rule (safeMediaSrc). */
 export const barePath = (src) => src !== '' && !/[\x00-\x1f\x7f]/.test(src) && !/^[/\\.?#]/.test(src) && !/^[a-z][a-z0-9+.-]*:/i.test(src);
 
 /** An image's address as every text writer keeps it: a safe one (safeUrl), or a path with no

@@ -39,4 +39,8 @@ describe('an equation nested past the depth limit', () => {
     expect(texToMathMlRow('x_}')).toBe('<mi>x</mi><mo>}</mo>')
     expect(texToMathMlRow('{a^}b}')).toBe('<mrow><mi>a</mi></mrow><mi>b</mi><mo>}</mo>')
   })
+
+  it('keeps a supplementary-plane symbol in a single MathML atom', () => {
+    expect(texToMathMlRow('𝑥^2')).toBe('<msup><mrow><mi>𝑥</mi></mrow><mrow><mn>2</mn></mrow></msup>')
+  })
 })

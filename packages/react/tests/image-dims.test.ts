@@ -28,6 +28,14 @@ describe('an image width or height with no text', () => {
     expect(out).toContain(' width="640"')
     expect(out).toContain(' height="480"')
   })
+
+  it.each([-1, '-5', 'Infinity', 'NaN', '50%', 1.5, '640px', Number.MAX_VALUE, '9'.repeat(400)])(
+    'leaves out invalid pixel dimensions (%j)',
+    (value) => {
+      const out = img({ width: value, height: value })
+      expect(out).not.toMatch(/ (?:width|height)=/)
+    },
+  )
 })
 
 describe('an image whose address is refused', () => {
