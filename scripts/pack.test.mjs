@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { BARKPARK_PACK, BARKPARK_REPO, VSCODE_SCHEMA, hashes, sha256 } from './lib/pack.mjs';
+import { BARKPARK_PACK, BARKPARK_REPO, MIN_BLOCK_GOLDENS, VSCODE_SCHEMA, hashes, sha256 } from './lib/pack.mjs';
 import { BARKPARK_EDITOR, EDITOR_DIR, editorHashes } from './lib/editor.mjs';
 import { RENDERERS, editor, pack, report, stamp, syncScripts, write } from './lib/synthetic.mjs';
 
@@ -106,7 +106,7 @@ const mutants = {
   'a golden the stamp does not list': [(root) => write(path.join(root, 'goldens/blocks/extra.golden.json'), '{}\n'), /goldens\/blocks\/extra.golden.json: not in the stamp/],
   'no stamp': [(root) => fs.rmSync(path.join(root, 'goldens/stamp.json')), /goldens\/stamp.json: missing/],
   'no schema': [(root) => fs.rmSync(path.join(root, 'spec/blocks.schema.json')), /spec\/blocks.schema.json: missing/],
-  'an empty pack': [(root) => fs.rmSync(path.join(root, 'goldens'), { recursive: true }), /goldens\/blocks: 0 block goldens, need at least 80/],
+  'an empty pack': [(root) => fs.rmSync(path.join(root, 'goldens'), { recursive: true }), new RegExp(`goldens/blocks: 0 block goldens, need at least ${MIN_BLOCK_GOLDENS}$`, 'm')],
   'a spec edited by hand': [(root) => write(path.join(root, 'spec/blocks.schema.json'), '{}\n'), /spec\/blocks.schema.json: edited by hand/],
   'no SOURCE.json': [(root) => fs.rmSync(path.join(root, 'SOURCE.json')), /SOURCE.json: missing/],
   'a null stamp that SOURCE.json agrees with': [(root) => { write(path.join(root, 'goldens/stamp.json'), 'null\n'); source(root); }, /goldens\/stamp.json: not an object with a files object/],
@@ -179,10 +179,16 @@ for (const [name, renderers, message] of [
   });
 }
 
-test('check fails on fewer than 80 block goldens, even when the stamp agrees', () => {
-  const r = check(repo({ blocks: 79 }));
+test(`check fails on fewer than ${MIN_BLOCK_GOLDENS} block goldens, even when the stamp agrees`, () => {
+  const r = check(repo({ blocks: MIN_BLOCK_GOLDENS - 1 }));
   assert.equal(r.code, 1, r.out);
-  assert.match(r.out, /goldens\/blocks: 79 block goldens, need at least 80/);
+  assert.match(r.out, new RegExp(`goldens/blocks: ${MIN_BLOCK_GOLDENS - 1} block goldens, need at least ${MIN_BLOCK_GOLDENS}$`, 'm'));
+});
+
+test(`check passes on exactly ${MIN_BLOCK_GOLDENS} block goldens`, () => {
+  const r = check(repo({ blocks: MIN_BLOCK_GOLDENS }));
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /^pack ok: stamp [0-9a-f]{12}, /);
 });
 
 test('empty and malformed JSON do not count toward the block golden minimum', () => {
@@ -192,7 +198,7 @@ test('empty and malformed JSON do not count toward the block golden minimum', ()
   restampGoldens(root);
   const r = check(root);
   assert.equal(r.code, 1, r.out);
-  assert.match(r.out, /goldens\/blocks: 1 block goldens, need at least 80/);
+  assert.match(r.out, new RegExp(`goldens/blocks: 1 block goldens, need at least ${MIN_BLOCK_GOLDENS}$`, 'm'));
   assert.match(r.out, /goldens\/blocks\/b1\.golden\.json: invalid JSON/);
   assert.match(r.out, /goldens\/blocks\/b79\.golden\.json: invalid JSON/);
 });
@@ -205,14 +211,14 @@ for (const json of ['null', '{}', '[]', '""']) {
     const r = check(root);
     assert.equal(r.code, 1, r.out);
     const lines = r.out.trim().split('\n');
-    assert.equal(lines.pop(), 'goldens/blocks: 0 block goldens, need at least 80');
+    assert.equal(lines.pop(), `goldens/blocks: 0 block goldens, need at least ${MIN_BLOCK_GOLDENS}`);
     assert.equal(lines.length, 80, r.out);
     assert.ok(lines.every((line) => /^goldens\/blocks\/b\d+\.golden\.json: invalid block golden/.test(line)), r.out);
   });
 }
 
 test('each required block golden field must be present', () => {
-  const root = repo();
+  const root = repo({ blocks: MIN_BLOCK_GOLDENS });
   const fields = ['type', 'input', 'expectedHtml', 'shape'];
   for (const [i, field] of fields.entries()) {
     const file = path.join(root, `goldens/blocks/b${i}.golden.json`);
@@ -223,7 +229,7 @@ test('each required block golden field must be present', () => {
   restampGoldens(root);
   const r = check(root);
   assert.equal(r.code, 1, r.out);
-  assert.match(r.out, /goldens\/blocks: 76 block goldens, need at least 80/);
+  assert.match(r.out, new RegExp(`goldens/blocks: ${MIN_BLOCK_GOLDENS - fields.length} block goldens, need at least ${MIN_BLOCK_GOLDENS}$`, 'm'));
   for (const i of fields.keys()) assert.match(r.out, new RegExp(`goldens/blocks/b${i}\\.golden\\.json: invalid block golden`));
 });
 
@@ -263,13 +269,13 @@ test('the stamp may name only files under goldens', () => {
 
 test('other files under blocks cannot stand in for block goldens', () => {
   const root = repo({ blocks: 1 });
-  for (let i = 0; i < 79; i++) write(path.join(root, `goldens/blocks/note-${i}.txt`), 'synthetic\n');
+  for (let i = 0; i < MIN_BLOCK_GOLDENS; i++) write(path.join(root, `goldens/blocks/note-${i}.txt`), 'synthetic\n');
   stamp(root);
   for (const renderer of RENDERERS) report(root, renderer, ['b0'], () => ({ status: 'pass' }));
   source(root);
   const r = check(root);
   assert.equal(r.code, 1, r.out);
-  assert.match(r.out, /goldens\/blocks: 1 block goldens, need at least 80/);
+  assert.match(r.out, new RegExp(`goldens/blocks: 1 block goldens, need at least ${MIN_BLOCK_GOLDENS}$`, 'm'));
 });
 
 test('a synced directory replaced with a symlink fails even when the bytes match', () => {
