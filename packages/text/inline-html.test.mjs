@@ -1370,6 +1370,55 @@ test('a link a browser does not form, in a label the retry rereads, leaves that 
   assert.ok(ratio < 6, `4× input used ${ratio.toFixed(2)}× CPU`);
 });
 
+test('the javascript: shape repeated, and with r1 before or after it, keeps each word, in linear time (#3095, #3099)', () => {
+  // The first parse's raw text hid each later repeat, so the retry that
+  // leaves such a link to its label read that repeat as the first parse did,
+  // and its (<script>) hid the rest: main kept no w4x at all. Reading each
+  // repeat again (chainRetry) went quadratic: each read again walked the rest
+  // of the source. That retry now reads every label as a browser does, in one
+  // pass, and leaves r1's image, which a browser does not form, to its label.
+  const wordsIn = (text) => text.match(/w\d+x/g) ?? [];
+  const shows = (source) => assert.deepEqual(wordsIn(importWords(read(source))), wordsIn(browserWords(source)), source);
+  const js = (n) => `[![<script>][</script>](javascript:)](<script>)w${n}x`;
+  const r1 = (n) => `[![<script>/*][</script>](javascript:)](<style>)w${n}x`;
+  for (const separator of [' ', '']) {
+    const pieces = (...made) => made.join(separator);
+    shows(pieces(js(4), js(5)));
+    shows(pieces(...Array.from({ length: 8 }, (_, k) => js(10 + k))));
+    shows(pieces(r1(1), js(4)));
+    shows(pieces(js(4), r1(1)));
+    shows(pieces(r1(1), js(4), js(5)));
+    shows(`w0x ${pieces(r1(1), js(4))} w9x`);
+    shows(pieces(...Array.from({ length: 8 }, (_, k) => (k % 2 ? js : r1)(10 + k))));
+    shows(pieces(...Array.from({ length: 8 }, (_, k) => (k % 2 ? r1 : js)(10 + k))));
+  }
+  shows(Array.from({ length: 1000 }, (_, k) => js(k)).join(' '));
+  assert.deepEqual(content(`${js(4)} ${js(5)}`), [t('![](javascript:)w4x ![](javascript:)w5x')]);
+  assert.deepEqual(content(`${r1(1)} ${js(4)}`), [t('![](javascript:)w1x ![](javascript:)w4x')]);
+  // Where that retry is turned away, main's, which leaves only the links its
+  // walks meet, still reads it as on main. Here a browser forms an empty link
+  // in the image's alt ([</style>]()), which the import's alt does not: the
+  // retry's tokens are not a browser's. Without main's retry, w4x was lost.
+  const image = (raw) => `![[<${raw}>][</${raw}>]()](/i.png)`;
+  shows(`w1x ${image('style')} w2x ${js(4)} w3x`);
+  shows(`${js(4)} ${image('script')}`);
+  assert.deepEqual(content(`w1x ${image('style')} w2x ${js(4)} w3x`),
+    [t('w1x '), linked('/i.png', '[<style>]</style>'), t(' w2x ![](javascript:)w4x w3x')]);
+  assert.deepEqual(content(`${js(4)} ${image('script')}`), [t('![](javascript:)w4x '), linked('/i.png', '[<script>]</script>')]);
+  for (const piece of [`${js(4)} `, js(4), `${r1(1)} ${js(4)} `, `${js(4)} ${r1(1)} `]) {
+    const measure = (n) => {
+      const source = piece.repeat(n);
+      const start = threadCpu();
+      read(source);
+      return threadMicrosSince(start);
+    };
+    measure(250);
+    // Linear is 4x; quadratic would be 16x. growthRatio reads it from paired runs (decision 0020).
+    const ratio = growthRatio(measure, 250, 1000);
+    assert.ok(ratio < 6, `4× input used ${ratio.toFixed(2)}× CPU: ${piece}`);
+  }
+});
+
 test('raw closes inside marks opened in the raw body scale with the source length (#3100)', () => {
   // One mark across many raw spans that the earlier close uncovers, and many short marks.
   const pieces = (repetitions) => [
