@@ -94,6 +94,12 @@ function outsideLiterals(s, delimiter, from, closer) {
   return end;
 }
 
+// A directive's name, lower case, as far as NAME_SPAN reaches: the source's and the inline reader's compare.
+const NAME_SPAN = 200;
+const directiveName = (inner) => (/^[ \t]*([\w-]*)/.exec(inner.slice(0, NAME_SPAN))[1].toLowerCase() || 'directive');
+// How many (: past the last one matched a directive's source line is looked for among.
+const MARK_WINDOW = 64;
+
 function definitionLine(s) {
   const mark = TERM_START.exec(s);
   if (!mark) return null;
@@ -105,16 +111,24 @@ function definitionLine(s) {
 // The page's lines, each with the line of the source it starts on. As PmWiki does before it reads any
 // block, a line that ends in backslashes is joined to the next: \ joins them, \\ breaks the line there
 // (a \n in the words, the spaces after it left out), \\\ twice, and so on. In [= =] and [@ @] a
-// backslash is a word, never a join.
+// backslash is a word, never a join. With them, each (: outside [= =] and [@ @]: the line of the source it
+// is on and the name after it, as the inline reader names a directive.
 function pageLines(s) {
   const closer = closerIn(s);
   const joins = new Set();
+  const marks = [];
+  let at = 0;
   for (let i = 0; i < s.length; i++) {
     const shut = s[i] === '[' && LITERALS[s.slice(i, i + 2)];
     if (shut) {
-      const at = closer(shut, i + 2);
-      if (at !== -1) i = at + 1;
-    } else if (s[i] === '\n' && s[i - 1] === '\\') joins.add(i);
+      const end = closer(shut, i + 2);
+      if (end === -1) continue;
+      for (let n = s.indexOf('\n', i); n !== -1 && n < end; n = s.indexOf('\n', n + 1)) at++;
+      i = end + 1;
+    } else if (s[i] === '\n') {
+      at++;
+      if (s[i - 1] === '\\') joins.add(i);
+    } else if (s[i] === '(' && s[i + 1] === ':') marks.push({ line: at + 1, name: directiveName(s.slice(i + 2, i + 2 + NAME_SPAN)) });
   }
   const lines = [];
   const first = [];
@@ -144,22 +158,35 @@ function pageLines(s) {
     first.pop();
   }
   // The source's lines, as many as a split at each \n gives, less the one after a last \n.
-  return { all: lines, first, rows: row + (s.endsWith('\n') ? 0 : 1) };
+  return { all: lines, first, rows: row + (s.endsWith('\n') ? 0 : 1), marks };
 }
 
 /** A PmWiki page's source as { doc, notices }. `limits`: the import's limits or its work meter. Never throws. */
 export function fromPmWiki(source, limits) {
   const meter = meterFor(limits);
-  const { all, first, rows } = pageLines((typeof source === 'string' ? source : '').replace(/^﻿/, '').replace(/\r\n?/g, '\n'));
+  const { all, first, rows, marks } = pageLines((typeof source === 'string' ? source : '').replace(/^﻿/, '').replace(/\r\n?/g, '\n'));
   const blocks = [];
   const kept = new Map();
   const own = (b) => blocks.push(b);
   let title;
   let line = 1;
-  const note = (name) => {
+  // The next (: of the source a directive is matched to. Directives are read in the source's order, so
+  // each takes the first one ahead with its name; with none near, the line its block starts on.
+  let mark = 0;
+  const sourceLine = (name) => {
+    for (let d = mark; d < marks.length && d < mark + MARK_WINDOW; d++) {
+      if (marks[d].name === name) {
+        mark = d + 1;
+        return marks[d].line;
+      }
+    }
+    return line;
+  };
+  const note = (name, key) => {
+    const at = sourceLine(key);
     const seen = kept.get(name);
     if (seen) seen.count++;
-    else kept.set(name, { line, path: `/blocks/${blocks.length}`, count: 1 });
+    else kept.set(name, { line: at, path: `/blocks/${blocks.length}`, count: 1 });
   };
 
   // A link's address: a scheme through safeUrl, Attach: a file beside the page, a page name its doc.
@@ -210,8 +237,10 @@ export function fromPmWiki(source, limits) {
         if (end === -1) continue;
         const inner = s.slice(i + 2, end);
         const name = /^[ \t]*([\w-]*)/.exec(inner)[1].toLowerCase() || 'directive';
-        if (name === 'title') title = inner.trim().slice(5).trim() || title;
-        else note(name);
+        if (name === 'title') {
+          sourceLine(name);
+          title = inner.trim().slice(5).trim() || title;
+        } else note(name, directiveName(inner));
         i = put(i, end + 2, []);
       } else if (c === "'" && s[i + 1] === "'" && s[i - 1] !== "'") {
         let run = 2;
@@ -318,6 +347,7 @@ export function fromPmWiki(source, limits) {
   let noClose = false;
   for (let k = 0; k < all.length;) {
     line = first[k] + 1;
+    while (mark < marks.length && marks[mark].line < line) mark++;
     if (!pay(k)) {
       const words = all.slice(k).join(' ').replace(/\s+/g, ' ').trim();
       if (words) own({ type: 'paragraph', content: [text(words)] });

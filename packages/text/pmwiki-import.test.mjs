@@ -153,6 +153,21 @@ test('\\\\ at the end of a line is a line break in every block; \\ alone joins t
   assert.deepEqual(fromPmWiki('a\\\\\nb\n\n(:x:)\n').notices.map((n) => n.line), [4]);
 });
 
+test('a directive notice names the line of the source it is on, inside joined lines and paragraphs too', () => {
+  const lines = (src) => fromPmWiki(src).notices.map((n) => [n.name, n.line]);
+  // In a heading, joined by \\ and by \.
+  assert.deepEqual(lines('! Heading\\\\\n(:include Other:)\n'), [['include', 2]]);
+  assert.deepEqual(lines('! Heading\\\n(:include Other:)\n'), [['include', 2]]);
+  assert.deepEqual(lines('!! A\\\\\nb\\\n(:if x:) c\\\\\n(:else:)\n'), [['if', 3], ['else', 4]]);
+  // In a paragraph, on its third line.
+  assert.deepEqual(lines('one\ntwo\\\\\nthree (:include A:)\n\n(:include B:)\n'), [['include', 3]]);
+  assert.equal(fromPmWiki('one\ntwo\\\\\nthree (:include A:)\n\n(:include B:)\n').notices[0].count, 2);
+  // In a list item, after (:title:) and a (: in [= =], each skipped.
+  assert.deepEqual(lines('(:title T:)\n* a [=(:x:)=]\\\\\n(:x:)\n* b\\\n(:y:)\n'), [['x', 3], ['y', 5]]);
+  // A directive after a [@ @] block that holds a (: of the same name.
+  assert.deepEqual(lines('[@\n(:x:)\n@]\nword\\\\\n(:x:)\n'), [['x', 5]]);
+});
+
 test('an unsafe address, or a page or image out of the folder, is kept as words, never a link or an image', () => {
   const { doc } = fromPmWiki('[[javascript:alert(1)|bad]] [[Attach:../secret.pdf|up]] Attach:../x.png"out" [[Attach:/etc/x.pdf|root]]\n');
   assert.equal(JSON.stringify(doc).includes('"href"'), false);
