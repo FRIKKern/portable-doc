@@ -229,15 +229,27 @@ export function asciidocInline(s, meter = null, depth = 0) {
     for (const n of nodes) out.push(n);
   };
   const at = (re, i) => ((re.lastIndex = i), re.exec(s));
+  let slashEnd = -1;
   for (let i = 0; i < s.length;) {
     const c = s[i];
     const prev = i > 0 ? s[i - 1] : ' ';
+    // A character reference after a run of backslashes: the last one escapes it, so it stays as
+    // written, and the others are the text's own, as Asciidoctor reads them (toAsciiDoc writes one
+    // more before a doc's own &#43;). The run's end is found once, however many of its backslashes
+    // are read here.
+    if (c === '\\' && i >= slashEnd) {
+      slashEnd = i;
+      while (s[slashEnd] === '\\') slashEnd++;
+    }
+    const kept = c === '\\' ? at(CHAR_REF, slashEnd) : null;
+    if (kept) {
+      plain += '\\'.repeat(slashEnd - i - 1) + kept[0];
+      i = slashEnd + kept[0].length;
+      continue;
+    }
     if (c === '\\' && /[*_`<#+\\[\]~^&]/.test(s[i + 1] ?? '')) {
-      // A character reference after \\ stays as written, as Asciidoctor keeps it: toAsciiDoc writes a
-      // doc's own \&#43; so.
-      const kept = s[i + 1] === '\\' ? at(CHAR_REF, i + 2) : null;
-      plain += s[i + 1] + (kept ? kept[0] : '');
-      i += 2 + (kept ? kept[0].length : 0);
+      plain += s[i + 1];
+      i += 2;
       continue;
     }
     const escaped = c === '\\' ? at(ESCAPED_MACRO, i) : null;
