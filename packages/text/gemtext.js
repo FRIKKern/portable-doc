@@ -22,7 +22,8 @@ import { MAX_DEPTH, TOO_DEEP, asList, isMap, nonblank, safeImageUrl, safeUrl, st
 import { cellContent, heldText, itemContent, listChildren, tableParts } from './confluence.js';
 
 const ZWSP = '\u200b';
-const SYNTAX = /^(?:=>|#|\*|>|```)/;
+// Led by zero-width spaces too, so the escape fromGemtext takes off leaves the ones the text holds.
+const SYNTAX = /^\u200b*(?:=>|#|\*|>|```)/;
 /** A line of the doc's text: one that would read as a link, heading, item, quote or toggle gets a zero-width space first. */
 const esc = (line) => (SYNTAX.test(line) ? `${ZWSP}${line}` : line);
 const oneLine = (s) => str(s).replace(/\s+/g, ' ').trim();

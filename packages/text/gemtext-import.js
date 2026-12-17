@@ -8,7 +8,9 @@
 //   * words               a list item; a run of them one list
 //   > words               a quote; a run of them one blockquote
 //   ``` alt               opens and closes a preformatted block: code, the alt its lang when it is one word
-//   anything else         a paragraph; a blank line ends a run
+//   anything else         a paragraph; a blank line ends a run. A line toGemtext escaped (a zero-width
+//                         space before what would read as line syntax) loses that one space, so its
+//                         words read back as written
 // Addresses: gemini:// and relative ones are kept as written (a path with a .. step is its words); any
 // other scheme is kept only when safeUrl keeps it. No address is fetched and no file read. Every line is
 // charged its length to the import's work meter (import-work.js) before it is read, and every search for
@@ -24,6 +26,8 @@ const LINK = /^=>[ \t]*(\S+)(?:[ \t]+(.*))?$/;
 const HEADING = /^(#{1,3})[ \t]*(.*)$/;
 const IMAGE = /\.(?:png|jpe?g|gif|webp|svg|avif)(?:[?#]|$)/i;
 const LANG = /^[\w+#.-]{1,40}$/;
+// toGemtext's escape: one zero-width space before a line that would read as syntax, or before more of them.
+const ESCAPED = /^\u200b(?=\u200b*(?:=>|#|\*|>|```))/;
 
 /** A link's address as the doc keeps it, or null for its words only. */
 function address(url) {
@@ -123,7 +127,7 @@ export function fromGemtext(gemtext, limits) {
       if (run) run.block.content[0].value += `\n${quote[1]}`;
       else open('quote', { type: 'blockquote', content: [text(quote[1])] });
     } else if (line.trim()) {
-      blocks.push({ type: 'paragraph', content: [text(line.trim())] });
+      blocks.push({ type: 'paragraph', content: [text(line.trim().replace(ESCAPED, ''))] });
       para = { block: blocks.at(-1), links: [] };
     }
   }
