@@ -11,7 +11,8 @@
 //   BulletList, OrderedList, DefinitionList     lists, nested lists as children
 //   BlockQuote                                  a quote of its words
 //   Table, Figure                               a table (spans as plain cells, one notice), captioned a figure
-//   Div .note .tip .warning ...                   a callout of that tone; any other div its blocks
+//   Div .note .tip .warning ...                   a callout of that tone, a title Div or attribute its title;
+//                                               any other div its blocks
 //   HorizontalRule                              a divider
 //   anything else                               its words, one markup_kept_as_text notice a node type
 // The file's text is charged to the import's work meter (import-work.js) before it is parsed, each node and its
@@ -296,15 +297,18 @@ export function fromPandocJson(json, limits) {
       case 'Div': {
         const tone = arr(c?.[0]?.[1]).find((cls) => isTone(str(cls).toLowerCase()));
         let kids = arr(c?.[1]);
-        // Pandoc 3 leads a callout with a Div of class title: the callout's title, unless it only says the tone.
-        const head = tone && kids[0]?.t === 'Div' && arr(kids[0].c?.[0]?.[1]).includes('title') ? words(kids[0].c?.[1]) : null;
-        if (head !== null) kids = kids.slice(1);
+        // Pandoc 3 leads a callout with a Div of class title, and ::: {.note title="…"} (and toPandocJson) give a
+        // title attribute: the callout's title, unless it only says the tone.
+        const lead = tone && kids[0]?.t === 'Div' && arr(kids[0].c?.[0]?.[1]).includes('title');
+        const named = arr(c?.[0]?.[2]).find((pair) => Array.isArray(pair) && pair[0] === 'title');
+        const head = lead ? words(kids[0].c?.[1]) : tone && named ? str(named[1]).replace(/\s+/g, ' ').trim() : null;
+        if (lead) kids = kids.slice(1);
         const inner = [];
         for (const x of kids) block(x, (y) => inner.push(y), depth + 1);
         if (!tone) return inner.forEach((y) => own(y));
         const title = head && ![str(tone).toLowerCase(), toneLabel(tone).toLowerCase()].includes(head.toLowerCase()) ? { title: head } : {};
-        const lead = inner[0]?.type === 'paragraph' ? inner.shift().content : [];
-        return own({ type: 'callout', tone: calloutTone(tone), ...title, content: lead, ...(inner.length ? { slots: { body: inner } } : {}) });
+        const first = inner[0]?.type === 'paragraph' ? inner.shift().content : [];
+        return own({ type: 'callout', tone: calloutTone(tone), ...title, content: first, ...(inner.length ? { slots: { body: inner } } : {}) });
       }
       case 'Null':
         return;

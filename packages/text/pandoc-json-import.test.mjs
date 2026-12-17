@@ -8,6 +8,7 @@ import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { format } from './formats/pandoc-json.js';
 import { fromPandocJson, pandocRoot } from './pandoc-json-import.js';
+import { toPandocJson } from './pandoc-json.js';
 
 // A file in the shape pandoc 3 writes (api 1.23.1), with every node the reader maps; also import's claims sample.
 const FILE = fs.readFileSync(new URL('../cli/fixtures/import-claims/pandoc-json.json', import.meta.url), 'utf8');
@@ -51,6 +52,28 @@ test('a pandoc 3 file reads as its meta and every mapped node: headings, marks, 
     { type: 'footnote', notes: [{ text: 'Check twice.' }] },
   ]);
   assert.deepEqual(notices.map(({ code, path, count }) => ({ code, path, count })), [{ code: 'table_spans_dropped', path: '/blocks/11', count: 1 }]);
+});
+
+test('a callout\'s title attribute is its title: what toPandocJson writes reads back with it, and a title saying only the tone is none', () => {
+  const callouts = [
+    { type: 'callout', tone: 'warning', title: 'Mind the cliff', content: [t('Stay on the path.')] },
+    { type: 'callout', tone: 'success', title: 'Pack light', content: [t('Less is more.')], slots: { body: [{ type: 'paragraph', content: [t('Really.')] }] } },
+    { type: 'callout', tone: 'info', content: [t('No title.')] },
+  ];
+  const { doc, notices } = fromPandocJson(toPandocJson({ blocks: callouts }));
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(doc.blocks, callouts);
+  assert.deepEqual(notices, []);
+  // ::: {.note title="…"} in Pandoc's Markdown is the same attribute; a lead title Div still wins, and a div of no tone stays its blocks.
+  const div = (classes, pairs, ...blocks) => ({ t: 'Div', c: [['', classes, pairs], blocks] });
+  const lead = div(['title'], [], para(s('Lead')));
+  const read = fromPandocJson(ast([div(['note'], [['title', ' Two\n words ']], para(s('a'))), div(['note'], [['title', 'Other']], lead, para(s('b'))), div(['note'], [['title', 'note']], para(s('c'))), div(['box'], [['title', 'Not a callout']], para(s('d')))])).doc;
+  assert.deepEqual(read.blocks, [
+    { type: 'callout', tone: 'info', title: 'Two words', content: [t('a')] },
+    { type: 'callout', tone: 'info', title: 'Lead', content: [t('b')] },
+    { type: 'callout', tone: 'info', content: [t('c')] },
+    { type: 'paragraph', content: [t('d')] },
+  ]);
 });
 
 test('api 1.22 and 1.23 read with no notice; any other version reads with one notice', () => {
