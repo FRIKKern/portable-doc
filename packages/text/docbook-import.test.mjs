@@ -139,3 +139,24 @@ test('toDocBook then fromDocBook keeps the goldens of each block type DocBook ho
   for (const words of ['Heads up', 'This is a warning callout body.', 'def hello do', 'First point', 'The render path', 'Phoenix', 'React']) assert.ok(text.includes(words), words);
   assert.equal(find(doc, 'callout')[0].tone, 'warning');
 });
+
+test('a note marked twice keeps both markers: the footnoteref toDocBook writes reads back as the same note', () => {
+  const doc = {
+    blocks: [
+      { type: 'paragraph', content: [{ type: 'text', value: 'Rain [1] and snow [1] and hail [2].' }] },
+      { type: 'footnote', notes: [{ text: 'Water.' }, { text: 'Ice.' }] },
+    ],
+  };
+  const xml = toDocBook(doc);
+  assert.match(xml, /<footnoteref linkend="fn-1"\/>/);
+  const back = fromDocBook(xml).doc;
+  assert.deepEqual(back.blocks, doc.blocks);
+  assert.ok(validate(back).ok, JSON.stringify(validate(back)));
+
+  // A footnoteref before its footnote takes the note's number; one naming no footnote is nothing.
+  const ahead = fromDocBook('<article><para>First <footnoteref linkend="n"/> then <footnote xml:id="n"><para>Note.</para></footnote>, none <footnoteref linkend="gone"/>, last <footnote><para>Two.</para></footnote>.</para></article>').doc;
+  assert.deepEqual(ahead.blocks, [
+    { type: 'paragraph', content: [{ type: 'text', value: 'First [1] then [1], none , last [2].' }] },
+    { type: 'footnote', notes: [{ text: 'Note.' }, { text: 'Two.' }] },
+  ]);
+});
