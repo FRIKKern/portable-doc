@@ -14,6 +14,7 @@ import { currentNames } from './current-names.js';
 import { frontMatter } from './front-matter.js';
 import { htmlImage, loneImage } from './image-import.js';
 import { loneEmbed } from './obsidian-embed.js';
+import { loneToc } from './gitlab-flavor.js';
 import { displayMath, loneMath } from './math-import.js';
 import { details } from './details-import.js';
 import { fenceTypeBlock } from './fence-types-import.js';
@@ -504,7 +505,7 @@ function block(node, state) {
       const content = inline(node.children, state.level + 1, state.past);
       return blockId(node, state, blank(content) ? [] : [{ type: 'heading', level: Math.min(6, Math.max(1, Number(node.tok.tag.slice(1)) || 1)), content }]);
     }
-    case 'paragraph': return loneImage(node) ?? loneEmbed(node) ?? loneMath(node) ?? displayMath(node) ?? paragraphVideo(node) ?? shortcodeBlock(node, state) ?? blockId(node, state, paragraph(inline(node.children, state.level + 1, state.past)));
+    case 'paragraph': return loneImage(node) ?? loneEmbed(node) ?? loneToc(node) ?? loneMath(node) ?? displayMath(node) ?? paragraphVideo(node) ?? shortcodeBlock(node, state) ?? blockId(node, state, paragraph(inline(node.children, state.level + 1, state.past)));
     // A Notion - ▸ toggle in a bullet list is an expandable (notion-import.js).
     case 'bullet_list': case 'ordered_list': return notionToggles(node, state, convert, listBlock) ?? listBlock(node, state);
     case 'fence': case 'code_block': return code(node, state);
