@@ -4,12 +4,13 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { BLOCK_TYPES, FENCE_TYPES, fromMarkdown, toMarkdown, toPlainText } from './index.js';
+import { readBlockSchema } from '../validate/spec-schema.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..', '..');
 const read = (file) => JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'));
 const jsonIn = (dir) => fs.readdirSync(path.join(root, dir)).filter((f) => f.endsWith('.json')).sort().map((f) => `${dir}/${f}`);
-const spec = read('spec/blocks.schema.json');
+const spec = readBlockSchema();
 const asDoc = (input) => (Array.isArray(input) || Array.isArray(input?.blocks) ? input : [input]);
 
 test('every block type and alias in the spec has its own text handler', () => {

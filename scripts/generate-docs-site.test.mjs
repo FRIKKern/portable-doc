@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { describeType, generateDocsSite, renderSpec } from './generate-docs-site.mjs';
 import { playgroundExamples } from './playground/examples.mjs';
 import { fallbackHtml } from './playground/page.mjs';
+import { readBlockSchema } from '../packages/validate/spec-schema.js';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const tmp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'portable-doc-site-'));
@@ -62,7 +63,7 @@ test('the site is deterministic, linked and carries exact synced evidence', () =
 test('every schema block type gets a page: its fields, its golden and every renderer\'s result', () => {
   const out = path.join(tmp, 'blocks');
   const result = generateDocsSite(out);
-  const definitions = JSON.parse(fs.readFileSync(path.join(root, 'spec', 'blocks.schema.json'))).definitions;
+  const definitions = readBlockSchema(path.join(root, 'spec')).definitions;
   const types = Object.keys(definitions.blocks).sort();
   assert.ok(types.length >= 80, `${types.length} types`);
   assert.equal(result.blocks, types.length);

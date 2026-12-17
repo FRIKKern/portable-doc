@@ -1,5 +1,5 @@
 // Writes packages/text/alias-types.js: for every name of every field in the alias table
-// (packages/text/alias-table.js), the JSON types spec/blocks.schema.json gives it on its block
+// (packages/text/alias-table.js), the JSON types the spec's block schema (packages/validate/spec-schema.js) gives it on its block
 // type or item. A name the schema does not declare takes the types of its field's other names;
 // a field none of whose names the schema types takes the types in UNTYPED. It also writes, for
 // every field, the table's column 'a whitespace-only value under the current name wins'. The readers
@@ -8,13 +8,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import schema from '../spec/blocks.schema.json' with { type: 'json' };
 import { TABLE } from '../packages/text/alias-table.js';
+import { readBlockSchema } from '../packages/validate/spec-schema.js';
 
 export const OUT = fileURLToPath(new URL('../packages/text/alias-types.js', import.meta.url));
 
 // The schema the helpers below read: the spec's, or a planted copy (setSchema) in a test.
-let SCHEMA = schema;
+let SCHEMA = readBlockSchema();
 /** Reads `s` in place of spec/blocks.schema.json until called again; returns the one it replaced. */
 export function setSchema(s) {
   const was = SCHEMA;

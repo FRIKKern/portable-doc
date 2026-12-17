@@ -1,4 +1,4 @@
-import schemaJson from './schema.js';
+import schemaJson from '#block-schema';
 
 /** Freeze a JSON value and everything in it. Iterative, so depth does not matter. */
 function deepFreeze(value) {

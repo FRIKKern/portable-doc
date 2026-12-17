@@ -10,9 +10,10 @@ import { ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 import { toMarkdown, toPlainText } from '@portable-doc/text';
 import { FAKE_TOKEN, readerHtml, startFakeReader } from './test/fake-reader.mjs';
 import { READER_WAIT, REQUEST } from './test/request.mjs';
+import { readBlockSchema } from '../validate/spec-schema.js';
 
 const BIN = fileURLToPath(new URL('bin/portable-doc-mcp.mjs', import.meta.url));
-const spec = JSON.parse(fs.readFileSync(new URL('../../spec/blocks.schema.json', import.meta.url), 'utf8')).definitions;
+const spec = readBlockSchema().definitions;
 const golden = (name) => JSON.parse(fs.readFileSync(new URL(`../../goldens/blocks/${name}.golden.json`, import.meta.url), 'utf8')).input;
 const DOC = { title: 'Local', blocks: [{ id: 'h', ...golden('heading') }, { id: 'c', ...golden('callout') }] };
 const BROKEN = { blocks: [{ type: 'heading', level: 0, text: 'x' }, { type: 'nope' }] };

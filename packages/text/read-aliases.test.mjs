@@ -3,10 +3,12 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { renderPortableDocument } from '@portable-doc/react';
 import { OUT, UNTYPED, aliasTypesSource, ownerProperties, setSchema, untypedButTyped } from '../../scripts/generate-alias-types.mjs';
-import blockSchema from '../../spec/blocks.schema.json' with { type: 'json' };
 import { canon } from './golden-reads.mjs';
 import { toMarkdown, toPlainText } from './index.js';
 import { aliasTable, currentWhitespaceWins, holds, namesOf, readField, readItem, typesOf } from './read-aliases.js';
+import { readBlockSchema } from '../validate/spec-schema.js';
+
+const blockSchema = readBlockSchema();
 
 const TABLE = aliasTable();
 

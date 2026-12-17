@@ -11,8 +11,9 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { blockBuilder } from '../cli/type-example.js';
 import { WRITERS, chunkText, excusedOf, rtfText } from '../../scripts/lib/writers.mjs';
+import { readBlockSchema } from '../validate/spec-schema.js';
 
-const schema = JSON.parse(fs.readFileSync(new URL('../../spec/blocks.schema.json', import.meta.url), 'utf8'));
+const schema = readBlockSchema();
 const GOLDENS = new URL('../../goldens/blocks/', import.meta.url);
 
 // Fields that name or set a block rather than hold its words: a writer may show them or not.

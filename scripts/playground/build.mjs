@@ -6,6 +6,7 @@ import { buildSync } from 'esbuild';
 import { formatFiles } from '../../packages/cli/import-format-files.js';
 import { WRITER_FOLDERS, writerFileUrls } from '../../packages/cli/writer-files.js';
 import { TEXT_FORMATS } from '../../packages/cli/text-formats.js';
+import { readBlockSchema } from '../../packages/validate/spec-schema.js';
 import { DOC_CAP_BYTES } from './share.js';
 
 const root = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
@@ -50,20 +51,32 @@ export function writerFilesModule(files = writerFileUrls([WRITER_FOLDERS[0]]).fi
 }
 
 /**
+ * The module the bundle takes for validate's schema (#block-schema): the spec's block schema, core and
+ * its packs merged (packages/validate/spec-schema.js), as a literal. A browser has no spec folder to read,
+ * so it is read here, at build time, as the format files are.
+ */
+export function blockSchemaModule(schema = readBlockSchema()) {
+  return `export default ${JSON.stringify(schema)};\n`;
+}
+
+/**
  * esbuild's buildSync for code that reaches import's table (packages/cli/import-formats.js, as the
  * playground's file-types.js does) or the text tabs (packages/cli/text-formats.js, as outputs.js does):
- * `options` with #import-format-files and #text-writer-files taken by formatFilesModule's and
- * writerFilesModule's modules, written to a temporary folder for the build and removed after it. A plain
- * buildSync of such code fails on the Node loaders' node: imports, naming them.
+ * `options` with #import-format-files, #text-writer-files and validate's #block-schema taken by
+ * formatFilesModule's, writerFilesModule's and blockSchemaModule's modules, written to a temporary folder
+ * for the build and removed after it. A plain buildSync of such code fails on the Node loaders' node:
+ * imports, naming them, and its validate checks against spec/blocks.schema.json alone.
  */
 export function browserBuildSync(options) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pd-playground-formats-'));
   const formats = path.join(dir, 'format-files.js');
   const writers = path.join(dir, 'writer-files.js');
+  const schema = path.join(dir, 'block-schema.js');
   fs.writeFileSync(formats, formatFilesModule());
   fs.writeFileSync(writers, writerFilesModule());
+  fs.writeFileSync(schema, blockSchemaModule());
   try {
-    return buildSync({ ...options, alias: { ...options.alias, '#import-format-files': formats, '#text-writer-files': writers } });
+    return buildSync({ ...options, alias: { ...options.alias, '#import-format-files': formats, '#text-writer-files': writers, '#block-schema': schema } });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
