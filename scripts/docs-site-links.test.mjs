@@ -111,6 +111,9 @@ test('markup is read in document order: a comment inside raw text is text, raw t
   // The textarea ends at its first </textarea>; the <!-- in it opens no comment, so the link after it is read.
   assert.throws(() => build('textarea-comment', addPage('<textarea><!--</textarea><a href="missing-after-textarea.html">x</a>')), /extra\.html links missing-after-textarea\.html: no such file/);
   assert.deepEqual(htmlAttributes('<textarea><!--</textarea><a href="x.html">x</a>'), [{ name: 'href', value: 'x.html' }]);
+  // İ lowercases to two code units; folding must keep offsets 1:1 so the link stays visible.
+  assert.deepEqual(htmlAttributes('İ<textarea><!--</textarea><a href="missing.html">x</a>'), [{ name: 'href', value: 'missing.html' }]);
+  assert.throws(() => build('dotted-i', addPage('İ<textarea><!--</textarea><a href="missing.html">x</a>')), /extra\.html links missing\.html: no such file/);
   assert.deepEqual(htmlAttributes('<!--<script>--><a href="y.html">y</a>'), [{ name: 'href', value: 'y.html' }]);
   assert.deepEqual(htmlAttributes('<!--><a href="z.html"><!---><a href="w.html">'), [{ name: 'href', value: 'z.html' }, { name: 'href', value: 'w.html' }]);
   assert.deepEqual(htmlAttributes('<title><a href="no.html"></title ><a href="yes.html">'), [{ name: 'href', value: 'yes.html' }]);

@@ -283,7 +283,7 @@ const RAW_TEXT = new Set(['script', 'style', 'textarea', 'title', 'xmp', 'iframe
 // not a tag. (Script's own escape states, <!--<script> inside a script, are not followed.)
 export function htmlAttributes(html) {
   const attributes = [];
-  const lower = html.toLowerCase();
+  const lower = html.replace(/[A-Z]/g, (c) => c.toLowerCase());
   const space = (c) => c === ' ' || c === '\t' || c === '\n' || c === '\f' || c === '\r';
   // Reads the attributes of a tag from `at`; returns them and where the tag ends (past '>'), or null at the end.
   const readTag = (at) => {
