@@ -88,6 +88,28 @@ test('text holding { } < > and MoinMoin markup stays text, through the one escap
   assert.equal(toMoinMoin([{ type: 'code', value: 'x\n}}}\n<script>' }]), '{{{{\nx\n}}}\n<script>\n}}}}\n');
 });
 
+const back = (...content) => fromMoinMoin(toMoinMoin([p(...content)])).doc.blocks;
+
+test("an address in a link's words reads back as written, as the writer leaves it: no ! left out, no mark read in it", () => {
+  const a = (href, ...children) => ({ type: 'link', href, children });
+  for (const words of ['https://example.com/!WikiWord', 'https://example.com/a__b__^c^,,d,,', '!WikiWord', 'WikiWord']) {
+    assert.deepEqual(back(a('https://example.com/page', t(words))), [p(a('https://example.com/page', t(words)))], words);
+  }
+});
+
+test('markup the escape wraps right after a CamelCase word ends the word, for the writer as for the importer', () => {
+  assert.equal(toMoinMoin([p(t('!WikiWord__'))]), '!!WikiWord{{{__}}}\n');
+  for (const run of ['__', "''", '^', ',,', '~-', '-~', '~+', '+~', '--(', ')--', '{{{', '}}}', '`', '[[', ']]', '<<', '>>', '|']) {
+    for (const word of ['!WikiWord', 'WikiWord']) assert.deepEqual(back(t(`${word}${run}`)), [p(t(word), { type: 'code', value: run })], `${word}${run}`);
+  }
+  for (const words of ['!WikiWord_', '!WikiWord_x', '!WikiWord1', '!WikiWordx', '!WikiWord!']) assert.deepEqual(back(t(words)), [p(t(words))], words);
+  // So does the mark of the text after it.
+  for (const word of ['!WikiWord', 'WikiWord']) {
+    assert.deepEqual(back(t(word), t('x', ['underline'])), [p(t(word), { type: 'underline', children: [t('x')] })], word);
+    assert.deepEqual(back(t(word), t('x', ['italic'])), [p(t(word), { type: 'em', children: [t('x')] })], word);
+  }
+});
+
 test('the same doc writes the same bytes twice', () => {
   assert.equal(toMoinMoin(structuredClone(GUIDE)), toMoinMoin(structuredClone(GUIDE)));
 });

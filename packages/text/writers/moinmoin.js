@@ -17,8 +17,9 @@ import { cellContent, heldText, itemContent, listChildren, tableParts } from '..
 const SMILEY = /(?<!\S)(?:X-\(|:D|<:\(|:o|:\)\)|:\(|:\)|B\)|;\)|\/!\\|<!>|\(!\)|:-\?|:\\|>:>|\|\)|:-\)\)|:-\(|:-\)|B-\)|;-\)|\|-\)|\(\.\/\))(?!\S)/u.source;
 // Runs MoinMoin reads as markup: quote runs, __ ,, ^ ` --( )-- ~- -~ ~+ +~ << >>, and each [ ] { } |.
 const RUN = /(?:'{2,}|_{2,}|,{2,}|-{2,}\(|\)-{2,}|~[-+]|[-+]~|<{2,}|>{2,}|[\^`[\]{}|])+/u.source;
-// A ! before one is doubled: MoinMoin reads the second as the word's escape, the first as written.
-const CAMEL = /(?<![\p{L}\p{N}_])(?:\p{Lu}[\p{Ll}\p{N}]+){2,}(?![\p{L}\p{N}_])/u.source;
+// A ! before one is doubled: MoinMoin reads the second as the word's escape, the first as written. Only a
+// letter or digit after it goes on the word, as the importer reads it: a __ after it is wrapped, so it ends there.
+const CAMEL = /(?<![\p{L}\p{N}_])(?:\p{Lu}[\p{Ll}\p{N}]+){2,}(?![\p{L}\p{N}])/u.source;
 const MARKUP = new RegExp(`(${SMILEY}|${RUN})|${CAMEL}`, 'gu');
 // A web address in text stays as written, so MoinMoin links it; it ends where MoinMoin's would.
 const URL_RUN = /(?<![\p{L}\p{N}_])https?:\/\/[^\s<>"'[\]{}|\\]+/gu;
