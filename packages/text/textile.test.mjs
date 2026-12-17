@@ -81,6 +81,9 @@ test('text holding *stars*, "quotes":x, a line opening with h1. and the other ma
   // A web address in text stays as written, so Redmine links it; a [n] naming no note is text.
   assert.equal(toTextile([p(t('see https://example.com/a_b-c now'))]), 'see https://example.com/a_b-c now\n');
   assert.equal(toTextile([p(t('x[2] y'))]), 'x&#91;2&#93; y\n');
+  // Link words ending in a (group) have its ( as a reference, else Textile reads the group as the title.
+  assert.equal(toTextile([p(t('words (aside)', link('https://example.com/')), t(' and '), t('f(x)', link('https://example.com/f')))]), '"words &#40;aside)":https://example.com/ and "f&#40;x)":https://example.com/f\n');
+  assert.equal(toTextile([p(t('a (b) c', link('https://example.com/')), t(' (aside)'))]), '"a (b) c":https://example.com/ (aside)\n');
   // An effect touching a word goes in [ ], as Textile asks.
   assert.equal(toTextile([p(t('un'), t('done', ['bold']), t('!'))]), 'un[*done*]&#33;\n');
 });

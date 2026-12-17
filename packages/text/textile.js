@@ -80,11 +80,12 @@ function settle(text) {
 // What would end an address in a link or an image: written as its %XX.
 const URL_CHARS = { '(': '%28', ')': '%29', '!': '%21', '*': '%2A' };
 const urlEsc = (u) => u.replace(/[\s"<>()[\]{}|!*\u0001\u0002]/g, (c) => URL_CHARS[c] ?? encodeURIComponent(c));
-// "words":url, a section of this doc "words":#id; with no words, the address as written.
+// "words":url, a section of this doc "words":#id; with no words, the address as written. Words that
+// end in a (group) have its ( as a reference, else Textile reads the group as the link's title.
 function link(url, label) {
   if (url === null) return label;
   if (label.trim() === '') return url.startsWith('#') ? '' : esc(url);
-  return effect('"', `${label.trim()}":${urlEsc(url)}`, '');
+  return effect('"', `${label.trim().replace(/\((?=[^()]*\)$)/, ref)}":${urlEsc(url)}`, '');
 }
 
 const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');
