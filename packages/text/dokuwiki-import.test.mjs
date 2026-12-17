@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { fromDokuWiki } from './index.js';
+import { toDokuWiki } from './dokuwiki.js';
 
 const t = (value) => ({ type: 'text', value });
 
@@ -217,6 +218,41 @@ test('a page of bare addresses, read at every budget, is whole or cut from the l
 test('300 kB of addresses inside open marks reads in under 1 s', () => {
   for (const unit of ['%%http://a/', '**http://a/', 'http://. ', '//a http://b.c/d ', '//http://a ', '__http://a/__b ', 'http://a/%%b%% ', 'http://a/**b ', 'http://a/', '//x http://a/' + '.'.repeat(40) + ' ', '//https://a.b/c//', '**//__http://a.b// ']) {
     const r = underBudget(1000, () => fromDokuWiki(unit.repeat(Math.ceil(300_000 / unit.length))));
+    assert.equal(validate(r.doc).ok, true, unit);
+  }
+});
+
+test('an empty %%%% or <nowiki></nowiki> is an empty run, as DokuWiki reads it, so code of one % written by toDokuWiki reads back as %', () => {
+  const read = (s) => fromDokuWiki(s).doc.blocks[0].content;
+  const code = (value) => ({ type: 'code', value });
+  // DokuWiki's %% ends at the first %% after it: %%%% shows nothing, %%%%% a %, %%%%%% a %%.
+  assert.deepEqual(read('a %%%% b'), [t('a b')]);
+  assert.deepEqual(read('a<nowiki></nowiki>b'), [t('ab')]);
+  assert.deepEqual(read('x %%%%%% y'), [t('x %% y')]);
+  assert.deepEqual(read("''%%%%%''"), [code('%')]);
+  // An empty run hides no closer: two code spans stay two, and a mark closes after it.
+  assert.deepEqual(read("''%%%%%'' and ''%%b%%''"), [code('%'), t(' and '), code('b')]);
+  assert.deepEqual(read('**a%%%%** b'), [{ type: 'strong', children: [t('a')] }, t(' b')]);
+  assert.deepEqual(read("**''%%%%%''** c**"), [{ type: 'strong', children: [code('%')] }, t(' c**')]);
+  // What toDokuWiki writes for code of one % beside words, marks and other code reads back as the doc.
+  const docs = [
+    [t('50'), code('%'), t(' off')],
+    [code('%'), t(' and '), code('b')],
+    [code('%'), t(' and %% y')],
+    [t('rate '), { type: 'strong', children: [t('x')] }, t(' in '), code('%'), t(' and '), { type: 'em', children: [t('y')] }],
+    [{ type: 'link', href: 'https://example.com/a', children: [t('site')] }, t(' '), code('%'), t(' '), code('%x'), t(' '), code('x%')],
+  ];
+  for (const content of docs) {
+    const written = toDokuWiki({ blocks: [{ type: 'paragraph', content }] });
+    const { doc } = fromDokuWiki(written);
+    assert.equal(validate(doc).ok, true, written);
+    assert.deepEqual(doc.blocks, [{ type: 'paragraph', content }], written);
+  }
+});
+
+test('200 kB of empty %%%% and <nowiki></nowiki> runs inside open marks and code reads in under 1 s', () => {
+  for (const unit of ['%%%%', '%%%%%', "''%%%%%'' ", "**a%%%% ", "''%%%% ", '//<nowiki></nowiki> ', "**//__''%%%%%%%% "]) {
+    const r = underBudget(1000, () => fromDokuWiki(unit.repeat(Math.ceil(200_000 / unit.length))));
     assert.equal(validate(r.doc).ok, true, unit);
   }
 });
