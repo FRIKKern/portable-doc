@@ -16,7 +16,8 @@
 //   ----                                      a divider
 // Every line is charged to the import's work meter (import-work.js) before it is read, every inline run and
 // table cell as it is read; where the work passes the budget the rest is one plain paragraph with the
-// budget's notice. Each closer is searched for once from where the last search for it stopped.
+// budget's notice. Each closer is searched for once from where the last search for it stopped; a mark's
+// closer inside a `code`, {{{code}}}, [[link]] or {{image}} span never ends the mark.
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { slug } from './heading-anchors.js';
@@ -97,17 +98,44 @@ export function fromVimwiki(wiki, limits) {
   // Inline nodes of `s`; `linked` inside a link's words, where links and images are their words.
   function inline(s, linked = false, depth = 0) {
     if (!meter.spend(s.length + 1) || depth >= MAX_VALUE_DEPTH) return [text(s)];
-    const found = new Map();
-    // The first place from `from` on where `m` closes (for * and _ not after a space nor before a word). `from` only grows.
-    const closer = (m, from) => {
-      let at = found.get(m);
-      if (at === undefined || (at !== -1 && at < from)) {
-        at = s.indexOf(m, from);
-        if (m === '*' || m === '_') while (at !== -1 && (/\s/.test(s[at - 1]) || WORD.test(s[at + 1] ?? ''))) at = s.indexOf(m, at + 1);
-        found.set(m, at);
-      }
-      return at;
+    // Where a place inside a `code`, {{{code}}}, [[link]] or {{image}} span ends that span, else 0.
+    const inside = new Int32Array(s.length + 1);
+    // The first place from `from` on where `m` closes: a mark never in a span, * and _ not after a space nor before a word. `from` only grows.
+    const searcher = () => {
+      const found = new Map();
+      return (m, from) => {
+        let at = found.get(m);
+        if (at === undefined || (at !== -1 && at < from)) {
+          at = s.indexOf(m, from);
+          if (MARKS[m]) {
+            while (at !== -1 && (inside[at] > at || ((m === '*' || m === '_') && (/\s/.test(s[at - 1]) || WORD.test(s[at + 1] ?? ''))))) at = s.indexOf(m, Math.max(at + 1, inside[at]));
+          }
+          found.set(m, at);
+        }
+        return at;
+      };
     };
+    // The spans, found as the loop below finds them, so a mark's closer in one never ends the mark.
+    const ahead = searcher();
+    for (let i = 0; i < s.length; i++) {
+      const two = s.slice(i, i + 2);
+      let end = -1;
+      if (s.startsWith('{{{', i)) {
+        const at = ahead('}}}', i + 3);
+        if (at === -1) i += 2;
+        else end = at + 3;
+      } else if (s[i] === '`') {
+        const at = ahead('`', i + 1);
+        if (at > i + 1) end = at + 1;
+      } else if (two === '[[' || two === '{{') {
+        const at = ahead(two === '[[' ? ']]' : '}}', i + 2);
+        if (at !== -1) end = at + 2;
+      }
+      if (end === -1) continue;
+      for (let j = i + 1; j < end; j++) inside[j] = end;
+      i = end - 1;
+    }
+    const closer = searcher();
     const out = [];
     let from = 0;
     const put = (i, end, nodes) => {
