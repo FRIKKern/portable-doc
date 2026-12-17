@@ -114,7 +114,10 @@ const literal = (inner) => {
  *   backtick: no space before it and no word character after it), else -1;
  * - closes(k): whether a `]` no backslash escapes comes at `k` or after;
  * - next(ch, from): indexOf, its answer kept while `from` only grows;
- * - targetEnd(t): where a link macro's target from `t` ends (a space, `[` or `]`).
+ * - targetEnd(t): where a link macro's target from `t` ends (a space, `[` or `]`);
+ * - passEnd(from): the first `]` at `from` or after with no backslash just before it (where
+ *   Asciidoctor ends a pass:[…] macro, counting no pairs: its \] is always an escaped ]), else -1;
+ * - slashes(from): the end of the run of backslashes at `from`, kept while `from` stays the same.
  * Each answer for a `from` that only grows (the run is read left to right) costs, in all, one pass.
  */
 function closers(s) {
@@ -123,6 +126,8 @@ function closers(s) {
   let lastClose = -2;
   const found = new Map();
   let target = -1;
+  let pass = -1;
+  let slash = { from: -1, end: -1 };
   return {
     closer(c, from) {
       if (!lists.has(c)) {
@@ -160,7 +165,46 @@ function closers(s) {
       while (target < s.length && !/[\s[\]]/.test(s[target])) target++;
       return target;
     },
+    passEnd(from) {
+      if (pass < from) pass = from;
+      while (pass < s.length && !(s[pass] === ']' && s[pass - 1] !== '\\')) pass++;
+      return pass < s.length ? pass : -1;
+    },
+    slashes(from) {
+      if (slash.from !== from) slash = { from, end: from };
+      while (s[slash.end] === '\\') slash.end++;
+      return slash.end;
+    },
   };
+}
+
+/**
+ * The code span whose backticks open at `s[i]`, when the code is a passthrough, `++code++` or
+ * `pass:c[code]`, read to its own end before the backticks are looked for: { end, value }, `end`
+ * the index after its closing backticks; else null. `prev` is the character before `i`. Backslashes
+ * after a pass:c[…] (where toAsciiDoc puts a code's last ones, as pass:c[…] cannot end in one) are
+ * the code's too.
+ */
+function passthrough(s, i, prev, find) {
+  const width = s[i + 1] === '`' ? 2 : 1;
+  const from = i + width;
+  // A single backtick opens only away from a word and before a non-space.
+  if (width === 1 && WORD.test(prev)) return null;
+  let end = -1;
+  let tail = '';
+  if (s.startsWith('++', from)) {
+    const k = find.next('++', from + 2);
+    end = k === -1 ? -1 : k + 2;
+  } else if (s.startsWith('pass:[', from) || s.startsWith('pass:c[', from)) {
+    const open = s.indexOf('[', from);
+    const k = s[open + 1] === ']' ? open + 1 : find.passEnd(open + 2);
+    end = k === -1 ? -1 : find.slashes(k + 1);
+    tail = s.slice(k + 1, end);
+  }
+  if (end === -1 || !s.startsWith('`'.repeat(width), end)) return null;
+  // A single backtick closes only away from a word.
+  if (width === 1 && WORD.test(s[end + 1] ?? '')) return null;
+  return { end: end + width, value: literal(s.slice(from, end - tail.length)) + tail };
 }
 
 /**
@@ -223,6 +267,14 @@ export function asciidocInline(s, meter = null, depth = 0) {
       const words = s[end] === '[' && find.closes(end) ? at(BRACKET, end) : null;
       put(link(safeUrl(url[0]), words?.[1] ?? '', url[0], meter, depth));
       i = end + (words ? words[0].length : 0);
+      continue;
+    }
+    // Code in a literal form, `++code++` or `pass:c[code]`: the passthrough is read first, as
+    // Asciidoctor reads it, so a backtick inside the code does not end it.
+    const lit = c === '`' ? passthrough(s, i, prev, find) : null;
+    if (lit) {
+      put([{ type: 'code', value: lit.value }]);
+      i = lit.end;
       continue;
     }
     if (c === '*' || c === '_' || c === '`') {

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { MAX_ATTRIBUTE } from './asciidoc-import.js';
-import { fromAsciiDoc } from './index.js';
+import { fromAsciiDoc, toAsciiDoc } from './index.js';
 
 const t = (value) => ({ type: 'text', value });
 const strong = (value) => ({ type: 'strong', children: [t(value)] });
@@ -226,4 +226,70 @@ test('a [cols] table is charged every cell it will hold, the padding too, before
 
 test('a line ending in a long run of spaces or tabs is trimmed in one pass: under 1 s', () => {
   for (const page of [`${' '.repeat(200_000)}x`, `a${'\t'.repeat(200_000)}x`]) underBudget(1000, () => fromAsciiDoc(page));
+});
+
+test('inline code holding a backtick reads back whole: its ++code++ or pass:c[code] is read before the backticks, as Asciidoctor reads it', () => {
+  const code = (value) => ({ type: 'code', value });
+  const cases = [
+    [t('run '), code('echo `date`'), t(', then '), code('b')],
+    [t('see '), code('a` b'), t(' end')],
+    [code('a`')],
+    [code('`')],
+    [code('` `')],
+    [t('x'), code('a`` b'), t('y')],
+    [t('x'), code('a` b'), t('y')],
+    [code('a+` b')],
+    [code('a]` b+')],
+    [strong('x'), code('q` r')],
+    [t('a '), { type: 'em', children: [code('q` r')] }, t(' b')],
+    [{ type: 'link', href: 'https://example.com', children: [code('a` b')] }],
+  ];
+  for (const content of cases) {
+    const adoc = toAsciiDoc({ blocks: [{ type: 'paragraph', content }] });
+    assert.deepEqual(fromAsciiDoc(adoc).doc.blocks, [{ type: 'paragraph', content }], adoc);
+  }
+  // The forms as an author writes them.
+  assert.deepEqual(fromAsciiDoc('a `++x` y++` b').doc.blocks[0].content, [t('a '), code('x` y'), t(' b')]);
+  assert.deepEqual(fromAsciiDoc('a `pass:c[x` \\] y]` b').doc.blocks[0].content, [t('a '), code('x` ] y'), t(' b')]);
+  assert.deepEqual(fromAsciiDoc('a ``++x`` y++``b').doc.blocks[0].content, [t('a '), code('x`` y'), t('b')]);
+  // Without a closing backtick right after the passthrough, the span is read as before.
+  assert.deepEqual(fromAsciiDoc('`++a++b` and `c`').doc.blocks[0].content, [code('++a++b'), t(' and '), code('c')]);
+  assert.deepEqual(fromAsciiDoc('w`++a++` `b`').doc.blocks[0].content, [t('w`++a++` '), code('b')]);
+  // Prose, addresses and marks beside it read as before.
+  assert.deepEqual(fromAsciiDoc('it is *b* and https://example.com/a_b then `c`').doc.blocks[0].content, [
+    t('it is '), strong('b'), t(' and '), { type: 'link', href: 'https://example.com/a_b', children: [t('https://example.com/a_b')] }, t(' then '), code('c'),
+  ]);
+});
+
+test('inline code holding a + and ending in backslashes reads back as itself, the span after it too: pass:c[…] cannot end in one, so they follow it', () => {
+  const code = (value) => ({ type: 'code', value });
+  for (const v of ['a+\\', 'a+\\\\', 'a+\\]', 'a+\\\\]', 'a+\\]\\', '+\\', 'a++\\', 'a]+']) {
+    const content = [code(v), t(' and '), code('b+')];
+    const adoc = toAsciiDoc({ blocks: [{ type: 'paragraph', content }] });
+    assert.deepEqual(fromAsciiDoc(adoc).doc.blocks, [{ type: 'paragraph', content }], adoc);
+  }
+  assert.equal(toAsciiDoc({ blocks: [{ type: 'paragraph', content: [code('a+\\\\')] }] }), '`pass:c[a+]\\\\`\n');
+  assert.equal(toAsciiDoc({ blocks: [{ type: 'paragraph', content: [code('a+\\]')] }] }), '`pass:c[a+\\\\]]`\n');
+  // A \] inside pass:c[…] is an escaped ], as Asciidoctor reads it, whatever comes before it.
+  assert.deepEqual(fromAsciiDoc('`pass:c[a\\\\]b]` c').doc.blocks[0].content, [code('a\\]b'), t(' c')]);
+});
+
+test('passthrough openers with no closer are each read once: 200 kB of each finishes in under 1 s, and past the budget the code is never cut in two', () => {
+  for (const unit of ['`++a ', '`++', '``++a ', '`pass:c[a ', '`pass:[\\]', '`++a++a ', 'x`++a++` ', '`pass:c[a]\\\\ ']) {
+    const page = unit.repeat(Math.ceil(200_000 / unit.length));
+    const { doc } = underBudget(1000, () => fromAsciiDoc(page));
+    assert.equal(validate(doc).ok, true, unit);
+    assert.equal(doc.blocks.length, 1, unit);
+  }
+  // Many openers before one ] and a long run of backslashes read that run once.
+  underBudget(1000, () => fromAsciiDoc(`${'`pass:c['.repeat(20_000)}]${'\\'.repeat(100_000)}x`));
+  const para = 'run `++echo `date`++` now';
+  const whole = [t('run '), { type: 'code', value: 'echo `date`' }, t(' now')];
+  const { doc, notices } = fromAsciiDoc(Array.from({ length: 6 }, () => para).join('\n\n'), { budget: 80 });
+  assert.deepEqual(doc.blocks, [
+    { type: 'paragraph', content: whole },
+    { type: 'paragraph', content: whole },
+    { type: 'paragraph', content: [t(Array.from({ length: 4 }, () => para).join(' '))] },
+  ]);
+  assert.deepEqual(notices, [{ code: 'import_work_spent', rule: 'budget', path: '/blocks/1', line: 3, lines: 9 }]);
 });

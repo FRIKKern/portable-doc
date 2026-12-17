@@ -121,11 +121,16 @@ function wrap(key, s, on = '') {
   return core === '' ? s : `${lead}${OPEN}${key}${core}${CLOSE}${key}${s.slice(lead.length + core.length)}`;
 }
 
-// Inline code as `+code+`'s literal form: ++code++, or pass:c[code] when it holds a +.
+// Inline code as `+code+`'s literal form: ++code++, or pass:c[code] when it holds a +. Asciidoctor's
+// pass:c[…] cannot end in a backslash (its ] would read as escaped), so the code's last backslashes
+// follow the macro, inside the backticks: `pass:c[a+]\`.
 function codeSpan(t) {
   const v = str(t).replace(/[\u0001-\u0004]/g, '').replace(/\s+/g, ' ');
   if (v.trim() === '') return esc(v);
-  return `${OPEN}C${lit(v.includes('+') ? `pass:c[${v.replace(/\]/g, '\\]')}]` : `++${v}++`)}${CLOSE}C`;
+  if (!v.includes('+')) return `${OPEN}C${lit(`++${v}++`)}${CLOSE}C`;
+  let end = v.length;
+  while (v[end - 1] === '\\') end--;
+  return `${OPEN}C${lit(`pass:c[${v.slice(0, end).replace(/\]/g, '\\]')}]${v.slice(end)}`)}${CLOSE}C`;
 }
 
 // A line AsciiDoc would read as a block opens with {empty}; one ending in " +" (a line break) ends in &#43;.
