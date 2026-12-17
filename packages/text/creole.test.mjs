@@ -86,8 +86,8 @@ test('text holding ** // [[ {{ {{{ ~ | and \\\\ is escaped with ~, as is a line 
     'Unsafe ~{~{x~}~}',
     '{{maps/a%20b%7Cc.png|Local ~| map}}',
     // A web address in text stays as written, so the wiki links it; a * beside bold is escaped, and so is a
-    // mark run in the address, which would be read as a mark once it closes.
-    'see https://example.com/a~/~/b and x**~***',
+    // mark run in an address that closes after it, which the wiki would read as a mark.
+    'see https://example.com/a//b and x**~***',
     'see https://example.com/~_~_init~_~_ and http://x.io/?u=http://y.io///em//',
   ]);
   assert.ok(!out.includes('javascript:'), 'no unsafe address');
@@ -102,6 +102,34 @@ test('a : just before a // mark is escaped, as Creole would read :// as an addre
   assert.equal(toCreole([p(t('see: https://example.com/'), t('x', ['italic']), t(':y'))]), 'see: https://example.com///x//:y\n');
   // A ~ before the : is escaped on its own: the : keeps its ~.
   assert.equal(toCreole([p(t('a~:', ['italic']))]), '//a~~~://\n');
+});
+
+test('an address in text keeps a mark run that closes nowhere in its block, and ends before one that closes', () => {
+  // Nothing closes the // or __: the address is written whole, so the wiki links all of it.
+  assert.equal(toCreole([p(t('see http://x.io/a//b and http://y.io/c__d'), t('e', ['bold']))]), 'see http://x.io/a//b and http://y.io/c__d**e**\n');
+  // A // or __ after it in the block would close it: the address ends there, the rest escaped words.
+  assert.equal(toCreole([p(t('see http://x.io/a//b then '), t('x', ['italic']))]), 'see http://x.io/a~/~/b then //x//\n');
+  assert.equal(toCreole([p(t('see http://x.io/__init__'))]), 'see http://x.io/~_~_init~_~_\n');
+  // Each block is settled on its own: the title, a heading, a list, a table and the notes.
+  const out = toCreole({
+    title: 'T http://x.io/^^a^^',
+    blocks: [
+      h(2, 'h http://x.io/,,a,,'),
+      { type: 'list', items: [[t('i http://x.io/a//b')], [t('j http://x.io/a__b'), t('u', ['underline'])]] },
+      { type: 'table', rows: [[[t('c http://x.io/##a##')], [t('d')]]] },
+      p(t('a//b http://x.io/a//b')),
+      { type: 'footnote', notes: [{ text: 'n http://x.io/__a__' }] },
+    ],
+  });
+  assert.deepEqual(out.trimEnd().split('\n\n'), [
+    '**T http://x.io/~^~^a~^~^**',
+    '== h http://x.io/~,~,a~,~,',
+    '* i http://x.io/a//b\n* j http://x.io/a~_~_b__u__',
+    '|c http://x.io/~#~#a~#~#|d|',
+    // The words' own // is escaped, so it closes nothing: the address stays whole.
+    'a~/~/b http://x.io/a//b',
+    '# n http://x.io/~_~_a~_~_',
+  ]);
 });
 
 test('a 1 MB doc of Creole markup as words, headings, lists and code is written in under 1 s of CPU, every mark the words made escaped', () => {

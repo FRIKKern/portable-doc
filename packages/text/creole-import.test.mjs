@@ -215,26 +215,33 @@ test('a bare address stops before a mark that closes after it, and keeps a mark 
   assert.deepEqual(read('[[http://a.b/c|http://d.e/f]]'), [{ type: 'link', href: 'http://a.b/c', children: [t('http://d.e/f')] }]);
 });
 
-test('an address in text written by toCreole reads back with its words, before a mark or holding a mark run', () => {
+test('an address in text written by toCreole reads back as its link and words, before a mark or holding a mark run', () => {
   const para = (content) => fromCreole(toCreole({ blocks: [{ type: 'paragraph', content }] })).doc.blocks[0].content;
-  const words = (nodes) => nodes.map((n) => (n.type === 'text' || n.type === 'code' ? n.value : words(n.children))).join('');
   const marked = (value, mark) => ({ type: 'text', value, marks: [mark] });
+  const url = (href) => ({ type: 'link', href, children: [t(href)] });
+  const em = (...children) => ({ type: 'em', children });
   const cases = [
-    [t('see http://x.io'), marked('em', 'italic')],
-    [t('see http://x.io'), marked('u', 'underline')],
-    [t('see http://x.io'), marked('up', 'sup')],
-    [t('see http://x.io'), marked('down', 'sub')],
-    [t('see http://x.io'), marked('b', 'bold')],
-    [t('see http://x.io/'), marked('x', 'italic'), t(':y')],
-    [t('see http://x.io/__init__ ok')],
-    [t('see http://x.io/a//b'), marked('c', 'italic')],
-    [t('http://x.io/a^^b,,c##d'), marked('e', 'sup')],
-    [t('http://x.io/a.'), marked('b', 'italic')],
+    // A mark right after the address: the address is linked whole and the mark kept.
+    [[t('see http://x.io'), marked('em', 'italic')], [t('see '), url('http://x.io'), em(t('em'))]],
+    [[t('see http://x.io'), marked('u', 'underline')], [t('see '), url('http://x.io'), { type: 'underline', children: [t('u')] }]],
+    [[t('see http://x.io'), marked('up', 'sup')], [t('see '), url('http://x.io'), marked('up', 'sup')]],
+    [[t('see http://x.io'), marked('down', 'sub')], [t('see '), url('http://x.io'), marked('down', 'sub')]],
+    [[t('see http://x.io'), marked('b', 'bold')], [t('see '), url('http://x.io'), { type: 'strong', children: [t('b')] }]],
+    [[t('http://x.io/a.'), marked('b', 'italic')], [url('http://x.io/a'), t('.'), em(t('b'))]],
+    // An address's / and the italic's // read as // and /: the words and the italic are kept.
+    [[t('see http://x.io/'), marked('x', 'italic'), t(':y')], [t('see '), url('http://x.io'), em(t('/x')), t(':y')]],
+    // A mark run in the address that closes nowhere stays the address's, linked whole.
+    [[t('see http://x.io/a//b ok')], [t('see '), url('http://x.io/a//b'), t(' ok')]],
+    [[t('see http://x.io/a//b'), marked('c', 'bold')], [t('see '), url('http://x.io/a//b'), { type: 'strong', children: [t('c')] }]],
+    [[t('see http://x.io/a__b ok')], [t('see '), url('http://x.io/a__b'), t(' ok')]],
+    // One that would close after it is escaped: the address is linked up to it, the rest its words.
+    [[t('see http://x.io/__init__ ok')], [t('see '), url('http://x.io/'), t('__init__ ok')]],
+    [[t('see http://x.io/a//b'), marked('c', 'italic')], [t('see '), url('http://x.io/a'), t('//b'), em(t('c'))]],
+    [[t('a http://x.io/a//b then '), marked('x', 'italic')], [t('a '), url('http://x.io/a'), t('//b then '), em(t('x'))]],
+    [[t('http://x/a//b see:'), marked('a:', 'italic')], [url('http://x/a'), t('//b see:'), em(t('a:'))]],
+    [[t('http://x.io/a^^b,,c##d'), marked('e', 'sup')], [url('http://x.io/a'), t('^^b,,c##d'), marked('e', 'sup')]],
   ];
-  for (const content of cases) {
-    const want = content.map((n) => n.value).join('');
-    assert.equal(words(para(content)), want, want);
-  }
+  for (const [content, want] of cases) assert.deepEqual(para(content), want, content.map((n) => n.value).join(''));
 });
 
 test('a page of bare addresses beside marks, read at every budget, is a valid doc keeping every word', () => {
