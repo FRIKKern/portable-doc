@@ -221,8 +221,17 @@ test('a backslash-escaped * is no closer, and an escaped backslash leaves the * 
   assert.deepEqual(para('*a\\* b'), [t('*a* b')]);
   assert.deepEqual(para('*\\*'), [t('**')]);
   assert.deepEqual(para('**a\\** b'), [t('**a** b')]);
+  // A one-character em ends on its own *, never on a later one: two marks on a line stay two.
+  assert.deepEqual(para('*a* and *x\\**'), [{ type: 'em', children: [t('a')] }, t(' and '), { type: 'em', children: [t('x*')] }]);
+  assert.deepEqual(para('*a* and *bc*'), [{ type: 'em', children: [t('a')] }, t(' and '), { type: 'em', children: [t('bc')] }]);
+  assert.deepEqual(para('*\\** and *a*'), [{ type: 'em', children: [t('*')] }, t(' and '), { type: 'em', children: [t('a')] }]);
+  assert.deepEqual(para('**a** and **x\\***'), [{ type: 'strong', children: [t('a')] }, t(' and '), { type: 'strong', children: [t('x*')] }]);
+  assert.deepEqual(para('**x** and **a\\\\**'), [{ type: 'strong', children: [t('x')] }, t(' and '), { type: 'strong', children: [t('a\\')] }]);
+  // A * before a letter or digit is a word's, as toRst leaves it unescaped: *a*b* is a*b in em, *a*b no em.
+  assert.deepEqual(para('*a*b*'), [{ type: 'em', children: [t('a*b')] }]);
+  assert.deepEqual(para('*a*b'), [t('*a*b')]);
   // Each mark toRst writes around text holding \ or * reads back as that mark and those words.
-  for (const [value, mark] of [['a\\', 'em'], ['\\', 'em'], ['x*', 'em'], ['*', 'em'], ['x*', 'strong'], ['*', 'strong'], ['\\*a\\*', 'strong'], ['a\\', 'strong']]) {
+  for (const [value, mark] of [['a\\', 'em'], ['\\', 'em'], ['x*', 'em'], ['*', 'em'], ['x*', 'strong'], ['*', 'strong'], ['\\*a\\*', 'strong'], ['a\\', 'strong'], ['a*b', 'em'], ['**a*b**', 'em'], ['a*b', 'strong']]) {
     const rst = toRst({ title: 'T', blocks: [{ type: 'paragraph', content: [{ type: 'text', value, marks: [mark] }] }] });
     assert.deepEqual(fromRst(rst).doc.blocks, [{ type: 'paragraph', content: [{ type: mark, children: [t(value)] }] }], `${mark} ${value}`);
   }
