@@ -79,7 +79,7 @@ test('text holding { } < > and RDoc marks stays text, through the one escape', (
 });
 
 test('code of more than one word reads back as the code it was, every \\ the escape put in <tt> gone', () => {
-  const codes = ['a + b', 'x <y> z', 'f(*args, **kw)', 'a::b c', 'go link:x', '{a} [b]', 'snake_case x', 'C:\\dir name', 'a \\\\ b', 'say \\n now', 'x \\', 'a </tt> b', '\\+ x'];
+  const codes = ['a + b', 'x <y> z', 'f(*args, **kw)', 'a::b c', 'go link:x', '{a} [b]', 'snake_case x', 'C:\\dir name', 'a \\\\ b', 'say \\n now', 'x \\', 'a </tt> b', '\\+ x', 'go link::x', 'go \\link::x', 'a::link::b c'];
   for (const value of codes) {
     const out = toRdoc([p(t('Run '), t(value, ['code']), t(' now.'))]);
     assert.match(out, /^Run <tt>.*<\/tt> now\.\n$/, value);

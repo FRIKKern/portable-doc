@@ -36,7 +36,8 @@ const WEB = /https?:\/\/[^\s<>"'[\]{}|]+/y;
 const LINK_TO = /link:[^\s<>"'[\]{}|]+/y;
 const ESCAPE = /\\(?:([\p{L}\p{N}_]+(?::\S*)?)|([^\s\p{L}\p{N}]))/uy;
 // In <tt> and <code>: a \ before link: or a character that is no word's and no space, as toRdoc's esc puts it there.
-const CODE_ESCAPE = /\\(link:|[^\s\p{L}\p{N}])/gu;
+// link's colon may be escaped too (link:: is written \link\:\:), so only the word is taken and the colons come next.
+const CODE_ESCAPE = /\\(link(?=\\?:)|[^\s\p{L}\p{N}])/gu;
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 const IMAGE = /\.(?:png|jpe?g|gif|svg|webp)$/i;
 const WORD = /[\p{L}\p{N}]/u;

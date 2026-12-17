@@ -120,9 +120,9 @@ test('{ } < > in the file stay text, as written', () => {
 });
 
 test('a \\ before a mark in <tt> or <code> goes, as toRdoc writes it; a \\ before a word stays', () => {
-  const { doc } = fromRdoc('<tt>a \\+ b \\<c\\> \\\\d</tt> <code>x\\:\\:y \\link:z \\*w\\*</code> <tt>C:\\path\\ to \\n</tt> <tt>end \\</tt>\n');
+  const { doc } = fromRdoc('<tt>a \\+ b \\<c\\> \\\\d</tt> <code>x\\:\\:y \\link:z \\*w\\*</code> <tt>C:\\path\\ to \\n</tt> <tt>end \\</tt> <tt>go \\link\\:\\:x</tt>\n');
   assert.equal(validate(doc).ok, true);
-  assert.deepEqual(doc.blocks[0].content, [code('a + b <c> \\d'), t(' '), code('x::y link:z *w*'), t(' '), code('C:\\path\\ to \\n'), t(' '), code('end \\')]);
+  assert.deepEqual(doc.blocks[0].content, [code('a + b <c> \\d'), t(' '), code('x::y link:z *w*'), t(' '), code('C:\\path\\ to \\n'), t(' '), code('end \\'), t(' '), code('go link::x')]);
 });
 
 test('the format file reads its sample as import, convert, MCP and the playground do', () => {
