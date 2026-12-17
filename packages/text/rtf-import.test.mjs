@@ -63,6 +63,29 @@ test('an outline level makes a heading, a numbered marker an ordered list, and \
   ]);
 });
 
+test('a \\chftn and its {\\footnote} read as a [n] marker and a footnote block, the paragraph keeping its style', () => {
+  // As Word writes a note: its \pard and \s inside the note shape the note, not the heading the marker sits in.
+  const { doc, notices } = fromRtf(rtf`{\rtf1{\stylesheet{\s0 Normal;}{\s1 heading 1;}{\s16 footnote text;}}
+\pard\s1 Packing{\super\chftn}{\footnote\pard\plain\s16 {\super\chftn} Weigh it\par first.}\par
+\pard\s0 Tents{\super\chftn}{\footnote {\super\chftn} Caf\'e9 ones} and maps.\par}`);
+  assert.deepEqual(doc.blocks, [
+    { type: 'heading', level: 1, content: t('Packing[1]') },
+    { type: 'paragraph', content: t('Tents[2] and maps.') },
+    { type: 'footnote', notes: [{ text: 'Weigh it first.' }, { text: 'Café ones' }] },
+  ]);
+  assert.deepEqual(notices, []);
+  assert.ok(validate(doc).ok);
+});
+
+test('a doc with notes toRtf wrote reads back as the doc: each marker in place, the notes in a footnote block', () => {
+  const doc = [
+    { type: 'paragraph', content: t('See the map[1] and the list[2].') },
+    { type: 'paragraph', content: t('Then go.') },
+    { type: 'footnote', notes: [{ text: 'Drawn in 2019.' }, { text: 'Kept short.' }] },
+  ];
+  assert.deepEqual(fromRtf(toRtf(doc)), { doc: { blocks: doc }, notices: [] });
+});
+
 test('a \\pict and an \\object are left out with one notice each, a \\bin payload skipped whole', () => {
   const { doc, notices } = fromRtf(rtf`{\rtf1 Before.\par
 {\pict\pngblip\bin4 {}{}}{\pict\pngblip 89504e47}{\object\objemb{\*\objdata 0102}}After.\par}`);

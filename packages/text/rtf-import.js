@@ -7,6 +7,7 @@
 //   {\pntext …} {\listtext …}    the paragraph is a list item (ordered when the marker is a number)
 //   \trowd … \cell … \row        table rows, \trhdr a head row
 //   {\field{\*\fldinst HYPERLINK "url"}{\fldrslt words}}   a link (the address kept, never fetched)
+//   \chftn {\footnote …}           a [n] marker, the note's words in a footnote block at the end
 //   \'hh, \uN (\ucN), \ansicpg   8-bit text in the code page, Unicode, and the fallback skipped after it
 // \fonttbl, \colortbl, headers and footers and every \* destination are skipped; \stylesheet is read for
 // style names and \info for title and author; \pict and \object are skipped with a notice. Anything else
@@ -98,6 +99,7 @@ export function fromRtf(text, limits) {
   const blocks = [];
   const notices = [];
   const info = {};
+  const notes = []; // each {\footnote}'s words, in the order they come
   const styles = new Map(); // \sN → { name, outline }
   const stack = [];
   let st = { b: false, i: false, s: false, u: false, href: null, dest: 'body', uc: 1, field: null, fresh: false, star: false, entry: null };
@@ -128,6 +130,7 @@ export function fromRtf(text, limits) {
     else if (st.dest === 'body') para.pieces.push({ text: value, b: st.b, i: st.i, s: st.s, u: st.u, href: st.href });
     else if (st.dest === 'listtext') para.marker = (para.marker ?? '') + value;
     else if (st.dest === 'fldinst' && st.field) st.field.inst += value;
+    else if (st.dest === 'footnote') notes[st.note] += value;
     else if (st.dest === 'entry') st.entry.name += value;
     else if (st.dest === 'title' || st.dest === 'author') info[st.dest] = (info[st.dest] ?? '') + value;
   };
@@ -184,6 +187,7 @@ export function fromRtf(text, limits) {
     else if (name === 'stylesheet' || name === 'info' || name === 'fldinst') st.dest = name;
     else if (name === 'fldrslt') st.href = safeUrl([LINK.exec(st.field?.inst ?? '')].map((m) => m && (m[1] ? `#${m[1]}` : m[2] ?? m[3]))[0]);
     else if (name === 'pntext' || name === 'listtext') st.dest = 'listtext';
+    else if (name === 'footnote' && !st.star) st = { ...st, dest: 'footnote', note: notes.push('') - 1 };
     else if (st.star || SKIP.has(name) || name === 'pict' || name === 'object') st.dest = 'skip';
   };
   const word = (name, param) => {
@@ -197,6 +201,7 @@ export function fromRtf(text, limits) {
       else if (name === 'outlinelevel') st.entry.outline = param;
       return;
     }
+    if (st.dest === 'footnote' && (name === 'par' || name === 'line')) return void put(' ');
     if (st.dest !== 'body' && BODY.has(name)) return;
     if (name === 'par') endPara();
     else if (name === 'line') put('\n');
@@ -217,6 +222,8 @@ export function fromRtf(text, limits) {
     else if (name === 'cell') endCell();
     else if (name === 'row') endRow();
     else if (name === 'trhdr') tableNow().head = true;
+    // The number of the footnote that follows; inside the note it is the note's own number, left out.
+    else if (name === 'chftn' && st.dest === 'body') put(`[${notes.length + 1}]`);
     else if (Object.hasOwn(CHARS, name)) put(CHARS[name]);
   };
 
@@ -293,6 +300,7 @@ export function fromRtf(text, limits) {
   } else endPara();
   closeTable();
   closeList();
+  if (notes.length) blocks.push({ type: 'footnote', notes: notes.map((n) => ({ text: n.replace(/\s+/g, ' ').trim() })) });
   const meta = info.author?.trim() ? { author: info.author.trim() } : null;
   return { doc: importMeta({ ...(info.title?.trim() ? { title: info.title.trim() } : {}), ...(meta ? { meta } : {}), blocks }), notices };
 }
