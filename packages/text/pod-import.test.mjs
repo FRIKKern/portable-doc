@@ -8,6 +8,7 @@ import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { fromPod } from './pod-import.js';
 import { format } from './formats/pod.js';
+import { toPod } from './writers/pod.js';
 
 const t = (value) => ({ type: 'text', value });
 const b = (value) => ({ type: 'strong', children: [t(value)] });
@@ -122,6 +123,62 @@ test('the format file reads its sample as import, convert, MCP and the playgroun
   assert.equal(validate(doc).ok, true);
   assert.deepEqual(notices, []);
   assert.deepEqual(doc.blocks.map((x) => x.type), ['heading', 'paragraph', 'heading', 'code', 'list']);
+});
+
+test('E<verbar> and E<sol> in an L<> are its words: a link toPod writes reads back as written, with every mark', () => {
+  const tm = (value, ...marks) => ({ type: 'text', value, marks: marks.map((type) => ({ type })) });
+  const to = (href, value) => ({ type: 'text', value, marks: [{ type: 'link', href }] });
+  const doc = {
+    blocks: [
+      { type: 'paragraph', content: [to('https://x.org/', 'a|b/c'), t(' and '), to('https://x.org/a/b', 'x | y / z'), t(' then '), to('https://x.org/q?k=1|2', 'E<verbar> and E<sol>')] },
+      { type: 'paragraph', content: [tm('a<b', 'strong'), t(' '), tm('c>d', 'em'), t(' '), tm('a|b/c', 'code'), t(' '), tm('x>', 'code'), t(' '), tm('up', 'sup'), tm('down', 'sub'), t(' E<lt> \\ \\\\ | /')] },
+    ],
+  };
+  const pod = toPod(doc);
+  assert.match(pod, /L<aE<verbar>bE<sol>c\|https:\/\/x\.org\/>/);
+  const back = fromPod(pod);
+  assert.deepEqual(back.notices, []);
+  assert.deepEqual(back.doc, {
+    blocks: [
+      {
+        type: 'paragraph',
+        content: [
+          { type: 'link', href: 'https://x.org/', children: [t('a|b/c')] },
+          t(' and '),
+          { type: 'link', href: 'https://x.org/a/b', children: [t('x | y / z')] },
+          t(' then '),
+          { type: 'link', href: 'https://x.org/q?k=1%7C2', children: [t('E<verbar> and E<sol>')] },
+        ],
+      },
+      { type: 'paragraph', content: [b('a<b'), t(' '), { type: 'em', children: [t('c>d')] }, t(' '), c('a|b/c'), t(' '), c('x>'), t(' updown E<lt> \\ \\\\ | /')] },
+    ],
+  });
+  // A | or / written as itself still parts the link, at any depth of codes inside it, even past an E<sol>.
+  assert.deepEqual(fromPod('=pod\n\nL<B<a E<sol>> b|https://x.org/> L<Foo/bar E<sol> baz> L<a E<sol> b>\n').doc.blocks, [
+    { type: 'paragraph', content: [{ type: 'link', href: 'https://x.org/', children: [t('a / b')] }, t(' "bar / baz" in Foo a / b')] },
+  ]);
+  // An L<> never closed keeps its words, each E<> in it a character, at every depth.
+  assert.deepEqual(fromPod('=pod\n\nL<B<x E<verbar> y> z\n').doc.blocks, [{ type: 'paragraph', content: [t('L<'), b('x | y'), t(' z')] }]);
+});
+
+test('E<> in an L<> reads in linear time, and a budget cut after it keeps the link and its notice', () => {
+  for (const [what, input] of [
+    ['100,000 E<verbar> in one L<>', `=pod\n\nL<${'E<verbar>'.repeat(100_000)}|https://x.org/>\n`],
+    ['100,000 E<sol> in one L<name>', `=pod\n\nL<Foo${'E<sol>'.repeat(100_000)}>\n`],
+    ['50,000 L<> each with an E<verbar>', `=pod\n\n${'L<aE<verbar>b|https://x.org/> '.repeat(50_000)}\n`],
+    ['100,000 unclosed L<E<verbar>', `=pod\n\n${'L<E<verbar>'.repeat(100_000)}\n`],
+  ]) {
+    const { doc } = underBudget(1000, () => fromPod(input));
+    assert.equal(validate(doc).ok, true, what);
+  }
+  const big = fromPod(`=pod\n\nL<${'E<verbar>'.repeat(1000)}|https://x.org/>\n`).doc.blocks[0].content;
+  assert.deepEqual(big, [{ type: 'link', href: 'https://x.org/', children: [t('|'.repeat(1000))] }]);
+  const cut = fromPod(`=pod\n\nL<a E<verbar> b|https://x.org/>\n\n${'words '.repeat(100)}\n`.repeat(200), { budget: 5_000 });
+  assert.equal(cut.notices.at(-1)?.code, 'import_work_spent');
+  assert.equal(cut.notices.filter((n) => n.code !== 'import_work_spent').length, 0);
+  const links = cut.doc.blocks.filter((x) => x.content?.[0]?.type === 'link');
+  assert.ok(links.length > 0);
+  for (const x of links) assert.deepEqual(x, { type: 'paragraph', content: [{ type: 'link', href: 'https://x.org/', children: [t('a | b')] }] });
 });
 
 test('hostile inputs end in under 1 s, and past a small budget with its notice', () => {
