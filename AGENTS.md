@@ -1,35 +1,35 @@
 # AGENTS.md
 
-Lead with a picture, then the fewest words that carry the point.
+Lead with a picture. Keep the words short.
 
-## Where things live
+| Need | Source |
+|---|---|
+| Work and status | Barkpark `bp` goal `task-88d88a6e15e5a2eb` (R0–R7) |
+| Plan and steps | Paper `/papers/portabledoc-plan` |
+| Decisions | `docs/decisions/NNNN-*.md` — supersede, never edit |
+| Acceptance | [Journeys](JOURNEYS.md) F01–F05, E01–E12 · [Quality](QUALITY.md) Z1–Z10 |
+| [Format](SPEC.md) | Barkpark `api/lib/barkpark/portable_doc/` until R4.2 |
 
+## One step per branch
+
+1. `bp task next <worker>` or claim the assigned step. Use a worktree. Leave the main checkout on `main`.
+2. Run `npm run check` before every commit. Name the step in it (`R1.3: …`). [CI](.github/workflows/check.yml) checks every PR and push to `main`. Fix red `main` first.
+3. Ask before pushing or doing anything destructive. Run `npm run fences` before pushing. [0008](docs/decisions/0008-review-trial.md) requires review for risky changes even during the trial (ends 2026-11-09 unless extended by the owner). Only the owner gives owner sign-off.
+4. Check `git status --short` for changed and new files. Report each check’s own exit and evidence. Use `&&` so later commands can’t mask failures. Unrun, empty or skipped checks never pass (Z8). Include screenshots for visible changes. Never sign off your own journey.
+
+## Change it at the source
+
+- Barkpark owns each piece until its flip (Z9). Fix it there first. Only `sync/barkpark` PRs write `spec/`, `goldens/`, `conformance/`, `packages/editor/` and `scripts/lib/limit-goldens.mjs` ([0003](docs/decisions/0003-pull-sync.md), [0012](docs/decisions/0012-editor-copy-by-sync.md)). Hand edits fail the check.
+- [Writers](CONTRIBUTING.md#adding-a-writer) export `writer` from `packages/text/writers/<name>.js` or `packages/cli/render-formats/<name>.js`. Keep losses in their own `keeps`.
+- For writers and imports, never hand-edit registries, help lists, README tables, pins or `packages/text/index.js` and `index.d.ts`. No package-root exports.
+- No secrets in prompts, files or output. Use synthetic fixtures only.
+
+## [Adding an import format](CONTRIBUTING.md#adding-an-import-format)
+
+- Register once in `packages/text/formats/<id>.js` (browser) or `packages/cli/import-formats/<id>.js` (Node). Export only `format` with `help` and `sample`. For required headers, define `root(text, end)` for selection and reject mismatches in the reader too.
+- Each file format needs `packages/cli/fixtures/import-claims/<id>.<ending>`. Under `scripts/fixtures/import-secrets/`, add a planted fixture or explain literal input in `as-written.json`.
+- Add focused tests in `packages/<name>/*.test.mjs`. Run them and the registration checks before the full suite.
+
+```sh
+node --test packages/cli/import-formats-folder.test.mjs packages/cli/import-formats-order.test.mjs packages/mcp/import-tool-any.test.mjs scripts/import-secrets.test.mjs
 ```
-work + status ─► Barkpark tasks (bp)      goal: task-88d88a6e15e5a2eb, milestones R0–R7
-plan + steps  ─► Paper /papers/portabledoc-plan
-why           ─► docs/decisions/NNNN-*.md (supersede, never edit)
-what "works"  ─► JOURNEYS.md (F01–F05, E01–E12)
-how good      ─► QUALITY.md (the bar, Z1–Z10)
-the format    ─► SPEC.md; until R4.2 the source is Barkpark api/lib/barkpark/portable_doc/
-```
-
-## Loop
-
-1. `bp task next <worker>`, or claim the step you were given.
-2. Work in a git worktree; the main checkout stays on `main`.
-3. One step per branch, named in the commit: `R1.3: …`.
-4. `npm run check` before every commit. The [check workflow](.github/workflows/check.yml) runs it again on every push to `main` and every PR; a red `main` is fixed first.
-5. Before you push, run `npm run fences`; it runs the repo-wide scans CI runs.
-6. Close with evidence: what ran, where to see it, screenshots for anything visible.
-
-## Rules
-
-- **Unrun means unrun.** Never report a check you didn't run.
-- **Nobody signs off their own journey.**
-- **No skip-pass.** A check with nothing to check fails (Z8).
-- **Barkpark stays the source** of each piece until its flip (Z9). Change it there first.
-- **`spec/`, `goldens/`, `conformance/` and `packages/editor/` are written only by the sync** (`sync/barkpark` PRs, [0003](docs/decisions/0003-pull-sync.md), [0012](docs/decisions/0012-editor-copy-by-sync.md)). `npm run check` fails on a hand edit.
-- **A new import format is one new file**, `packages/text/formats/<id>.js` (a `@portable-doc/text` reader) or `packages/cli/import-formats/<id>.js`, exporting `format` with its `help` and `sample` ([CONTRIBUTING](CONTRIBUTING.md#adding-an-import-format)), beside its reader and tests. Never list it by hand: not in `import-formats.js`, not as a root export or `index.d.ts` entry of `@portable-doc/text` (so no NOT_A_WRITER pin), not in import `--help`, not in the MCP or text README format lists (generated on main). `import-formats-folder.test.mjs` fails on a format listed by hand.
-- **A new writer is one new file**, `packages/text/writers/<name>.js` (a `@portable-doc/text` writer: its render `format` and its `registry` writers) or `packages/cli/render-formats/<name>.js`, exporting `writer` ([CONTRIBUTING](CONTRIBUTING.md#adding-a-writer)). Never list it by hand: not in `formats.js`, `text-formats.js` or `scripts/lib/writers.mjs`, not as a root export or `index.d.ts` entry of `@portable-doc/text`, not in render's README section or the text README's formats table (generated on main), and not in a writers-keep test's tables: its losses (`unread`, `excused`, …) go in the `keeps` its own file exports. `writers-folder.test.mjs` fails on a writer listed by hand.
-- **No secrets** in prompts, files or output. **Fixtures are synthetic.**
-- **Ask before pushing** or anything destructive.
