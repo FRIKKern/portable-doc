@@ -27,6 +27,10 @@ const BARE_ATTACH = /Attach:[^\s<>"'[\]{}|]+/;
 // A [ just before a run, or a ] just after it, joins the run: left out, it meets the run's [= or =]
 // as [[ or ]], and the importer reads a link there.
 const PROSE_MARKUP = new RegExp(`\\[?(?:${BARE_URL.source}|${BARE_ATTACH.source}|${MARKUP.source})\\]?`, 'giu');
+// A bare address's scheme or an Attach: left at the end of a run, with no name yet: the run after it
+// (@@code@@, '''bold''', a \\\\ break, ...) would be read as its name. Escaped there as one piece, with a [
+// just before it, as PROSE_MARKUP escapes a whole one.
+const OPEN_PREFIX = /\[?(?:(?:https?|ftp):\/\/|Attach:)$/iu;
 const LINE_MARK = /^([!*#:]+|-+[<>]|-{4,})/gm;
 const COMBINING = /^[\p{M}\u200c\u200d\ufe0e\ufe0f]$/u;
 const norm = (s) => str(s).replace(/\r\n?/g, '\n');
@@ -297,6 +301,7 @@ function inline(nodes, depth = 0, linked = false, mask = 0) {
   for (let i = 1; i < parts.length; i++) {
     const prev = parts[i - 1];
     const next = parts[i];
+    if (/^\S/u.test(next.out)) prev.out = prev.out.replace(OPEN_PREFIX, keep);
     if (next.plain) {
       const a = prev.out.at(-1);
       if (a === "'") next.out = escStart(next.out, "'^_+-");
