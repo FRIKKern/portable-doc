@@ -190,6 +190,9 @@ test("a bare address stops before a %% or ** and its trailing punctuation, and t
   assert.deepEqual(read('http://x.y/a%20b*c'), [url('http://x.y/a%20b*c')]);
   assert.deepEqual(read('http://x.y/__init__ ok'), [url('http://x.y/__init__'), t(' ok')]);
   assert.deepEqual(read('http://...'), [t('http://...')]);
+  // Its // is its words too, never an italic's opener or closer.
+  assert.deepEqual(read('http://... //ok//'), [t('http://... '), em(t('ok'))]);
+  assert.deepEqual(read('//a http://... b//'), [em(t('a http://... b'))]);
   // In a link's words an address is its words.
   assert.deepEqual(read('[[x|see http://a.b/c]]'), [{ type: 'link', href: './x.json', children: [t('see http://a.b/c')] }]);
 });
@@ -200,7 +203,13 @@ test('a page of bare addresses, read at every budget, is whole or cut from the l
     for (let budget = 1; budget < 100; budget++) {
       const r = fromDokuWiki(page, { budget });
       assert.equal(validate(r.doc).ok, true);
-      if (!r.notices.some((n) => n.code === 'import_work_spent')) assert.deepEqual(r.doc, whole, `${page} at ${budget}`);
+      const cut = r.notices.filter((n) => n.code === 'import_work_spent');
+      if (!cut.length) assert.deepEqual(r.doc, whole, `${page} at ${budget}`);
+      else {
+        // One line, so the cut is the whole page: its words as written, the notice at its first block and line.
+        assert.deepEqual(r.doc, { blocks: [{ type: 'paragraph', content: [t(page.trim())] }] }, `${page} at ${budget}`);
+        assert.deepEqual(cut.map((n) => [n.path, n.line, n.lines]), [['/blocks/0', 1, 1]], `${page} at ${budget}`);
+      }
     }
   }
 });

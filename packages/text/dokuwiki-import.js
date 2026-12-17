@@ -38,7 +38,7 @@ const RUNS = [['%%', '%%'], ['<nowiki>', '</nowiki>'], ['[[', ']]'], ['{{', '}}'
 const SCHEMES = ['https://', 'http://', 'ftp://'];
 const NOT_URL = /[\s[\]{}|<>"']/;
 const TRAILING = /[.,:;!?]/;
-/** A bare address's length in `tok`, TOKEN's match for one, its trailing punctuation left out; 0 when nothing is left past the scheme. */
+/** A bare address's length in `tok`, TOKEN's match for one, its trailing punctuation left out; 0 when nothing is left past the scheme (the match is then words). */
 function addressLength(tok) {
   const body = tok.indexOf('://') + 3;
   let end = tok.length;
@@ -89,7 +89,11 @@ function closerOf(s) {
     nextRun[i] = nextRun[i + 1];
     if (NOT_URL.test(s[i]) || s.startsWith('%%', i) || s.startsWith('**', i)) stop = i;
     const scheme = SCHEMES.find((p) => s.startsWith(p, i));
-    if (scheme && trail[stop] > i + scheme.length) (nextRun[i] = i), (runEnd[i] = trail[stop]), (body[i] = i + scheme.length);
+    // An address TOKEN matches is a run; one of punctuation only (http://...) is its words, whole, with no body.
+    if (scheme && stop > i + scheme.length) {
+      const valid = trail[stop] > i + scheme.length;
+      (nextRun[i] = i), (runEnd[i] = valid ? trail[stop] : stop), (body[i] = valid ? i + scheme.length : 0);
+    }
     RUNS.forEach(([open, close], k) => {
       if (s.startsWith(close, i)) near[k] = [i, near[k][0], near[k][1]];
       if (!s.startsWith(open, i)) return;
@@ -199,10 +203,8 @@ export function fromDokuWiki(dokuwiki, limits, { page } = {}) {
       const tok = m[0];
       if (!(tok in CLOSE)) {
         const length = addressLength(tok);
-        if (!length) {
-          re.lastIndex = m.index + 1;
-          continue;
-        }
+        // Punctuation only past the scheme: the match is words, its // never an italic's.
+        if (!length) continue;
         const url = tok.slice(0, length);
         const href = linked ? null : safeUrl(url);
         out.push(text(s.slice(at, m.index)), href ? { type: 'link', href, children: [text(url)] } : text(url));
