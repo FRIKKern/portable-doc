@@ -166,3 +166,16 @@ test('20,000 inline [code], [url] or [img] of only spaces on one line are read i
   assert.deepEqual(code.doc.blocks, [{ type: 'paragraph', content: [...Array.from({ length: n - 1 }, () => ({ type: 'code', value: ' ' })), ...t('end')] }]);
   for (const out of [url, img]) assert.deepEqual(out.doc.blocks, [{ type: 'paragraph', content: t('end') }]);
 });
+
+test('a code block whose source starts with blank lines, which fromBBCode would read one line end short, reads back with every one', () => {
+  for (const value of ['\nlet x = 1;', '\n\n# Notes\nrun it', 'no blank line first']) {
+    const blocks = [{ type: 'code', value }];
+    for (const flavor of ['phpbb', 'steam']) {
+      const out = toBBCode({ blocks }, { flavor });
+      assert.equal(out, `[code]${value.startsWith('\n') ? '\n' : ''}${value}[/code]\n`, flavor);
+      assert.deepEqual(fromBBCode(out).doc.blocks, blocks, flavor);
+    }
+  }
+  // A [code] a forum post opens with a line end still reads without it.
+  assert.deepEqual(fromBBCode('[code]\nnpm ci\n[/code]').doc.blocks, [{ type: 'code', value: 'npm ci' }]);
+});
