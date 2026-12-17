@@ -161,6 +161,40 @@ test('E<verbar> and E<sol> in an L<> are its words: a link toPod writes reads ba
   assert.deepEqual(fromPod('=pod\n\nL<B<x E<verbar> y> z\n').doc.blocks, [{ type: 'paragraph', content: [t('L<'), b('x | y'), t(' z')] }]);
 });
 
+test('=for highlighter over verbatim is its language, no block of its own: a code block toPod writes reads back with its lang', () => {
+  const code = [
+    { type: 'code', lang: 'perl', value: 'my $x = 1;\n\nprint $x;' },
+    { type: 'paragraph', content: [t('Then')] },
+    { type: 'code', lang: 'c#', value: 'var x = 1;' },
+    { type: 'code', lang: 'objective-c', value: '[x y];' },
+    { type: 'list', ordered: false, items: [{ content: [t('Run')], children: [{ type: 'code', lang: 'bash', value: 'make' }] }] },
+  ];
+  const pod = toPod({ blocks: code });
+  assert.match(pod, /^=for highlighter language=perl$/m);
+  const back = fromPod(pod);
+  assert.equal(validate(back.doc).ok, true);
+  assert.deepEqual(back.notices, []);
+  assert.deepEqual(back.doc, { blocks: code });
+  // The language alone, other settings after it, and none at all; it gives only the verbatim right after it,
+  // read as one block through blank lines, and a paragraph between drops it.
+  const { doc, notices } = fromPod(
+    '=pod\n\n=for highlighter perl\n\n  a\n\n  b\n\n  c\n\n=for highlighter language=js line_numbers=1\n\n  d\n\n' +
+      '=for highlighter\n\n  e\n\n=for highlighter line_numbers=1\n\n  f\n\n=for highlighter ruby\n\nWords.\n\n  g\n',
+  );
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(notices, []);
+  assert.deepEqual(doc.blocks, [
+    { type: 'code', value: 'a\n\nb\n\nc', lang: 'perl' },
+    { type: 'code', value: 'd', lang: 'js' },
+    c('e'),
+    c('f'),
+    { type: 'paragraph', content: [t('Words.')] },
+    c('g'),
+  ]);
+  // Another =for format is still code in its language, with its notice.
+  assert.deepEqual(fromPod('=pod\n\n=for text plain words\n').doc.blocks, [{ type: 'code', value: 'plain words', lang: 'text' }]);
+});
+
 test('E<> in an L<> reads in linear time, and a budget cut after it keeps the link and its notice', () => {
   for (const [what, input] of [
     ['100,000 E<verbar> in one L<>', `=pod\n\nL<${'E<verbar>'.repeat(100_000)}|https://x.org/>\n`],
