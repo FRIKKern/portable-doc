@@ -1274,6 +1274,60 @@ test('each repeat of a conflict the retry rereads keeps its word, in linear time
   assert.ok(ratio < 6, `4× input used ${ratio.toFixed(2)}× CPU`);
 });
 
+test('a conflict a browser reads as no link, after one the retry rereads, keeps its word once (#3095, #3099)', () => {
+  // r1's <style> runs to the end in the first parse, so r2's conflict never
+  // reached the retry, which read r2 with the raw boundaries, as a link whose
+  // label holds the <script>. Main repeated r1's w4x and showed the syntax
+  // between; a browser shows each word once.
+  const wordsIn = (text) => text.match(/w\d+x/g) ?? [];
+  const shows = (source) => assert.deepEqual(wordsIn(importWords(read(source))), wordsIn(browserWords(source)), source);
+  const r1 = '[![<script>/*][</script>](javascript:)](<style>)w4x';
+  const r2 = '[[<script>][</script>]()](/<script>)<style></script>w3x';
+  for (const separator of [' ', '']) {
+    shows([r1, r2].join(separator));
+    shows([r1, r1.replace('w4x', 'w104x'), r2.replace('w3x', 'w203x')].join(separator));
+    shows(`w0x ${r1}${separator}${r2} w9x`);
+  }
+  assert.deepEqual(content(`${r1} ${r2}`), [t('w4x [[](/w3x')]);
+  // Repeated, the pair reads as on main past the first r2: a later conflict
+  // the retry cannot read again leaves its tokens unlike a browser's.
+  const measure = (n) => {
+    const source = `${r1} ${r2} `.repeat(n);
+    const start = threadCpu();
+    read(source);
+    return threadMicrosSince(start);
+  };
+  measure(250);
+  // Linear is 4x; quadratic would be 16x. growthRatio reads it from paired runs (decision 0020).
+  const ratio = growthRatio(measure, 250, 1000);
+  assert.ok(ratio < 6, `4× input used ${ratio.toFixed(2)}× CPU`);
+});
+
+test('a link a browser does not form, in a label the retry rereads, leaves that label a link (#3095, #3099)', () => {
+  // The retry formed [</script>](javascript:) inside the outer label, so the
+  // outer link ended there and its (<script>) was text whose raw text hid
+  // w4x. A browser forms no link there: the outer link holds it as text.
+  const wordsIn = (text) => text.match(/w\d+x/g) ?? [];
+  const shows = (source) => assert.deepEqual(wordsIn(importWords(read(source))), wordsIn(browserWords(source)), source);
+  const piece = '[![<script>][</script>](javascript:)](<script>)w4x';
+  for (const source of [piece, `${piece} `, `w0x ${piece} w9x`, `${piece} [a](b) w5x`, `${piece} \`w5x\``,
+    '[![<style>][</style>](javascript:)](<style>)w4x', '[![<script>][</script>](javascript:)](<style>)w4x', '[x![<script>][</script>](javascript:)](<script>)w4x']) {
+    shows(source);
+  }
+  readsAsBrowser(piece);
+  assert.deepEqual(content(piece), [t('![](javascript:)w4x')]);
+  const measure = (n) => {
+    const source = `${piece} `.repeat(n);
+    const start = threadCpu();
+    read(source);
+    return threadMicrosSince(start);
+  };
+  measure(250);
+  // Linear is 4x; quadratic would be 16x. growthRatio reads it from paired runs (decision 0020).
+  const ratio = growthRatio(measure, 250, 1000);
+  assert.ok(ratio < 6, `4× input used ${ratio.toFixed(2)}× CPU`);
+});
+
 test('raw closes inside marks opened in the raw body scale with the source length (#3100)', () => {
   // One mark across many raw spans that the earlier close uncovers, and many short marks.
   const pieces = (repetitions) => [
