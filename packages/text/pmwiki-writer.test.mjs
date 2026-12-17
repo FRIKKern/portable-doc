@@ -44,8 +44,8 @@ Attach:ridge.png\\\\
 !! Packing
 
 * Food
-*# bread
-*# cheese
+## bread
+## cheese
 * Tent
 
 :Cairn:A pile of stones
@@ -78,6 +78,141 @@ test('a doc with a title, headings, every mark, two links, an image, lists, a ta
   // The same twice: no state is carried from one call to the next.
   assert.equal(toPmWiki(GUIDE), EXPECTED);
   assert.equal(writer.format.write(GUIDE), EXPECTED);
+});
+
+test('Hourly audit P2 1: nested list markers repeat the child kind and leave opposite markers as text', () => {
+  for (const [ordered, parent, child] of [[false, '*', '#'], [true, '#', '*']]) {
+    const blocks = [{
+      type: 'list', ordered, items: [
+        { content: [t('Parent')], children: [{ type: 'list', ordered: !ordered, items: [[t('Child')]] }] },
+        [t('Sibling')],
+      ],
+    }];
+    const output = `${parent} Parent\n${child.repeat(2)} Child\n${parent} Sibling\n`;
+    assert.equal(toPmWiki(blocks), output);
+    assert.deepEqual(fromPmWiki(output).doc.blocks, blocks);
+
+    const mixed = `${parent}${child} Child\n${parent} Sibling\n`;
+    assert.deepEqual(fromPmWiki(mixed).doc.blocks, [{
+      type: 'list', ordered, items: [[t(`${child} Child`)], [t('Sibling')]],
+    }]);
+  }
+});
+
+test('Hourly audit P2 3: an escaped closing bracket pair stays inside its link label', () => {
+  const href = 'https://example.com';
+  const blocks = [p({ type: 'link', href, children: [t('Use ]]')] }, t(' after'))];
+  const output = toPmWiki(blocks);
+  assert.equal(output, '[[https://example.com | Use [=]]=]]] after\n');
+  assert.deepEqual(fromPmWiki(output).doc.blocks, blocks);
+
+  const escaped = '[[Use [=-> ]] |=] [@]] -> |@] -> https://example.com]] after\n';
+  assert.deepEqual(fromPmWiki(escaped).doc.blocks, [
+    p({ type: 'link', href, children: [t('Use -> ]] | '), { type: 'code', value: ']] -> |' }] }, t(' after')),
+  ]);
+  assert.deepEqual(fromPmWiki('||[[https://example.com | Use [=]] ||=]]]|| Next ||').doc.blocks, [{
+    type: 'table', rows: [[[{ type: 'link', href, children: [t('Use ]] ||')] }], [t('Next')]]],
+  }]);
+});
+
+test('Hourly audit P2 4: bare URL text stays literal while links and images keep their markup', () => {
+  const src = 'https://example.com/a.png';
+  const href = 'http://example.com/guide';
+  const blocks = [
+    p(t('See '), t(src), t(' and '), t(href)),
+    p({ type: 'link', href: src, children: [t('Open image')] }),
+    { type: 'image', src },
+    p({ type: 'code', value: src }),
+  ];
+  const output = toPmWiki(blocks);
+  assert.equal(output, `See [=${src}=] and [=${href}=]\n\n[[${src} | Open image]]\n\n${src}\n\n@@${src}@@\n`);
+  const [, ...rest] = blocks;
+  assert.deepEqual(fromPmWiki(output).doc.blocks, [p(t(`See ${src} and ${href}`)), ...rest]);
+});
+
+test('a bare URL in brackets, or after _, stays the words it was', () => {
+  const cases = [
+    ['[https://example.com/a.png]', '[=[https://example.com/a.png]=]'],
+    ['_https://example.com/a.png', '_[=https://example.com/a.png=]'],
+    ['_http://example.com/x', '_[=http://example.com/x=]'],
+    ['é_https://example.com/a.png', 'é_[=https://example.com/a.png=]'],
+    ['[[https://example.com/a.png]]', '[=[[=][=https://example.com/a.png]=]]'],
+    ['a [https://example.com/x] b', 'a [=[https://example.com/x]=] b'],
+    ['[{x}]', '[=[{=]x[=}]=]'],
+  ];
+  for (const [words, written] of cases) {
+    const output = toPmWiki([p(t(words))]);
+    assert.equal(output, `${written}\n`, words);
+    assert.deepEqual(fromPmWiki(output).doc.blocks, [p(t(words))], words);
+  }
+});
+
+test('Attach: in doc text stays the words it was, never an image or a file link', () => {
+  const cases = [
+    ['See Attach:a.png', 'See [=Attach:a.png=]'],
+    ['[Attach:a.png]', '[=[Attach:a.png]=]'],
+    ['_Attach:a.png', '_[=Attach:a.png=]'],
+    ['é_Attach:a.png', 'é_[=Attach:a.png=]'],
+    ['(Attach:a.png)', '([=Attach:a.png)=]'],
+    ['Attach:a.png"alt"', '[=Attach:a.png=]"alt"'],
+    ['Attach:notes.txt', '[=Attach:notes.txt=]'],
+    ['x [Attach:notes.txt] y', 'x [=[Attach:notes.txt]=] y'],
+    ['[[Attach:a.png]]', '[=[[=][=Attach:a.png]=]]'],
+    ['reAttach:a.png', 're[=Attach:a.png=]'],
+    ['Attach: a.png', 'Attach: a.png'],
+  ];
+  for (const [words, written] of cases) {
+    const output = toPmWiki([p(t(words))]);
+    assert.equal(output, `${written}\n`, words);
+    assert.deepEqual(fromPmWiki(output).doc.blocks, [p(t(words))], words);
+  }
+  // Every other place doc text goes: a heading, a list item, a table cell, marked words.
+  const blocks = [
+    h(2, 'Use Attach:a.png'),
+    { type: 'list', items: [[t('[Attach:b.gif]')]] },
+    { type: 'table', head: [[t('_Attach:c.jpg')]], rows: [[[t('Attach:d.pdf')]]] },
+    p(t('Attach:e.png', ['strong'])),
+  ];
+  const back = fromPmWiki(toPmWiki(blocks)).doc.blocks;
+  assert.equal(back.some((b) => b.type === 'image'), false);
+  assert.equal(JSON.stringify(back).includes('"href"'), false);
+  assert.deepEqual(back[0], h(2, 'Use Attach:a.png'));
+  assert.deepEqual(back[3], p({ type: 'strong', children: [t('Attach:e.png')] }));
+});
+
+test('an Attach: or a bare scheme ending one run stays words when a marked run follows it', () => {
+  const cases = [
+    [[t('Attach:'), t('a.png', ['code'])], '[=Attach:=]@@a.png@@', [t('Attach:'), { type: 'code', value: 'a.png' }]],
+    [[t('https://'), t('example.com', ['code'])], '[=https://=]@@example.com@@', [t('https://'), { type: 'code', value: 'example.com' }]],
+    [[t('See Attach:'), t('photo.jpg', ['strong'])], "See [=Attach:=]'''photo.jpg'''", [t('See Attach:'), { type: 'strong', children: [t('photo.jpg')] }]],
+    [[t('http://'), t('x.png', ['em'])], "[=http://=]''x.png''", [t('http://'), { type: 'em', children: [t('x.png')] }]],
+    [[t('ftp://'), t('x', ['underline'])], '[=ftp://=]{+x+}', [t('ftp://'), { type: 'underline', children: [t('x')] }]],
+    [[t('Attach:'), t('x', ['strike'])], '[=Attach:=]{-x-}', [t('Attach:'), { type: 'strikethrough', children: [t('x')] }]],
+    [[t('Attach:'), t('x', ['strong', 'em'])], "[=Attach:=]'''''x'''''", [t('Attach:'), { type: 'strong', children: [{ type: 'em', children: [t('x')] }] }]],
+    [[t('x', ['code']), t('Attach:'), t('y', ['code'])], '@@x@@[=Attach:=]@@y@@', [{ type: 'code', value: 'x' }, t('Attach:'), { type: 'code', value: 'y' }]],
+    [[t('Attach:'), t('y', [{ type: 'link', href: 'https://example.com' }])], '[=Attach:=][[https://example.com | y]]', [t('Attach:'), { type: 'link', href: 'https://example.com', children: [t('y')] }]],
+    // A [ before it joins the escape, and a ] after the code is escaped as #3059 and #3186 do.
+    [[t('[Attach:'), t('x', ['code']), t(']')], '[=[Attach:=]@@x@@[=]=]', [t('[Attach:'), { type: 'code', value: 'x' }, t(']')]],
+    [[t('[https://'), t('x', ['code']), t(']')], '[=[https://=]@@x@@[=]=]', [t('[https://'), { type: 'code', value: 'x' }, t(']')]],
+    // Unchanged: a space ends the name, a name already there is escaped whole, a marked Attach: is closed by its mark.
+    [[t('Attach: '), t('y', ['code'])], 'Attach: @@y@@', [t('Attach: '), { type: 'code', value: 'y' }]],
+    [[t('Attach:x'), t('y', ['code'])], '[=Attach:x=]@@y@@', [t('Attach:x'), { type: 'code', value: 'y' }]],
+    [[t('Attach:', ['strong']), t('y', ['code'])], "'''Attach:'''@@y@@", [{ type: 'strong', children: [t('Attach:')] }, { type: 'code', value: 'y' }]],
+    [[t('y', ['code']), t('Attach:')], '@@y@@Attach:', [{ type: 'code', value: 'y' }, t('Attach:')]],
+  ];
+  for (const [content, written, read] of cases) {
+    const output = toPmWiki([p(...content)]);
+    assert.equal(output, `${written}\n`, written);
+    assert.deepEqual(fromPmWiki(output).doc.blocks, [{ type: 'paragraph', content: read }], written);
+  }
+  // Before a break: the words stay, never a file link.
+  for (const prefix of ['Attach:', 'https://']) {
+    const output = toPmWiki([p(t(prefix), { type: 'hardBreak' }, t('y'))]);
+    assert.equal(output, `[=${prefix}=]\\\\\ny\n`, prefix);
+    const back = JSON.stringify(fromPmWiki(output).doc.blocks);
+    assert.equal(back.includes('"href"'), false, back);
+    assert.equal(back.includes(prefix), true, back);
+  }
 });
 
 // What PmWiki shows of [= =]: the text inside, up to the first =].

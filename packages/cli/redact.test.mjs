@@ -8,10 +8,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
-import { MAX_VALUE_DEPTH, walkDepth } from '@portable-doc/validate';
+import { MAX_VALUE_DEPTH, validate, walkDepth } from '@portable-doc/validate';
 import { RedactRefused, redactDoc } from './commands/redact.js';
 import { main } from './index.js';
 
+const tooDeep = (e) => e instanceof RedactRefused && e.code === 'too_deep';
 const t = (value, marks) => ({ type: 'text', value, ...(marks ? { marks } : {}) });
 const EMAIL = 'ana@harbour.example';
 const PHONE = '+47 912 34 567';
@@ -120,15 +121,52 @@ test('redactDoc fails closed past MAX_VALUE_DEPTH in every container, and walks 
     const at = redactDoc(nested(shape, levels));
     assert.ok(!JSON.stringify(at.doc).includes(EMAIL), `${shape}: the email at the limit is redacted`);
     assert.equal(at.findings.length, 1, shape);
-    assert.throws(() => redactDoc(nested(shape, levels + 1)), RedactRefused, shape);
+    assert.throws(() => redactDoc(nested(shape, levels + 1)), tooDeep, shape);
   }
   let deep = { type: 'paragraph', role: 'private', text: 'gate code' };
   for (let i = 0; i < 1001; i++) deep = [deep];
-  assert.throws(() => redactDoc({ blocks: [deep] }), RedactRefused, 'a private block past the limit');
+  assert.throws(() => redactDoc({ blocks: [deep] }), tooDeep, 'a private block past the limit');
   const cycle = { blocks: [] };
   cycle.blocks.push(cycle);
-  assert.throws(() => redactDoc(cycle), RedactRefused, 'a cycle');
-  assert.throws(() => redactDoc({ blocks: [{ type: 'paragraph', meta: new Map([['to', EMAIL]]) }] }), RedactRefused, 'a Map');
+  assert.throws(() => redactDoc(cycle), tooDeep, 'a cycle');
+  const notJson = (e) => e instanceof RedactRefused && e.code === 'bad_argument';
+  assert.throws(() => redactDoc({ blocks: [{ type: 'paragraph', meta: new Map([['to', EMAIL]]) }] }), notJson, 'a Map');
+});
+
+// Depth is a reason of its own, too_deep as validate, Barkpark and the MCP argument check give it; too_large is for size.
+test("redact refuses Barkpark's value-depth case past the limit with validate's too_deep, and redacts the one at it", () => {
+  const golden = JSON.parse(fs.readFileSync(new URL('../../goldens/limits/value-too-deep.json', import.meta.url), 'utf8'));
+  assert.equal(golden.maxValueDepth, MAX_VALUE_DEPTH);
+  const past = golden.cases.filter((c) => c.expect.length);
+  const at = golden.cases.filter((c) => !c.expect.length);
+  assert.ok(past.length > 0 && at.length > 0, 'the golden holds a case past the limit and one at it');
+  for (const c of past) {
+    assert.deepEqual([...new Set(validate(c.doc).errors.map((e) => e.code))], ['too_deep'], c.name);
+    assert.throws(() => redactDoc(c.doc), (e) => tooDeep(e) && e.code !== 'too_large', c.name);
+  }
+  for (const c of at) {
+    assert.deepEqual(validate(c.doc), { ok: true }, c.name);
+    assert.deepEqual(redactDoc(c.doc), { doc: c.doc, findings: [] }, c.name);
+  }
+});
+
+test("the CLI refuses the golden past the limit by exit 2 and writes nothing, and redacts the one at it", async () => {
+  const golden = JSON.parse(fs.readFileSync(new URL('../../goldens/limits/value-too-deep.json', import.meta.url), 'utf8'));
+  for (const c of golden.cases) {
+    const file = path.join(tmp, 'golden-depth.json');
+    const out = path.join(tmp, 'golden-depth-out.json');
+    fs.rmSync(out, { force: true });
+    fs.writeFileSync(file, JSON.stringify(c.doc));
+    const r = await call([file, '-o', out]);
+    if (c.expect.length) {
+      assert.equal(r.status, 2, c.name);
+      assert.match(r.stderr, /golden-depth\.json: nested deeper than 1000 levels/, c.name);
+      assert.ok(!fs.existsSync(out), `${c.name}: nothing is written`);
+    } else {
+      assert.equal(r.status, 0, `${c.name}: ${r.stderr}`);
+      assert.deepEqual(JSON.parse(fs.readFileSync(out, 'utf8')), c.doc, c.name);
+    }
+  }
 });
 
 test('keys, mark attributes, a link outside an array, a private block held by a key and long tokens are all redacted', () => {
@@ -194,7 +232,7 @@ test('a private key block is taken out whole: PGP blocks, and a key with no END 
 
 test('a doc that is itself private is refused, unless private is kept', () => {
   const doc = { type: 'doc', role: 'private', blocks: [{ type: 'paragraph', text: 'gate code' }] };
-  assert.throws(() => redactDoc(doc), RedactRefused);
+  assert.throws(() => redactDoc(doc), (e) => e instanceof RedactRefused && e.code === 'bad_argument');
   assert.ok(JSON.stringify(redactDoc(doc, { keep: ['private'] }).doc).includes('gate code'));
 });
 

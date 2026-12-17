@@ -110,8 +110,9 @@ function tokenize(tex: string, starts: number[]): Token[] {
       i++
       continue
     }
-    tokens.push({ kind: 'char', value: c })
-    i++
+    const char = String.fromCodePoint(tex.codePointAt(i)!)
+    tokens.push({ kind: 'char', value: char })
+    i += char.length
   }
   return tokens
 }
