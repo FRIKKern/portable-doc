@@ -4,7 +4,8 @@
 //   =head1 to =head4                   headings, levels 1 to 4; they close any open list
 //   =over =item =back                  lists: =item * a bullet, =item 1. numbered, any other =item a term in
 //                                      bold; the paragraphs under an item are its own, nested =over by depth
-//   a line led by a space or a tab     verbatim: a code block, indent removed, verbatim runs joined
+//   a line led by a space or a tab     verbatim: a code block, its least indent removed (a tab to the next stop of
+//                                      8) and the tabs past it kept, verbatim runs joined
 //   B<> I<> C<> F<> S<> E<> X<> Z<> L<>  strong, em, code, code, words, a character, dropped, nothing, a link;
 //                                      C<< >> C<<< >>> and longer, closed by blank and as many >
 //   L<https://…> L<text|https://…>     a link through safeUrl; L<name>, L<name/section> name a module or a
@@ -55,6 +56,18 @@ function flat(nodes) {
   if (out[0]?.type === 'text') out[0] = text(out[0].value.trimStart());
   if (out.at(-1)?.type === 'text') out[out.length - 1] = text(out.at(-1).value.trimEnd());
   return out.filter((n) => (n.type === 'text' || n.type === 'code' ? n.value !== '' : n.children.length));
+}
+
+// A line's leading spaces and tabs up to `upTo` columns: the column they reach, a tab to the next stop of 8,
+// and where they end. Each character is looked at once.
+function indent(l, upTo) {
+  let col = 0;
+  let at = 0;
+  while (col < upTo && at < l.length && (l[at] === ' ' || l[at] === '\t')) {
+    col = l[at] === '\t' ? col + 8 - (col % 8) : col + 1;
+    at++;
+  }
+  return { col, at };
 }
 
 function entity(name) {
@@ -230,12 +243,17 @@ export function fromPod(src, limits) {
       it.term = false;
     } else target().push({ type: 'paragraph', content: nodes });
   }
+  // The least indent of the verbatim's lines comes off each, counted in columns with a tab stop every 8, as
+  // perlpodspec reads it; a tab past that indent stays a tab, so a Makefile or Go block keeps its own.
   function endVerbatim() {
     if (!verbatim) return;
     let least = Infinity;
-    const wide = verbatim.map((l) => l.replace(/^[ \t]+/, (ws) => ws.replace(/\t/g, '        ')));
-    for (const l of wide) if (l.trim()) least = Math.min(least, l.length - l.trimStart().length);
-    code(wide.map((l) => l.slice(least)).join('\n'), verbatimLang);
+    for (const l of verbatim) if (l.trim()) least = Math.min(least, indent(l, Infinity).col);
+    code(verbatim.map((l) => {
+      const { col, at } = indent(l, least);
+      // A tab that reaches past the indent leaves the columns past it as spaces.
+      return ' '.repeat(Math.max(0, col - least)) + l.slice(at);
+    }).join('\n'), verbatimLang);
     verbatim = null;
   }
   function command(name, rest) {

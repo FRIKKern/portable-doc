@@ -195,6 +195,27 @@ test('=for highlighter over verbatim is its language, no block of its own: a cod
   assert.deepEqual(fromPod('=pod\n\n=for text plain words\n').doc.blocks, [{ type: 'code', value: 'plain words', lang: 'text' }]);
 });
 
+test('a verbatim keeps the tabs past its indent, counted with a stop every 8: tabbed code toPod writes reads back exact', () => {
+  const code = [
+    { type: 'code', lang: 'make', value: 'all: x\n\tcc -o x x.c\n\n.PHONY: all' },
+    { type: 'code', lang: 'go', value: 'func f() int {\n\tif x {\n\t\treturn 1 // a\ttab\n\t}\n\treturn 0\n}' },
+    { type: 'list', ordered: false, items: [{ content: [t('Run')], children: [c('make\n\tdone')] }] },
+  ];
+  const pod = toPod({ blocks: code });
+  assert.match(pod, /^ {4}\tcc -o x x\.c$/m);
+  const back = fromPod(pod);
+  assert.equal(validate(back.doc).ok, true);
+  assert.deepEqual(back.notices, []);
+  assert.deepEqual(back.doc, { blocks: code });
+  // Four spaces and a tab reach column 8, as one tab does; a tab that reaches past the indent leaves the rest as spaces.
+  assert.deepEqual(fromPod('=pod\n\n    \ta\n\tb\n\t  c\n').doc.blocks, [c('a\nb\n  c')]);
+  assert.deepEqual(fromPod('=pod\n\n  a\n\tb\n  \t\tc\n').doc.blocks, [c('a\n      b\n\t\tc')]);
+  // Many tabbed lines read in linear time, every tab kept.
+  const lines = 50_000;
+  const { doc } = underBudget(1000, () => fromPod(`=pod\n\n    go\n${'    \t\tx\n'.repeat(lines)}`));
+  assert.deepEqual(doc.blocks, [c(`go\n${Array(lines).fill('\t\tx').join('\n')}`)]);
+});
+
 test('E<> in an L<> reads in linear time, and a budget cut after it keeps the link and its notice', () => {
   for (const [what, input] of [
     ['100,000 E<verbar> in one L<>', `=pod\n\nL<${'E<verbar>'.repeat(100_000)}|https://x.org/>\n`],
