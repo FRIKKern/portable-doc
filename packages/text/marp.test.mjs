@@ -5,6 +5,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { toMarkdown } from './index.js';
+import { fromMarp } from './marp-import.js';
 import { toMarp } from './marp.js';
 import { keeps, writer } from './writers/marp.js';
 
@@ -107,11 +109,34 @@ test('text starting with <!-- or _class: is escaped, and Notes cannot close thei
   assert.deepEqual(lines.filter((l) => /<!--|-->/.test(l) && !/\\<!--/.test(l)), ['<!--', '-->']);
   assert.ok(!lines.some((l) => /^\s*_class:/.test(l)), out);
   assert.ok(lines.includes('\\_class: invert') && lines.includes('## \\<!-- theme: gaia -->'), out);
-  // Each Notes line that YAML could read as a key is led by a backslash.
+  // No Notes line is a YAML key or flow mapping: the colon that would end the key, or the { that opens it, is escaped.
   const said = out.slice(out.indexOf('<!--\n') + 5, out.lastIndexOf('\n-->'));
-  assert.ok(said.split('\n').every((l) => l === '' || !/:|^[{[]/.test(l) || l.startsWith('\\')), said);
+  assert.deepEqual(said.split('\n').filter((l) => /^\s*[\w"']+\s*:|^\s*[{?]/.test(l)), [], said);
+  assert.ok(said.includes('paginate\\: false') && said.includes('\\{class: invert}'), said);
   // A divider and a --- in the text are no slide break: one break, before the heading.
   assert.equal(lines.filter((l) => l === '---').length, 3, out);
+});
+
+test('Notes read back as written: a colon, a list, code and a quoted key keep their words, and no line becomes a directive', () => {
+  const said = [
+    p('Note: say the date at 10:30.'),
+    p('theme: gaia'),
+    p('_class:lead'),
+    p('"paginate": false'),
+    p('? theme'),
+    { type: 'list', items: [t('first: dig'), t('second')] },
+    { type: 'paragraph', content: [{ type: 'text', value: 'size', marks: ['code'] }, { type: 'text', value: ': 16:9' }] },
+    { type: 'code', lang: 'yaml', value: 'theme: gaia\nsize: 4:3' },
+  ];
+  const out = toMarp({ title: 'Deck', blocks: [h(2, 'One'), p('Body.'), notes(...said)] });
+  const { doc, notices } = fromMarp(out);
+  // The writer's own front matter is the only thing read as a directive.
+  assert.deepEqual(notices.filter((n) => n.code === 'deck_directives_dropped').flatMap((n) => n.keys), ['marp', 'paginate'], out);
+  const back = doc.blocks.find((b) => b.type === 'expandable');
+  assert.equal(back?.summary, 'Notes', out);
+  assert.equal(toMarkdown(back.blocks), toMarkdown(said), out);
+  // The code block is written untouched.
+  assert.ok(out.includes('```yaml\ntheme: gaia\nsize: 4:3\n```'), out);
 });
 
 test('an empty doc and empty blocks write the front matter alone', () => {

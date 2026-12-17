@@ -12,6 +12,7 @@
 
 import { codeSource } from './blocks-prose.js';
 import { toMarkdown, toPlainText } from './index.js';
+import { DIRECTIVE_NAMES } from './marp-import.js';
 import { isHeading, levelOf } from './mjml.js';
 import { fieldOf } from './read-aliases.js';
 import { asList, isMap, nonblank, str } from './util.js';
@@ -37,16 +38,40 @@ function width(b) {
   return /^[1-9]\d{0,4}(?:\.\d+)?$/.test(w) ? `w:${Math.round(Number(w))}` : '';
 }
 
+// A line YAML reads as a mapping key that could name a directive: a word, maybe quoted or after a YAML
+// anchor or tag, and the colon that ends it. What comes before that colon holds no backtick, < or $,
+// so the colon is in no code, HTML, address or math, and a backslash before it is a Markdown escape.
+const YAML_KEY = /^([ \t]*(?:[[{"'][ \t]*|[&!][^\s`<$]*[ \t]+)*_?[A-Za-z][\w-]*["'\]}]*[ \t]*):(?=[ \t]|$)/;
+// A line Marp's loose YAML, and fromMarp, read as a directive though no space follows its colon: theme:gaia.
+const DIRECTIVE_KEY = new RegExp(`^([ \\t]*_?(?:${DIRECTIVE_NAMES.join('|')})[ \\t]*):`);
+// A line YAML reads as a flow mapping or a complex key; a backslash before its { or ? is a Markdown escape too.
+const YAML_OPEN = /^([ \t]*)([{?])/;
+// Any line led by a fence marker opens code; that line alone already makes the comment no YAML mapping.
+const FENCE = /^[ \t]*(`{3,}|~{3,})/;
+
 /**
  * The speaker notes: the Notes body as Markdown in an HTML comment. Marp reads a comment of YAML keys as
- * directives, so a line that could be one (a colon, or a YAML flow or key start) is led by a backslash,
- * and a --> or --!> in the text cannot close the comment early.
+ * directives, so each line outside code that YAML could read as a key gets a backslash Markdown reads
+ * as nothing: before the colon that ends the key, or before the { or ? that opens it. The notes read back
+ * as written. A --> or --!> in the text cannot close the comment early.
  */
 function notes(b) {
+  let fence = null; // the open code fence's marker
   const said = md(asList(fieldOf(b, 'blocks')).filter(shown))
     .replace(/--(?=!?>)/g, '- -')
     .split('\n')
-    .map((line) => (/:|^\s*[{[?"'&*!|>%@`-]/.test(line) && !line.startsWith('\\') ? `\\${line}` : line))
+    .map((line) => {
+      const mark = FENCE.exec(line)?.[1];
+      if (fence) {
+        if (mark && mark[0] === fence[0] && mark.length >= fence.length && line.trim() === mark) fence = null;
+        return line;
+      }
+      if (mark) {
+        fence = mark;
+        return line;
+      }
+      return line.replace(YAML_OPEN, '$1\\$2').replace(YAML_KEY, '$1\\:').replace(DIRECTIVE_KEY, '$1\\:');
+    })
     .join('\n');
   return said.trim() === '' ? '' : `<!--\n${said}\n-->`;
 }
