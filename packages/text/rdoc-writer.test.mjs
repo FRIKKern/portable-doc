@@ -4,6 +4,7 @@
 // Doc text outside verbatim goes through one escape, so { } < > and RDoc's marks in it stay text.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { validate } from '@portable-doc/validate';
 import { fromRdoc } from './rdoc-import.js';
 import { toRdoc, writer } from './writers/rdoc.js';
 
@@ -75,6 +76,17 @@ test('text holding { } < > and RDoc marks stays text, through the one escape', (
   // Link words a } would end early put the address after them; verbatim shows code as written, each line indented.
   assert.equal(toRdoc([p(t('a {c}', link('https://example.com/a?q=<x>')))]), 'a \\{c\\} (https://example.com/a?q=%3Cx%3E)\n');
   assert.equal(toRdoc([{ type: 'code', value: '<script>{x}</script>\n= x' }]), '  <script>{x}</script>\n  = x\n');
+});
+
+test('code of more than one word reads back as the code it was, every \\ the escape put in <tt> gone', () => {
+  const codes = ['a + b', 'x <y> z', 'f(*args, **kw)', 'a::b c', 'go link:x', '{a} [b]', 'snake_case x', 'C:\\dir name', 'a \\\\ b', 'say \\n now', 'x \\', 'a </tt> b', '\\+ x'];
+  for (const value of codes) {
+    const out = toRdoc([p(t('Run '), t(value, ['code']), t(' now.'))]);
+    assert.match(out, /^Run <tt>.*<\/tt> now\.\n$/, value);
+    const { doc } = fromRdoc(out);
+    assert.equal(validate(doc).ok, true, value);
+    assert.deepEqual(doc.blocks[0].content, [t('Run '), { type: 'code', value }, t(' now.')], value);
+  }
 });
 
 test('the same doc writes the same bytes twice', () => {

@@ -9,6 +9,8 @@
 //   {words}[url] word[url] http(s):// link:path  links through safeUrl; link:path a relative one (out of the folder: words)
 //   an http(s) or link: address of an image      an image through safeImageUrl, never read
 //   \ before a mark or a word                    the mark or word as text
+//   \ before a mark inside <tt> or <code>        the character as code: toRdoc's esc puts a \ before link: and
+//                                                each character no word's and no space, and here it goes again
 //   :include: :call-seq: :title: and the rest    directives, never followed and no file read: the line's words,
 //                                                one markup_kept_as_text notice a directive name
 // Every line is charged to the import's work meter (import-work.js) before it is read, every inline run as it is
@@ -33,6 +35,8 @@ const WORD_LINK = /([\p{L}\p{N}_][\p{L}\p{N}_.-]*)\[([^\]\s[]+)\]/uy;
 const WEB = /https?:\/\/[^\s<>"'[\]{}|]+/y;
 const LINK_TO = /link:[^\s<>"'[\]{}|]+/y;
 const ESCAPE = /\\(?:([\p{L}\p{N}_]+(?::\S*)?)|([^\s\p{L}\p{N}]))/uy;
+// In <tt> and <code>: a \ before link: or a character that is no word's and no space, as toRdoc's esc puts it there.
+const CODE_ESCAPE = /\\(link:|[^\s\p{L}\p{N}])/gu;
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 const IMAGE = /\.(?:png|jpe?g|gif|svg|webp)$/i;
 const WORD = /[\p{L}\p{N}]/u;
@@ -117,7 +121,7 @@ export function fromRdoc(rdoc, limits) {
         const inner = end === -1 ? '' : s.slice(i + m[0].length, end);
         if (inner.trim() === '') continue;
         const code = m[1] === 'tt' || m[1] === 'code';
-        i = put(i, end + m[1].length + 3, [code ? { type: 'code', value: inner } : { type: m[1] === 'b' ? 'strong' : 'em', children: flat(inline(inner, linked, depth + 1)) }]);
+        i = put(i, end + m[1].length + 3, [code ? { type: 'code', value: inner.replace(CODE_ESCAPE, '$1') } : { type: m[1] === 'b' ? 'strong' : 'em', children: flat(inline(inner, linked, depth + 1)) }]);
       } else if (RUN[c] && start && (m = at(RUN[c], i))) {
         i = put(i, i + m[0].length, [c === '+' ? { type: 'code', value: m[1] } : { type: c === '*' ? 'strong' : 'em', children: [text(m[1])] }]);
       } else if (c === '{') {
