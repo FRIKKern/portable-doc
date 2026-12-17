@@ -73,6 +73,9 @@ const MACRO_NAME = /(link|mailto|xref):/y;
 const MACRO_LINK = /(link|mailto|xref):([^\s[\]]+)\[((?:\\[\s\S]|[^\]\\])*)\]/y;
 const BARE_URL = /(?:https?|ftp|irc):\/\/[^\s[\]<>]*[^\s[\]<>.,;:!?)'"]/y;
 const BRACKET = /\[((?:\\[\s\S]|[^\]\\])*)\]/y;
+// A numeric character reference, in the forms Asciidoctor passes to the page as one: &#43; (what
+// toAsciiDoc writes for a line's closing " +"), &#8212;, &#x2014;.
+const CHAR_REF = /&#(?:(\d{2,6})|x([\da-fA-F]{2,5}));/y;
 // A macro name or address a backslash keeps as text: \link:x[y], \https://x[y].
 const ESCAPED_MACRO = /\\((?:link|mailto|xref|image|icon|footnote|footnoteref|kbd|btn|menu|pass|stem|latexmath|asciimath|anchor|indexterm2?|https?|ftp|irc|file):)/y;
 
@@ -290,6 +293,14 @@ export function asciidocInline(s, meter = null, depth = 0) {
         i = j + width;
         continue;
       }
+    }
+    // A character reference is its character; a control character or a lone surrogate stays as written.
+    const ref = c === '&' ? at(CHAR_REF, i) : null;
+    const code = ref ? (ref[1] ? Number(ref[1]) : parseInt(ref[2], 16)) : 0;
+    if (code >= 0x20 && (code < 0xd800 || code > 0xdfff)) {
+      plain += String.fromCodePoint(code);
+      i += ref[0].length;
+      continue;
     }
     plain += c;
     i += 1;

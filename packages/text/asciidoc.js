@@ -42,7 +42,7 @@ function esc(s) {
     .replace(/[\u0001-\u0004]/g, '')
     .replace(MACROS, '$1\\')
     .replace(/\{(?=[\w-]+\})/g, '\\{')
-    .replace(/&(?=(?:[a-zA-Z][a-zA-Z]+\d{0,2}|#\d{2,5}|#x[\da-fA-F]{2,4});)/g, '\\&')
+    .replace(/&(?=(?:[a-zA-Z][a-zA-Z]+\d{0,2}|#\d{2,6}|#x[\da-fA-F]{2,5});)/g, '\\&')
     .replace(/<<(?=[^\n]*>>)/g, '\\<<')
     .replace(/\[\[(?=[^\n]*\]\])/g, '\\[[')
     .replace(/\(\((?=[^\n]*\)\))/g, '\\((')

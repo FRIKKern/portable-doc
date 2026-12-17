@@ -293,3 +293,24 @@ test('passthrough openers with no closer are each read once: 200 kB of each fini
   ]);
   assert.deepEqual(notices, [{ code: 'import_work_spent', rule: 'budget', path: '/blocks/1', line: 3, lines: 9 }]);
 });
+
+test('a numeric character reference reads as its character, so a line ending in " +", which toAsciiDoc writes as &#43;, reads back as itself', () => {
+  const para = (value) => ({ type: 'paragraph', content: [t(value)] });
+  const read = (adoc) => fromAsciiDoc(adoc).doc.blocks;
+  for (const value of ['C +', 'a + b +', 'x &#43; y', 'year &#123456; and &#x1F600;']) {
+    const adoc = toAsciiDoc({ blocks: [para(value)] });
+    const { doc } = fromAsciiDoc(adoc);
+    assert.deepEqual(doc.blocks, [para(value)], adoc);
+    assert.equal(validate(doc).ok, true, adoc);
+  }
+  assert.equal(toAsciiDoc({ blocks: [para('C +')] }), 'C &#43;\n');
+  assert.deepEqual(read('a &#8212; b &#x2014; c &#X2014; &#1; &#xD800; \\&#43;\n'), [para('a \u2014 b \u2014 c &#X2014; &#1; &#xD800; &#43;')]);
+  assert.deepEqual(read('*&#43;* `&#43;`\n'), [{ type: 'paragraph', content: [{ type: 'strong', children: [t('+')] }, t(' '), { type: 'code', value: '&#43;' }] }]);
+});
+
+test('character references by the hundred thousand, and & runs that are none, are read in one pass: under 1 s', () => {
+  const { doc } = underBudget(1000, () => fromAsciiDoc(`${'&#43;'.repeat(100_000)}\n`));
+  assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [t('+'.repeat(100_000))] }]);
+  const none = '&#4'.repeat(100_000);
+  assert.deepEqual(underBudget(1000, () => fromAsciiDoc(`${none}\n`)).doc.blocks, [{ type: 'paragraph', content: [t(none)] }]);
+});
