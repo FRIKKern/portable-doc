@@ -2,7 +2,8 @@
 // fromDokuWiki: a DokuWiki page (a .txt file under data/pages/) as a doc. Read line by line:
 //   ====== Title ====== to == Five ==        headings, six = level 1, two level 5; a lone first level 1 the title
 //   **b** //i// __u__ ''mono'' <del>s</del>  strong, em, underline, code, strike; <sup> <sub> text marked sup, sub
-//   %%…%% and <nowiki>…</nowiki>             as written; a mark's closer inside one (**a%%**%%b**) is its words
+//   %%…%% and <nowiki>…</nowiki>             as written; a mark's closer inside one (**a%%**%%b**) is its words;
+//                                            an empty one (%%%%, <nowiki></nowiki>) nothing, as DokuWiki shows it
 //   [[ns:page#part|words]]                   a link to that page's doc, ./ns/page.json#part from the page's own
 //                                            namespace (`page`); [[https://x|words]] a web link, never fetched
 //   {{ns:img.png?200|alt}}                   an image at ./ns/img.png with its width, never read; {{page>x}} its words
@@ -31,8 +32,11 @@ const TOKEN = /\[\[|\{\{|\*\*|\/\/|__|''|<del>|<sup>|<sub>|%%|<nowiki>|(?:https?
 const CLOSE = { '[[': ']]', '{{': '}}', '**': '**', '//': '//', __: '__', "''": "''", '<del>': '</del>', '<sup>': '</sup>', '<sub>': '</sub>', '%%': '%%', '<nowiki>': '</nowiki>' };
 const MARK = { '**': 'strong', '//': 'em', __: 'underline', '<del>': 'strike' };
 const TEXT_MARK = { '<sup>': 'sup', '<sub>': 'sub' };
-// Runs DokuWiki reads whole, so no mark closes inside one: each opener and its closer.
-const RUNS = [['%%', '%%'], ['<nowiki>', '</nowiki>'], ['[[', ']]'], ['{{', '}}']];
+// Runs DokuWiki reads whole, so no mark closes inside one: each opener, its closer, and whether it may be
+// empty. DokuWiki's %% and <nowiki> end at the first closer after them, so %%%% is an empty run and
+// ''%%%%%'' (as toDokuWiki writes code of one %) is code holding %.
+const RUNS = [['%%', '%%', true], ['<nowiki>', '</nowiki>', true], ['[[', ']]', false], ['{{', '}}', false]];
+const MAY_BE_EMPTY = new Set(RUNS.filter((r) => r[2]).map((r) => r[0]));
 // A bare address, TOKEN's last match: its schemes, the characters no address holds (nor %% or **) and the
 // punctuation that, trailing, is words.
 const SCHEMES = ['https://', 'http://', 'ftp://'];
@@ -70,7 +74,8 @@ const indent = (s) => s.replace(/\t/g, '  ').length;
 
 /** For text `s`, closerOf(close, from): where the first `close` at or past `from` stands that is not inside a
  * %% %%, <nowiki>, [[ ]] or {{ }} run or a bare address read from `from` on, or -1. A run is one the inline
- * reader would take whole: its closer the first after it, with something between; an address as addressLength
+ * reader would take whole: its closer the first after it, with something between unless it is a %% or <nowiki>
+ * run (which may be empty); an address as addressLength
  * reads it, less a `close` at its very end. Each run's answer is kept per closer, so every search walks a run
  * once: O(n) for the text, however many openers ask. */
 function closerOf(s) {
@@ -94,11 +99,11 @@ function closerOf(s) {
       const valid = trail[stop] > i + scheme.length;
       (nextRun[i] = i), (runEnd[i] = valid ? trail[stop] : stop), (body[i] = valid ? i + scheme.length : 0);
     }
-    RUNS.forEach(([open, close], k) => {
+    RUNS.forEach(([open, close, empty], k) => {
       if (s.startsWith(close, i)) near[k] = [i, near[k][0], near[k][1]];
       if (!s.startsWith(open, i)) return;
       const c = near[k].find((p) => p >= i + open.length) ?? n;
-      if (c < n && c > i + open.length) (nextRun[i] = i), (runEnd[i] = c + close.length);
+      if (c < n && (empty || c > i + open.length)) (nextRun[i] = i), (runEnd[i] = c + close.length);
     });
   }
   const kept = new Map();
@@ -213,7 +218,7 @@ export function fromDokuWiki(dokuwiki, limits, { page } = {}) {
       }
       const isMark = tok === "''" || tok in MARK || tok in TEXT_MARK;
       const end = isMark ? (marked ??= closerOf(s))(CLOSE[tok], re.lastIndex) : missing.has(tok) ? -1 : s.indexOf(CLOSE[tok], re.lastIndex);
-      if (end === -1 || end === re.lastIndex) {
+      if (end === -1 || (end === re.lastIndex && !MAY_BE_EMPTY.has(tok))) {
         if (end === -1 && !isMark) missing.add(tok);
         re.lastIndex = m.index + 1;
         continue;
