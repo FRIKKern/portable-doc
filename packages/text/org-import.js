@@ -70,18 +70,31 @@ export const ORG_POST = /[\s\-.,:!?;'")}[\\]/;
 const POST = ORG_POST;
 // The markers of the marks that hold words, not code.
 const WORD_MARKS = '*/_+';
-export const ORG_ZW = '​';
+export const ORG_ZW = '\u200b';
 
 /**
- * Which characters of `s` stand in verbatim (~code~ or =code=), as a mask. An opener stands at the
- * start, after a space, -({'" or a word mark's marker, before a non-space; its closer is the first
- * of its kind after a non-space, before the end, a POST character or a word mark's marker. toOrg
- * passes over these when it breaks a closer, and fromOrg when it looks for one, so a marker in
- * code (bold ~a* b~) never ends the mark round it. One pass over `s`.
+ * Which characters of `s` stand in verbatim (~code~ or =code=), as a mask. An opener stands before
+ * a non-space, at the start or after a space or -({'", or after word marks' markers that stand
+ * there and so could open marks (bold's *~ in *~a* b~*, not the + of i+=1 or the * of 2*~3). Its
+ * closer is the first of its kind after a non-space, then the end or a POST character, or word
+ * marks' markers and then one of those. toOrg passes over these when it breaks a closer, and
+ * fromOrg when it looks for one, so a marker in code (bold ~a* b~) never ends the mark round it.
+ * One pass over `s`: a run of markers is walked only by the ~ or = just after or before it.
  */
 export function orgVerbatim(s) {
   const mask = new Uint8Array(s.length);
-  const closes = (q) => !/\s/.test(s[q - 1]) && (q + 1 >= s.length || POST.test(s[q + 1]) || WORD_MARKS.includes(s[q + 1]));
+  const closes = (q) => {
+    if (/\s/.test(s[q - 1])) return false;
+    let r = q + 1;
+    while (r < s.length && WORD_MARKS.includes(s[r])) r++;
+    return r >= s.length || POST.test(s[r]);
+  };
+  const opens = (p) => {
+    if (!s[p + 1] || /\s/.test(s[p + 1])) return false;
+    let q = p - 1;
+    while (q >= 0 && WORD_MARKS.includes(s[q])) q--;
+    return q < 0 || PRE.test(s[q]);
+  };
   const lists = {};
   const at = {};
   for (const c of '~=') {
@@ -91,7 +104,7 @@ export function orgVerbatim(s) {
   }
   for (let p = 0; p < s.length; p++) {
     const c = s[p];
-    if ((c !== '~' && c !== '=') || !(p === 0 || PRE.test(s[p - 1]) || WORD_MARKS.includes(s[p - 1])) || !s[p + 1] || /\s/.test(s[p + 1])) continue;
+    if ((c !== '~' && c !== '=') || !opens(p)) continue;
     const list = lists[c];
     let k = at[c];
     while (k < list.length && list[k] < p + 2) k++;

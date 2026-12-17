@@ -209,9 +209,25 @@ test('a marker inside a marked run that Org would read as its closer, before a s
   assert.deepEqual(fromOrg(toOrg([p(t(plain))])).doc.blocks, [p(t(plain))]);
 });
 
+test('a ~ or = after a * / _ or + that opens no mark (i+=1, 2*~3) is no inline code, so a bold after it in the run reads back (the review cases)', () => {
+  const strong = (...children) => ({ type: 'strong', children });
+  const cases = [
+    [[t('i+=1 and '), t('bold', ['bold']), t(' then a="b"')], 'i+=1 and *bold* then a="b"\n'],
+    [[t('2*~3 and '), t('bold', ['bold']), t(' then 4~ ok')], '2*~3 and *bold* then 4~ ok\n'],
+    [[t('x_=y and '), t('it', ['italic']), t(' and z=, w')], '#+OPTIONS: ^:{}\n\nx_=y and /it/ and z=, w\n'],
+  ];
+  assert.ok(cases.length > 0);
+  for (const [content, org] of cases) {
+    assert.equal(toOrg([p(...content)]), org);
+    assert.deepEqual(fromOrg(org).doc.blocks, [p(...content.map((n) => (n.marks ? (n.marks[0] === 'bold' ? strong(t(n.value)) : { type: 'em', children: [t(n.value)] }) : n)))]);
+  }
+  // Inline code that does open after a mark's markers still holds its marker whole.
+  assert.deepEqual(fromOrg('x */~a* b~/* and *bold*').doc.blocks, [p(t('x '), strong({ type: 'em', children: [{ type: 'code', value: 'a* b' }] }), t(' and '), strong(t('bold')))]);
+});
+
 test('a marked run of 200 kB of markers that would close, or of [[ that never closes, is written and read in linear time, and past the import budget the notice stays', () => {
   const spent = (notices) => notices.filter((n) => n.code === 'import_work_spent').map((n) => n.rule);
-  for (const [mark, unit] of [['bold', 'a* '], ['italic', 'a/, '], ['underline', 'a_. '], ['bold', '[['], ['italic', '[[a '], ['bold', '~a* ']]) {
+  for (const [mark, unit] of [['bold', 'a* '], ['italic', 'a/, '], ['underline', 'a_. '], ['bold', '[['], ['italic', '[[a '], ['bold', '~a* '], ['bold', 'i+=1 '], ['italic', '2*~3 '], ['bold', '*~'], ['bold', '~*']]) {
     const value = unit.repeat(Math.ceil(200_000 / unit.length));
     const org = underBudget(1000, () => toOrg([p(t(value, [mark]))]));
     const { doc, notices } = underBudget(1000, () => fromOrg(org));
@@ -221,6 +237,8 @@ test('a marked run of 200 kB of markers that would close, or of [[ that never cl
     assert.deepEqual(spent(cut.notices), ['budget'], unit);
     assert.deepEqual(cut.doc.blocks.at(-1).content.map((n) => n.type), ['text'], unit);
   }
+  // Runs of markers before and after a ~ or =, each walked once.
+  for (const org of [`${'*'.repeat(200_000)}~a~`, `~a~${'*'.repeat(200_000)}`, `x ${'*+'.repeat(100_000)}=a= *b*`, '~a~*'.repeat(50_000)]) underBudget(1000, () => fromOrg(org));
   // Inline code holding [[ with no ] in a mark, and a mark round 20 000 links.
   const strong = (...children) => ({ type: 'strong', children });
   const links = Array.from({ length: 20_000 }, (_, i) => ({ type: 'link', href: `https://example.com/${i}*`, children: [t('w* ')] }));
