@@ -99,6 +99,27 @@ test('{ } < > in the script stay text, as written', () => {
   assert.deepEqual(doc.blocks[2].content, [t('BOB\n'), { type: 'em', children: [t('(<aside>)')] }, t('\n{hi} <there>')]);
 });
 
+test('a \\ before a mark\'s own sign makes it no closer: the mark holds the sign, whole', () => {
+  const em = (...children) => ({ type: 'em', children });
+  const strong = (...children) => ({ type: 'strong', children });
+  const u = (...children) => ({ type: 'underline', children });
+  const read = (s) => fromFountain(`${s}\n`).doc.blocks[0].content;
+  assert.deepEqual(read('*a\\*b*'), [em(t('a*b'))]);
+  assert.deepEqual(read('*\\*x*'), [em(t('*x'))]);
+  assert.deepEqual(read('_a\\_b_'), [u(t('a_b'))]);
+  assert.deepEqual(read('_x\\__'), [u(t('x_'))]);
+  assert.deepEqual(read('**x\\***'), [strong(t('x*'))]);
+  assert.deepEqual(read('***x\\****'), [strong(em(t('x*')))]);
+  assert.deepEqual(read('*a\\\\\\*b*'), [em(t('a\\*b'))]);
+  // An escaped \ escapes nothing more: the * after it closes.
+  assert.deepEqual(read('*a\\\\*b*'), [em(t('a\\')), t('b*')]);
+  // An opener with only escaped signs after it stays text, read in one pass.
+  for (const s of ['*' + '\\*'.repeat(150_000), '_' + '\\_'.repeat(150_000), '**' + '\\*'.repeat(150_000), '*\\*'.repeat(100_000)]) {
+    const { doc } = underBudget(1000, () => fromFountain(s));
+    assert.equal(validate(doc).ok, true, s.slice(0, 6));
+  }
+});
+
 test('the format file reads its sample as import, convert, MCP and the playground do', () => {
   const { doc, notices } = format.read(format.sample);
   assert.deepEqual(notices, []);
