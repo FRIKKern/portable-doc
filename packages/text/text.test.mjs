@@ -439,3 +439,23 @@ test('a delta cell writes every digit after its glyph, as the renderer does', ()
   const out = toPlainText([{ type: 'table', cols: [{ type: 'delta' }], rows: [[0.12345678]] }]);
   assert.ok(out.includes('▲ 0.12345678'), out);
 });
+
+// A closing ** after punctuation, right before a letter, is not right-flanking: CommonMark and
+// markdown-it leave it literal. The letter after it is written as a character reference.
+test('a strong span ending in punctuation directly before a letter is <strong> under commonmark and markdown-it', async () => {
+  const { default: MarkdownIt } = await import('markdown-it');
+  const cases = [
+    [[text('Note:', [{ type: 'strong' }]), text('next')], '<strong>Note:</strong>next'],
+    [[text('Wait!', [{ type: 'strong' }]), text('ålen')], '<strong>Wait!</strong>ålen'],
+    [[text('see (a)', [{ type: 'italic' }]), text('b')], '<em>see (a)</em>b'],
+  ];
+  for (const [children, html] of cases) {
+    const doc = [{ type: 'paragraph', content: children }];
+    const md = toMarkdown(doc);
+    for (const parser of [new MarkdownIt('commonmark'), new MarkdownIt()]) {
+      assert.equal(parser.render(md), `<p>${html}</p>\n`, md);
+    }
+    assert.equal(toMarkdown(fromMarkdown(md)), md, `${md} round-trips`);
+  }
+  assert.equal(toPlainText([{ type: 'paragraph', content: cases[0][0] }]), 'Note:next\n');
+});
