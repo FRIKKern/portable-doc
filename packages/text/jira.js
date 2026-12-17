@@ -214,7 +214,8 @@ function equation(b) {
 function quote(b, cite = nonblank(fieldOf(b, 'cite'))) {
   const t = para(inline(body(b)));
   if (t === '' && !cite) return '';
-  return join(['{quote}', t, cite && `— ${esc(oneLine(cite))}`, '{quote}'], '\n');
+  // The cite its own paragraph after a blank line, as fromJira reads a cite: else it joins the words.
+  return join(['{quote}', join([t, cite && `— ${esc(oneLine(cite))}`]), '{quote}'], '\n');
 }
 
 // !url|alt=…! with its size; with a caption, the caption in italics under it. An unsafe address is its words only.
@@ -226,7 +227,8 @@ function image(b, caption = '') {
   if (url === null) return lines(esc([alt, cap].filter(Boolean).join('\n\n')));
   const size = ['width', 'height'].filter((k) => /^\d+$/.test(str(b[k]).trim()) && Number(str(b[k])) > 0).map((k) => `${k}=${str(b[k]).trim()}`);
   const opts = [alt && `alt=${param(alt)}`, ...size].filter(Boolean).join(', ');
-  return join([`!${urlEsc(url)}${opts && `|${opts}`}!`, cap && effect('_', esc(cap))], '\n');
+  // encodeURIComponent leaves a ! as it is, which would end the !url! early: it is %21.
+  return join([`!${urlEsc(url).replace(/!/g, '%21')}${opts && `|${opts}`}!`, cap && effect('_', esc(cap))], '\n');
 }
 
 function figure(b, c) {

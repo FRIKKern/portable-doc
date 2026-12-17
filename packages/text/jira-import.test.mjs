@@ -122,3 +122,23 @@ test('hostile texts end on the work meter under 1 s: 60,000 nested list markers,
   // The rest is the text from the line the meter stopped at, as written: rows of 20,002 characters.
   assert.equal(read.doc.blocks.at(-1).content[0].value.length, table.length - (read.notices.at(-1).line - 1) * 20_002 - 1);
 });
+
+test('an image address holding ! reads back whole, its alt and size kept, with no stray text after it', () => {
+  const blocks = [
+    { type: 'image', src: 'https://example.com/a!b.png', alt: 'A, b=c|d!', width: 40 },
+    { type: 'image', src: 'img/wow!.png' },
+  ];
+  const jira = toJira({ blocks });
+  assert.equal(jira, '!https://example.com/a%21b.png|alt=A&#44; b&#61;c&#124;d&#33;, width=40!\n\n!img/wow%21.png!\n');
+  assert.deepEqual(fromJira(jira).doc.blocks, [
+    { type: 'image', src: 'https://example.com/a%21b.png', alt: 'A, b=c|d!', width: 40 },
+    { type: 'image', src: 'img/wow%21.png' },
+  ]);
+});
+
+test('a quote with a cite reads back with that cite, apart from its words', () => {
+  const blocks = [{ type: 'blockquote', content: [t('Ship small.')], cite: 'Someone, 2024' }];
+  const jira = toJira({ blocks });
+  assert.equal(jira, '{quote}\nShip small.\n\n— Someone, 2024\n{quote}\n');
+  assert.deepEqual(fromJira(jira).doc.blocks, blocks);
+});
