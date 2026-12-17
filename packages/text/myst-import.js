@@ -59,10 +59,15 @@ function closes(line, f) {
   return true;
 }
 
-/** A role's text as { words, target }: `words <target>`, or the target alone. */
+/**
+ * A role's text as { words, target }: `words <target>`, or the target alone. Read from its last <, in
+ * one pass: a lazy match of the words before an optional run of spaces tries that run once per space.
+ */
 function roleParts(s) {
-  const m = /^([\s\S]*?)\s*<([^<>]+)>$/.exec(s);
-  return m && m[1].trim() ? { words: m[1].trim(), target: m[2].trim() } : { words: s.trim(), target: s.trim() };
+  const open = s.lastIndexOf('<');
+  const words = open > 0 ? s.slice(0, open).trim() : '';
+  const target = s.endsWith('>') ? s.slice(open + 1, -1) : '';
+  return words && target && !target.includes('>') ? { words, target: target.trim() } : { words: s.trim(), target: s.trim() };
 }
 
 /** One role as Markdown, or null to keep it as written. */
