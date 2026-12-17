@@ -30,6 +30,8 @@ const MARK = { '*': 'strong', _: 'em', '-': 'strike', '+': 'underline', '^': 'su
 const ENTITY = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 const WORD = /[\p{L}\p{N}]/u;
 const MOST_MARKERS = 8;
+// What sits between the ! of an image: an address with no space or |, then its options after a |.
+const IMAGE_BODY = /^[^\s|]+(?:\|.*)?$/;
 
 const entity = (e) => {
   const code = e[1] !== '#' ? null : e[2] === 'x' || e[2] === 'X' ? parseInt(e.slice(3), 16) : parseInt(e.slice(2), 10);
@@ -71,14 +73,78 @@ export function fromJira(jira, limits) {
   function inline(s, linked = false) {
     if (!meter.spend(s.length + 1)) return [text(s)];
     if (!SPECIAL.test(s)) return [text(s)];
-    const toks = [...s.matchAll(TOKEN)].map((m) => ({ at: m.index, end: m.index + m[0].length, v: m[0] }));
     const space = (i) => i < 0 || i >= s.length || /\s/.test(s[i]);
-    const opens = (t) => !space(toks[t].end) && (toks[t].v === '^' || toks[t].v === '~' || toks[t].at === 0 || !WORD.test(s[toks[t].at - 1]));
-    const closes = (t) => !space(toks[t].at - 1) && (toks[t].v === '^' || toks[t].v === '~' || !WORD.test(s[toks[t].end] ?? ''));
+    const opensAt = (k) => !space(k.end) && (k.v === '^' || k.v === '~' || k.at === 0 || !WORD.test(s[k.at - 1]));
+    const closesAt = (k) => !space(k.at - 1) && (k.v === '^' || k.v === '~' || !WORD.test(s[k.end] ?? ''));
+    // A bare address takes _ - + ^ ~, so one ending a marked run (_see https://a.example/b_) would swallow
+    // its closers: past any . , : ; ? at its end, the address gives back the last characters that close marks
+    // still open, innermost first (_-see https://a.example/b-_.). Open marks are a stack: one closing closes
+    // every mark opened inside it too. Marks inside {{code}}, a [link] or an !image! open nothing outside it,
+    // and an address there keeps every character; a mark there closes only a mark opened in the same span
+    // (`within`, read by `after`), so a closer inside never ends a mark opened outside. One pass; the stack
+    // holds each mark once, so at most six characters of an address are tried.
+    const found = [...s.matchAll(TOKEN)].map((m) => ({ at: m.index, end: m.index + m[0].length, v: m[0] }));
+    // Each span opener's closer: the next }} ] or ! token after it, by one pass from the end.
+    const PAIR = { '{{': '}}', '[': ']', '!': '!' };
+    const ahead = { '}}': -1, ']': -1, '!': -1 };
+    const shutBy = new Array(found.length).fill(-1);
+    for (let i = found.length - 1; i >= 0; i--) {
+      const v = found[i].v;
+      if (PAIR[v]) shutBy[i] = ahead[PAIR[v]];
+      if (v in ahead) ahead[v] = i;
+    }
+    const toks = [];
+    const stack = [];
+    const held = {};
+    const closeTo = (v, list, has) => {
+      for (let c; (c = list.pop()) !== undefined;) {
+        has[c] = false;
+        if (c === v) break;
+      }
+    };
+    // Each token's span: the index in `found` of the {{ [ or ! it sits in, else -1.
+    const within = [];
+    let shut = -1;
+    let span = -1;
+    found.forEach((k, i) => {
+      toks.push(k);
+      within.push(i <= shut ? span : -1);
+      if (i <= shut) return;
+      const j = shutBy[i];
+      if (j > i && (k.v !== '!' || IMAGE_BODY.test(s.slice(k.end, found[j].at)))) [shut, span] = [j, i];
+      else if (MARK[k.v]) {
+        if (held[k.v] && closesAt(k)) closeTo(k.v, stack, held);
+        else if (!held[k.v] && opensAt(k)) (stack.push(k.v), (held[k.v] = true));
+      } else if (/^[a-z]+:/i.test(k.v) && stack.length) {
+        const least = k.v.indexOf('//') + 3;
+        let e = k.v.length;
+        while (e > least && '.,:;?'.includes(k.v[e - 1])) e--;
+        let r = e;
+        while (r > least && e - r < stack.length && MARK[k.v[r - 1]]) r--;
+        // The longest run of those last characters that closes open marks one by one.
+        for (let from = r; from < e; from++) {
+          const list = stack.slice();
+          const has = { ...held };
+          let x = from;
+          for (; x < e && has[k.v[x]] && closesAt({ at: k.at + x, end: k.at + x + 1, v: k.v[x] }); x++) closeTo(k.v[x], list, has);
+          if (x < e) continue;
+          toks[toks.length - 1] = { ...k, end: k.at + from, v: k.v.slice(0, from) };
+          for (let y = from; y < e; y++) (toks.push({ at: k.at + y, end: k.at + y + 1, v: k.v[y] }), within.push(-1));
+          stack.length = 0;
+          for (const c of list) stack.push(c);
+          Object.assign(held, has);
+          break;
+        }
+      }
+    });
+    const opens = (t) => opensAt(toks[t]);
+    const closes = (t) => closesAt(toks[t]);
     // Each closer's token indexes, ascending: the first after `t` and the last before `b` by binary search.
+    // A mark's closers are listed per span, so `after` finds one only in the span of its opener.
     const at = {};
+    const key = (v, t) => (MARK[v] ? `${v}${within[t]}` : v);
     toks.forEach((k, t) => {
-      if (MARK[k.v] ? closes(t) : k.v === '}}' || k.v === ']' || k.v === '!' || k.v === '|') (at[k.v] ??= []).push(t);
+      if (MARK[k.v] ? closes(t) : k.v === '}}' || k.v === ']' || k.v === '!' || k.v === '|') (at[key(k.v, t)] ??= []).push(t);
     });
     const rank = (list, t) => {
       let lo = 0;
@@ -91,7 +157,7 @@ export function fromJira(jira, limits) {
       return lo;
     };
     const after = (v, t, b) => {
-      const list = at[v] ?? [];
+      const list = at[key(v, t)] ?? [];
       const i = rank(list, t);
       return i < list.length && list[i] < b ? list[i] : -1;
     };
@@ -127,7 +193,7 @@ export function fromJira(jira, limits) {
           if (safe) out.push({ type: 'link', href: safe, children: flat(words) });
           else for (const n of words) out.push(n);
           [t, pos] = [c, toks[c].end];
-        } else if (v === '!' && (c = after('!', t, b)) > t && /^[^\s|]+(?:\|.*)?$/.test(s.slice(k.end, toks[c].at))) {
+        } else if (v === '!' && (c = after('!', t, b)) > t && IMAGE_BODY.test(s.slice(k.end, toks[c].at))) {
           const [addr, ...rest] = s.slice(k.end, toks[c].at).split('|');
           const opts = Object.fromEntries(rest.join('|').split(',').map((p) => p.split('=')).map(([x, ...y]) => [x.trim().toLowerCase(), decode(y.join('=').trim())]));
           const url = decode(addr);
