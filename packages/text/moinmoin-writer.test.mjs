@@ -125,12 +125,16 @@ test('an address after a run of _ starts where the importer reads one: a lone _ 
   assert.equal(toMoinMoin([p(t('__https://example.com/!WikiWord'))]), '{{{__}}}https://example.com/!WikiWord\n');
 });
 
-test("a __ or ,, mark whose words start or end on its own character keeps every character in the mark", () => {
+test("a __ or ,, mark whose words end on its own character keeps every character in the mark", () => {
   const code = (value) => ({ type: 'code', value });
   const u = (...children) => ({ type: 'underline', children });
   assert.equal(toMoinMoin([p(t('x_', ['underline']))]), '__x{{{_}}}__\n');
   assert.deepEqual(back(t('x_', ['underline'])), [p(u(t('x'), code('_')))]);
-  assert.deepEqual(back(t('_x', ['underline'])), [p(u(code('_'), t('x')))]);
+  // At the start its own character needs nothing (the closer is searched for after the opener), so an address there keeps its start.
+  assert.equal(toMoinMoin([p(t('_x', ['underline']))]), '___x__\n');
+  assert.deepEqual(back(t('_x', ['underline'])), [p(u(t('_x')))]);
+  assert.deepEqual(back(t('_x_', ['underline'])), [p(u(t('_x'), code('_')))]);
+  for (const url of ['https://example.com/!WikiWord', 'https://example.com/WikiWord']) assert.deepEqual(back(t(`_${url}`, ['underline'])), [p(u(t(`_${url}`)))], `_${url}`);
   assert.deepEqual(back(t('_', ['underline'])), [p(u(code('_')))]);
   assert.deepEqual(back(t('a_b', ['underline'])), [p(u(t('a_b')))]);
   for (const words of ['x,', ',x', ',', 'a,b']) assert.deepEqual(back(t(words, ['sub']), t('y')), [p(t(words, ['sub']), t('y'))], words);

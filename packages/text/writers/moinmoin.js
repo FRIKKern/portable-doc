@@ -51,18 +51,17 @@ function fenced(text, opener = '') {
   for (const r of text.match(/\}+/g) ?? []) if (r.length >= n) n = r.length + 1;
   return `${'{'.repeat(n)}${opener}\n${text}\n${'}'.repeat(n)}`;
 }
-// A __ or ,, mark's own character at the edge of its words would join its opener or closer into a longer run.
+// A __ or ,, mark's own character at the end of its words would join its closer into a longer run, read early.
+// At the start it needs nothing: the closer is searched for after the opener, so ___x__ reads as _x.
 const EDGE = { __: '_', ',,': ',' };
 // A mark around escaped text, spaces outside; a mark whose closer the text holds is left off, and its own
-// character at either edge of the words is wrapped.
+// character at the end of the words is wrapped.
 function mark([open, close], s) {
   const core = s.trim();
   if (core === '' || (close[0] !== "'" && core.includes(close))) return s;
   const lead = s.length - s.trimStart().length;
   const edge = EDGE[open];
-  let words = core;
-  if (edge && words.startsWith(edge)) words = `${wrap(edge)}${words.slice(1)}`;
-  if (edge && words.endsWith(edge)) words = `${words.slice(0, -1)}${wrap(edge)}`;
+  const words = edge && core.endsWith(edge) ? `${core.slice(0, -1)}${wrap(edge)}` : core;
   return `${s.slice(0, lead)}${open}${words}${close}${s.slice(lead + core.length)}`;
 }
 const BOLD = ["'''", "'''"];
