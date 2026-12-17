@@ -38,6 +38,23 @@ const KEYWORD = new Set(['let', 'show', 'set', 'import', 'include']);
 const at = (re, s, i) => ((re.lastIndex = i), re.exec(s));
 const isLabel = (v) => /^<[\p{L}\p{N}_:.-]+>$/u.test(v ?? '');
 const isWord = (ch) => ch !== undefined && /[\p{L}\p{N}]/u.test(ch);
+// A web address without the . , ; : ! ? ' it ends with, which end the sentence round it. Walked back by hand:
+// a regex anchored at the end would try every run of those inside the address again, a square in its length.
+function untilPunct(url) {
+  let end = url.length;
+  while (end > 0 && ".,;:!?'".includes(url[end - 1])) end--;
+  return url.slice(0, end);
+}
+// A heading's trailing <label>: { id, index }, index where the spaces before it start; null when it has none.
+// No character of a label is a <, so it opens at the line's last <, and no run of spaces is searched twice.
+function labelOf(text) {
+  const open = text.lastIndexOf('<');
+  const label = open === -1 ? null : /^<([\p{L}\p{N}_:.-]+)>$/u.exec(text.slice(open));
+  if (!label) return null;
+  let index = open;
+  while (index > 0 && (text[index - 1] === ' ' || text[index - 1] === '\t')) index--;
+  return { id: label[1], index };
+}
 const same = (a, b) => !a.code && !b.code && a.b === b.b && a.i === b.i && a.s === b.s && a.u === b.u && a.href === b.href;
 const spend = (c, n) => {
   if (!c.meter.spend(n)) throw CUT;
@@ -144,7 +161,7 @@ function inline(s, c, m = {}, out = [], depth = 0) {
     else if (ch === '/' && s[i + 1] === '*') i = s.indexOf('*/', i) === -1 ? s.length : s.indexOf('*/', i) + 1;
     else if (ch === '-' && s[i + 1] === '-') add(s[i + 2] === '-' ? (i++, '—') : '–'), i++;
     else if (ch === 'h' && !isWord(s[i - 1]) && at(URL, s, i)) {
-      const url = at(URL, s, i)[0].replace(/[.,;:!?']+$/, '');
+      const url = untilPunct(at(URL, s, i)[0]);
       add(url, { ...m, href: safeUrl(url) ?? m.href });
       i += url.length - 1;
     } else if (ch === '#' && s[i + 1] === '"') {
@@ -318,8 +335,8 @@ function readBlocks(s, c, depth) {
         else last.raw += `\n${text}`;
       } else if (heading) {
         flush();
-        const label = /[ \t]*<([\p{L}\p{N}_:.-]+)>$/u.exec(heading[2]);
-        const id = label && !c.ids.has(label[1]) ? (c.ids.add(label[1]), label[1]) : undefined;
+        const label = labelOf(heading[2]);
+        const id = label && !c.ids.has(label.id) ? (c.ids.add(label.id), label.id) : undefined;
         out.push({ type: 'heading', level: Math.min(6, heading[1].length), ...(id ? { id } : {}), content: words(label ? heading[2].slice(0, label.index) : heading[2], c) });
       } else if (fence) {
         flush();

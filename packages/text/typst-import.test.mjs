@@ -118,3 +118,50 @@ test('60,000 nested content blocks, an unclosed ``` of 1 MB and a #table of 10 m
   // Under the default budget the 1 MB of code is read whole, as code.
   assert.equal(fromTypst(hostile.fence).doc.blocks[0].type, 'code');
 });
+
+test('a heading label after a long run of spaces and an address ending in a long run of dots read in linear time, exact', () => {
+  const strong = (value) => ({ type: 'strong', children: [t(value)] });
+  const link = (href) => ({ type: 'link', href, children: [t(href)] });
+  // The label opens at the line's last <, the spaces before it are not the heading's; the . , ; : ! ? ' an
+  // address ends with end the sentence, not the address.
+  assert.deepEqual(fromTypst('= A    *b*  \t<x>\n\n== C <y> d\n\nGo to https://example.com/a.b.c... or https://x.org/?q=1!\n').doc, {
+    blocks: [
+      { type: 'heading', level: 1, id: 'x', content: [t('A    '), strong('b')] },
+      { type: 'heading', level: 2, content: [t('C  d')] },
+      { type: 'paragraph', content: [t('Go to '), link('https://example.com/a.b.c'), t('... or '), link('https://x.org/?q=1'), t('!')] },
+    ],
+  });
+  // Every mark, a link, an address, and odd and even runs of \ in prose and code read back as toTypst wrote them.
+  const doc = [
+    { type: 'heading', level: 2, id: 'soil-1', content: [t('Dug '), strong('deep'), t(' a\\ b\\\\ c')] },
+    {
+      type: 'paragraph',
+      content: [
+        t('See https://example.com/a...b... then '), strong('bold'), t(', '), { type: 'em', children: [t('it')] }, t(', '),
+        { type: 'strikethrough', children: [t('gone')] }, t(', '), { type: 'underline', children: [t('under')] }, t(', '),
+        { type: 'code', value: 'x\\y' }, t(', '), { type: 'link', href: 'https://example.com/a.b', children: [t('site')] }, t(' and 2^3 a_1 \\ \\\\ end.'),
+      ],
+    },
+    { type: 'code', value: 'a\n\n\nb', lang: 'py' },
+  ];
+  assert.deepEqual(fromTypst(toTypst(doc)).doc, { blocks: doc });
+  // A regex anchored at the end tried each run of spaces or dots again: 80,000 took seconds.
+  const n = 200_000;
+  const hostile = {
+    heading: `= a${' '.repeat(n)}b <x>\n`,
+    tabs: `= a${' \t'.repeat(n / 2)}b\n`,
+    address: `https://a${'.'.repeat(n)}b`,
+  };
+  for (const [name, text] of Object.entries(hostile)) {
+    const { doc: got, notices } = underBudget(200, () => fromTypst(text));
+    assert.ok(validate(got).ok, name);
+    assert.deepEqual(notices, [], name);
+  }
+  assert.deepEqual(fromTypst(hostile.heading).doc.blocks[0], { type: 'heading', level: 1, id: 'x', content: [t(`a${' '.repeat(n)}b`)] });
+  assert.equal(fromTypst(hostile.address).doc.blocks[0].content[0].href, `https://a${'.'.repeat(n)}b`);
+  // Under a budget too small for it, the heading ends with the budget's notice and keeps its words.
+  const cut = fromTypst(`= *a*\n\n${hostile.heading}`, { budget: 1000 });
+  assert.equal(cut.notices.at(-1).code, 'import_work_spent');
+  assert.ok(validate(cut.doc).ok);
+  assert.deepEqual(cut.doc.blocks, [{ type: 'heading', level: 1, content: [strong('a')] }, { type: 'paragraph', content: [t('= a b <x>')] }]);
+});

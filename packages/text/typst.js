@@ -277,7 +277,11 @@ function callout(b, c) {
 
 // The source as written in a raw block, its fence longer than any run of backticks in it.
 function code(source, lang) {
-  const src = str(source).replace(/\r\n?/g, '\n').replace(/\n+$/, '');
+  const text = str(source).replace(/\r\n?/g, '\n');
+  // Its line ends at the end dropped, walked back by hand: /\n+$/ would try every run of them inside the code.
+  let end = text.length;
+  while (end > 0 && text[end - 1] === '\n') end--;
+  const src = text.slice(0, end);
   if (src.trim() === '') return '';
   const fence = '`'.repeat(maxOf((src.match(/`+/g) ?? []).map((r) => r.length + 1), 3));
   const l = str(lang).trim().toLowerCase();
