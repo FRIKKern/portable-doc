@@ -159,6 +159,26 @@ test('\\\\ is one backslash, an escaped closer never ends a mark or link, and an
   assert.deepEqual(read('\\\\\\'), [t('\\\\')]);
 });
 
+test('a mark closes past the code or link it holds, so marked code with its own sign in it reads back as toNorg writes it', () => {
+  const code = (value) => ({ type: 'code', value });
+  const doc = {
+    blocks: [
+      { type: 'paragraph', content: [{ type: 'strong', children: [code('x* y')] }] },
+      { type: 'paragraph', content: [{ type: 'em', children: [code('a/ b')] }, t(' and '), { type: 'underline', children: [code('f_ x')] }] },
+      { type: 'paragraph', content: [{ type: 'strong', children: [t('run '), code('ls *'), t(' now')] }, t(' and '), { type: 'strikethrough', children: [code('a- b')] }] },
+      { type: 'paragraph', content: [{ type: 'strong', children: [link('https://example.com/a*', 'go')] }, t(' and '), { type: 'em', children: [link('https://example.com/x/', 'see')] }] },
+    ],
+  };
+  const norg = toNorg(doc, { body: true });
+  assert.equal(norg.split('\n')[0], '*`x* y`*');
+  assert.deepEqual(fromNorg(norg), { doc: { blocks: doc.blocks }, notices: [] });
+  const read = (s) => fromNorg(s).doc.blocks[0].content;
+  // Code or a link that never closes holds nothing, and a mark with no closer past it stays text.
+  assert.deepEqual(read('*a `b* c'), [{ type: 'strong', children: [t('a `b')] }, t(' c')]);
+  assert.deepEqual(read('*a {b* c'), [{ type: 'strong', children: [t('a {b')] }, t(' c')]);
+  assert.deepEqual(read('*a `b* c` d'), [t('*a '), code('b* c'), t(' d')]);
+});
+
 test('the format file reads its sample as import, convert, MCP and the playground do', () => {
   const { doc, notices } = format.read(format.sample);
   assert.deepEqual(notices, []);
@@ -182,7 +202,7 @@ test('hostile inputs end with the budget notice in under 1 s, every word kept', 
     assert.ok(strings(doc).join(' ').includes(word), what);
   }
   // Unclosed openers, each closer searched for once: 300 kB of each reads in under 1 s.
-  for (const unit of ['*a ', '/a ', '`a ', '{a ', '{x}[a ', '@code\n', '- (x) _a\n', '> -a\n', '$ ^a\n', '~', '\\', '\\*', '*\\* ', '{x}[\\]', '\\\\*a ']) {
+  for (const unit of ['*a ', '/a ', '`a ', '{a ', '{x}[a ', '*`a ', '/`a* ', '*{x}[a* ', '*a `x*` ', '@code\n', '- (x) _a\n', '> -a\n', '$ ^a\n', '~', '\\', '\\*', '*\\* ', '{x}[\\]', '\\\\*a ']) {
     const { doc } = underBudget(1000, () => fromNorg(unit.repeat(Math.ceil(300_000 / unit.length))));
     assert.equal(validate(doc).ok, true, unit);
   }

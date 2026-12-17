@@ -3,6 +3,7 @@
 //   @document.meta ... @end            title into the doc; description, authors, categories, created into meta
 //   * to ******                        headings by the run of *
 //   *b* /i/ _u_ -s- `c` ^sup^          strong, em, underline, strikethrough, code and sup marks
+//   *`x* y`* *{https://x/a*}*          a mark closes past the code or link it holds
 //   {https://x}[words] {:file:}[words] links: an address through safeUrl, a file its doc beside this one
 //   {:file:* h} {* heading}            (./slug.json), a heading an anchor (#slug); never fetched or read
 //   .image src                         an image through safeImageUrl; out of the folder, words
@@ -102,18 +103,54 @@ export function fromNorg(norg, limits) {
     // Which characters a \ escapes, read left to right in one pass: \\ is one backslash, so \\* leaves the * free.
     const escaped = new Uint8Array(s.length + 1);
     for (let j = 0; j < s.length; j++) if (s[j] === '\\' && ESCAPABLE.test(s[j + 1] ?? '')) escaped[++j] = 1;
-    // The next place from `from` on where `c` closes (not escaped, save the ` that ends code; a mark: after a
-    // non-space, before a non-word); one search forward per character.
-    const found = new Map();
-    const closer = (c, from) => {
-      let at = found.get(c);
-      if (at === undefined || (at !== -1 && at < from)) {
-        at = s.indexOf(c, from);
-        while (at !== -1 && ((escaped[at] && c !== '`') || (MARKS[c] && (SPACE.test(s[at - 1]) || WORD.test(s[at + 1] ?? ''))))) at = s.indexOf(c, at + 1);
-        found.set(c, at);
-      }
-      return at;
+    // The opener rule every mark shares: after a space, a bracket, a quote or another mark (or the start), before a
+    // non-space that is not its own sign.
+    const opens = (j, c, lead = j === 0 || BEFORE.test(s[j - 1])) => lead && s[j + 1] !== undefined && !SPACE.test(s[j + 1]) && s[j + 1] !== c;
+    // A search for where `c` closes from `from` on (not escaped, save the ` that ends code; a mark: after a
+    // non-space, before a non-word, and not inside code or a link it holds); each search keeps its own place,
+    // so it goes forward once per character.
+    const search = (held) => {
+      const found = new Map();
+      return (c, from) => {
+        let at = found.get(c);
+        if (at === undefined || (at !== -1 && at < from)) {
+          at = s.indexOf(c, from);
+          while (at !== -1 && ((escaped[at] && c !== '`') || (MARKS[c] && (SPACE.test(s[at - 1]) || WORD.test(s[at + 1] ?? ''))) || (held && c !== '`' && MARKS[c] && held[at]))) at = s.indexOf(c, at + 1);
+          found.set(c, at);
+        }
+        return at;
+      };
     };
+    // The link a { opens: its target, its words (null when it has none), its address and the end; null when
+    // the { is text.
+    const linkAt = (i, find) => {
+      const end = find('}', i + 1);
+      if (end === -1) return null;
+      const close = s[end + 1] === '[' ? find(']', end + 2) : -1;
+      const target = s.slice(i + 1, end);
+      const words = close === -1 ? null : s.slice(end + 2, close);
+      const href = linked ? null : address(target);
+      if (href === null && words === null) return null;
+      return { target, words, href, stop: close === -1 ? end + 1 : close + 1 };
+    };
+    // What is inside code or a link, read left to right in one pass: a mark that holds one closes past it, so
+    // *`x* y`* is bold code. A ` right after a mark's opener opens code, as it does in that mark's words.
+    const held = new Uint8Array(s.length + 1);
+    const ahead = search(null);
+    for (let j = 0; j < s.length; j++) {
+      let stop = -1;
+      if (s[j] === '\\' && escaped[j + 1]) j++;
+      else if (s[j] === '{') stop = linkAt(j, ahead)?.stop ?? -1;
+      else if (s[j] === '`' && opens(j, '`', j === 0 || BEFORE.test(s[j - 1]) || (MARKS[s[j - 1]] && opens(j - 1, s[j - 1])))) {
+        const end = ahead('`', j + 2);
+        if (end !== -1) stop = end + 1;
+      }
+      if (stop !== -1) {
+        held.fill(1, j + 1, stop - 1);
+        j = stop - 1;
+      }
+    }
+    const closer = search(held);
     const out = [];
     let from = 0;
     const put = (i, end, node) => {
@@ -125,16 +162,12 @@ export function fromNorg(norg, limits) {
       const c = s[i];
       if (c === '\\' && escaped[i + 1]) i = put(i, i + 2, text(s[i + 1]));
       else if (c === '{') {
-        const end = closer('}', i + 1);
-        if (end === -1) continue;
-        const target = s.slice(i + 1, end);
-        const close = s[end + 1] === '[' ? closer(']', end + 2) : -1;
-        const words = close === -1 ? null : s.slice(end + 2, close);
-        const href = linked ? null : address(target);
-        if (href === null && words === null) continue;
+        const found = linkAt(i, closer);
+        if (found === null) continue;
+        const { target, words, href, stop } = found;
         const kids = words === null ? [text(shown(target))] : merge(inline(words, true, depth + 1));
-        i = put(i, close === -1 ? end + 1 : close + 1, href === null ? { type: 'text', value: plain(kids) } : { type: 'link', href, children: kids });
-      } else if (MARKS[c] && (i === 0 || BEFORE.test(s[i - 1])) && s[i + 1] !== undefined && !SPACE.test(s[i + 1]) && s[i + 1] !== c) {
+        i = put(i, stop, href === null ? { type: 'text', value: plain(kids) } : { type: 'link', href, children: kids });
+      } else if (MARKS[c] && opens(i, c)) {
         const end = closer(c, i + 2);
         if (end === -1) continue;
         const inner = s.slice(i + 1, end);
