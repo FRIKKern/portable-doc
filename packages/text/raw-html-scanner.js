@@ -254,7 +254,7 @@ export function installRawHtmlScanner(parser) {
       fillFallback(fallback, ranges, state.parsedImages ?? []);
       const kept = tokens.splice(first);
       const initial = state;
-      const retry = (chain) => {
+      const retry = (chain, match = chain, refuse = false) => {
         tokens.length = first;
         const next = new this.State(src, md, env, tokens);
         // The source is identical. Reuse the match indexes, which have no token
@@ -264,6 +264,7 @@ export function installRawHtmlScanner(parser) {
         next.rawLabelFallback = chain ? fallback.slice() : fallback;
         next.rawRetryLabels = new Map();
         next.imageAlt = alt;
+        next.refuseLinks = refuse;
         // #3095, #3099: a later label can hold the same conflict, which the
         // first parse's raw text hid. The retry reads it as the first parse
         // would, and on meeting the conflict reads it again (chainRetry).
@@ -273,6 +274,7 @@ export function installRawHtmlScanner(parser) {
           next.chainRanges = [];
           next.labelSnaps = new Map();
           next.firstToken = first;
+          next.matchChains = match;
         }
         state = next;
         this.tokenize(next);
@@ -284,10 +286,18 @@ export function installRawHtmlScanner(parser) {
         // that swallows it elsewhere or produces nested anchors.
         const unresolved = [...ranges, ...(next.chainRanges ?? [])]
           .some(({ start, end, escaped }) => escaped && next.rawRetryLabels.get(start) !== end);
-        return !hidesEarlier && !unresolved && !hasNestedLinks(tokens, first);
+        if (hidesEarlier || unresolved || hasNestedLinks(tokens, first)) return false;
+        if (next.matchFrom && !tokensAsBrowser(next, tokens, next.matchFrom)) return false;
+        return !refuse || (next.browserRefused?.size > 0 && tokensAsBrowser(next, tokens, { start: 0, tokens: first, pending: '' }));
       };
+      let read = retry(true);
+      // One that read a conflict again where only a browser's tokens can confirm it, turned away, reads as main did (browserAligned).
+      if (!read && state.matchFrom) read = retry(true, false);
       // A retry turned away after reading a later conflict again reads as before: without.
-      if (!retry(true) && !(state.chainRanges?.length && retry(false))) {
+      if (!read && state.chainRanges?.length) read = retry(false);
+      // One that met a link a browser does not form reads once more as a browser does (linkRule).
+      if (!read && state.refusable && !alt && !activeLabel) read = retry(false, false, true);
+      if (!read) {
         tokens.length = first;
         for (const token of kept) tokens.push(token);
         if (activeLabel?.contentState === state) activeLabel.contentState = initial;
@@ -323,6 +333,49 @@ export function installRawHtmlScanner(parser) {
     }
   }
 
+  // #3095, #3099: a link a browser's markdown-it does not form (validateLink)
+  // is text to it, brackets and all, so a label around it reads on past it,
+  // where the import's nested link ends that label and leaves its suffix as
+  // text ([![<script>][</script>](javascript:)](<script>)w4x: the suffix's
+  // <script> hid w4x). The import keeps such a link, and util.js safeUrl
+  // decides. Where a retry that met one in a label's walk is turned away, one
+  // more leaves it to the label (in its walk, and in a link's label: the
+  // positions its walk refused), and is kept only where its tokens are a
+  // browser's, every one (tokensAsBrowser); else the paragraph reads as before.
+  function browserRefuses(state, at) {
+    const { src, env } = state;
+    const labelEnd = state.linkLabelEnd;
+    if (src[state.pos - 1] !== ')' || src[labelEnd + 1] !== '(') return false;
+    if (browserLink(inlineDestination(state, labelEnd))) return false;
+    // A browser that drops the destination reads the label as a reference.
+    return !env.references?.[parser.utils.normalizeReference(src.slice(at + 1, labelEnd))];
+  }
+
+  function linkRule(state, silent) {
+    const at = state.pos;
+    if (!silent) return state.linkLevel > 0 && state.browserRefused?.has(at) ? false : tokenizeLink(state, silent);
+    if (!tokenizeLink(state, silent)) return false;
+    if (!state.rawRetryLabels || probes.has(state) || !browserRefuses(state, at)) return true;
+    state.refusable = true;
+    if (!state.refuseLinks) return true;
+    (state.browserRefused ??= new Set()).add(at);
+    state.pos = at;
+    return false;
+  }
+
+  // Whether the tokens from `from.tokens` are those a browser's markdown-it
+  // makes of the source from `from.start` to its end, after the text pending
+  // there (tokenText): then the passes after it read them as a browser does.
+  function tokensAsBrowser(state, tokens, from) {
+    const walk = new browser.inline.State(state.src, browser, state.env, []);
+    walk.pos = from.start;
+    walk.pending = from.pending;
+    browser.inline.tokenize(walk);
+    const theirs = tokenText(walk.tokens, 0);
+    const mine = tokenText(tokens, from.tokens);
+    return mine.length === theirs.length && mine.every((piece, k) => piece === theirs[k]);
+  }
+
   function tokenizeLabel(rule, marker, image) {
     return (state, silent) => {
       if (silent || !state.src.startsWith(marker, state.pos)) return rule(state, silent);
@@ -346,7 +399,8 @@ export function installRawHtmlScanner(parser) {
       }
     };
   }
-  parser.inline.ruler.at('link', tokenizeLabel(markdownLink, '[', false));
+  const tokenizeLink = tokenizeLabel(markdownLink, '[', false);
+  parser.inline.ruler.at('link', linkRule);
   parser.inline.ruler.at('image', tokenizeLabel(markdownImage, '![', true));
 
   function matchBackticks(state, silent) {
@@ -515,6 +569,13 @@ export function installRawHtmlScanner(parser) {
   }
 
   parser.helpers.parseLinkLabel = (state, start, disableNested) => {
+    const end = readLinkLabel(state, start, disableNested);
+    // The link rule reads its destination after its own label (browserRefuses).
+    if (disableNested === true) state.linkLabelEnd = end;
+    return end;
+  };
+
+  function readLinkLabel(state, start, disableNested) {
     if (probes.has(state)) return parseLinkLabel(state, start, disableNested);
     // A long run of opening brackets with no closer has no labels to scan,
     // nor has one in an enclosing label with no closer before that label's end.
@@ -596,7 +657,7 @@ export function installRawHtmlScanner(parser) {
     } finally {
       state.rawLabel = previous;
     }
-  };
+  }
 
   // markdown-it's html_inline, with the end of a comment, instruction, CDATA
   // section or declaration taken from an index. Its own search for that end
@@ -1313,7 +1374,10 @@ export function installRawHtmlScanner(parser) {
     if (!snap || (state.rawLinkCloses?.size ?? 0) !== snap.linkCloses || foreignAt.get(state)?.seen > snap.tokens) return;
     let end = 0;
     for (const range of ranges) end = Math.max(end, range.end);
-    if (!browserShowsPast(state, ranges[0].start, end)) return;
+    const shows = browserShowsPast(state, ranges[0].start, end);
+    if (!shows && !(state.matchChains && browserAligned(state, ranges[0].start))) return;
+    // Kept only where the retry reads on from here as a browser does (parseInline).
+    if (!shows) state.matchFrom ??= { start: ranges[0].start, tokens: snap.tokens, pending: snap.pending };
     // How parseInline would judge this retry had it read on in that raw text: its
     // tokens so far, and the raw text to the end (settledRanges).
     state.unchained ??= { open: at, nested: hasNestedLinks(state.tokens, state.firstToken) };
@@ -1352,6 +1416,31 @@ export function installRawHtmlScanner(parser) {
       if (state.level < maxNesting) for (const rule of rules) if ((ok = rule(state, false))) break;
       if (!ok) state.pending += state.src[state.pos++];
     }
+  }
+
+  // #3095, #3099: a conflict a browser reads as no link there
+  // ([[<script>][</script>]()](/<script>)<style></script>w3x after
+  // [![<script>/*][</script>](javascript:)](<style>)w4x: it forms the inner
+  // link, whose label holds the close). The first parse's raw text hid it, so
+  // the retry read it with the raw boundaries, as a link whose label holds the
+  // <script>, and a later pass showed the browser's text from the first
+  // repeat's <script> on: main repeated w4x and showed the syntax between.
+  // It is read again where a browser's top-level tokens start at its label,
+  // that label sits in no raw text a browser opened before it, and none a
+  // browser leaves open follows; the retry is then kept only where its tokens
+  // from the label on are a browser's, every one (tokensAsBrowser).
+  function browserAligned(state, start) {
+    const { tops, rawStarts, regions, splits, diverged } = browserReading(state);
+    if (!tops.has(start) || diverged < Infinity) return false;
+    const closesBy = (at) => regions.get(at) ?? splits.get(at);
+    if (rawStarts.at(-1) >= start && !(closesBy(rawStarts.at(-1)) < Infinity)) return false;
+    let low = 0;
+    for (let high = rawStarts.length; low < high;) {
+      const mid = (low + high) >> 1;
+      if (rawStarts[mid] < start) low = mid + 1;
+      else high = mid;
+    }
+    return low === 0 || closesBy(rawStarts[low - 1]) <= start;
   }
 
   // Whether a browser reads the label at start as a link to end, with every raw
@@ -2391,6 +2480,26 @@ function inlineDestination(state, bracket) {
   while (pos < posMax && /[\t\n ]/.test(src[pos])) pos++;
   const destination = md.helpers.parseLinkDestination(src, pos, posMax);
   return destination.ok ? md.normalizeLink(destination.str) : '';
+}
+
+// Tokens from `first` as pieces to compare: adjacent text joined, and a
+// link's address left out (the import keeps it as written, a browser
+// normalizes it).
+function tokenText(tokens, first) {
+  const pieces = [];
+  let text = '';
+  for (let i = first; i < tokens.length; i++) {
+    const { type, content } = tokens[i];
+    if (type === 'text') {
+      text += content;
+      continue;
+    }
+    if (text) pieces.push(`text:${text}`);
+    text = '';
+    pieces.push(`${type}:${tokens[i].nesting}:${type === 'link_open' ? '' : content}`);
+  }
+  if (text) pieces.push(`text:${text}`);
+  return pieces;
 }
 
 function hasNestedLinks(tokens, first) {
