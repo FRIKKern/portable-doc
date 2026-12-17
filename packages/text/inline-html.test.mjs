@@ -1193,6 +1193,39 @@ test('labels that never close are walked once, not by every label around them (#
   }
 });
 
+test('a paragraph whose first piece the retry rereads is read about once, not twice (#3095, #3099)', () => {
+  // #3095's repro shapes: the first piece's raw tag runs to the end in the
+  // first parse, and the retry rereads that piece's label. The first parse
+  // stops there; main parsed the whole paragraph twice (2-4x pre-#3090's CPU).
+  const shapes = [
+    '[![<script>/*][</script>](javascript:)](<style>)w4x ',
+    '[[<script>][</script>]()](/<script>)<style></script>w3x ',
+  ];
+  const { tokenize } = parser.inline;
+  for (const piece of shapes) {
+    const source = piece.repeat(2000);
+    // The tokens each parse of the whole paragraph makes.
+    const made = [];
+    parser.inline.tokenize = function (state) {
+      const before = state.tokens.length;
+      tokenize.call(this, state);
+      if (state.src === source && state.posMax === source.length) made.push(state.tokens.length - before);
+    };
+    try {
+      parser.parseInline(source, {});
+    } finally {
+      delete parser.inline.tokenize;
+    }
+    const most = Math.max(...made);
+    const total = made.reduce((a, b) => a + b, 0);
+    assert.ok(made.length >= 2 && total <= most * 1.1, `${piece}: parses made ${made.join(' + ')} tokens`);
+  }
+  // Each repeat of the second shape keeps its trailing word, as a browser does.
+  const source = shapes[1].repeat(2000);
+  assert.equal((JSON.stringify(content(source)).match(/w3x/g) ?? []).length, 2000);
+  assert.equal(importWords(read(source)), browserWords(source));
+});
+
 test('raw closes inside marks opened in the raw body scale with the source length (#3100)', () => {
   // One mark across many raw spans that the earlier close uncovers, and many short marks.
   const pieces = (repetitions) => [
