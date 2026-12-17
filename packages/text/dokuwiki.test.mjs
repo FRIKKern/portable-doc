@@ -132,3 +132,13 @@ test('the DokuWiki import reads every shared case back with each word of it the 
   }
   assert.deepEqual(lost, []);
 });
+
+test('a web address the writer leaves as written reads back as a link, in a mark or before markup', () => {
+  const back = (...content) => fromDokuWiki(toDokuWiki([para(...content)])).doc.blocks[0].content;
+  const url = (href) => ({ type: 'link', href, children: [t(href)] });
+  assert.deepEqual(back(t('see https://a.b/c', 'em')), [{ type: 'em', children: [t('see '), url('https://a.b/c')] }]);
+  assert.deepEqual(back(t('https://a.b/c', 'em')), [{ type: 'em', children: [url('https://a.b/c')] }]);
+  assert.deepEqual(back(t('see http://x.y/a**b')), [t('see '), url('http://x.y/a'), t('**b')]);
+  assert.deepEqual(back(t('see http://x.y/a%%b')), [t('see '), url('http://x.y/a'), t('%%b')]);
+  assert.deepEqual(back(t('at http://x.y/.')), [t('at '), url('http://x.y/'), t('.')]);
+});

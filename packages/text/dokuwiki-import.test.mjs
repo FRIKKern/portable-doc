@@ -166,3 +166,57 @@ test('10,000 nested list lines are cut by the meter in under 1 s, the rest kept 
     assert.equal(validate(r.doc).ok, true, unit);
   }
 });
+
+test("a bare address stops before a %% or ** and its trailing punctuation, and the // of https:// never closes an italic", () => {
+  const read = (s) => fromDokuWiki(s).doc.blocks[0].content;
+  const url = (href) => ({ type: 'link', href, children: [t(href)] });
+  const em = (...children) => ({ type: 'em', children });
+  // The // of the scheme is the address's: the italic closes at its own // after it.
+  assert.deepEqual(read('//see http://example.com/a//'), [em(t('see '), url('http://example.com/a'))]);
+  assert.deepEqual(read('//https://a.b/c//'), [em(url('https://a.b/c'))]);
+  assert.deepEqual(read('//see https://a.b/c//.'), [em(t('see '), url('https://a.b/c')), t('.')]);
+  assert.deepEqual(read('//a http://b.c/d//e f//'), [em(t('a '), url('http://b.c/d//e'), t(' f'))]);
+  assert.deepEqual(read('__see http://x.y/a__'), [{ type: 'underline', children: [t('see '), url('http://x.y/a')] }]);
+  // An italic with no closer of its own is its words; the address is still one.
+  assert.deepEqual(read('a // b http://x.y/ c'), [t('a // b '), url('http://x.y/'), t(' c')]);
+  assert.deepEqual(read('//see http://a.b/c'), [t('//see '), url('http://a.b/c')]);
+  // A %% %%, <nowiki> or ** after an address is markup, never the address.
+  assert.deepEqual(read('http://x.y/%%a%%'), [url('http://x.y/'), t('a')]);
+  assert.deepEqual(read('http://x.y/<nowiki>a</nowiki>'), [url('http://x.y/'), t('a')]);
+  assert.deepEqual(read('http://x.y/**bold**'), [url('http://x.y/'), { type: 'strong', children: [t('bold')] }]);
+  // Trailing . , : ; ! ? are words; inside an address, and a lone % or *, are the address's.
+  assert.deepEqual(read('http://x.y/.'), [url('http://x.y/'), t('.')]);
+  assert.deepEqual(read('see http://x.y/a?b=1, then!'), [t('see '), url('http://x.y/a?b=1'), t(', then!')]);
+  assert.deepEqual(read('http://x.y/a%20b*c'), [url('http://x.y/a%20b*c')]);
+  assert.deepEqual(read('http://x.y/__init__ ok'), [url('http://x.y/__init__'), t(' ok')]);
+  assert.deepEqual(read('http://...'), [t('http://...')]);
+  // Its // is its words too, never an italic's opener or closer.
+  assert.deepEqual(read('http://... //ok//'), [t('http://... '), em(t('ok'))]);
+  assert.deepEqual(read('//a http://... b//'), [em(t('a http://... b'))]);
+  // In a link's words an address is its words.
+  assert.deepEqual(read('[[x|see http://a.b/c]]'), [{ type: 'link', href: './x.json', children: [t('see http://a.b/c')] }]);
+});
+
+test('a page of bare addresses, read at every budget, is whole or cut from the line it starts on', () => {
+  for (const page of ['//see http://a.b/c//', 'http://x.y/%%a%%', '**http://x.y/**b**', '^ //http://a.b// ^', '  * //x http://a.b//', '> http://a.b/.']) {
+    const whole = fromDokuWiki(page).doc;
+    for (let budget = 1; budget < 100; budget++) {
+      const r = fromDokuWiki(page, { budget });
+      assert.equal(validate(r.doc).ok, true);
+      const cut = r.notices.filter((n) => n.code === 'import_work_spent');
+      if (!cut.length) assert.deepEqual(r.doc, whole, `${page} at ${budget}`);
+      else {
+        // One line, so the cut is the whole page: its words as written, the notice at its first block and line.
+        assert.deepEqual(r.doc, { blocks: [{ type: 'paragraph', content: [t(page.trim())] }] }, `${page} at ${budget}`);
+        assert.deepEqual(cut.map((n) => [n.path, n.line, n.lines]), [['/blocks/0', 1, 1]], `${page} at ${budget}`);
+      }
+    }
+  }
+});
+
+test('300 kB of addresses inside open marks reads in under 1 s', () => {
+  for (const unit of ['%%http://a/', '**http://a/', 'http://. ', '//a http://b.c/d ', '//http://a ', '__http://a/__b ', 'http://a/%%b%% ', 'http://a/**b ', 'http://a/', '//x http://a/' + '.'.repeat(40) + ' ', '//https://a.b/c//', '**//__http://a.b// ']) {
+    const r = underBudget(1000, () => fromDokuWiki(unit.repeat(Math.ceil(300_000 / unit.length))));
+    assert.equal(validate(r.doc).ok, true, unit);
+  }
+});
