@@ -67,23 +67,23 @@ function tickRuns(s, from = 0, to = s.length) {
 }
 // A table row's cells: it splits at each | that is not backslash-escaped and not in a code span. A code span
 // closes on the next run of exactly as many backticks as opened it, as inline reads it; unclosed, it runs to the
-// row's end, so a row is read in time linear in its length.
+// row's end. The row's last | ends it only when it splits there: escaped, or in a code span, it is the last
+// cell's. A row is read in time linear in its length.
 function cells(t) {
-  const end = t.length - 1;
-  const ticks = tickRuns(t, 1, end);
+  const ticks = tickRuns(t, 1);
   const parts = [];
   let from = 1;
-  for (let i = 1; i < end; i++) {
+  for (let i = 1; i < t.length; i++) {
     if (t[i] === '\\') i++;
     else if (t[i] === '|') parts.push(t.slice(from, i)), (from = i + 1);
     else if (t[i] === '`') {
       let n = 1;
-      while (i + n < end && t[i + n] === '`') n++;
+      while (t[i + n] === '`') n++;
       const close = ticks(i + n, n);
-      i = close === -1 ? end : close + n - 1;
+      i = close === -1 ? t.length : close + n - 1;
     }
   }
-  parts.push(t.slice(from, end));
+  if (from < t.length) parts.push(t.slice(from));
   return parts;
 }
 

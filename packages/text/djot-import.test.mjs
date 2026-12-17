@@ -138,8 +138,8 @@ test('a | splits table cells unless escaped or in a code span; an escaped ` or o
   assert.deepEqual(rows('| `x` | ``y`` | ``z```w`` | v |\n'), [[[{ type: 'code', value: 'x' }], [{ type: 'code', value: 'y' }], [{ type: 'code', value: 'z```w' }], [t('v')]]]);
   // An escaped backslash escapes nothing after it: the | splits. A | in a span or after one \\ does not.
   assert.deepEqual(rows('|a\\\\|b\\|c|`d|e`|\n'), [[[t('a\\')], [t('b|c')], [{ type: 'code', value: 'd|e' }]]]);
-  // A span left open runs to the row's end, as it does in a paragraph.
-  assert.deepEqual(rows('| a | `b | c |\n'), [[[t('a')], [{ type: 'code', value: 'b | c ' }]]]);
+  // A span left open runs to the row's end, as it does in a paragraph, its last | in it.
+  assert.deepEqual(rows('| a | `b | c |\n'), [[[t('a')], [{ type: 'code', value: 'b | c |' }]]]);
   // Rows and paragraphs of backtick runs, open or closed, read in linear time: a long run no run of its
   // length closes is looked past once, not once per backtick in it.
   const runs = Array.from({ length: 700 }, (_, k) => '`'.repeat(k + 1)).join(' x ');
@@ -148,6 +148,20 @@ test('a | splits table cells unless escaped or in a code span; an escaped ` or o
     const { doc } = underBudget(1000, () => fromDjot(`${page}\n`));
     assert.equal(validate(doc).ok, true);
     assert.ok(strings(doc).join('').includes('`'));
+  }
+});
+
+test("a row's last | ends it only when it is no escape: after an odd run of backslashes it is the last cell's words", () => {
+  for (const [row, want] of [
+    ['| a \\|', [[t('a |')]]],
+    ['| a \\\\|', [[t('a \\')]]],
+    ['| a \\| |', [[t('a |')]]],
+    ['| a \\\\\\|', [[t('a \\|')]]],
+    ['| a | b \\|', [[t('a')], [t('b |')]]],
+  ]) {
+    const { doc } = fromDjot(`${row}\n`);
+    assert.equal(validate(doc).ok, true, row);
+    assert.deepEqual(doc.blocks[0].rows, [want], row);
   }
 });
 
