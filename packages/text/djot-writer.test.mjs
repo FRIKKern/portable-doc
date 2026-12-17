@@ -96,6 +96,18 @@ test('doc text holding _ * { } < > and other markup is escaped, so it stays text
   assert.equal(toDjot([p(t('go', { type: 'link', href: 'javascript:alert(1)' }))]), 'go\n');
 });
 
+test('words that end in a backslash keep their mark or link: the escaped backslash before a closer does not escape it', () => {
+  const link = { type: 'link', href: 'https://example.com/a' };
+  const out = toDjot([p(t('C:\\', 'strong'), t(' '), t('dir\\', 'em'), t(' '), t('a\\', 'underline'), t(' '), t('b\\', 'strike'), t(' '), t('C:\\', link), t(' x'), t('2\\', 'sup'), t(' H'), t('2\\', 'sub'))]);
+  assert.equal(out, '*C:\\\\* _dir\\\\_ {+a\\\\+} {-b\\\\-} [C:\\\\](https://example.com/a) x^2\\\\^ H~2\\\\~\n');
+  const w = (type, value) => ({ type, children: [t(value)] });
+  assert.deepEqual(fromDjot(out), { doc: { blocks: [p(w('strong', 'C:\\'), t(' '), w('em', 'dir\\'), t(' '), w('underline', 'a\\'), t(' '), w('strikethrough', 'b\\'), t(' '), { type: 'link', href: 'https://example.com/a', children: [t('C:\\')] }, t(' x'), t('2\\', 'sup'), t(' H'), t('2\\', 'sub'))] }, notices: [] });
+  // Plain prose and addresses stay unescaped; an address as a link's words, code by a mark and nested marks read back whole.
+  const prose = toDjot([p(t('See https://example.com/a?b=c, a:b and '), t('https://example.com/x', { type: 'link', href: 'https://example.com/x' }), t(' then '), t('npm *', 'code'), t('*bold*', 'strong'), t(' and '), t('em', 'em', 'strong'), t('\\', 'em'), t('!'))]);
+  assert.equal(prose, 'See https://example.com/a?b=c, a:b and [https://example.com/x](https://example.com/x) then `npm *`*\\*bold\\** and _*em*__\\\\_!\n');
+  assert.deepEqual(fromDjot(prose), { doc: { blocks: [p(t('See https://example.com/a?b=c, a:b and '), { type: 'link', href: 'https://example.com/x', children: [t('https://example.com/x')] }, t(' then '), { type: 'code', value: 'npm *' }, w('strong', '*bold*'), t(' and '), { type: 'em', children: [w('strong', 'em')] }, w('em', '\\'), t('!'))] }, notices: [] });
+});
+
 test('a heading gets an {#id} line only when its id is not the one Djot gives its words; a callout in a callout gets a longer fence', () => {
   assert.equal(toDjot([{ type: 'heading', level: 2, id: 'Getting-started', content: [t('Getting started')] }]), '## Getting started\n');
   assert.equal(toDjot([{ type: 'callout', tone: 'note', content: [t('Out')], slots: { body: [{ type: 'callout', tone: 'tip', content: [t('In')] }] } }]), ':::: info\n*Info*\n\nOut\n\n::: success\n*Success*\n\nIn\n:::\n::::\n');

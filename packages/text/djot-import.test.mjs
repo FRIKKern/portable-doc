@@ -117,6 +117,18 @@ test('{ } < > in the words stay words, an escaped mark is its character, and inl
   assert.deepEqual(notices.map((n) => [n.code, n.count]), [['djot_attributes_dropped', 2]]);
 });
 
+test('a closer after an even run of backslashes closes its mark or link; after an odd run it is a character', () => {
+  const { doc, notices } = fromDjot('\\\\*a\\\\\\* b\\\\* \\*c* [x\\\\](https://e.com/) [y\\](https://e.com/) {=z\\\\=} n\n');
+  assert.deepEqual(doc, { blocks: [{ type: 'paragraph', content: [t('\\'), { type: 'strong', children: [t('a\\* b\\')] }, t(' *c* '), { type: 'link', href: 'https://e.com/', children: [t('x\\')] }, t(' [y](https://e.com/) z\\ n')] }] });
+  assert.deepEqual(notices.map((n) => n.code), ['markup_kept_as_text']);
+  // A page cut by the budget keeps the marks it read before the cut, and ends on the budget notice.
+  const page = Array.from({ length: 400 }, (_, i) => `*C:\\\\${i}\\\\* ok`).join('\n\n');
+  const cut = fromDjot(page, { budget: 20_000 });
+  assert.deepEqual(cut.doc.blocks[0], { type: 'paragraph', content: [{ type: 'strong', children: [t('C:\\0\\')] }, t(' ok')] });
+  assert.equal(cut.notices.at(-1)?.code, 'import_work_spent');
+  assert.equal(validate(cut.doc).ok, true);
+});
+
 test('an unsafe address, or an image out of the folder, is kept as words, never a link or an image', () => {
   const { doc } = fromDjot('[bad](javascript:alert) [up](../secret.dj) ![out](../x.png) ![root](/etc/x.png) ![js](javascript:x.png)\n');
   assert.equal(validate(doc).ok, true);
@@ -146,7 +158,7 @@ test('hostile inputs end with the budget notice in under 1 s, every word kept', 
     assert.ok(strings(doc).join(' ').includes('word'), what);
   }
   // Unclosed openers, each closer searched for once: 300 kB of each reads in under 1 s.
-  for (const unit of ['*a ', '_a ', '[a ', '![a](', '`a ', '{=a ', '{.a ', '{a="', '<http:a ', '[^a ', '$`', '|a`|', '```\n', ':::\n']) {
+  for (const unit of ['*a ', '_a ', '[a ', `*a${'\\'.repeat(63)}* `, `[a${'\\'.repeat(63)}] `, `{+a${'\\'.repeat(63)}+} `, '\\', '![a](', '`a ', '{=a ', '{.a ', '{a="', '<http:a ', '[^a ', '$`', '|a`|', '```\n', ':::\n']) {
     const { doc } = underBudget(1000, () => fromDjot(unit.repeat(Math.ceil(300_000 / unit.length))));
     assert.equal(validate(doc).ok, true, unit);
   }
