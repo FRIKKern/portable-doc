@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { readMarkdown, SHORTCODE_KEPT_AS_TEXT, SHORTCODE_OPTIONS_DROPPED } from './index.js';
 
 const t = (value) => ({ type: 'text', value });
@@ -77,4 +78,17 @@ test('a notice never closed reads as before: text, its lone line named', () => {
   const { blocks, notices } = read('{{< notice info >}}\n\nWords.');
   assert.deepEqual(blocks, [p('{{< notice info >}}'), p('Words.')]);
   assert.deepEqual(notices, [{ code: SHORTCODE_KEPT_AS_TEXT, path: '/blocks/0', line: 1, lines: 1, name: 'notice' }]);
+});
+
+test('many notices never closed, then as many closers of another name, pair in linear time, and a real pair after still reads', () => {
+  const n = 30_000;
+  const md = `${'{{< notice >}}\n\n'.repeat(n)}${'{{< /alert >}}\n\n'.repeat(n)}{{< alert warning >}}\n\nHi.\n\n{{< /alert >}}`;
+  const { blocks, notices } = underBudget(1500, () => readMarkdown(md));
+  assert.deepEqual(validate({ blocks }), { ok: true });
+  assert.deepEqual(blocks, [
+    ...Array.from({ length: n }, () => p('{{< notice >}}')),
+    ...Array.from({ length: n }, () => p('{{< /alert >}}')),
+    { type: 'callout', tone: 'warning', content: [t('Hi.')] },
+  ]);
+  assert.deepEqual(notices, Array.from({ length: n }, (_, i) => ({ code: SHORTCODE_KEPT_AS_TEXT, path: `/blocks/${i}`, line: 2 * i + 1, lines: 1, name: 'notice' })));
 });

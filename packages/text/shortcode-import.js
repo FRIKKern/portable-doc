@@ -177,15 +177,27 @@ function pairsOf(nodes) {
   if (found) return found;
   found = new Map();
   const stack = [];
+  // Each name's openers' places in `stack`, in order, so a closer finds its opener without a walk
+  // down the stack: openers of other names left open would make that a square.
+  const places = new Map();
   nodes.forEach((node, j) => {
     const open = openerOf(node);
     if (open?.closed) return;
-    if (open) return void stack.push({ j, name: open.sc.name });
+    if (open) {
+      const { name } = open.sc;
+      if (!places.has(name)) places.set(name, []);
+      places.get(name).push(stack.length);
+      return void stack.push({ j, name });
+    }
     const source = paragraphSource(node);
     const closer = source === null ? null : shortcodeOf(lastLine(source));
     if (!closer?.close) return;
-    const at = stack.findLastIndex((o) => o.name === closer.name);
-    if (at !== -1) found.set(stack.splice(at)[0].j, j);
+    const at = places.get(closer.name)?.at(-1);
+    if (at === undefined) return;
+    // The openers above it close with it: each is the last of its name's places.
+    const closed = stack.splice(at);
+    for (const o of closed) places.get(o.name).pop();
+    found.set(closed[0].j, j);
   });
   pairs.set(nodes, found);
   return found;
