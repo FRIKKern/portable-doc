@@ -142,3 +142,44 @@ test('a quote with a cite reads back with that cite, apart from its words', () =
   assert.equal(jira, '{quote}\nShip small.\n\n— Someone, 2024\n{quote}\n');
   assert.deepEqual(fromJira(jira).doc.blocks, blocks);
 });
+
+test('inline code naming its macro ({{quote}}, {{info}}, ...) or a \\{ before its name stays in the body and never closes the quote or panel', () => {
+  const code = (value) => ({ type: 'code', value });
+  const blocks = [
+    { type: 'blockquote', content: [t('use '), code('quote'), t(' or '), code('{quote')] },
+    { type: 'callout', tone: 'info', content: [t('run '), code('info')] },
+    { type: 'callout', tone: 'success', content: [code('tip'), t(' first')] },
+    { type: 'callout', tone: 'warning', content: [t('a '), code('NOTE'), t(' b')] },
+    { type: 'callout', tone: 'danger', title: 'Hot', content: [code('warning')] },
+    p(t('after')),
+  ];
+  const jira = toJira({ blocks });
+  assert.equal(
+    jira,
+    '{quote}\nuse {{quote}} or {{\\{quote}}\n{quote}\n\n{info}\nrun {{info}}\n{info}\n\n{tip}\n{{tip}} first\n{tip}\n\n{note}\na {{NOTE}} b\n{note}\n\n{warning:title=Hot}\n{{warning}}\n{warning}\n\nafter\n',
+  );
+  const read = fromJira(jira);
+  assert.deepEqual(read.doc.blocks, blocks);
+  assert.deepEqual(read.notices, []);
+  assert.ok(validate(read.doc).ok);
+  // On one line, and a closer after a letter whose lower case is longer (İ is i and a dot): the words before it stay whole.
+  assert.deepEqual(fromJira('{quote}x {{quote}} y{quote}\n\n{quote}\nİİ x {quote} tail\n').doc.blocks, [
+    { type: 'blockquote', content: [t('x '), code('quote'), t(' y')] },
+    { type: 'blockquote', content: [t('İİ x')] },
+    p(t('tail')),
+  ]);
+  // \\ is a line break, so the { after it opens the closer.
+  assert.deepEqual(fromJira('{quote}\nx\\\\{quote}\n').doc.blocks, [{ type: 'blockquote', content: [t('x')] }]);
+  // In \{{quote} the first { is an escaped brace, so {quote} after it closes; in \\{{quote}} the {{ is inline code.
+  assert.deepEqual(fromJira('{quote}x \\{{quote} tail\n').doc.blocks, [{ type: 'blockquote', content: [t('x {')] }, p(t('tail'))]);
+  assert.deepEqual(fromJira('{quote}x \\\\{{quote}} y{quote}\n').doc.blocks, [{ type: 'blockquote', content: [t('x '), code('quote'), t(' y')] }]);
+  // A {code} body is raw: there {{code}} still holds the closer, as before.
+  assert.deepEqual(fromJira('{code}\na {{code}} b\n{code}\n').doc.blocks, [{ type: 'code', value: 'a {' }, p(t('} b'))]);
+  // An unclosed {quote} over 50,000 lines of {{quote}} and \\\{quote}, and 50,000 quotes of {{quote}}: each line is searched once per name.
+  const unclosed = underBudget(1000, () => fromJira(`{quote}\n${'{{quote}} \\\\\\{quote}\n'.repeat(50_000)}`));
+  assert.equal(unclosed.doc.blocks.length, 1);
+  assert.equal(unclosed.doc.blocks[0].content.filter((n) => n.type === 'code').length, 50_000);
+  const quotes = underBudget(1000, () => fromJira('{quote}\n{{quote}}\n{quote}\n'.repeat(50_000))).doc.blocks;
+  assert.equal(quotes.length, 50_000);
+  assert.deepEqual(new Set(quotes.map((b) => JSON.stringify(b))), new Set([JSON.stringify({ type: 'blockquote', content: [code('quote')] })]));
+});
