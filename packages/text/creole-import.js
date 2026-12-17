@@ -4,6 +4,7 @@
 //   = to ======, the closing = optional   headings; a lone first level 1 of plain words is the title
 //   **b** //i// __u__ ##mono## {{{c}}}    strong, em, underline, code; ^^sup^^ and ,,sub,, text marked sup or
 //                                         sub; the // after an address's : (http://) is never italic, after ~: it is
+//                                         a mark closes past a {{{ }}}, [[ ]], {{ }} or << >> in it (**{{{a**b}}}**)
 //   [[target|words]] [[target]]           links: an address when safeUrl keeps it; a page name a link to its
 //                                         doc beside this one, ./name.json; never fetched
 //   http:// and https:// addresses        links, the sentence's stop left out; an address ends before a mark
@@ -38,6 +39,8 @@ const URL_CHAR = /[^\s<>"'[\]{}|~\\*]/;
 const WORD = /[\p{L}\p{N}]/u;
 const MARKS = { '**': 'strong', '//': 'em', __: 'underline', '^^': 'sup', ',,': 'sub', '##': 'code' };
 const PAIRS = { '[[': ']]', '{{': '}}', '<<': '>>' };
+// For each mark run: it, or what opens a {{{ }}} or a pair, whichever comes first.
+const MARK_SCAN = Object.fromEntries(Object.keys(MARKS).map((m) => [m, new RegExp(`${m.replace(/./g, '\\$&')}|\\{\\{\\{|\\[\\[|\\{\\{|<<`, 'g')]));
 // A path that leaves the page's folder: a .. step, or led by / or \.
 const OUTSIDE = /^[/\\]|(?:^|[/\\])\.\.(?:[/\\]|$)/;
 // The most list levels built; a deeper item is an item of the last one.
@@ -104,14 +107,46 @@ export function fromCreole(creole, limits) {
     const found = new Map();
     // A // after a : is an address's (http://), unless a ~ escapes the :.
     const addressed = (at, from) => s[at - 1] === ':' && !escaped(s, at - 1, from);
-    // The first place from `from` on where `m` closes; an escaping ~ before it keeps it open (but never
-    // for the }}} of {{{ }}}, whose words are as written), and so does an address's //. `from` only
-    // grows, so each place is looked at once.
-    const closer = (m, from) => {
-      let at = found.get(m);
+    // The first place from `from` on where `m` closes, kept under `key`; an escaping ~ before it keeps it
+    // open (but never for the }}} of {{{ }}}, whose words are as written), and so does an address's //.
+    // Each key is asked with a growing `from`, so each place is looked at once.
+    const search = (key, m, from) => {
+      let at = found.get(key);
       if (at === undefined || (at !== -1 && at < from)) {
         at = s.indexOf(m, from);
         while (at !== -1 && ((m !== '}}}' && escaped(s, at, from)) || (m === '//' && addressed(at, from)))) at = s.indexOf(m, at + 1);
+        found.set(key, at);
+      }
+      return at;
+    };
+    // Where a mark run closes: as search does, but past each {{{ }}}, [[ ]], {{ }} and << >> opened before
+    // it, which inline reads whole before any mark in them (**{{{a**b}}}** is a**b as code in bold). Each
+    // mark asks with a growing `from` and keeps its own pair closers, so each place is looked at once a mark.
+    const closer = (m, from) => {
+      if (!MARKS[m]) return search(m, m, from);
+      let at = found.get(m);
+      if (at === undefined || (at !== -1 && at < from)) {
+        const re = MARK_SCAN[m];
+        re.lastIndex = from;
+        at = -1;
+        for (let hit = re.exec(s); hit; hit = re.exec(s)) {
+          const p = hit.index;
+          const h = hit[0];
+          if (escaped(s, p, from) || (h === '//' && addressed(p, from))) re.lastIndex = p + 1;
+          else if (h === m) {
+            at = p;
+            break;
+          } else {
+            const close = h === '{{{' ? '}}}' : PAIRS[h];
+            let end = search(`${m}${close}`, close, p + h.length);
+            // No closer after it: inline reads the {{{ as written, all three { at once, a pair's first character alone.
+            if (end === -1) re.lastIndex = p + (h === '{{{' ? 3 : 1);
+            else {
+              if (h === '{{{' || h === '<<') while (s[end + close.length] === close[0]) end++;
+              re.lastIndex = end + close.length;
+            }
+          }
+        }
         found.set(m, at);
       }
       return at;
