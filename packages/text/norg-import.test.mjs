@@ -180,6 +180,14 @@ test('a mark closes past the code or link it holds, so marked code with its own 
   // A ` after a mark that never closes opens no code, so it hides no closer: / here is text, as it always was.
   assert.deepEqual(read('*a /`x* y`'), [{ type: 'strong', children: [t('a /`x')] }, t(' y`')]);
   assert.deepEqual(read('*/`x* y`/*'), [{ type: 'strong', children: [{ type: 'em', children: [code('x* y')] }] }]);
+  // A mark's words are read with the code its closer skipped: a * hidden in code is code inside, never text.
+  const marked = (s) => {
+    const { doc } = fromNorg(s);
+    assert.equal(validate(doc).ok, true, s);
+    return doc.blocks[0].content;
+  };
+  assert.deepEqual(marked('*a /`x* y` b* c/'), [{ type: 'strong', children: [t('a /'), code('x* y'), t(' b')] }, t(' c/')]);
+  assert.deepEqual(marked('*_/`x* y`_ b/'), [t('*'), { type: 'underline', children: [t('/'), code('x* y')] }, t(' b/')]);
 });
 
 test('the format file reads its sample as import, convert, MCP and the playground do', () => {

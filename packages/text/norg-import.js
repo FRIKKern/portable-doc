@@ -97,15 +97,16 @@ export function fromNorg(norg, limits) {
     return rest || file?.[1].trim() || target.trim();
   };
 
-  // Inline nodes of `s`; `linked` inside a link's words, where links are their words.
+  // Inline nodes of `s`; `linked` inside a link's words, where links are their words. A mark's words are read
+  // in place, from the one pass over `s` that finds its code and links, so what a closer skips reads as code.
   function inline(s, linked = false, depth = 0) {
     if (!meter.spend(s.length + 1) || depth >= MAX_VALUE_DEPTH) return [text(s)];
     // Which characters a \ escapes, read left to right in one pass: \\ is one backslash, so \\* leaves the * free.
     const escaped = new Uint8Array(s.length + 1);
     for (let j = 0; j < s.length; j++) if (s[j] === '\\' && ESCAPABLE.test(s[j + 1] ?? '')) escaped[++j] = 1;
-    // The opener rule every mark shares: after a space, a bracket, a quote or another mark (or the start), before a
-    // non-space that is not its own sign.
-    const opens = (j, c, lead = j === 0 || BEFORE.test(s[j - 1])) => lead && s[j + 1] !== undefined && !SPACE.test(s[j + 1]) && s[j + 1] !== c;
+    // The opener rule every mark shares, in words from lo to hi: after a space, a bracket, a quote or another
+    // mark (or at lo), before a non-space that is not its own sign.
+    const opens = (j, c, lo = 0, hi = s.length, lead = j === lo || BEFORE.test(s[j - 1])) => lead && j + 1 < hi && !SPACE.test(s[j + 1]) && s[j + 1] !== c;
     // A search for where `c` closes from `from` on (not escaped, save the ` that ends code; a mark: after a
     // non-space, before a non-word, and not inside code or a link it holds); each search keeps its own place,
     // so it goes forward once per character.
@@ -136,22 +137,28 @@ export function fromNorg(norg, limits) {
       if (href === null && words === null) return null;
       return { target, words, href, stop: close === -1 ? end + 1 : close + 1 };
     };
-    // Where code runs and what is inside code or a link, read left to right in one pass: a mark that holds one
+    // Where code and links run and what is inside one, read left to right in one pass: a mark that holds one
     // closes past it, so *`x* y`* is bold code. A ` right after a mark's opener opens code only when that mark
-    // closes past the code, as it then does in the mark's words; *a /`x* y` is bold a /`x, as / never closes.
+    // closes past the code; *a /`x* y` is bold a /`x, as / never closes.
     const held = new Uint8Array(s.length + 1);
     const codeEnd = new Map();
+    const links = new Map();
     const ahead = search(null);
     const past = search(null);
     for (let j = 0; j < s.length; j++) {
       let stop = -1;
       if (s[j] === '\\' && escaped[j + 1]) j++;
-      else if (s[j] === '{') stop = linkAt(j, ahead)?.stop ?? -1;
-      else if (s[j] === '`') {
+      else if (s[j] === '{') {
+        const link = linkAt(j, ahead);
+        if (link !== null) {
+          links.set(j, link);
+          stop = link.stop;
+        }
+      } else if (s[j] === '`') {
         const m = s[j - 1];
         const lead = j === 0 || BEFORE.test(m);
         const marked = !lead && Boolean(MARKS[m]) && opens(j - 1, m);
-        const end = opens(j, '`', lead || marked) ? ahead('`', j + 2) : -1;
+        const end = opens(j, '`', 0, s.length, lead || marked) ? ahead('`', j + 2) : -1;
         if (end !== -1 && (lead || past(m, end + 1) !== -1)) {
           codeEnd.set(j, end);
           stop = end + 1;
@@ -162,39 +169,44 @@ export function fromNorg(norg, limits) {
         j = stop - 1;
       }
     }
+    // Every search goes forward: a mark's words are read before what follows its closer.
     const closer = search(held);
-    const out = [];
-    let from = 0;
-    const put = (i, end, node) => {
-      out.push(text(s.slice(from, i)), node);
-      from = end;
-      return end - 1;
-    };
-    for (let i = 0; i < s.length; i++) {
-      const c = s[i];
-      if (c === '\\' && escaped[i + 1]) i = put(i, i + 2, text(s[i + 1]));
-      else if (c === '{') {
-        const found = linkAt(i, closer);
-        if (found === null) continue;
-        const { target, words, href, stop } = found;
-        const kids = words === null ? [text(shown(target))] : merge(inline(words, true, depth + 1));
-        i = put(i, stop, href === null ? { type: 'text', value: plain(kids) } : { type: 'link', href, children: kids });
-      } else if (c === '`') {
-        // Code where the pass above found it, so what a mark's closer skips is what reads as code.
-        const end = codeEnd.get(i);
-        if (end !== undefined) i = put(i, end + 1, { type: 'code', value: s.slice(i + 1, end) });
-      } else if (MARKS[c] && opens(i, c)) {
-        const end = closer(c, i + 2);
-        if (end === -1) continue;
-        const inner = s.slice(i + 1, end);
-        const type = MARKS[c];
-        const node =
-          type === 'sup' ? { type: 'text', value: inner.replace(UNESCAPE, '$1'), marks: ['sup'] } : { type, children: merge(inline(inner, linked, depth + 1)) };
-        i = put(i, end + 1, node);
+    // The nodes from lo to hi: all of `s`, or a mark's words, which end where no code or link does.
+    const read = (lo, hi, depth) => {
+      const out = [];
+      let from = lo;
+      const put = (i, end, node) => {
+        out.push(text(s.slice(from, i)), node);
+        from = end;
+        return end - 1;
+      };
+      for (let i = lo; i < hi; i++) {
+        const c = s[i];
+        if (c === '\\' && escaped[i + 1]) i = put(i, i + 2, text(s[i + 1]));
+        else if (c === '{') {
+          const link = links.get(i);
+          if (link === undefined) continue;
+          const { target, words, href, stop } = link;
+          const kids = words === null ? [text(shown(target))] : merge(inline(words, true, depth + 1));
+          i = put(i, stop, href === null ? { type: 'text', value: plain(kids) } : { type: 'link', href, children: kids });
+        } else if (c === '`') {
+          // Code where the pass found it, so what a mark's closer skips is what reads as code.
+          const end = codeEnd.get(i);
+          if (end !== undefined) i = put(i, end + 1, { type: 'code', value: s.slice(i + 1, end) });
+        } else if (MARKS[c] && opens(i, c, lo, hi)) {
+          const end = closer(c, i + 2);
+          if (end === -1 || end >= hi) continue;
+          const inner = s.slice(i + 1, end);
+          const type = MARKS[c];
+          const words = () => (depth + 1 >= MAX_VALUE_DEPTH || !meter.spend(inner.length + 1) ? [text(inner)] : read(i + 1, end, depth + 1));
+          const node = type === 'sup' ? { type: 'text', value: inner.replace(UNESCAPE, '$1'), marks: ['sup'] } : { type, children: merge(words()) };
+          i = put(i, end + 1, node);
+        }
       }
-    }
-    out.push(text(s.slice(from)));
-    return merge(out);
+      out.push(text(s.slice(from, hi)));
+      return merge(out);
+    };
+    return read(0, s.length, depth);
   }
 
   // Lines 0 to j charged to the meter, each twice its length; false once the meter is over.
