@@ -8,8 +8,9 @@
 //   an equation        $$ … $$ on lines of their own, $tex$ inline (obsidianEquation)
 // Checklists (- [ ] and - [x]), code fences with a language, headings, quotes and tables are
 // Markdown's own; footnotes are numbered text at the end (Notion has none). In the doc's words
-// every $ is escaped (Notion reads $x$ as maths), and a ▸ opening a line is written as its
-// character reference, so the doc's words never make a toggle.
+// every $ is escaped (Notion reads $x$ as maths), a ▸ opening a line is written as its character
+// reference, so the doc's words never make a toggle, and so is a callout emoji opening a quote (in
+// every flavor, as the import reads that form in all), so the doc's words never make a callout.
 
 import { escLineStart, indent, isMap, nonblank, paras, quote, str } from './util.js';
 
@@ -34,6 +35,15 @@ export const NOTION_CALLOUT_EMOJI = Object.freeze([
 // Each tone's lead emoji, its first row; loss leads as danger.
 const EMOJI = Object.fromEntries(NOTION_CALLOUT_EMOJI.map(([emoji, tone]) => [tone, emoji]).reverse());
 EMOJI.loss = EMOJI.danger;
+
+// A callout's lead as the import reads one (notion-import.js): an emoji of the table, its U+FE0F optional, then a space, a line's end or the end.
+const LEAD = new RegExp(`^(?:${NOTION_CALLOUT_EMOJI.map(([emoji]) => emoji.replace(/\uFE0F/g, '')).join('|')})(?=\\uFE0F?(?:[ \\t\\n]|$))`, 'u');
+
+/**
+ * A quote's written words with a callout emoji opening them as its character reference, which reads
+ * as the same character but leads no callout, so a quote of the doc's words reads back as a quote.
+ */
+export const notionQuoteStart = (s) => s.replace(LEAD, (emoji) => `&#${emoji.codePointAt(0)};`);
 
 /** A callout as a quote whose first line is its tone's emoji and bold title, then its text and body: `rest`, already written. */
 export function notionCallout(b, ctx, tone, content, rest) {
