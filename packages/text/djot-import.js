@@ -118,7 +118,12 @@ export function fromDjot(djot, limits) {
       }
       return at;
     };
-    const free = (at) => s[at - 1] !== '\\';
+    // A closer is free when an even run of backslashes stands before it: \\ is an escaped backslash, \* a star.
+    const free = (at) => {
+      let n = 0;
+      while (s[at - n - 1] === '\\') n++;
+      return n % 2 === 0;
+    };
     const out = [];
     let from = 0;
     const put = (i, end, nodes) => {
