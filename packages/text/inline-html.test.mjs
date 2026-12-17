@@ -1289,8 +1289,7 @@ test('a conflict a browser reads as no link, after one the retry rereads, keeps 
     shows(`w0x ${r1}${separator}${r2} w9x`);
   }
   assert.deepEqual(content(`${r1} ${r2}`), [t('w4x [[](/w3x')]);
-  // Repeated, the pair reads as on main past the first r2: a later conflict
-  // the retry cannot read again leaves its tokens unlike a browser's.
+  // Repeated, each pair keeps its words too (r1 r2 r1 r2: see the next test).
   const measure = (n) => {
     const source = `${r1} ${r2} `.repeat(n);
     const start = threadCpu();
@@ -1301,6 +1300,42 @@ test('a conflict a browser reads as no link, after one the retry rereads, keeps 
   // Linear is 4x; quadratic would be 16x. growthRatio reads it from paired runs (decision 0020).
   const ratio = growthRatio(measure, 250, 1000);
   assert.ok(ratio < 6, `4× input used ${ratio.toFixed(2)}× CPU`);
+});
+
+test('r2 then r1, and r1 and r2 alternating, keep each word once, in linear time (#3095, #3099)', () => {
+  // r2's inner label walks past r1 in the retry, so r1 was not read again:
+  // r2 then r1 lost w4x, and r1 r2 r1 r2 repeated w4x and showed the syntax
+  // between. r1 is now read again where the tokens before it are a browser's.
+  const wordsIn = (text) => text.match(/w\d+x/g) ?? [];
+  const shows = (source) => assert.deepEqual(wordsIn(importWords(read(source))), wordsIn(browserWords(source)), source);
+  const r1 = (n) => `[![<script>/*][</script>](javascript:)](<style>)w${n}x`;
+  const r2 = (n) => `[[<script>][</script>]()](/<script>)<style></script>w${n}x`;
+  for (const separator of [' ', '']) {
+    const pieces = (...made) => made.join(separator);
+    shows(pieces(r2(3), r1(4)));
+    shows(`w0x ${pieces(r2(3), r1(4))} w9x`);
+    shows(pieces(r2(3), r1(4), r1(5)));
+    shows(pieces(r2(3), r2(6), r1(4)));
+    shows(pieces(r1(4), r2(3), r1(5), r2(6)));
+    shows(pieces(r1(4), r2(3), r1(5), r2(6), r1(7), r2(8)));
+    shows(pieces(r2(3), r1(4), r2(6), r1(5)));
+    shows(pieces(...Array.from({ length: 12 }, (_, k) => (k % 2 ? r2 : r1)(10 + k))));
+    shows(pieces(...Array.from({ length: 12 }, (_, k) => (k % 2 ? r1 : r2)(10 + k))));
+  }
+  assert.deepEqual(content(`${r2(3)} ${r1(4)}`), [t('[[](/w3x w4x')]);
+  assert.deepEqual(content([r1(4), r2(3), r1(5), r2(6)].join(' ')), [t('w4x [[](/w3x w5x [[](/w6x')]);
+  for (const pair of [`${r2(3)} ${r1(4)} `, `${r1(4)} ${r2(3)} `, `${r2(3)}${r1(4)}`]) {
+    const measure = (n) => {
+      const source = pair.repeat(n);
+      const start = threadCpu();
+      read(source);
+      return threadMicrosSince(start);
+    };
+    measure(250);
+    // Linear is 4x; quadratic would be 16x. growthRatio reads it from paired runs (decision 0020).
+    const ratio = growthRatio(measure, 250, 1000);
+    assert.ok(ratio < 6, `4× input used ${ratio.toFixed(2)}× CPU: ${pair}`);
+  }
 });
 
 test('a link a browser does not form, in a label the retry rereads, leaves that label a link (#3095, #3099)', () => {

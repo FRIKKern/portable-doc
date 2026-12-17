@@ -254,7 +254,7 @@ export function installRawHtmlScanner(parser) {
       fillFallback(fallback, ranges, state.parsedImages ?? []);
       const kept = tokens.splice(first);
       const initial = state;
-      const retry = (chain, match = chain, refuse = false) => {
+      const retry = (chain, match = chain, refuse = false, reach = match) => {
         tokens.length = first;
         const next = new this.State(src, md, env, tokens);
         // The source is identical. Reuse the match indexes, which have no token
@@ -275,6 +275,8 @@ export function installRawHtmlScanner(parser) {
           next.labelSnaps = new Map();
           next.firstToken = first;
           next.matchChains = match;
+          next.reachChains = reach;
+          next.chainFrom = { start: 0, tokens: first, pending: '' };
         }
         state = next;
         this.tokenize(next);
@@ -291,8 +293,10 @@ export function installRawHtmlScanner(parser) {
         return !refuse || (next.browserRefused?.size > 0 && tokensAsBrowser(next, tokens, { start: 0, tokens: first, pending: '' }));
       };
       let read = retry(true);
+      // One that read a label an earlier one walked into again (snapLabel), turned away, reads as main did.
+      if (!read && state.reachedChain) read = retry(true, true, false, false);
       // One that read a conflict again where only a browser's tokens can confirm it, turned away, reads as main did (browserAligned).
-      if (!read && state.matchFrom) read = retry(true, false);
+      if (!read && state.browserChecked) read = retry(true, false);
       // A retry turned away after reading a later conflict again reads as before: without.
       if (!read && state.chainRanges?.length) read = retry(false);
       // One that met a link a browser does not form reads once more as a browser does (linkRule).
@@ -366,13 +370,26 @@ export function installRawHtmlScanner(parser) {
   // Whether the tokens from `from.tokens` are those a browser's markdown-it
   // makes of the source from `from.start` to its end, after the text pending
   // there (tokenText): then the passes after it read them as a browser does.
-  function tokensAsBrowser(state, tokens, from) {
+  // With `to`, up to `to.start` only, where the import's tokens stop at
+  // `to.tokens` with `to.pending` still to come, and a browser's top-level
+  // token starts (chainRetry).
+  function tokensAsBrowser(state, tokens, from, to) {
     const walk = new browser.inline.State(state.src, browser, state.env, []);
     walk.pos = from.start;
     walk.pending = from.pending;
-    browser.inline.tokenize(walk);
-    const theirs = tokenText(walk.tokens, 0);
-    const mine = tokenText(tokens, from.tokens);
+    if (to) {
+      // As markdown-it's tokenize, up to the label.
+      const rules = browser.inline.ruler.getRules('');
+      const { maxNesting } = browser.options;
+      while (walk.pos < to.start) {
+        let ok = false;
+        if (walk.level < maxNesting) for (const rule of rules) if ((ok = rule(walk, false))) break;
+        if (!ok) walk.pending += walk.src[walk.pos++];
+      }
+      if (walk.pos !== to.start) return false;
+    } else browser.inline.tokenize(walk);
+    const theirs = tokenText(walk.tokens, 0, walk.tokens.length, walk.pending);
+    const mine = to ? tokenText(tokens, from.tokens, to.tokens, to.pending) : tokenText(tokens, from.tokens);
     return mine.length === theirs.length && mine.every((piece, k) => piece === theirs[k]);
   }
 
@@ -1376,8 +1393,20 @@ export function installRawHtmlScanner(parser) {
     for (const range of ranges) end = Math.max(end, range.end);
     const shows = browserShowsPast(state, ranges[0].start, end);
     if (!shows && !(state.matchChains && browserAligned(state, ranges[0].start))) return;
+    const here = { start: ranges[0].start, tokens: snap.tokens, pending: snap.pending };
+    // #3095, #3099: a label an earlier one walked into (snapLabel), and the
+    // tokens a browser must confirm since the last conflict read again where
+    // a browser forms no link, are kept only where the tokens before it are a
+    // browser's (r2 then r1: r2's inner label walks past r1). Each is then
+    // settled, and checked once.
+    const check = state.matchFrom ?? (snap.reached ? state.chainFrom : undefined);
+    if (check && !tokensAsBrowser(state, state.tokens, check, here)) return;
+    if (check) state.matchFrom = undefined;
+    state.browserChecked ||= Boolean(check) || !shows;
+    state.reachedChain ||= snap.reached;
     // Kept only where the retry reads on from here as a browser does (parseInline).
-    if (!shows) state.matchFrom ??= { start: ranges[0].start, tokens: snap.tokens, pending: snap.pending };
+    if (!shows) state.matchFrom = here;
+    state.chainFrom = here;
     // How parseInline would judge this retry had it read on in that raw text: its
     // tokens so far, and the raw text to the end (settledRanges).
     state.unchained ??= { open: at, nested: hasNestedLinks(state.tokens, state.firstToken) };
@@ -1395,7 +1424,8 @@ export function installRawHtmlScanner(parser) {
     state.level = snap.level;
     state.linkLevel = snap.linkLevel;
     state.skipHtmlSpecial = snap.skipHtmlSpecial;
-    state.labelReach = snap.reach;
+    // A walk into it read tokens a browser's confirm: none past it depends on how it reads.
+    state.labelReach = snap.reached ? ranges[0].start : snap.reach;
     state.pos = ranges[0].start;
     // Caches past the label were read with the old boundaries; none before it is read again.
     state.cache = [];
@@ -1470,8 +1500,12 @@ export function installRawHtmlScanner(parser) {
   // Where a chaining retry stood as the tokenizer reached a top-level label (chainRetry).
   function snapLabel(state) {
     const { pos } = state;
-    if (pos < state.chainFloor || state.labelReach > pos) return;
+    if (pos < state.chainFloor) return;
+    // One an earlier label walked into reads again only where a browser's tokens confirm those before it.
+    const reached = state.labelReach > pos;
+    if (reached && !state.reachChains) return;
     state.labelSnaps.set(pos, {
+      reached,
       tokens: state.tokens.length, meta: state.tokens_meta.length, delimiters: state.delimiters.length,
       pending: state.pending, pendingLevel: state.pendingLevel, level: state.level, linkLevel: state.linkLevel,
       skipHtmlSpecial: state.skipHtmlSpecial, reach: state.labelReach, literalSuffix: rawScans.get(state)?.literalSuffix,
@@ -2485,10 +2519,10 @@ function inlineDestination(state, bracket) {
 // Tokens from `first` as pieces to compare: adjacent text joined, and a
 // link's address left out (the import keeps it as written, a browser
 // normalizes it).
-function tokenText(tokens, first) {
+function tokenText(tokens, first, last = tokens.length, pending = '') {
   const pieces = [];
   let text = '';
-  for (let i = first; i < tokens.length; i++) {
+  for (let i = first; i < last; i++) {
     const { type, content } = tokens[i];
     if (type === 'text') {
       text += content;
@@ -2498,6 +2532,7 @@ function tokenText(tokens, first) {
     text = '';
     pieces.push(`${type}:${tokens[i].nesting}:${type === 'link_open' ? '' : content}`);
   }
+  text += pending;
   if (text) pieces.push(`text:${text}`);
   return pieces;
 }
