@@ -156,3 +156,9 @@ test('anything at all reads without throwing, as a valid doc', () => {
     assert.equal(validate(fromMuse(s).doc).ok, true, JSON.stringify(s) ?? 'undefined');
   }
 });
+
+test('<code> keeps its words as written, and code runs side by side read as one run', () => {
+  const { doc } = fromMuse('Use <code>a<verbatim>=</verbatim>*b*</code> and <code>x<</code><code>/p></code>=!= here.\n');
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [t('Use '), { type: 'code', value: 'a<verbatim>=</verbatim>*b*' }, t(' and '), { type: 'code', value: 'x</p>!' }, t(' here.')] }]);
+});

@@ -70,11 +70,13 @@ function link(href, label) {
   if (url === null || url.startsWith('#')) return esc(words);
   return words === '' || words === url ? `[[${addr(url)}]]` : `[[${addr(url)}][${esc(words)}]]`;
 }
-// =code= when nothing in it would end it; else <code> with its words escaped.
+// =code= when nothing in it would end it; else <code> around the source as written: Muse reads no markup
+// in <code>, so a <verbatim> there would show. Each </ is parted over two <code> runs, which the reader
+// joins again, so no </code>, </quote> or other closer in the source ends anything.
 const mono = (v) => {
   const s = oneLine(v);
   if (s === '') return v === '' ? '' : ' ';
-  return /^[^=<>[\]]+$/.test(s) ? `=${s}=` : `<code>${esc(s)}</code>`;
+  return /^[^=<>[\]]+$/.test(s) ? `=${s}=` : `<code>${s.replaceAll('</', '<</code><code>/')}</code>`;
 };
 
 const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');

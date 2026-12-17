@@ -5,6 +5,8 @@
 // divider. Doc text goes through one escape, so Muse markup in it (and { } < >) stays text.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { validate } from '@portable-doc/validate';
+import { fromMuse } from './muse-import.js';
 import { keeps, toMuse, writer } from './writers/muse.js';
 
 const t = (value, marks) => (marks ? { type: 'text', value, marks } : { type: 'text', value });
@@ -121,4 +123,22 @@ test('the registry row writes the body without directives; keeps hold this one w
   // Levels past five stay at *****; a heading inside an item is its words in bold.
   assert.equal(toMuse([h(6, 'Deep')]), '***** Deep\n');
   assert.equal(toMuse([{ type: 'list', items: [{ content: [t('One')], children: [h(2, 'Inner')] }] }]), ' - One\n   **Inner**\n');
+});
+
+test('code that =code= cannot hold goes in <code> as written, no <verbatim> in it, and reads back as the same code', () => {
+  const codes = ['a=b', '<b>{x}</b>', 'x[1] [[y]]', '<verbatim>=</verbatim>', 'x</code>y', 'end <', '</'];
+  for (const value of codes) {
+    const doc = { blocks: [p(t('Run '), t(value, ['code']), t(' now.')), { type: 'blockquote', content: [t(value, ['code']), t(' and </quote> words')] }] };
+    const out = toMuse(doc);
+    // No escape goes inside <code>: Muse reads no markup there, so it would show.
+    if (!value.includes('verbatim')) assert.doesNotMatch(out.split('\n\n')[0], /verbatim/, value);
+    const back = fromMuse(out).doc;
+    assert.equal(validate(back).ok, true, value);
+    assert.deepEqual(back.blocks, [
+      { type: 'paragraph', content: [t('Run '), { type: 'code', value }, t(' now.')] },
+      { type: 'blockquote', content: [{ type: 'code', value }, t(' and </quote> words')] },
+    ], `${value}\n---\n${out}`);
+  }
+  assert.equal(toMuse([p(t('a=b', ['code']))]), '<code>a=b</code>\n');
+  assert.equal(toMuse([p(t('x</code>y', ['code']))]), '<code>x<</code><code>/code>y</code>\n');
 });

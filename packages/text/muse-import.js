@@ -3,6 +3,7 @@
 //   #title #author #date #lang atop the text   the doc's title and meta; any other directive dropped, one notice
 //   * to ***** at line start                   headings
 //   *em* **strong** ***both*** _u_ =code=      marks, each opened after no letter and before no space
+//   <code>…</code>                             code as written, no markup read in it; code runs side by side one run
 //   [[url][words]] [[url]]                     links through safeUrl; a page name its doc beside this one (./slug.json)
 //   [[x.png][alt]], bare image addresses       images through safeImageUrl, never read; out of the folder: words
 //   " - a" " 1. a"                             lists, nested by the indent before the marker
@@ -51,6 +52,8 @@ function merge(nodes) {
   const out = [];
   for (const n of nodes) {
     if (n.type === 'text' && !n.marks && out.at(-1)?.type === 'text' && !out.at(-1).marks) out.at(-1).value += n.value;
+    // Code runs side by side are one run: <code>a<</code><code>/b></code> is the code a</b>.
+    else if (n.type === 'code' && out.at(-1)?.type === 'code') out.at(-1).value += n.value;
     else if (n.type !== 'text' || n.value !== '') out.push(n);
   }
   return out;
