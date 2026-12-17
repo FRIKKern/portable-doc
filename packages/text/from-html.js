@@ -46,6 +46,12 @@ const MARKS = { b: 'strong', strong: 'strong', i: 'em', em: 'em', s: 'strikethro
 
 const decode = (s) => s.replace(ENTITY, (ref) => parser.utils.unescapeAll(ref));
 const blank = (s) => s.replace(WS, '') === '';
+/** s with its trailing HTML white space cut, read back from the end: /[ \t\n\r\f]+$/ tries every start in a long run (a square). */
+const trimEndWs = (s) => {
+  let end = s.length;
+  for (let c = s.charCodeAt(end - 1); c === 32 || c === 9 || c === 10 || c === 13 || c === 12; c = s.charCodeAt(end - 1)) end -= 1;
+  return s.slice(0, end);
+};
 const add = (out, list) => {
   for (const x of list) out.push(x);
   return out;
@@ -267,7 +273,7 @@ function inlineNode(node, state) {
 function content(nodes) {
   const out = inline(nodes, { space: true, link: false }).map((n) => (n.type === 'text' ? text(n.value.replace(/ \n/g, '\n')) : n));
   const last = out.at(-1);
-  if (last?.type === 'text') out[out.length - 1] = text(last.value.replace(/[ \t\n\r\f]+$/, ''));
+  if (last?.type === 'text') out[out.length - 1] = text(trimEndWs(last.value));
   return merge(out);
 }
 
