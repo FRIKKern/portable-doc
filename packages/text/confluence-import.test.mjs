@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { goldenBlocks } from './golden-reads.mjs';
 import { fromConfluence, toConfluence } from './index.js';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 
 const t = (value) => ({ type: 'text', value });
 
@@ -122,4 +123,25 @@ test('past the work budget the rest of the page is one plain paragraph of its wo
   const whole = fromConfluence(page);
   assert.equal(whole.doc.blocks.length, 5000);
   assert.deepEqual(whole.notices, []);
+});
+
+test('a long run of <br/> before the last words of a paragraph, heading or cell is read in linear time, every line end kept', () => {
+  // The run's trailing spaces are trimmed back from the end once; /[ \t\n\r\f]+$/ started again at each line end
+  // of a run that stops before the text does, and 160,000 of them took about 15 s.
+  const n = 80_000;
+  const breaks = '<br/>'.repeat(n);
+  const para = underBudget(1000, () => fromConfluence(`<p>${breaks}x</p>`));
+  const head = underBudget(1000, () => fromConfluence(`<h2>a${breaks}b</h2>`));
+  const cell = underBudget(1000, () => fromConfluence(`<table><tr><td>a<br/> ${breaks}\tb <br/> </td></tr></table>`));
+  for (const out of [para, head, cell]) {
+    assert.ok(validate(out.doc).ok);
+    assert.deepEqual(out.notices, []);
+  }
+  const lines = '\n'.repeat(n);
+  assert.deepEqual(para.doc.blocks, [{ type: 'paragraph', content: [t(`${lines}x`)] }]);
+  assert.deepEqual(head.doc.blocks, [{ type: 'heading', level: 2, content: [t(`a${lines}b`)] }]);
+  // Spaces and tabs beside a line end go, and the trailing line end is trimmed.
+  assert.deepEqual(cell.doc.blocks, [{ type: 'table', rows: [[[t(`a\n${lines}b`)]]] }]);
+  // Only spaces, tabs and line ends are trimmed: a no-break space at the end stays.
+  assert.deepEqual(fromConfluence('<p>a&nbsp;<br/> \t</p>').doc.blocks, [{ type: 'paragraph', content: [t('a\u00a0')] }]);
 });
