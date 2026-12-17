@@ -311,3 +311,31 @@ test('in a pull request run, the head branch from the event counts, and only whe
   assert.equal(checkDocs(root).code, 0, 'checked out on a batch branch');
   assert.match(checkDocs(root, { GITHUB_HEAD_REF: 'feat', GITHUB_EVENT_PATH: own }).out, RULE, 'a PR from feat');
 });
+
+for (const target of ['#missing', 'guide.md#synthetic']) {
+  test(`rejects a missing Markdown anchor in ${target} on main`, () => {
+    const root = repo();
+    git(root, 'checkout', '-q', 'main');
+    fs.writeFileSync(path.join(root, 'guide.md'), '# Guide\n\n~~~\n# Synthetic\n~~~\n\n<!-- <a id="synthetic"> -->\n');
+    setReadme(root, readme('1 change', `[broken](${target})`));
+    const r = checkDocs(root);
+    assert.equal(r.code, 1, r.out);
+    assert.ok(r.out.includes(`README.md: broken link ${target}`), r.out);
+  });
+}
+
+test('accepts heading slugs, duplicates and explicit anchors, ignoring non-Markdown fragments', () => {
+  const root = repo();
+  fs.writeFileSync(path.join(root, 'guide.md'), [
+    '# **Quick** Start!', '## Quick Start', '### Quick Start', '',
+    '<a id="Custom"></a>', '', "<a name='legacy'></a>", '', 'Café', '====',
+  ].join('\n'));
+  fs.writeFileSync(path.join(root, 'icon.svg'), '<svg/>');
+  setReadme(root, readme('1 change', [
+    '[here](#synthetic)', '[start](guide.md#quick-start)', '[again](guide.md#quick-start-1)',
+    '[third](guide.md#quick-start-2)', '[id](guide.md#Custom)', '[name](guide.md#legacy)',
+    '[encoded](guide.md#caf%C3%A9)', '[icon](icon.svg#part)',
+  ].join('\n')));
+  const r = checkDocs(root);
+  assert.equal(r.code, 0, r.out);
+});
