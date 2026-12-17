@@ -13,7 +13,8 @@
 //   [[notes]] /* boneyard */                  left out, one notice each
 // Every line is charged to the import's work meter (import-work.js) before it is read, every inline run
 // and every note or boneyard dropped as it is read; where the work passes the budget the rest is one plain
-// paragraph with the budget's notice. Each closer is searched for once from where the last search stopped.
+// paragraph with the budget's notice. Each closer is searched for once from where the last search stopped,
+// past any sign a \ makes literal, so *a\*b* is one em around a*b, as toFountain writes it.
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { budgetNotice, meterFor } from './import-work.js';
@@ -84,10 +85,16 @@ export function fromFountain(fountain, limits) {
   // Inline nodes of `s`: *em*, **strong**, ***both***, _underline_, a \ before a mark its character.
   function inline(s, depth = 0) {
     if (!meter.spend(s.length + 1) || depth >= MAX_VALUE_DEPTH) return [text(s)];
+    // The characters a \ makes literal, read left to right as the loop below reads them: none closes a mark.
+    const escaped = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) if (s[i] === '\\' && '*_\\'.includes(s[i + 1] ?? ' ')) escaped[++i] = 1;
     const found = new Map();
     const closer = (m, from) => {
       let at = found.get(m);
-      if (at === undefined || (at !== -1 && at < from)) found.set(m, (at = s.indexOf(m, from)));
+      if (at === undefined || (at !== -1 && at < from)) {
+        for (at = s.indexOf(m, from); at !== -1 && escaped[at]; ) at = s.indexOf(m, at + 1);
+        found.set(m, at);
+      }
       return at;
     };
     const out = [];

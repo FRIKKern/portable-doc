@@ -70,6 +70,13 @@ test('a paragraph starting with . or > and text holding { } < > * _ [[ stays tex
   assert.equal(doc.blocks[3].content.map((n) => n.value).join(''), 'Keep {x} <b> a*b*c snake_case [\u200b[no note]\u200b] as written');
 });
 
+test('a mark holding its own sign, escaped, reads back as written', () => {
+  for (const [value, mark, type] of [['a*b', 'italic', 'em'], ['*x', 'italic', 'em'], ['a_b', 'underline', 'underline'], ['x_', 'underline', 'underline'], ['x*', 'bold', 'strong'], ['a\\*b', 'italic', 'em']]) {
+    const out = toFountain([p(t(value, [mark]))]);
+    assert.deepEqual(fromFountain(out).doc.blocks, [{ type: 'paragraph', content: [{ type, children: [t(value)] }] }], out);
+  }
+});
+
 test('the registry writes the script alone, and an empty doc writes nothing', () => {
   const [row] = writer.registry;
   assert.equal(row.write(SCRIPT.blocks).output.startsWith('# Act One\n'), true);
