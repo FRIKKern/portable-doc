@@ -11,6 +11,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { allForms } from '../packages/text/block-forms.mjs';
+import { MIN_BLOCK_GOLDENS } from './lib/pack.mjs';
 import { WRITERS } from './lib/writers.mjs';
 
 const VALUES = [NaN, Infinity, -Infinity, 0, -0, [NaN], [Infinity]];
@@ -72,7 +73,10 @@ test('no writer shows a number that is not finite, and no style property loses i
       }
     }
   }
-  assert.ok(blocks > 39_000, `${blocks} blocks`);
+  // At least 40 written blocks a base form (39000 over 958 forms before Barkpark's split), so a walk that
+  // stops early fails however many types the spec has.
+  assert.ok(forms.length >= MIN_BLOCK_GOLDENS, `${forms.length} base forms`);
+  assert.ok(blocks > 40 * forms.length, `${blocks} blocks over ${forms.length} base forms`);
   assert.deepEqual([...wrong].map(([key, first]) => `${key} (first: ${first})`), []);
 });
 

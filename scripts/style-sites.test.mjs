@@ -15,6 +15,8 @@ import { fieldBlocks } from '@portable-doc/react/field-blocks';
 import { embedBlocks } from '@portable-doc/react/embed';
 import { NOT_YET, limitGoldens } from './lib/limit-goldens.mjs';
 import { REACT_SRC, reactSources } from './lib/react-sources.mjs';
+import { movedOut } from './lib/app-pack-types.mjs';
+import { readBlockSchema } from '../packages/validate/spec-schema.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const src = REACT_SRC;
@@ -87,6 +89,25 @@ function uncovered(sites, cases, guards) {
   };
 }
 
+// Calls only goldens of block types Barkpark moved to an app pack guarded (scripts/lib/app-pack-types.mjs), each with
+// those types. React still writes them, for docs saved before; once the spec has none of the types, no golden here
+// can hold such a block, so the call is mapped but no guard is asked of it. Every other call still needs one.
+const MOVED = {
+  "roadmap-marks#'left'#1": ['roadmap'],
+  "roadmap-marks#'width'#1": ['roadmap'],
+  "dataviz#'max-width'#1": ['route'],
+  "sheet#'width'#1": ['sheet'],
+  "taskboard#'width'#1": ['task-list', 'tasks'],
+  "taskboard#'padding-left'#1": ['task-list', 'tasks'],
+};
+const SPEC = readBlockSchema();
+/** uncovered, less the unguarded rows of a MOVED call whose types the spec has none of. */
+function uncoveredHere(sites, cases, guards) {
+  const got = uncovered(sites, cases, guards);
+  const moved = (id) => MOVED[id]?.every((type) => movedOut(type, SPEC)) ?? false;
+  return { ...got, unguarded: got.unguarded.filter((row) => !moved(row.slice(0, row.indexOf(': ')))) };
+}
+
 /** The guards whose HTML the built React writes byte for byte, as [name, html]. */
 function guards() {
   const blocks = { ...fieldBlocks, ...embedBlocks() };
@@ -104,15 +125,16 @@ test('every styleOf call in React is rendered by a guard, in each way it writes'
   assert.ok(sites.length > 0, 'the plain search finds no styleOf call');
   const { all, written } = guards();
   assert.equal(written.length, all, 'guards React does not write byte for byte');
-  assert.deepEqual(uncovered(sites, CASES, written), { unmapped: [], gone: [], unguarded: [] });
+  assert.deepEqual(uncoveredHere(sites, CASES, written), { unmapped: [], gone: [], unguarded: [] });
+  assert.deepEqual(Object.keys(MOVED).filter((id) => !Object.hasOwn(CASES, id)), [], 'a MOVED call with no case');
 });
 
 test('a new call, a call gone and a case with no guard are each red', () => {
   const sites = sitesIn(sources());
   const { written } = guards();
   const plant = [path.join(src, 'blocks', 'plant.ts'), "const a = styleOf('outline-width', n, { after: 'px' })\nconst b = styleOf(\n  'gap', n)"];
-  assert.deepEqual(uncovered([...sites, ...sitesIn([plant])], CASES, written).unmapped, [`packages/react/src/blocks/plant.ts:1 plant#'outline-width'#1`, 'packages/react/src/blocks/plant.ts:2 null']);
-  assert.deepEqual(uncovered(sites.filter((s) => s.id !== "sheet#'width'#1"), CASES, written).gone, ["sheet#'width'#1"]);
-  const unguardable = { ...CASES, "sheet#'width'#1": [['sheet column width in em', /bp-sheet__th" style="width:\d+em;/]] };
-  assert.deepEqual(uncovered(sites, unguardable, written).unguarded, ["sheet#'width'#1: sheet column width in em"]);
+  assert.deepEqual(uncoveredHere([...sites, ...sitesIn([plant])], CASES, written).unmapped, [`packages/react/src/blocks/plant.ts:1 plant#'outline-width'#1`, 'packages/react/src/blocks/plant.ts:2 null']);
+  assert.deepEqual(uncoveredHere(sites.filter((s) => s.id !== "sheet#'width'#1"), CASES, written).gone, ["sheet#'width'#1"]);
+  const unguardable = { ...CASES, "core#'--bp-cols'#1": [['columns count in em', /bp-cols" style="--bp-cols:\d+em/]] };
+  assert.deepEqual(uncoveredHere(sites, unguardable, written).unguarded, ["core#'--bp-cols'#1: columns count in em"]);
 });

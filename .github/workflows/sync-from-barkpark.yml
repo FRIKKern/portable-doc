@@ -174,11 +174,52 @@ jobs:
           # Compare JSON streams so duplicate keys also fail and JSON string escapes may differ.
           [ "$(git ls-files -s -- "$SCHEMA" | cut -d' ' -f1)" = 100644 ] || fail "$SCHEMA is not a plain 100644 file"
           git show "HEAD:$SCHEMA" > "$RUNNER_TEMP/schema-base.json"
+          # The block schema: spec/core.schema.json with each spec/packs/*.schema.json folded in, by file name, where
+          # Barkpark's spec is split (its decision 0014), else spec/blocks.schema.json. The same fold, refusals and
+          # order as packages/validate/spec-merge.js, which the sync job's script uses; scripts/sync-schema-jq.test.mjs
+          # runs from here to schema-expected.json against it. Without the packs, their types would drop out of the example schema.
+          # block schema: from
+          if [ -f spec/core.schema.json ]; then
+            packs=()
+            if [ -d spec/packs ]; then
+              while IFS= read -r -d '' f; do packs+=("$f"); done < <(find spec/packs -mindepth 1 -maxdepth 1 -name '*.schema.json' -print0 | LC_ALL=C sort -z)
+            fi
+            jq -e -n --slurpfile core spec/core.schema.json '
+              def sorted: to_entries | sort_by(.key) | from_entries;
+              def obj(f): if type == "object" then f else null end;
+              def target: obj(.then) | obj(.["$ref"]) | if type == "string" then . else "" end;
+              def rows($g): map(select(target | startswith("#/definitions/\($g)/"))) | sort_by(.if.properties.type.const);
+              def refuse($m): error("\(input_filename): \($m)");
+              def reserved: IN("__proto__", "constructor", "prototype");
+              reduce inputs as $p ({out: ($core[0] | .definitions //= {}), types: ($core[0].properties.type.enum // []), rows: ($core[0].allOf // [])};
+                if ($p.definitions.blocks | type) != "object" then refuse("no definitions.blocks") else . end
+                | reduce ($p.definitions | to_entries[]) as $g (.;
+                    if ($g.key | reserved) then refuse("definitions.\($g.key) is a name no group may have")
+                    elif ($g.value | type) != "object" then refuse("definitions.\($g.key) is not an object")
+                    else . end
+                    | (.out.definitions[$g.key] // {}) as $into
+                    | if ($into | type) != "object" then refuse("definitions.\($g.key) is not an object in core") else . end
+                    | reduce ($g.value | keys_unsorted[]) as $k (.;
+                        if ($k | reserved) then refuse("definitions.\($g.key).\($k) is a name no definition may have")
+                        elif ($into | has($k)) then refuse("definitions.\($g.key).\($k) is already defined")
+                        else . end)
+                    | .out.definitions[$g.key] = ($into + $g.value | sorted))
+                | reduce ($p.properties.type.enum // [])[] as $t (.;
+                    if any(.types[]; . == $t) then refuse("type \($t | tojson) is already a block type") else .types += [$t] end)
+                | .rows += ($p.allOf // []))
+              | .out.allOf = ((.rows | rows("blocks")) + (.rows | rows("aliases"))
+                  + (.rows | map(select(target | startswith("#/definitions/blocks/") or startswith("#/definitions/aliases/") | not))))
+              | if .out.properties.type then .out.properties.type.enum = (.types | unique) else . end
+              | .out
+            ' ${packs[@]+"${packs[@]}"} < /dev/null > "$RUNNER_TEMP/block-schema.json"
+          else
+            cp spec/blocks.schema.json "$RUNNER_TEMP/block-schema.json"
+          fi
           jq -e --slurpfile base "$RUNNER_TEMP/schema-base.json" '
             def retarget: walk(if type == "object" and .["$ref"] == "#" then .["$ref"] = "#/definitions/block" else . end);
             (.definitions // {}) + {block: del(."$schema", ."$comment", .definitions)} | retarget as $definitions
             | $base[0] | .definitions = $definitions
-          ' spec/blocks.schema.json > "$RUNNER_TEMP/schema-expected.json"
+          ' "$RUNNER_TEMP/block-schema.json" > "$RUNNER_TEMP/schema-expected.json"
           jq --stream -c . "$RUNNER_TEMP/schema-expected.json" > "$RUNNER_TEMP/schema-expected.stream"
           jq --stream -c . "$SCHEMA" > "$RUNNER_TEMP/schema.stream"
           cmp -s "$RUNNER_TEMP/schema-expected.stream" "$RUNNER_TEMP/schema.stream" || fail "$SCHEMA does not match the verified block schema"

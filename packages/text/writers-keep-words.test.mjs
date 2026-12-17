@@ -18,6 +18,7 @@ import { toPptx } from '../cli/pptx.js';
 import { unzip } from '../cli/zip.js';
 import { toMarkdown, toPlainText, toSlackBlocks } from './index.js';
 import { readBlockSchema } from '../validate/spec-schema.js';
+import { APP_PACK_TYPES, movedOut } from '../../scripts/lib/app-pack-types.mjs';
 
 const writerCases = json('writers');
 
@@ -160,7 +161,16 @@ async function cases() {
   ]);
 }
 
+// Of each editor-losses.mjs count, the words lost in shared cases that hold a block type Barkpark moved to an app
+// pack (scripts/lib/app-pack-types.mjs): the three task-detail criterion aliases. Those cases are there while the
+// spec has the types and gone once it has none, so their share is pinned on its own and the rest stays exact.
+const MOVED_LOSSES = { 'editor export: an old-named field': 3 };
+/** Does `blocks` hold a block of a type Barkpark moved to an app pack? */
+const holdsMoved = (x) => (Array.isArray(x) ? x.some(holdsMoved) : x !== null && typeof x === 'object' && (APP_PACK_TYPES.has(x.type) || Object.values(x).some(holdsMoved)));
+
 test('every writer keeps every word of every shared case, or lists where it lost it', async () => {
+  const movedNow = [...APP_PACK_TYPES].every((type) => movedOut(type, schema));
+  const countedMoved = new Map();
   const excused = new Set();
   const drops = [];
   // Rows only shrink or go: a row at 0 measures nothing, so it is refused, as is a second row of one kind.
@@ -193,7 +203,8 @@ test('every writer keeps every word of every shared case, or lists where it lost
         if (!counted.has(row)) return true;
         if (name.includes('-value-bleed-')) bleedLosses.push([name, row, w, path]);
         if (path.includes('/slots/body/') && !row.endsWith(': a callout body')) namedInBody.push(`${row}: ${w} at ${path} of ${name}`);
-        counted.set(row, counted.get(row) + 1);
+        if (holdsMoved(blocks)) countedMoved.set(row, (countedMoved.get(row) ?? 0) + 1);
+        else counted.set(row, counted.get(row) + 1);
         return false;
       });
       if (uncounted.length) drops.push(`${writer.name} drops ${uncounted.map(([w, , path]) => `${w} at ${path}`).join(', ')} of ${name}`);
@@ -215,7 +226,8 @@ test('every writer keeps every word of every shared case, or lists where it lost
   const CASE = 'round-trip-chart-filled-in-a-callout-a-markdown-quote';
   assert.deepEqual(namedInBody, ['W1', 'W2', 'W3', 'W4'].map((w, i) => `editor export: a chart label: ${w} at /blocks/0/slots/body/0/axes/xLabels/${i} of ${CASE}`), 'words in a callout body named by their field');
   // Each listed loss is the exact count of words lost: a new loss and a fix both move it.
-  assert.deepEqual(Object.fromEntries(counted), Object.fromEntries(EDITOR_LOSSES.map(([writer, kind, count]) => [`${writer}: ${kind}`, count])), 'editor-losses.mjs: a count moved; a fix brings its row down or out, a new loss is a bug');
+  assert.deepEqual(Object.fromEntries(countedMoved), movedNow ? {} : MOVED_LOSSES, 'words lost in cases of moved types: a count moved; a fix brings MOVED_LOSSES and editor-losses.mjs down together');
+  assert.deepEqual(Object.fromEntries(counted), Object.fromEntries(EDITOR_LOSSES.map(([writer, kind, count]) => [`${writer}: ${kind}`, count - (MOVED_LOSSES[`${writer}: ${kind}`] ?? 0)])), 'editor-losses.mjs: a count moved; a fix brings its row down or out, a new loss is a bug');
   assert.ok(seen > 390, `${seen} cases`);
   assert.ok(bigSeen > 0, 'no case is big enough to skip round-trip Markdown: drop that rule');
   const stale = LISTED.flatMap(([field, writers]) => writers.map((w) => `${field} ${w}`)).filter((r) => !excused.has(r));

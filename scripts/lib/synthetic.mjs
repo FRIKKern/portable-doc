@@ -19,6 +19,9 @@ export function syncScripts(root) {
   for (const file of ['doc-schema.js', 'json.js']) {
     fs.copyFileSync(new URL(`../../packages/cli/${file}`, import.meta.url), path.join(cli, file));
   }
+  const validate = path.join(root, 'packages', 'validate');
+  fs.mkdirSync(validate, { recursive: true });
+  fs.copyFileSync(new URL('../../packages/validate/spec-merge.js', import.meta.url), path.join(validate, 'spec-merge.js'));
   return root;
 }
 

@@ -14,6 +14,18 @@ import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
 import { WRITERS, declared, excusedOf, rtfText } from '../../scripts/lib/writers.mjs';
 import { isMap, mdUrl, str } from './util.js';
+import { movedOut } from '../../scripts/lib/app-pack-types.mjs';
+import { readBlockSchema } from '../validate/spec-schema.js';
+
+// Barkpark's split moves embed to an app pack (scripts/lib/app-pack-types.mjs). The writers still write it, for
+// docs saved before, so each hard case is still written; once the spec has no embed, the one thing validate
+// may say of a hard case is that embed is no block type, and no golden holds an embed to read.
+const EMBED_MOVED = movedOut('embed', readBlockSchema());
+/** A hard case validates, or, once embed is moved out, fails only for being an embed. */
+const validOrMoved = (block) => {
+  const r = validate({ blocks: [block] });
+  return r.ok || (EMBED_MOVED && r.errors.every((e) => e.code === 'unknown_block_type' && e.message === '"embed" is not a PortableDoc block type'));
+};
 
 // What a writer may lose of an embed, each with why: [writer, 'link' | 'unsafe' | 'marker', why].
 // This list only shrinks: each row must excuse an embed in this run.
@@ -67,7 +79,7 @@ async function allUnits() {
   }
   for (const { folder, name, blocks } of await fixtureCases()) docs.push([`${folder} ${name}`, blocks]);
   for (const [name, block] of Object.entries(HARD)) {
-    assert.ok(validate({ blocks: [block] }).ok, name);
+    assert.ok(validOrMoved(block), name);
     docs.push([`this test: ${name}`, [block]]);
   }
   const out = [];
@@ -132,7 +144,7 @@ function losses(writer, unit) {
 test('every writer keeps each embed of a web address as a link to its exact target, and links no other target, or a listed row excuses it', async () => {
   const { names, units } = await allUnits();
   // No skip-pass (Z8): the golden's embed of a doc's name, and each hard case.
-  assert.ok(names.some((where) => where.startsWith('goldens/blocks/embed')), 'the embed golden was not read');
+  assert.ok(EMBED_MOVED || names.some((where) => where.startsWith('goldens/blocks/embed')), 'the embed golden was not read');
   assert.ok(units.filter((u) => u.safe).length >= 5, `${units.filter((u) => u.safe).length} web embeds`);
   assert.ok(units.filter((u) => !u.safe).length >= 3, `${units.filter((u) => !u.safe).length} unsafe embeds`);
   assert.deepEqual(Object.keys(UNREAD).filter((name) => !WRITERS.some((w) => w.name === name)), [], 'UNREAD names a writer the registry does not have');

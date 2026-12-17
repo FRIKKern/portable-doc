@@ -12,6 +12,7 @@ import { test } from 'node:test';
 import { blockBuilder } from '../cli/type-example.js';
 import { WRITERS, chunkText, excusedOf, rtfText } from '../../scripts/lib/writers.mjs';
 import { readBlockSchema } from '../validate/spec-schema.js';
+import { movedOut } from '../../scripts/lib/app-pack-types.mjs';
 
 const schema = readBlockSchema();
 const GOLDENS = new URL('../../goldens/blocks/', import.meta.url);
@@ -55,7 +56,10 @@ function coverage(spec, writers = WRITERS) {
   const types = Object.keys(spec.definitions.blocks);
   const declared = new Map(excusedOf('block-coverage', writers, 'excused').map(([name, type, why]) => [`${name}: ${type}`, why]));
   const cells = {};
-  const failures = [...declared.keys()].filter((key) => !types.includes(key.slice(key.indexOf(': ') + 2))).map((key) => `${key} is declared dropped, but the spec has no such type`);
+  // A row for a type Barkpark moved to an app pack (scripts/lib/app-pack-types.mjs) stays while the writer still knows it.
+  const failures = [...declared.keys()]
+    .filter((key) => { const type = key.slice(key.indexOf(': ') + 2); return !types.includes(type) && !movedOut(type, spec); })
+    .map((key) => `${key} is declared dropped, but the spec has no such type`);
   for (const type of types) {
     const { smallest, words } = blocksOf(spec, type);
     // A word of the type's own name is left out: a writer that knows no such block may write a placeholder that names it.
@@ -93,7 +97,8 @@ test('every spec block type is written with its words by every writer, or declar
   const all = Object.values(cells).flat();
   assert.equal(Object.keys(cells).length, Object.keys(schema.definitions.blocks).length);
   // No skip-pass: most blocks have words, and most writers write them.
-  assert.ok(Object.values(cells).filter((row) => row.includes('.')).length > 70, 'blocks with words written');
+  // More than 87% of the types (70 of 81 before Barkpark's split) have words some writer writes.
+  assert.ok(Object.values(cells).filter((row) => row.includes('.')).length > Object.keys(cells).length * 0.87, 'blocks with words written');
   assert.ok(all.filter((c) => c === '.').length > all.length * 0.8, 'cells written');
 });
 
@@ -108,7 +113,7 @@ test('a block type added to the spec with no writer for it fails by name, for ev
 });
 
 test("a drop no longer declared in the writer's keeps fails naming the writer and the block", () => {
-  const [name, type] = excusedOf('block-coverage', WRITERS, 'excused')[0] ?? assert.fail('no writer declares a drop');
+  const [name, type] = excusedOf('block-coverage', WRITERS, 'excused').find(([, t]) => Object.hasOwn(schema.definitions.blocks, t)) ?? assert.fail('no writer declares a drop of a type the spec has');
   const writers = WRITERS.map((w) => (w.name !== name ? w : { ...w, keeps: { ...w.keeps, 'block-coverage': { excused: w.keeps['block-coverage'].excused.filter(([t]) => t !== type) } } }));
   const { cells, failures } = coverage(schema, writers);
   assert.equal(failures.length, 1, failures.join('\n'));

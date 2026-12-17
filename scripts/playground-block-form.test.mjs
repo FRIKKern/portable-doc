@@ -24,8 +24,12 @@ const doc = () => ({
 });
 
 test('fields for an image block are src, alt, width, height and bleed, each with an input that fits', () => {
-  const fields = fieldsOf(image);
-  assert.deepEqual(fields.map((f) => f.key), ['src', 'alt', 'width', 'height', 'bleed']);
+  const FIVE = ['src', 'alt', 'width', 'height', 'bleed'];
+  const all = fieldsOf(image);
+  // A field the spec adds beside the five (Barkpark's image gains a binding object) is one the pane shows read-only.
+  assert.deepEqual(all.filter((f) => !FIVE.includes(f.key)).map((f) => [f.key, f.kind]), all.filter((f) => !FIVE.includes(f.key)).map((f) => [f.key, 'read-only']), 'another image field is shown read-only');
+  const fields = all.filter((f) => FIVE.includes(f.key));
+  assert.deepEqual(fields.map((f) => f.key), FIVE);
   assert.deepEqual(fields.map((f) => f.kind), ['text', 'text', 'text', 'text', 'checkbox']);
   assert.deepEqual(fields.map((f) => f.value), [image.src, image.alt, image.width, image.height, image.bleed]);
   const bleed = fields.find((f) => f.key === 'bleed');
