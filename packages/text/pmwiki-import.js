@@ -423,10 +423,11 @@ export function fromPmWiki(source, limits) {
         const content = [];
         const definition = term && { type: 'paragraph', content: [] };
         last.list.items.push(definition ? { content, children: [definition] } : content);
-        items.push({ content, definition, term: term?.term, words: marker ? all[k].slice(marker[0].length) : term.words });
+        items.push({ content, definition, term: term?.term, words: marker ? all[k].slice(marker[0].length) : term.words, end: lastOf(k) });
       }
-      last = lastOf(k - 1);
-      for (const { content, definition, term, words } of items) {
+      // Each item read up to its own last line, as a table's rows: the items can be lists of their own.
+      for (const { content, definition, term, words, end } of items) {
+        last = end;
         if (definition) {
           const head = flat(inline(term));
           if (head.length) content.push({ type: 'strong', children: head });

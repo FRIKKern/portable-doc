@@ -171,6 +171,10 @@ test('a directive notice names the line of the source it is on, inside joined li
   for (const block of ['(:x:)=]', '* (:x:)=]', '||(:x:)=] ||', '->(:x:)=]', ':t:(:x:)=]', '! (:x:)=]']) {
     assert.deepEqual(lines(`[=a\n\n${block}\n\nb\n\nc\n(:x:)\n`), [['x', 3]], block);
   }
+  // Each list item up to its own last line: a * list then a # list, two items of one list, a nested item.
+  for (const next of ['# b (:x:)', '* b (:x:)', '** b (:x:)']) {
+    assert.deepEqual(fromPmWiki(`[=a\n\n* (:x:)=]\n${next}\n`).notices.map((n) => [n.name, n.line, n.count]), [['x', 3, 2]], next);
+  }
 });
 
 test('an unsafe address, or a page or image out of the folder, is kept as words, never a link or an image', () => {
