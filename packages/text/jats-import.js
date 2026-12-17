@@ -200,7 +200,8 @@ export function fromJats(xml, limits) {
       return content.length ? [{ type: 'blockquote', content, ...(by ? { attribution: by } : {}) }] : [];
     }
     if (n.name === 'code' || n.name === 'preformat') {
-      const value = textOf(n).replace(/\r\n?/g, '\n').replace(/^[ \t]*\n/, '').replace(/\s+$/, '');
+      // trimEnd, not /\s+$/: that regex tries again from every space of a run inside the code, a square.
+      const value = textOf(n).replace(/\r\n?/g, '\n').replace(/^[ \t]*\n/, '').trimEnd();
       const lang = /^[\w+#.-]{1,32}$/.exec(n.attrs.get('language') ?? '')?.[0];
       return value ? [{ type: 'code', value, ...(lang ? { lang } : {}) }] : [];
     }

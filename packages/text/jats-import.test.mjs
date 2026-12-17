@@ -136,6 +136,17 @@ test('hostile inputs end with the budget notice in under 1 s, every word kept', 
   }
 });
 
+test('code and preformat with a long run of spaces inside read in linear time, the run kept and only the end trimmed', () => {
+  const run = ' \t\n'.repeat(20_000);
+  for (const name of ['code', 'preformat']) {
+    const { doc, notices } = underBudget(100, () => fromJats(article(`<${name}>a${run}b \n\t </${name}>`)));
+    assert.deepEqual(notices, [], name);
+    assert.equal(doc.blocks.length, 1, name);
+    assert.equal(doc.blocks[0].type, 'code', name);
+    assert.equal(doc.blocks[0].value, `a${run}b`, name);
+  }
+});
+
 test('anything at all reads without throwing, as a valid doc or a failure', () => {
   for (const s of [undefined, '', '<', '<article', '<article>', '<article><body><sec/><fig/><table-wrap/><list/><disp-quote/><code/><disp-formula/><fn/><xref/><ext-link/><graphic/></body><back><ref-list/></back></article>', '<article><body><p>&#0;&#xD800;</p></body></article>']) {
     const { doc, failure } = fromJats(s);
