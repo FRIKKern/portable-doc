@@ -67,6 +67,17 @@ test('past three authors the line names the first and et al., a key met again ke
   assert.ok(validate(doc).ok);
 });
 
+test('LaTeX control spaces and line breaks read as spaces and hyphen and italic hints as nothing: no backslash is left and no word is lost', () => {
+  const bib = String.raw`@inproceedings{doe2020,
+  author = {Doe, Jane},
+  title = {Proc.\ of the {\LaTeX}\ Users\\Group: hyph\-ens, 10\,000\/ items\@.},
+  booktitle = {Proc.\ ACM}, year = 2020}`;
+  const { doc, notices } = fromBibtex(bib);
+  assert.deepEqual(notices, []);
+  assert.deepEqual(doc.blocks, [{ type: 'paragraph', id: 'doe2020', content: [t('Doe (2020). Proc. of the LaTeX Users Group: hyphens, 10 000 items. Proc. ACM.')] }]);
+  assert.ok(validate(doc).ok);
+});
+
 test('check with portable-doc.json references resolves [@knuth1984] and names an unknown key', async () => {
   fs.mkdirSync(path.join(tmp, '.git'));
   fs.writeFileSync(path.join(tmp, 'refs.bib'), BIB);
