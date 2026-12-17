@@ -133,17 +133,19 @@ export function fromMuse(muse, limits) {
       }
       return lo > 0 && at < ends[lo - 1] ? ends[lo - 1] : -1;
     };
-    // The first place from `from` on where the run `m` closes: no space before it, no more of its sign
+    // The first place from `from` on where the run `m` closes, never inside a raw run: a link's ]] that
+    // a <verbatim> holds is its words. A mark's closer also has no space before it, no more of its sign
     // about it. `from` only grows, so each closer is searched for once.
     const closer = (m, from) => {
       let at = found.get(m);
       if (at === undefined || (at !== -1 && at < from)) {
         at = s.indexOf(m, from);
-        if (/^[*_=]+$/.test(m)) {
+        const mark = /^[*_=]+$/.test(m);
+        if (mark || m === ']]') {
           while (at !== -1) {
             const past = rawEnd(at);
             if (past !== -1) at = s.indexOf(m, past);
-            else if (/\s/.test(s[at - 1]) || s[at - 1] === m[0] || s[at + m.length] === m[0]) at = s.indexOf(m, at + 1);
+            else if (mark && (/\s/.test(s[at - 1]) || s[at - 1] === m[0] || s[at + m.length] === m[0])) at = s.indexOf(m, at + 1);
             else break;
           }
         }
