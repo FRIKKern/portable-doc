@@ -123,7 +123,9 @@ function pageLines(s) {
     if (shut) {
       const end = closer(shut, i + 2);
       if (end === -1) continue;
-      for (let n = s.indexOf('\n', i); n !== -1 && n < end; n = s.indexOf('\n', n + 1)) at++;
+      // Only the literal's own characters are looked at: a search for \n past its end, on a line of many
+      // literals, would read the rest of the page once for each.
+      for (let n = i + 2; n < end; n++) if (s[n] === '\n') at++;
       i = end + 1;
     } else if (s[i] === '\n') {
       at++;

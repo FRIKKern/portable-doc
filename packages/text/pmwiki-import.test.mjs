@@ -7,6 +7,7 @@ import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { format } from './formats/pmwiki.js';
 import { fromPmWiki } from './pmwiki-import.js';
+import { toPmWiki } from './writers/pmwiki.js';
 
 const t = (value) => ({ type: 'text', value });
 const link = (href, words) => ({ type: 'link', href, children: [t(words)] });
@@ -240,6 +241,27 @@ test('hostile inputs end with the budget notice in under 1 s, every word kept', 
     const { doc } = underBudget(1000, () => fromPmWiki(unit.repeat(Math.ceil(300_000 / unit.length))));
     assert.equal(validate(doc).ok, true, unit);
   }
+});
+
+test('a line of many [= =] and [@ @] reads in linear time, its words and its notice lines as before', () => {
+  // Each literal counts the line breaks it holds; a search for \n that ran on past it read the rest of the
+  // line once per literal, and 2 MB of [=a=] took seconds.
+  const many = 400_000;
+  const { doc } = underBudget(500, () => fromPmWiki('[=a=]'.repeat(many)));
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [t('a'.repeat(many))] }]);
+  const code = underBudget(500, () => fromPmWiki('[@a@]'.repeat(many))).doc;
+  assert.equal(validate(code).ok, true);
+  assert.deepEqual(code.blocks, [{ type: 'paragraph', content: Array.from({ length: many }, () => ({ type: 'code', value: 'a' })) }]);
+  // toPmWiki escapes each run of marks in [= =]: its page of punctuation reads back as written.
+  const words = '-,>'.repeat(300_000);
+  const written = toPmWiki({ blocks: [{ type: 'paragraph', content: [t(words)] }] });
+  const back = underBudget(500, () => fromPmWiki(written)).doc;
+  assert.equal(validate(back).ok, true);
+  assert.deepEqual(back.blocks, [{ type: 'paragraph', content: [t(words)] }]);
+  // The breaks inside a literal still count: the directive after them is on line 4.
+  const { notices } = fromPmWiki(`${'[=a=]'.repeat(many)}[=b\nc=] [@d\ne@]\n(:x:)\n`);
+  assert.deepEqual(notices.map((n) => [n.name, n.line]), [['x', 4]]);
 });
 
 test('anything at all reads without throwing, as a valid doc', () => {
