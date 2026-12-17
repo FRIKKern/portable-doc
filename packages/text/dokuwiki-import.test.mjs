@@ -99,6 +99,34 @@ test('a page with no namespace links to ns/page.json from the root; :root, .. an
   assert.deepEqual(doc.blocks[0].content, [t('wiki share page>ns:other '), { type: 'link', href: './ns/file.pdf', children: [t('the file')] }]);
 });
 
+test("a mark's closer inside %% %% or <nowiki> is its words, so the mark runs on to its own closer", () => {
+  const read = (s) => fromDokuWiki(s).doc.blocks[0].content;
+  const words = (type, value) => (type === 'code' ? { type, value } : type === 'sup' || type === 'sub' ? { type: 'text', value, marks: [type] } : { type, children: [t(value)] });
+  for (const [open, close, type] of [['**', '**', 'strong'], ['//', '//', 'em'], ['__', '__', 'underline'], ["''", "''", 'code'], ['<del>', '</del>', 'strike'], ['<sup>', '</sup>', 'sup'], ['<sub>', '</sub>', 'sub']]) {
+    // As the DokuWiki writer writes a mark holding its own closer: in %% %%, or in <nowiki> where it holds a %.
+    assert.deepEqual(read(`x ${open}a%%${close}%%b${close} y`), [t('x '), words(type, `a${close}b`), t(' y')], `${open} %%`);
+    assert.deepEqual(read(`x ${open}a<nowiki>${close}</nowiki>b${close} y`), [t('x '), words(type, `a${close}b`), t(' y')], `${open} <nowiki>`);
+    // Every other mark's closer in %% %% too, and a %% in <nowiki>.
+    assert.deepEqual(read(`${open}a%%**//__''</del></sup></sub>%%b<nowiki>%%</nowiki>${close}`), [words(type, `a**//__''</del></sup></sub>b%%`)], `${open} all`);
+  }
+  assert.deepEqual(read("''%%''%%''"), [{ type: 'code', value: "''" }]);
+  // A %% with no %% after it protects nothing: the mark closes at its next closer.
+  assert.deepEqual(read('**a %%b** c'), [{ type: 'strong', children: [t('a %%b')] }, t(' c')]);
+  // DokuWiki reads [[ ]] and {{ }} whole, so a closer in one is its words, and a %% in one protects nothing after it.
+  assert.deepEqual(read('**a [[x|b**]] c**'), [{ type: 'strong', children: [t('a '), { type: 'link', href: './x.json', children: [t('b**')] }, t(' c')] }]);
+  assert.deepEqual(read('**a [[x|%%]] b** c%%'), [{ type: 'strong', children: [t('a '), { type: 'link', href: './x.json', children: [t('%%')] }, t(' b')] }, t(' c%%')]);
+  assert.deepEqual(read('[[x|a%%]]%%b]]'), [{ type: 'link', href: './x.json', children: [t('a%%')] }, t('%%b]]')]);
+  // Marks nest, each closing outside the runs inside it.
+  assert.deepEqual(read('**a //b%%**//%%c// d**'), [{ type: 'strong', children: [t('a '), { type: 'em', children: [t('b**//c')] }, t(' d')] }]);
+});
+
+test('<sup> and <sub> read as text marked sup and sub, as the DokuWiki writer writes them', () => {
+  assert.deepEqual(fromDokuWiki('m<sup>2</sup> and H<sub>2</sub>O').doc.blocks[0].content, [t('m'), { type: 'text', value: '2', marks: ['sup'] }, t(' and H'), { type: 'text', value: '2', marks: ['sub'] }, t('O')]);
+  const { doc } = fromDokuWiki('  * **x<sup> 2 </sup>**');
+  assert.deepEqual(doc.blocks[0].items[0], [{ type: 'strong', children: [t('x'), { type: 'text', value: ' 2 ', marks: ['sup'] }] }]);
+  assert.equal(validate(doc).ok, true);
+});
+
 test('anything at all reads without throwing, as a valid doc', () => {
   for (const s of [undefined, '', '[[', '{{', '**', '<code>', '<file', '^', '|', '  *', '  -', '======', '== ==', '>', '~~NOTOC', '[[|]]', '{{?|}}', '|[[a|b]]|']) {
     const { doc } = fromDokuWiki(s);
@@ -116,7 +144,8 @@ test('10,000 nested list lines are cut by the meter in under 1 s, the rest kept 
   assert.ok(cut.line > 1 && cut.line < 10_000, String(cut.line));
   assert.equal(doc.blocks.at(-1).type, 'paragraph');
   // Unclosed openers, each searched once: 200 kB of each finishes in under 1 s.
-  for (const unit of ['<code>\n', '<file a b>\n', '**a ', '//a ', '[[a ', '{{a ', "''a ", '%%a ', '^ [[a ^ ', '== a ' + '='.repeat(50)]) {
+  // Unclosed marks past many %% %%, <nowiki>, [[ ]] and {{ }} runs: each run walked once per closer.
+  for (const unit of ['<code>\n', '<file a b>\n', '**a ', '//a ', '[[a ', '{{a ', "''a ", '%%a ', '^ [[a ^ ', '== a ' + '='.repeat(50), '**%%a%% ', "''<nowiki>a</nowiki> ", '<sup>[[a]] ', '__{{a}} ', "**//__''<del><sup><sub>%%a%% ", '** %%', '%%**a ', '%%%']) {
     const r = underBudget(1000, () => fromDokuWiki(unit.repeat(Math.ceil(200_000 / unit.length))));
     assert.equal(validate(r.doc).ok, true, unit);
   }
