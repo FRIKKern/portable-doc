@@ -18,6 +18,7 @@
 // table cell as it is read; where the work passes the budget the rest is one plain paragraph with the
 // budget's notice. Each closer is searched for once from where the last search for it stopped; a mark's
 // closer inside a `code`, {{{code}}}, [[link]] or {{image}} span never ends the mark.
+// A table row splits at the | outside those spans, so a | in `code`, as toVimwiki writes one, stays in its cell.
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { slug } from './heading-anchors.js';
@@ -34,7 +35,8 @@ const RULE = /^-{4,}[ \t]*$/;
 const TAGS = /^[ \t]*:(?:[^:\s]+:)+[ \t]*$/;
 const SETTING = /^%(title|date|nohtml|template)(?:[ \t]+(.*))?$/;
 const QUOTE = /^(?:[ \t]*>[ \t]?| {4,}|\t)/;
-const WEB = /https?:\/\/[^\s<>"'[\]{}|]+/y;
+// An address ends at a ` too: no address holds one as written, so `code` written right after it stays code.
+const WEB = /https?:\/\/[^\s<>"'`[\]{}|]+/y;
 const WORD = /[\p{L}\p{N}]/u;
 // Marks that open only after a non-word and close before one: *bold* and _italic_, never snake_case.
 const MARKS = { '*': ['*', 'strong'], _: ['_', 'em'], '~~': ['~~', 'strikethrough'], '^': ['^', 'sup'], ',,': [',,', 'sub'] };
@@ -236,7 +238,7 @@ export function fromVimwiki(wiki, limits) {
     return at >= 0 && l[at - 1] !== ':' && /^(?:[ \t]|$)/.test(l.slice(at + 2, at + 3)) ? at : -1;
   };
   const opens = (l) => heading(l) || ROW.test(l) || RULE.test(l) || fence(l) || ITEM.test(l) || TAGS.test(l) || SETTING.test(l) || define(l) >= 0;
-  // A table row's cells, split at the | outside [[ ]] and {{ }}.
+  // A table row's cells, split at the | outside `code`, {{{code}}}, [[ ]] and {{ }}, the spans inline reads, found as it finds them.
   function cells(row) {
     const s = row.trim().slice(1);
     const parts = [];
@@ -249,7 +251,13 @@ export function fromVimwiki(wiki, limits) {
     let start = 0;
     for (let i = 0; i < s.length; i++) {
       const two = s.slice(i, i + 2);
-      if (two === '[[' || two === '{{') {
+      if (s.startsWith('{{{', i)) {
+        const at = end('}}}', i + 3);
+        i = at === -1 ? i + 2 : at + 2;
+      } else if (s[i] === '`') {
+        const at = end('`', i + 1);
+        if (at > i + 1) i = at;
+      } else if (two === '[[' || two === '{{') {
         const at = end(two === '[[' ? ']]' : '}}', i + 2);
         if (at !== -1) i = at + 1;
       } else if (s[i] === '|') {
