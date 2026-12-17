@@ -96,7 +96,10 @@ export function fromBBCode(text, limits) {
   };
   const piece = (s, extra = {}) => {
     para.pieces.push({ text: s, b: on.b > 0, i: on.i > 0, u: on.u > 0, s: on.s > 0, sup: on.sup > 0, sub: on.sub > 0, href: on.href, size: on.size, ...extra });
-    if (/\S/.test(s)) blank = false;
+    if (/\S/.test(s)) {
+      blank = false;
+      para.worded = true; // the paragraph has words: kept as it grows, so no test reads its pieces again
+    }
   };
   // A line all in bold, one size, no link or code, at the top or in a spoiler: a heading.
   const boldLine = () => {
@@ -238,7 +241,7 @@ export function fromBBCode(text, limits) {
       const [body, after] = raw(name, end);
       if (!meter.spend((after - end) * (stack.length + 1))) return -1;
       // On a line of its own, but not on an item's [*] line: there it is the item's words.
-      const alone = !cell && !para.level && para.pieces.every((p) => !/\S/.test(p.text)) && !(isList(box()) && box().starLine === line) && /^[ \t]*(?:\n|$)/.test(src.slice(after, after + 200));
+      const alone = !cell && !para.level && !para.worded && !(isList(box()) && box().starLine === line) && /^[ \t]*(?:\n|$)/.test(src.slice(after, after + 200));
       if (name === 'url') piece(body.trim(), { href: safeUrl(body.trim()) ?? on.href });
       else if (name === 'img' && !cell) {
         const at = safeImageUrl(body.trim());
