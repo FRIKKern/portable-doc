@@ -12,6 +12,7 @@ import { escMystText, mystLineStart, mystLink } from './myst-flavor.js';
 import { escKramdown, jekyllLineStart } from './jekyll-flavor.js';
 import { escGitlabText, gitlabLineStart } from './gitlab-flavor.js';
 import { escNotionText, notionLineStart } from './notion-flavor.js';
+import { numberText } from './number-text.js';
 
 const STRONG = { key: 'strong' };
 const EM = { key: 'em' };
@@ -170,6 +171,10 @@ const OPEN = { strong: '**', em: '*', strike: '~~' };
 // A _ run between letters or digits opens and closes no emphasis.
 const WORD_START = /^[\p{L}\p{N}]/u;
 const WORD_END = /[\p{L}\p{N}]$/u;
+// A * or _ closer after punctuation closes only before space or punctuation (not right-flanking
+// before a letter or digit): that one is written as a character reference instead.
+const PUNCT_END = /[\p{P}\p{S}]$/u;
+const charRef = (s) => s.replace(/^./u, (c) => `&#${numberText(c.codePointAt(0))};`);
 
 // Text import would read otherwise is escaped: a # that would open a tag (from-markdown-inline.js
 // isTagName), a %% that would open a comment, and a trailing ^name that would end its block as
@@ -214,9 +219,12 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, mys
   // toMarkdown's style: _ or __ marks, each [opener at, closer at, length] closed since the last
   // leaf. One a word follows is written * or ** instead, as one a word comes before opens so.
   let shut = [];
+  // Where the last * or _ closed after punctuation ends, while nothing is written after it.
+  let flank = -1;
   const close = (m) => {
     if (m.url === undefined) {
       if (m.mark[0] === '_') shut.push([m.at, out.length, m.mark.length]);
+      if (PUNCT_END.test(out)) flank = out.length + m.mark.length;
       return void (out += m.mark);
     }
     // A link's close is punctuation after any _ before it, and may rewrite what it holds.
@@ -249,7 +257,9 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, mys
     const trail = preserveSpace ? '' : leaf.text.slice(leaf.text.trimEnd().length);
     let keep = 0;
     while (keep < stack.length && marks.some((m) => m.key === stack[keep].key)) keep++;
+    flank = -1;
     while (stack.length > keep) close(stack.pop());
+    if (flank !== out.length) flank = -1;
     out += pending + lead;
     pending = '';
     for (const m of marks) {
@@ -273,7 +283,10 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, mys
     if (typeof href === 'string') out = `${escapeBang(out)}[${escInline(core)}]${ref ? `[${ref(href)}]` : `(${mdUrl(href)})`}`;
     else if (md && leaf.wiki) out = leaf.embed && embeds ? `${out}!${leaf.wiki}` : escapeBang(out) + leaf.wiki;
     else if (preserveSpace) out += inlineCode(leaf.text);
-    else out += !md ? core : leaf.tag ? core : obsidian ? markers(escObsidian(escText(core)), obsidian.notes) : myst ? escMystText(escText(core)) : jekyll ? escKramdown(escText(core)) : gitlab ? escGitlabText(escText(core)) : notion ? escNotionText(escText(core)) : escText(core);
+    else {
+      const written = !md ? core : leaf.tag ? core : obsidian ? markers(escObsidian(escText(core)), obsidian.notes) : myst ? escMystText(escText(core)) : jekyll ? escKramdown(escText(core)) : gitlab ? escGitlabText(escText(core)) : notion ? escNotionText(escText(core)) : escText(core);
+      out += md && flank === out.length && WORD_START.test(written) ? charRef(written) : written;
+    }
     pending = trail;
   }
   while (stack.length) close(stack.pop());
