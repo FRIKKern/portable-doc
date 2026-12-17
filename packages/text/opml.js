@@ -10,6 +10,9 @@
 // of their plain text (toPlainText), with an equation kept as its TeX, so the word test
 // (writers-keep-words.test.mjs) holds this writer to plain text's words. Every attribute value is
 // XML-escaped; nothing is fetched or read. fromOpml (opml-import.js) reads it back.
+// An outline's text is inline HTML to Workflowy, Dynalist and fromOpml, so in it a < that would open
+// a tag is written as &lt; and an & that would start a reference as &amp;, before the XML escape:
+// "use <div>" reads back as those words, not "use" with a tag dropped.
 
 import { LIST_TYPES, body } from './blocks-prose.js';
 import { heldText, itemContent, listChildren } from './confluence.js';
@@ -22,6 +25,8 @@ const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\n': '&#10
 /** Text escaped for an XML attribute in double quotes; a line break as &#10;, which a parser keeps. */
 const esc = (s) => str(s).replace(NOT_XML, '�').replace(/[&<>"\n]/g, (c) => ESC[c]);
 const oneLine = (s) => s.replace(/\s+/g, ' ').trim();
+/** An outline's words as the inline HTML its text attribute holds: only a tag-like < and a reference-like & escaped. */
+const asHtml = (s) => s.replace(/<(?=\/?[A-Za-z])|&(?=[A-Za-z#][A-Za-z0-9]{1,31};)/g, (c) => (c === '<' ? '&lt;' : '&amp;'));
 
 /** Inline content as an outline's { text, url }: the url when its words hold exactly one link. */
 function said(content) {
@@ -126,7 +131,7 @@ function sections(all) {
 
 /** An outline and those inside it, as lines indented by depth. */
 function write(o, depth, out) {
-  const attrs = [`text="${esc(o.text)}"`];
+  const attrs = [`text="${esc(asHtml(o.text))}"`];
   if (o.url) attrs.push('type="link"', `url="${esc(o.url)}"`);
   if (o.status) attrs.push(`_status="${o.status}"`);
   if (o.note) attrs.push(`_note="${esc(o.note)}"`);

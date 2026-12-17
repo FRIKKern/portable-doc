@@ -74,10 +74,11 @@ const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"' };
 export const docbookText = (xml) => xml.replace(/<[^>]*>/g, ' ').replace(/&(amp|lt|gt|quot|#13);/g, (_, e) => ENTITIES[e] ?? '\r');
 
 const XML_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
-/** An OPML outline's words: the head's title, then each text and _note attribute, decoded, one a line. */
+const xmlRefs = (s) => s.replace(/&(?:(amp|lt|gt|quot|apos)|#(\d+));/g, (_, e, n) => (e ? XML_ENTITIES[e] : String.fromCodePoint(Number(n))));
+/** An OPML outline's words: the head's title, then each text and _note attribute, decoded, one a line; a text's inline HTML references read too. */
 export const opmlText = (xml) =>
-  [...xml.matchAll(/<title>([^<]*)<\/title>|\s(?:text|_note)="([^"]*)"/g)]
-    .map((m) => (m[1] ?? m[2]).replace(/&(?:(amp|lt|gt|quot|apos)|#(\d+));/g, (_, e, n) => (e ? XML_ENTITIES[e] : String.fromCodePoint(Number(n)))))
+  [...xml.matchAll(/<title>([^<]*)<\/title>|\s(text|_note)="([^"]*)"/g)]
+    .map((m) => (m[1] !== undefined ? xmlRefs(m[1]) : m[2] === 'text' ? xmlRefs(xmlRefs(m[3])) : xmlRefs(m[3])))
     .join('\n');
 
 const SSML_REFS = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };

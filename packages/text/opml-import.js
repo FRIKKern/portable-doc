@@ -7,7 +7,8 @@
 //   type="link" url="…"               a link, the address kept as text (never fetched)
 //   _status="checked", complete,      a checklist item, checked when "checked" or "true"
 //   checked, checkbox
-//   text="a <b>bold</b> word"         entities decoded, inline HTML read as marks (inline-html.js)
+//   text="a <b>bold</b> word"         entities decoded, inline HTML read as marks (inline-html.js), the
+//                                     HTML's own references (&amp;lt; &amp;amp;) read as their characters
 // A small XML reader gives the tree; each step (a tag and the text before it) is charged on the
 // import's meter (import-work.js) by its bytes times its depth, and an <outline> tag OUTLINE_WORK
 // more, so a deep, huge or many-item file is cut where the work passes the budget: the rest of the
@@ -42,11 +43,12 @@ const PUNCT = /[!-/:-@[-`{-~]/g;
 const decode = (s) => s.replace(ENTITY, (ref) => parser.utils.unescapeAll(ref));
 const squash = (s) => s.replace(/\s+/g, ' ').trim();
 const plain = (s) => squash(s).replace(PUNCT, '\\$&');
-// An outline's text, inline HTML: mark tags kept for readMarkdown, <br> a space, other tags dropped, the rest escaped but for & (entities).
+// An outline's text, inline HTML: mark tags kept for readMarkdown, <br> a space, other tags dropped, the
+// words between them with their references (&lt; &amp; &copy;) read, then escaped as Markdown text.
 const html = (s) =>
   squash(s)
     .split(/(<\/?[A-Za-z][^<>]*>)/)
-    .map((part, i) => (i % 2 ? (MARK.test(part) ? part : /^<br/i.test(part) ? ' ' : '') : part.replace(PUNCT, (c) => (c === '&' ? c : `\\${c}`))))
+    .map((part, i) => (i % 2 ? (MARK.test(part) ? part : /^<br/i.test(part) ? ' ' : '') : decode(part).replace(PUNCT, '\\$&')))
     .join('');
 const newlines = (s, from, to) => {
   let n = 0;
