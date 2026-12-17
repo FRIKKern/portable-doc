@@ -22,8 +22,10 @@ import { cellContent, heldText, itemContent, listChildren, tableParts } from './
 // (after a link's ]]) and a [ at its end (before a link's [[).
 const MARKUP = /[~|\\]|([*/[\]{}^,_#<>])\1+|^[*/\]{}_]|[*/[{}_]$/g;
 const escRun = (s) => s.replace(MARKUP, (m) => m.replace(/./gs, '~$&'));
-// A web address in text stays as written, so the wiki links it; it ends before what would part it.
-const URL_RUN = /https?:\/\/[^\s<>"'[\]{}|~\\*]+/g;
+// A web address in text stays as written, so the wiki links it; it ends before what would part it, and
+// before a // __ ^^ ,, or ## run (but an address's ://), which the wiki would read as a mark once it closes:
+// that run and the rest are escaped words.
+const URL_RUN = /https?:\/\/(?:(?!__|\^\^|,,|##|(?<!:)\/\/)[^\s<>"'[\]{}|~\\*])+/g;
 /** Text as Creole shows it as written: a ~ before each character it would read as markup. */
 const esc = (s) => {
   const t = str(s);

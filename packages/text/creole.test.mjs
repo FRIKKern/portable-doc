@@ -73,6 +73,7 @@ test('text holding ** // [[ {{ {{{ ~ | and \\\\ is escaped with ~, as is a line 
     { type: 'image', src: 'javascript:alert(2)', alt: 'Unsafe {{x}}' },
     { type: 'image', src: 'maps/a b|c.png', alt: 'Local | map' },
     p(t('see https://example.com/a//b and x'), t('*', ['bold'])),
+    p(t('see https://example.com/__init__ and http://x.io/?u=http://y.io/'), t('em', ['italic'])),
   ]);
   assert.deepEqual(out.trimEnd().split('\n\n'), [
     '~*~*not bold~*~* ~/~/not em~/~/ ~[~[not a link~]~] ~{~{not an image~}~} ~{~{~{not code~}~}~} ~~ a~|b back~\\slash x~\\~\\y',
@@ -84,8 +85,10 @@ test('text holding ** // [[ {{ {{{ ~ | and \\\\ is escaped with ~, as is a line 
     'a ~}~}~} b',
     'Unsafe ~{~{x~}~}',
     '{{maps/a%20b%7Cc.png|Local ~| map}}',
-    // A web address in text stays as written, so the wiki links it; a * beside bold is escaped.
-    'see https://example.com/a//b and x**~***',
+    // A web address in text stays as written, so the wiki links it; a * beside bold is escaped, and so is a
+    // mark run in the address, which would be read as a mark once it closes.
+    'see https://example.com/a~/~/b and x**~***',
+    'see https://example.com/~_~_init~_~_ and http://x.io/?u=http://y.io///em//',
   ]);
   assert.ok(!out.includes('javascript:'), 'no unsafe address');
   // A heading's words opening or ending with = would move its level or close it: each such = is escaped.
