@@ -159,20 +159,33 @@ export function fromJira(jira, limits) {
     }
     return !meter.over;
   };
+  // Where {name} closes its macro on a line, or -1. A body read as markup reads \{ as a brace and
+  // {{name}} as inline code, so neither closes it there; a {code} or {noformat} body is raw, so any {name}.
+  const keys = {};
+  const keyAt = (line, name) => {
+    const re = (keys[name] ??= new RegExp(`\\{${name}\\}`, 'gi'));
+    const raw = name === 'code' || name === 'noformat';
+    for (re.lastIndex = 0; re.exec(line) !== null;) {
+      const i = re.lastIndex - name.length - 2;
+      let slashes = 0;
+      while (line[i - 1 - slashes] === '\\') slashes++;
+      if (raw || (line[i - 1] !== '{' && slashes % 2 === 0)) return i;
+    }
+    return -1;
+  };
   // The first line from `from` holding {name}, each line read once per name: queries only move forward.
   const seen = {};
   const closer = (name, from) => {
-    const key = `{${name}}`;
     const memo = (seen[name] ??= { hit: -1 });
-    if (memo.hit >= from && all[memo.hit]?.toLowerCase().includes(key)) return memo.hit;
+    if (memo.hit >= from && memo.hit < all.length && keyAt(all[memo.hit], name) >= 0) return memo.hit;
     for (let j = Math.max(from, memo.hit + 1); j < all.length; j++) {
       if (!meter.spend(all[j].length + 2)) return -1;
-      if (all[j].toLowerCase().includes(key)) return (memo.hit = j);
+      if (keyAt(all[j], name) >= 0) return (memo.hit = j);
     }
     memo.hit = Infinity;
     return -1;
   };
-  const closeAt = (m, k) => (m[3].toLowerCase().includes(`{${m[1].toLowerCase()}}`) ? k : closer(m[1].toLowerCase(), k + 1));
+  const closeAt = (m, k) => (keyAt(m[3], m[1].toLowerCase()) >= 0 ? k : closer(m[1].toLowerCase(), k + 1));
   const starter = (l) => BLANK.test(l) || /^[ \t]*(?:h[1-6]\.[ \t]|bq\.[ \t]|-{4,}[ \t]*$|\|)/.test(l) || OPEN.test(l) || ITEM.test(l);
 
   function paragraph(words, out) {
@@ -213,10 +226,9 @@ export function fromJira(jira, limits) {
       } else if ((m = OPEN.exec(l)) && (c = closeAt(m, k)) >= 0 && c < to) {
         // The body: the opener's line after it to the closer's line before it; what follows the closer a paragraph.
         const name = m[1].toLowerCase();
-        const key = `{${name}}`;
         const last = c === k ? m[3] : all[c];
-        const end = last.toLowerCase().indexOf(key);
-        const tail = last.slice(end + key.length);
+        const end = keyAt(last, name);
+        const tail = last.slice(end + name.length + 2);
         meter.spend(m[3].length);
         all[k] = m[3];
         all[c] = last.slice(0, end);
