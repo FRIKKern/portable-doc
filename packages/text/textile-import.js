@@ -80,15 +80,63 @@ export function fromTextile(textile, limits) {
   function inline(s, linked = false, depth = 0) {
     if (!meter.spend(s.length + 1) || depth >= MAX_VALUE_DEPTH) return [text(decode(s))];
     const found = new Map();
-    // The first place from `from` on where `key` closes and `ok` takes it. `from` only grows, so each place is looked at once.
-    const closer = (key, from, ok = () => true) => {
+    // The first place from `from` on where `key` closes and `ok` takes it; with `past`, not inside a
+    // code span. `from` only grows, so each place is looked at once.
+    const closer = (key, from, ok = () => true, past = false) => {
       let at = found.get(key);
       if (at === undefined || (at !== -1 && at < from)) {
         at = s.indexOf(key, from);
-        while (at !== -1 && !ok(at)) at = s.indexOf(key, at + 1);
+        for (let end; at !== -1; ) {
+          if (past && (end = codeEnd(at)) !== -1) at = s.indexOf(key, end);
+          else if (!ok(at)) at = s.indexOf(key, at + 1);
+          else break;
+        }
         found.set(key, at);
       }
       return at;
+    };
+    // A code closer: it hugs the code and stands before a stop, a space or the end, and is no @@.
+    const codeCloses = (at) => /\S/.test(s[at - 1]) && s[at - 1] !== '@' && (at + 1 >= s.length || (AFTER.test(s[at + 1]) && s[at + 1] !== '@'));
+    // The code spans @code@, [@code@] and <code>…</code> as the loop below reads them, start and end
+    // in turn: Textile reads code first, so a mark's closer inside one is the code's, not the mark's.
+    // An @ opens code after what may stand before an opener, or after mark openers that stand there.
+    const opensCode = (i) => {
+      let j = i - 1;
+      while (j >= 0 && '*_-+^~'.includes(s[j])) j--;
+      return BEFORE.test(s[j] ?? ' ');
+    };
+    const spans = [];
+    if (s.includes('@') || s.includes('<code>')) {
+      for (let i = 0; i < s.length; i++) {
+        let end = -1;
+        if (s[i] === '[' && s[i + 1] === '@') {
+          const at = closer('@]', i + 2);
+          if (at > i + 2) end = at + 2;
+        } else if (s.startsWith('<code>', i)) {
+          const at = closer('</code>', i + 6);
+          if (at !== -1) end = at + 7;
+        } else if (s[i] === '@' && opensCode(i) && /\S/.test(s[i + 1] ?? ' ') && s[i + 1] !== '@') {
+          const at = closer('@', i + 1, codeCloses);
+          if (at !== -1) end = at + 1;
+        }
+        if (end !== -1) {
+          spans.push(i, end);
+          i = end - 1;
+        }
+      }
+      // The loop below searches from the start again.
+      found.clear();
+    }
+    // The end of the code span `at` stands inside, past its first character; else -1.
+    const codeEnd = (at) => {
+      let lo = 0;
+      let hi = spans.length / 2;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (spans[2 * mid] < at) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo > 0 && at < spans[2 * lo - 1] ? spans[2 * lo - 1] : -1;
     };
     const out = [];
     let from = 0;
@@ -136,7 +184,7 @@ export function fromTextile(textile, limits) {
           continue;
         }
         const m = MARKS[s.slice(i + 1, i + 3)] ? s.slice(i + 1, i + 3) : s[i + 1];
-        const end = closer(`${m}]`, i + 1 + m.length);
+        const end = closer(`${m}]`, i + 1 + m.length, undefined, m !== '@');
         if (end > i + 1 + m.length) i = put(i, end + m.length + 1, [marked(m, s.slice(i + 1 + m.length, end))]);
       } else if (c === '"' && open) {
         const got = link(i, false);
@@ -165,7 +213,7 @@ export function fromTextile(textile, limits) {
         const m = MARKS[two] && /\S/.test(s[i + 2] ?? ' ') ? two : c;
         if (s[i + m.length] === c) continue;
         // A closer hugs the words and stands before a stop, a space or the end, and is not part of a longer run.
-        const end = closer(m, i + m.length, (at) => /\S/.test(s[at - 1]) && s[at - 1] !== c && (at + m.length >= s.length || (AFTER.test(s[at + m.length]) && s[at + m.length] !== c)));
+        const end = closer(m, i + m.length, (at) => /\S/.test(s[at - 1]) && s[at - 1] !== c && (at + m.length >= s.length || (AFTER.test(s[at + m.length]) && s[at + m.length] !== c)), m !== '@');
         if (end === -1 || end === i + m.length) continue;
         i = put(i, end + m.length, [marked(m, s.slice(i + m.length, end))]);
       }

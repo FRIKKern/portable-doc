@@ -159,6 +159,46 @@ test('100,000 links whose words end in a (group) are written and read in linear 
   assert.ok(links.every((n, i) => n.children[0].value === `w${i} (n)`));
 });
 
+test('code holding a mark character, inside that mark, reads back whole: a closer in the code is the code\'s', () => {
+  const round = (...content) => fromTextile(toTextile({ blocks: [{ type: 'paragraph', content }] })).doc;
+  const one = (...content) => [{ type: 'paragraph', content }];
+  const code = (value) => ({ type: 'code', value });
+  for (const [mark, node, values] of [
+    [['strong', 'code'], 'strong', ['*.txt', 'f(*)', 'a*, b', 'x* y', '**kw*.', 'a@b* c', 'e@x *.y']],
+    [['em', 'code'], 'em', ['my_file_.py', '_a_ b', 'x_; y']],
+    [['s', 'code'], 'strikethrough', ['a-b- c', 'x-.y']],
+    [['underline', 'code'], 'underline', ['a+b+ c', 'n+, m']],
+  ]) {
+    for (const value of values) {
+      const doc = round(t('see '), { type: 'text', value, marks: mark }, t(' ok'));
+      assert.equal(validate(doc).ok, true, value);
+      assert.deepEqual(doc.blocks, one(t('see '), { type: node, children: [code(value)] }, t(' ok')), value);
+    }
+  }
+  // Written by hand: @code@, [@code@] and <code> in a mark, and a mark's closer after a code span.
+  assert.deepEqual(fromTextile('*@*.txt@* files').doc.blocks, one({ type: 'strong', children: [code('*.txt')] }, t(' files')));
+  assert.deepEqual(fromTextile('_[@a_.b@]_').doc.blocks, one({ type: 'em', children: [code('a_.b')] }));
+  assert.deepEqual(fromTextile('*<code>a* b</code>* c').doc.blocks, one({ type: 'strong', children: [code('a* b')] }, t(' c')));
+  assert.deepEqual(fromTextile('*a @b* c@ d* e').doc.blocks, one({ type: 'strong', children: [t('a '), code('b* c'), t(' d')] }, t(' e')));
+  // A mark with no closer outside the code stays as written; code and marks away from each other read as before.
+  assert.deepEqual(fromTextile('*a @b* c@').doc.blocks, one(t('*a '), code('b* c')));
+  assert.deepEqual(fromTextile('*a* @b@ _c_').doc.blocks, one({ type: 'strong', children: [t('a')] }, t(' '), code('b'), t(' '), { type: 'em', children: [t('c')] }));
+});
+
+test('100,000 marks over code holding their closer read in linear time', () => {
+  for (const unit of ['*@a* @* ', '*[@a*@]* ', '_<code>a_ </code>_ ', ' @a*@ *']) {
+    const input = unit.repeat(100_000);
+    const { doc } = underBudget(1000, () => fromTextile(input, { budget: 1e12 }));
+    assert.equal(validate(doc).ok, true, unit);
+  }
+  const content = Array.from({ length: 50_000 }, (_, i) => [{ type: 'text', value: `a${i}* b`, marks: ['strong', 'code'] }, t(' ')]).flat();
+  const { doc } = underBudget(1000, () => fromTextile(toTextile({ blocks: [{ type: 'paragraph', content }] }), { budget: 1e12 }));
+  assert.equal(validate(doc).ok, true);
+  const strong = doc.blocks[0].content.filter((n) => n.type === 'strong');
+  assert.equal(strong.length, 50_000);
+  assert.ok(strong.every((n, i) => n.children[0].type === 'code' && n.children[0].value === `a${i}* b`));
+});
+
 test('hostile inputs end with the budget notice in under 1 s, every word kept', () => {
   const hostile = [
     ['60,000 nested list markers', `* top\n${'*'.repeat(60_000)} word\n${Array.from({ length: 60_000 }, (_, i) => `${'*'.repeat(1 + (i % 100))} word`).join('\n')}`, undefined, 'word'],
