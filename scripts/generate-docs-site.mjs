@@ -21,7 +21,7 @@ import { blockFormats, blockFormatsCss } from './lib/docs-block-formats.mjs';
 import { codesFinder } from './lib/docs-codes-find.mjs';
 import { insertRuns } from './lib/docs-cli-examples.mjs';
 import { writeRecipes } from './lib/docs-recipes.mjs';
-import { writeManual } from './lib/docs-manual.mjs';
+import { MANUAL_PAGES, manualPart, writeManual } from './lib/docs-manual.mjs';
 import { writeWritingStyle } from './lib/docs-writing-style.mjs';
 import { exampleEnv } from './lib/docs-clock.mjs';
 import { rejectSymlinkPath, resolveOutputPath } from './lib/output-path.mjs';
@@ -262,8 +262,29 @@ function localReferences(html) {
   return [...references].sort();
 }
 
-const unescapeHtml = (value) => value.replace(/&(amp|lt|gt|quot|#39);/g, (_, name) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" })[name]);
-const linkValues = (html) => [...html.matchAll(/\s(?:href|src)="([^"]*)"/g)].map((match) => match[1]);
+// A character reference as a browser reads it: named (the whole HTML table, through markdown-it's helper),
+// decimal (&#123;) or hex (&#x1F;). That helper also drops a backslash before punctuation, which HTML does not,
+// so each backslash is doubled first.
+const markdownUtils = new MarkdownIt().utils;
+export const unescapeHtml = (value) => markdownUtils.unescapeAll(value.replaceAll('\\', '\\\\'));
+
+// Every attribute of every start tag as a browser reads it: name in any case, the value in double, single or no
+// quotes, with or without space around '=', its character references decoded. Comments are not markup, and the
+// text inside script, style, textarea and title is not either, so neither is read.
+export function htmlAttributes(html) {
+  const markup = html
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, '')
+    .replace(/(<(script|style|textarea|title)\b(?:[^>"']|"[^"]*"|'[^']*')*>)[\s\S]*?(?=<\/\2\s*>|$)/gi, '$1');
+  const attributes = [];
+  for (const [, , body] of markup.matchAll(/<([a-z][^\s/>]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/gi)) {
+    for (const match of body.matchAll(/([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) {
+      attributes.push({ name: match[1].toLowerCase(), value: unescapeHtml(match[2] ?? match[3] ?? match[4] ?? '') });
+    }
+  }
+  return attributes;
+}
+const valuesOf = (html, names) => htmlAttributes(html).filter((attribute) => names.includes(attribute.name)).map((attribute) => attribute.value);
+
 const decodeLink = (value) => {
   try {
     return decodeURIComponent(value);
@@ -272,37 +293,46 @@ const decodeLink = (value) => {
   }
 };
 
-// The links each page copies from the synced goldens, which point at Barkpark-local assets and headings the site
-// does not hold (the build manifest lists them). Only the pages holding that HTML may keep them.
-function goldenLinks() {
-  const allowed = new Map();
-  for (const [id] of variants) allowed.set(`fixtures/${id}.html`, new Set(linkValues(fs.readFileSync(path.join(root, 'goldens', 'pages', `${id}.html`), 'utf8'))));
-  const manual = new Set();
+// The markup each page copies from the synced goldens, whose links point at Barkpark-local assets and headings the
+// site does not hold (the build manifest lists them): a fixture page whole, a block page's golden as it is, and
+// manual.html's copy of it as the manual rewrites it. Only that markup is let off; a link the page itself writes
+// around it, even one with the same value, is checked like any other.
+export function goldenRegions(site) {
+  const regions = new Map();
+  for (const [id] of variants) regions.set(`fixtures/${id}.html`, [fs.readFileSync(path.join(root, 'goldens', 'pages', `${id}.html`), 'utf8')]);
+  const blockFiles = fs.existsSync(path.join(site, 'blocks')) ? fs.readdirSync(path.join(site, 'blocks')).filter((file) => file.endsWith('.html')).map((file) => `blocks/${file}`) : [];
+  const parts = new Set([...MANUAL_PAGES, ...blockFiles]);
+  const manual = [];
   const folder = path.join(root, 'goldens', 'blocks');
   for (const name of fs.readdirSync(folder).filter((file) => file.endsWith('.golden.json')).sort()) {
-    const links = linkValues(JSON.parse(fs.readFileSync(path.join(folder, name), 'utf8')).expectedHtml ?? '');
-    allowed.set(`blocks/${name.replace(/\.golden\.json$/, '.html')}`, new Set(links));
-    for (const link of links) manual.add(link);
+    const golden = JSON.parse(fs.readFileSync(path.join(folder, name), 'utf8')).expectedHtml ?? '';
+    if (!golden) continue;
+    const file = `blocks/${name.replace(/\.golden\.json$/, '.html')}`;
+    regions.set(file, [golden]);
+    manual.push(manualPart(file, `<main>${golden}</main>`, parts));
   }
-  allowed.set('manual.html', manual);
-  return allowed;
+  regions.set('manual.html', manual);
+  return regions;
 }
 
+// A fragment the playground reads as state (playground.html#example=…, a share link), not an anchor. Only there.
+const playgroundState = (resolved, fragment) => resolved === 'playground.html' && /^[a-z][\w-]*=/i.test(fragment);
+
 // Every local href and src on every page must reach a file in the site, and a #fragment an id or name on the
-// target page. A fragment holding '=' is state for the page's script (playground.html#example=…), not an anchor.
-export function siteLinkProblems(site, allowed = new Map()) {
+// target page. `regions` maps a page to the copied golden markup on it (goldenRegions), whose links are not checked.
+export function siteLinkProblems(site, regions = new Map()) {
   const pages = fs.readdirSync(site, { recursive: true }).map(String).filter((file) => file.endsWith('.html')).map((file) => file.split(path.sep).join('/')).sort();
   const anchors = new Map();
   const anchorsOf = (file) => {
-    if (!anchors.has(file)) anchors.set(file, new Set([...fs.readFileSync(path.join(site, file), 'utf8').matchAll(/\s(?:id|name)="([^"]*)"/g)].map((match) => unescapeHtml(match[1]))));
+    if (!anchors.has(file)) anchors.set(file, new Set(valuesOf(fs.readFileSync(path.join(site, file), 'utf8'), ['id', 'name'])));
     return anchors.get(file);
   };
   const problems = [];
   for (const file of pages) {
-    const known = allowed.get(file) ?? new Set();
-    for (const value of new Set(linkValues(fs.readFileSync(path.join(site, file), 'utf8')))) {
-      const link = unescapeHtml(value);
-      if (known.has(value) || /^[a-z][a-z\d+.-]*:|^\/\//i.test(link)) continue;
+    let html = fs.readFileSync(path.join(site, file), 'utf8');
+    for (const region of regions.get(file) ?? []) html = html.split(region).join('');
+    for (const link of new Set(valuesOf(html, ['href', 'src']))) {
+      if (/^[a-z][a-z\d+.-]*:|^\/\//i.test(link)) continue;
       const hashAt = link.indexOf('#');
       const target = (hashAt < 0 ? link : link.slice(0, hashAt)).replace(/[?].*$/, '');
       const fragment = hashAt < 0 ? '' : decodeLink(link.slice(hashAt + 1));
@@ -319,7 +349,7 @@ export function siteLinkProblems(site, allowed = new Map()) {
           continue;
         }
       }
-      if (fragment && !fragment.includes('=') && resolved.endsWith('.html') && !anchorsOf(resolved).has(fragment)) problems.push(`${file} links ${link}: no id or name ${JSON.stringify(fragment)}`);
+      if (fragment && !playgroundState(resolved, fragment) && resolved.endsWith('.html') && !anchorsOf(resolved).has(fragment)) problems.push(`${file} links ${link}: no id or name ${JSON.stringify(fragment)}`);
     }
   }
   return problems;
@@ -603,7 +633,7 @@ export function generateDocsSite(output = defaultOutput, { bundle = true, before
     // GitHub Pages serves the folder as it is, with no Jekyll pass (docs-site.yml deploys it on a push to main).
     fs.writeFileSync(path.join(staging, '.nojekyll'), '');
     beforeCheck?.(staging);
-    const broken = siteLinkProblems(staging, goldenLinks());
+    const broken = siteLinkProblems(staging, goldenRegions(staging));
     if (broken.length) throw new Error(`${broken.length} broken local link${broken.length === 1 ? '' : 's'}: ${broken.join('; ')}`);
     writeMarker(staging);
     installGeneratedOutput(staging, out);

@@ -11,6 +11,13 @@ after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 // Builds the real site, with `change` writing into the staging folder before the link check runs.
 const build = (name, change) => generateDocsSite(path.join(tmp, name), { bundle: false, beforeCheck: change });
 const addPage = (body) => (staging) => fs.writeFileSync(path.join(staging, 'extra.html'), `<!doctype html><h1 id="top">Extra</h1>${body}`);
+// Writes `body` into a built page of the site, just before its </body>.
+const addTo = (file, body) => (staging) => {
+  const page = path.join(staging, file);
+  const html = fs.readFileSync(page, 'utf8');
+  assert.ok(html.includes('</body>'), `${file} has no </body>`);
+  fs.writeFileSync(page, html.replace('</body>', `${body}</body>`));
+};
 
 test("today's site builds: every local link reaches a file and every #anchor an id", () => {
   const { out } = build('today');
@@ -35,7 +42,7 @@ test('the build refuses a same-page anchor the page does not have', () => {
 });
 
 test('the refusal names every broken link, not only the first', () => {
-  assert.throws(() => build('several', addPage('<a href="a.html">a</a><a href="#b">b</a>')), (error) => /a\.html/.test(error.message) && /#b/.test(error.message) && /2 broken local links/.test(error.message));
+  assert.throws(() => build('several', addPage('<a href="a.html">a</a><a href="#b">b</a>')), (error) => /extra\.html links a\.html: no such file/.test(error.message) && /extra\.html links #b: no id or name "b"/.test(error.message) && /^2 broken local links/.test(error.message));
 });
 
 test('links that resolve still pass: anchors, directories, escaped and encoded ids, playground state', () => {
@@ -58,5 +65,41 @@ test('the synced goldens keep their known unresolved links and nothing new', () 
   const manifest = JSON.parse(fs.readFileSync(path.join(tmp, 'golden-links', 'build-manifest.json'), 'utf8'));
   const known = manifest.fixtures.flatMap((entry) => entry.unresolvedLocalReferences);
   assert.ok(known.includes('/assets/phoenix.js'), 'the fixture pages no longer list their unresolved assets');
-  assert.throws(() => build('own-asset-link', addPage('<script src="assets/phoenix.js"></script>')), /extra\.html links assets\/phoenix\.js: no such file/);
+  assert.throws(() => build('own-asset-link', addPage('<script src="/assets/phoenix.js"></script>')), /extra\.html links \/assets\/phoenix\.js: no such file/);
+});
+
+test("a fragment with '=' is state only on the playground; anywhere else it must be an anchor", () => {
+  assert.throws(() => build('state-elsewhere', addPage('<a href="spec.html#missing=value">x</a>')), /extra\.html links spec\.html#missing=value: no id or name "missing=value"/);
+  assert.throws(() => build('encoded-state-elsewhere', addPage('<a href="spec.html#missing%3Dvalue">x</a>')), /extra\.html links spec\.html#missing%3Dvalue: no id or name "missing=value"/);
+  assert.throws(() => build('self-state', addPage('<a href="#missing=value">x</a>')), /extra\.html links #missing=value: no id or name/);
+});
+
+test('links are read as a browser reads them: single quotes, no quotes, any case, space around =', () => {
+  for (const [name, html, shown] of [
+    ['single-quoted', "<a href='missing-single.html'>x</a>", 'missing-single\\.html'],
+    ['upper-case', '<A HREF = "missing-upper.html">x</A>', 'missing-upper\\.html'],
+    ['unquoted', '<a href=missing-bare.html>x</a>', 'missing-bare\\.html'],
+    ['spaced-src', "<img alt='' SRC\n=\n'missing.png'>", 'missing\\.png'],
+  ]) {
+    assert.throws(() => build(name, addPage(html)), new RegExp(`extra\\.html links ${shown}: no such file`), name);
+  }
+});
+
+test('character references are decoded as a browser does: named, decimal and hex', () => {
+  assert.throws(() => build('hex-ref', addPage('<a href="&#x6D;issing-hex.html">x</a>')), /extra\.html links missing-hex\.html: no such file/);
+  assert.throws(() => build('dec-ref', addPage('<a href="&#109;issing-dec.html">x</a>')), /extra\.html links missing-dec\.html: no such file/);
+  build('refs-resolve', addPage([
+    '<p id="a{b">dec</p><a href="#a&#123;b">dec</a>',
+    '<p id="hexA">hex</p><a href="#hex&#x41;">hex</a>',
+    "<p id='caf&eacute;'>named</p><a href=\"#caf%C3%A9\">named</a>",
+    '<p ID="loud">upper-case id</p><a href="#loud">upper</a>',
+  ].join('')));
+});
+
+test("a golden-bearing page's own links are checked; only the copied golden markup is let off", () => {
+  // toc's golden links #installation, a heading the site does not have. The golden itself passes (today's site
+  // builds); the same link written by the page around it does not.
+  assert.throws(() => build('own-manual-link', addTo('manual.html', '<a href="#installation">x</a>')), /manual\.html links #installation: no id or name "installation"/);
+  assert.throws(() => build('own-block-link', addTo('blocks/toc.html', '<a href="#installation">x</a>')), /blocks\/toc\.html links #installation: no id or name "installation"/);
+  assert.throws(() => build('own-fixture-link', addTo('fixtures/light-en.html', '<script src="/assets/phoenix.js"></script>')), /fixtures\/light-en\.html links \/assets\/phoenix\.js: no such file/);
 });
