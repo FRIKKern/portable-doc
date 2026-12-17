@@ -2,7 +2,8 @@
 // fromZim: a Zim desktop wiki page (a notebook's .txt led by Content-Type: text/x-zim-wiki) as a doc. Read line by line:
 //   Key: value lines up to the first blank   the header; Creation-Date the doc's meta.date
 //   ====== Title ====== to == Five ==        headings, six = level 1, two level 5; the first level 1 the title
-//   **b** //i// __h__ ~~s~~ ''mono''        strong, em, highlight, strike, code; ^{sup} and _{sub} marks
+//   **b** //i// __h__ ~~s~~ ''mono''        strong, em, highlight, strike, code; ^{sup} and _{sub} marks; the
+//                                            // of a web address in //i// is no closer, so the address stays in it
 //   [[Page:Sub#part|words]] [[+Child]]       a link to that page's doc beside this one, ./Page/Sub.json#part and
 //                                            ./<page>/Child.json, as the folder import names them; [[https://x]]
 //                                            kept when safeUrl keeps it, never fetched
@@ -31,6 +32,16 @@ const CLOSE = { '[[': ']]', '{{': '}}', '**': '**', '//': '//', __: '__', '~~': 
 const NODE = { '**': 'strong', '//': 'em', '~~': 'strike' };
 const LEAF = { __: 'highlight', '^{': 'sup', '_{': 'sub' };
 const IMAGE = /\.(?:png|jpe?g|gif|svg|webp|avif|bmp)$/i;
+// The // of a web address the scan links (https://x) closes no //em//: Zim's own rule leaves a // after a : open.
+const SCHEME = /(?:https?|ftp):$/;
+const ADDRESS_CHAR = /[^\s[\]{}|<>"']/;
+const inAddress = (s, i) => SCHEME.test(s.slice(Math.max(0, i - 6), i)) && ADDRESS_CHAR.test(s[i + 2] ?? '\n');
+// Where the closer of `tok` opened before `from` stands in s, or -1.
+function closeOf(s, tok, from) {
+  let end = s.indexOf(CLOSE[tok], from);
+  if (tok === '//') while (end !== -1 && inAddress(s, end)) end = s.indexOf('//', end + 1);
+  return end;
+}
 const MOST_TABS = 8;
 
 function merge(nodes) {
@@ -119,7 +130,7 @@ export function fromZim(zim, limits, { page } = {}) {
         at = re.lastIndex;
         continue;
       }
-      const end = missing.has(tok) ? -1 : s.indexOf(CLOSE[tok], re.lastIndex);
+      const end = missing.has(tok) ? -1 : closeOf(s, tok, re.lastIndex);
       if (end === -1 || end === re.lastIndex) {
         if (end === -1) missing.add(tok);
         re.lastIndex = m.index + 1;

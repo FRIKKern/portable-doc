@@ -10,6 +10,7 @@ import { importText } from '../cli/commands/import.js';
 import { formatOf } from '../cli/import-formats.js';
 import { IMPORT_WORK } from './import-work.js';
 import { fromZim } from './index.js';
+import { toZim } from './zim.js';
 
 const t = (value) => ({ type: 'text', value });
 const HEAD = 'Content-Type: text/x-zim-wiki\nWiki-Format: zim 0.6\n';
@@ -120,6 +121,27 @@ test('unknown objects keep their words with one notice per kind; paths out of th
   assert.equal(words.at(-1).href, '#part');
   assert.deepEqual(notices.map((n) => [n.kind, n.line, n.path]), [['equation', 4, '/blocks/0']]);
   assert.ok(validate(doc).ok);
+});
+
+test('a web address in //italic// stays in it: its :// closes nothing, as toZim writes it and Zim reads it', () => {
+  const em = (...children) => ({ type: 'em', children });
+  const url = (href) => ({ type: 'link', href, children: [t(href)] });
+  const read = (s) => fromZim(`${HEAD}\n${s}\n`).doc;
+  assert.deepEqual(read('See //the tide table at https://example.com/tides today// first.').blocks, [
+    { type: 'paragraph', content: [t('See '), em(t('the tide table at '), url('https://example.com/tides'), t(' today')), t(' first.')] },
+  ]);
+  // Two addresses and http, its closer right after the last one; a // after a word still closes.
+  assert.deepEqual(read('//http://a.example/x and https://b.example/y//').blocks[0].content, [em(url('http://a.example/x'), t(' and '), url('https://b.example/y'))]);
+  // A : with no address after its // still closes: //Note:// is italic, as toZim writes it.
+  assert.deepEqual(read('//Note:// read on and //see http:// then').blocks[0].content, [em(t('Note:')), t(' read on and '), em(t('see http:')), t(' then')]);
+  // Italic text holding an address, as toZim writes it, reads back as that italic text, the address linked.
+  const doc = { blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'mirror at https://example.org/m/ now', marks: ['em'] }] }] };
+  const back = fromZim(toZim(doc)).doc;
+  assert.deepEqual(back.blocks, [{ type: 'paragraph', content: [em(t('mirror at '), url('https://example.org/m/'), t(' now'))] }]);
+  assert.ok(validate(back).ok);
+  // 100,000 addresses after an unclosed // read in linear time: the closer is looked for once.
+  const many = `${HEAD}\n//x ${'https://e.example/p '.repeat(100_000)}\n`;
+  assert.equal(underBudget(1000, () => fromZim(many)).doc.blocks[0].content.filter((n) => n.type === 'link').length, 100_000);
 });
 
 test('hostile pages end on the work meter under 1 s: 60,000 tab-nested list items, an unclosed \'\'\' of 4 MB, 100,000 unclosed ** runs', () => {
