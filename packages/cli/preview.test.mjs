@@ -411,6 +411,47 @@ test(`by default, close() cuts a client that never reads once CLOSE_GRACE_MS (${
   assert.equal(await stopStuck(t, 'Stuck by default', (session) => session.close(), CLOSE_GRACE_MS), 'aborted');
 });
 
+/** openStream, plus the server's own side of it: the response the server writes the stream to. */
+async function openServed(url) {
+  const writeHead = http.ServerResponse.prototype.writeHead;
+  let served;
+  http.ServerResponse.prototype.writeHead = function (...args) {
+    served = this;
+    return writeHead.apply(this, args);
+  };
+  try {
+    return { ...(await openStream(url)), served };
+  } finally {
+    http.ServerResponse.prototype.writeHead = writeHead;
+  }
+}
+
+// A stream can be gone, its finish and close already sent, while the server still counts it
+// open: its response closes before its request does. A stop in between must not wait on it.
+for (const gone of ['ended', 'destroyed']) {
+  test(`a stream already ${gone} does not hold close() for the grace; an open one still gets its end`, async (t) => {
+    const watcher = Object.assign(new EventEmitter(), { close() {} });
+    const session = await startPreview({ ...fakes, file: docFile(heading(`Gone ${gone}`)), port: 0, watch: () => watcher });
+    const old = await openServed(session.url);
+    const open = await openStream(session.url);
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let closed = false;
+    // Wrapped, so waiting for the stop to start does not also wait for it to finish.
+    const { closing } = await new Promise((resolve) => {
+      old.served.once('close', () => resolve({ closing: session.close().then(() => (closed = true)) }));
+      if (gone === 'ended') old.served.end();
+      else old.served.destroy();
+    });
+    // No timer is ticked, so the grace never runs out: only the open stream's end can let close() finish.
+    for (let i = 0; i < 10_000 && !closed; i++) await turn(); // hang bound
+    const held = !closed;
+    if (held) t.mock.timers.tick(CLOSE_GRACE_MS); // let the stop finish either way
+    await closing;
+    assert.equal(held, false, `close() waited on the ${gone} stream`);
+    assert.equal(await open.outcome, 'end');
+  });
+}
+
 test('the command takes its grace from PORTABLE_DOC_CLOSE_GRACE_MS: unset or empty is the default, a whole number up to the longest timer is used, anything else is refused', () => {
   const grace = (value) => closeGraceMs(value === undefined ? {} : { PORTABLE_DOC_CLOSE_GRACE_MS: value });
   for (const [value, ms] of [[undefined, CLOSE_GRACE_MS], ['', CLOSE_GRACE_MS], ['0', 0], ['20', 20], ['30000', 30_000], ['2147483647', MAX_GRACE_MS]]) assert.equal(grace(value), ms, String(value));
