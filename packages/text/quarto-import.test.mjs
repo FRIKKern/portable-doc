@@ -81,3 +81,33 @@ test('50,000 #| lines are cut by the meter, as plain text with the budget notice
   const whole = underBudget(1000, () => fromQuarto(hostile));
   assert.deepEqual(whole.doc.blocks, [{ type: 'code', value: 'print(1)', lang: 'python', id: 'x' }]);
 });
+
+// A line of words with a long run of spaces inside (or many #names in an unclosed brace) is read in one pass: a lazy
+// group before trailing spaces tries the whole run once per character before it, a square or worse on one line.
+const SPACES = ' '.repeat(50_000);
+
+test('a front matter key and an author item with a long run of spaces in their value read in linear time', () => {
+  const text = `---\ntitle: Sales${SPACES}report \t\nauthor:\n  - Ada${SPACES}Field  \n  - name: Bo${SPACES}Lin\t\n---\n\nText.\n`;
+  const { doc } = underBudget(200, () => fromQuarto(text));
+  assert.deepEqual(validate(doc), { ok: true });
+  assert.equal(doc.title, `Sales${SPACES}report`);
+  assert.deepEqual(doc.meta.author, [`Ada${SPACES}Field`, `Bo${SPACES}Lin`]);
+});
+
+test('a #| option with a long run of spaces in its value reads in linear time, and is still the cell caption', () => {
+  const text = `\`\`\`{python}\n#| label: fig-a\n#| fig-cap: A${SPACES}plot  \nprint(1)\n\`\`\`\n`;
+  const { doc } = underBudget(200, () => fromQuarto(text));
+  assert.deepEqual(doc.blocks, [{ type: 'code', value: 'print(1)', lang: 'python', id: 'fig-a', caption: `A${SPACES}plot` }]);
+});
+
+test('a heading with an unclosed brace of many #names reads in linear time, and a heading id after it is still a target', () => {
+  const text = `# Notes {${'#x'.repeat(2_000)}\n\n## Intro {#sec-a .c}\n\nSee @sec-a.\n`;
+  const { doc } = underBudget(200, () => fromQuarto(text));
+  assert.deepEqual(validate(doc), { ok: true });
+  assert.equal(doc.blocks[1].id, 'sec-a');
+  assert.deepEqual(doc.blocks[2].content, [
+    { type: 'text', value: 'See ' },
+    { type: 'link', href: '#sec-a', children: [{ type: 'text', value: 'Intro' }] },
+    { type: 'text', value: '.' },
+  ]);
+});
