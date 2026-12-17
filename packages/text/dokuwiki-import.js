@@ -15,7 +15,9 @@
 // and table cell as it is read; where the work passes the budget the rest is one plain paragraph with the
 // budget's notice. A link's, image's, %%'s or <nowiki>'s closer is searched once: one missing from a point is
 // missing from every later one. A mark's closer is the first not inside a %% %%, <nowiki>, [[ ]] or {{ }} run
-// (DokuWiki reads those whole first); each run's answer is kept, so the searches of one text are O(n) in all.
+// or a bare web address (DokuWiki reads those whole first); each run's answer is kept, so the searches of one
+// text are O(n) in all. A bare address stops before a %% or **, its trailing . , : ; ! ? are words, and in a
+// mark a closer at its very end is the mark's (//see https://x//), so the // of https:// never closes one.
 
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { safeImageUrl, safeUrl } from './util.js';
@@ -25,12 +27,24 @@ const BLANK = /^[ \t]*$/;
 const ITEM = /^((?: |\t)+)([*-])(?:[ \t]+(.*))?$/;
 const CODE = /^[ \t]*<(code|file)\b([^>]*)>(.*)$/i;
 const MACRO = /~~([A-Z][A-Z_]*)(?::[^~\n]*)?~~/g;
-const TOKEN = /\[\[|\{\{|\*\*|\/\/|__|''|<del>|<sup>|<sub>|%%|<nowiki>|(?:https?|ftp):\/\/[^\s[\]{}|<>"']+/g;
+const TOKEN = /\[\[|\{\{|\*\*|\/\/|__|''|<del>|<sup>|<sub>|%%|<nowiki>|(?:https?|ftp):\/\/(?:[^\s[\]{}|<>"'%*]|%(?!%)|\*(?!\*))+/g;
 const CLOSE = { '[[': ']]', '{{': '}}', '**': '**', '//': '//', __: '__', "''": "''", '<del>': '</del>', '<sup>': '</sup>', '<sub>': '</sub>', '%%': '%%', '<nowiki>': '</nowiki>' };
 const MARK = { '**': 'strong', '//': 'em', __: 'underline', '<del>': 'strike' };
 const TEXT_MARK = { '<sup>': 'sup', '<sub>': 'sub' };
 // Runs DokuWiki reads whole, so no mark closes inside one: each opener and its closer.
 const RUNS = [['%%', '%%'], ['<nowiki>', '</nowiki>'], ['[[', ']]'], ['{{', '}}']];
+// A bare address, TOKEN's last match: its schemes, the characters no address holds (nor %% or **) and the
+// punctuation that, trailing, is words.
+const SCHEMES = ['https://', 'http://', 'ftp://'];
+const NOT_URL = /[\s[\]{}|<>"']/;
+const TRAILING = /[.,:;!?]/;
+/** A bare address's length in `tok`, TOKEN's match for one, its trailing punctuation left out; 0 when nothing is left past the scheme. */
+function addressLength(tok) {
+  const body = tok.indexOf('://') + 3;
+  let end = tok.length;
+  while (end > body && TRAILING.test(tok[end - 1])) end--;
+  return end > body ? end : 0;
+}
 const IMAGE = /\.(?:png|jpe?g|gif|svg|webp|avif|bmp|ico)$/i;
 const MOST_INDENTS = 8;
 
@@ -55,17 +69,27 @@ const clean = (part) => part.trim().toLowerCase().replace(/\s+/g, '_').replace(/
 const indent = (s) => s.replace(/\t/g, '  ').length;
 
 /** For text `s`, closerOf(close, from): where the first `close` at or past `from` stands that is not inside a
- * %% %%, <nowiki>, [[ ]] or {{ }} run read from `from` on, or -1. A run is one the inline reader would take
- * whole: its closer the first after it, with something between. Each run's answer is kept per closer, so every
- * search walks a run once: O(n) for the text, however many openers ask. */
+ * %% %%, <nowiki>, [[ ]] or {{ }} run or a bare address read from `from` on, or -1. A run is one the inline
+ * reader would take whole: its closer the first after it, with something between; an address as addressLength
+ * reads it, less a `close` at its very end. Each run's answer is kept per closer, so every search walks a run
+ * once: O(n) for the text, however many openers ask. */
 function closerOf(s) {
   const n = s.length;
   const nextRun = new Int32Array(n + 1).fill(n);
   const runEnd = new Int32Array(n);
+  // Where an address at i has its body (0 for none), and where the trailing punctuation that ends at j starts.
+  const body = new Int32Array(n);
+  const trail = new Int32Array(n + 1);
+  for (let j = 1; j <= n; j++) trail[j] = TRAILING.test(s[j - 1]) ? trail[j - 1] : j;
+  // Where an address read at i would stop: its first character no address holds, %% or **.
+  let stop = n;
   // The nearest three of each closer at or past i: a %% at i is its own nearest, and one may start at i + 1 (%%%).
   const near = RUNS.map(() => [n, n, n]);
   for (let i = n - 1; i >= 0; i--) {
     nextRun[i] = nextRun[i + 1];
+    if (NOT_URL.test(s[i]) || s.startsWith('%%', i) || s.startsWith('**', i)) stop = i;
+    const scheme = SCHEMES.find((p) => s.startsWith(p, i));
+    if (scheme && trail[stop] > i + scheme.length) (nextRun[i] = i), (runEnd[i] = trail[stop]), (body[i] = i + scheme.length);
     RUNS.forEach(([open, close], k) => {
       if (s.startsWith(close, i)) near[k] = [i, near[k][0], near[k][1]];
       if (!s.startsWith(open, i)) return;
@@ -97,6 +121,8 @@ function closerOf(s) {
       }
       walked.push(r);
       x = runEnd[r];
+      // An address ending in this closer, past its body, leaves it to the mark: //see https://x//.
+      if (body[r] && x - close.length > body[r] && s.startsWith(close, x - close.length)) x -= close.length;
     }
     for (const r of walked) k.after[r] = found;
     return found;
@@ -172,9 +198,15 @@ export function fromDokuWiki(dokuwiki, limits, { page } = {}) {
     for (let m = re.exec(s); m; m = re.exec(s)) {
       const tok = m[0];
       if (!(tok in CLOSE)) {
-        const href = linked ? null : safeUrl(tok);
-        out.push(text(s.slice(at, m.index)), href ? { type: 'link', href, children: [text(tok)] } : text(tok));
-        at = re.lastIndex;
+        const length = addressLength(tok);
+        if (!length) {
+          re.lastIndex = m.index + 1;
+          continue;
+        }
+        const url = tok.slice(0, length);
+        const href = linked ? null : safeUrl(url);
+        out.push(text(s.slice(at, m.index)), href ? { type: 'link', href, children: [text(url)] } : text(url));
+        at = re.lastIndex = m.index + length;
         continue;
       }
       const isMark = tok === "''" || tok in MARK || tok in TEXT_MARK;
