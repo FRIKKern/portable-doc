@@ -196,12 +196,32 @@ test('an enumerate toLatex numbers from other than 1 reads back with its start: 
     assert.deepEqual(back.notices, []);
     assert.equal(validate(back.doc).ok, true);
   }
-  // Only the counter of the list's own level is its start: a nested enumerate's \setcounter{enumi} is not.
-  const nested = fromLatex('\\begin{enumerate}\n\\item a\n\\begin{enumerate}\n\\setcounter{enumi}{6}\n\\setcounter{enumii}{1}\n\\item b\n\\end{enumerate}\n\\end{enumerate}');
+  // Only the counter of the list's own level is its start, wherever it stands: a nested enumerate's \setcounter{enumi} is not.
+  const nested = fromLatex('\\begin{enumerate}\n\\item a\n\\begin{enumerate}\n\\setcounter{enumii}{1}\n\\setcounter{enumi}{6}\n\\item b\n\\end{enumerate}\n\\end{enumerate}');
   assert.deepEqual(nested.doc.blocks, [ol(1, [{ content: [t('a')], children: [ol(2, [[t('b')]])] }])]);
   // An itemize has no start, and text before the first \item that is not a counter changes nothing.
   assert.deepEqual(fromLatex('\\begin{itemize}\\setcounter{enumi}{4}\\item a\\end{itemize}').doc.blocks, [ul([[t('a')]])]);
   assert.deepEqual(fromLatex('\\begin{enumerate}\\setcounter{page}{4}\\setcounter{enumi}{x}\\item a\\end{enumerate}').doc.blocks, [ol(1, [[t('a')]])]);
-  // A lead of counters that never close is read once: 200 kB in under 1 s.
-  underBudget(1000, () => fromLatex(`\\begin{enumerate}${'\\setcounter { enumi } { 1'.repeat(8_000)}\\item a\\end{enumerate}`));
+  // \\ is a line break, so \\setcounter is words, not a counter; \\\setcounter is a break and then one. A \\% comment hides one.
+  const lead = (text) => fromLatex(`\\begin{enumerate}\n${text}\n\\item a\n\\end{enumerate}`).doc.blocks[0].start ?? 1;
+  assert.equal(lead('\\\\setcounter{enumi}{5}'), 1);
+  assert.equal(lead('\\\\\\setcounter{enumi}{5}'), 6);
+  assert.equal(lead('\\\\% \\setcounter{enumi}{5}'), 1);
+  assert.equal(lead('\\% \\setcounter{enumi}{5}'), 6);
+  // Any start the doc holds exactly reads back, at every level; past a safe integer the counter is not a start.
+  for (const start of [1_000_000_001, Number.MAX_SAFE_INTEGER, -Number.MAX_SAFE_INTEGER + 1]) {
+    let chain = ol(start, [[t('e')]]);
+    for (let k = 0; k < 4; k++) chain = ol(start, [{ content: [t('x')], children: [chain] }]);
+    const tex = toLatex({ title: 'T', blocks: [chain] }, { body: true });
+    assert.deepEqual(fromLatex(tex).doc.blocks, [chain], tex);
+  }
+  assert.equal(lead(`\\setcounter{enumi}{${Number.MAX_SAFE_INTEGER}}`), 1);
+  assert.equal(lead('\\setcounter{enumi}{99999999999999999999}'), 1);
+  // 200 kB of counters, backslashes or spaces before the first \item is read once, the last counter still its start.
+  const page = (unit) => unit.repeat(Math.ceil(200_000 / unit.length));
+  const runs = ['\\setcounter{enumi}{x}', '\\setcounter { enumi } {}', '\\\\setcounter{enumi}{1}', '\\\\', ' '].map(page);
+  for (const run of [...runs, `\\setcounter{enumi}{${page(' ')}}`, `\\setcounter{enumi}{${page('1')}}`]) {
+    const { doc } = underBudget(1000, () => fromLatex(`\\begin{enumerate}${run}\\setcounter{enumi}{4}\\item a\\end{enumerate}`));
+    assert.deepEqual(doc.blocks, [ol(5, [[t('a')]])], run.slice(0, 40));
+  }
 });

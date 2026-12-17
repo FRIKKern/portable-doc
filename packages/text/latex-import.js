@@ -40,7 +40,7 @@ const MATH = { equation: '', displaymath: '', multline: '', align: 'aligned', fl
 const LISTS = new Set(['itemize', 'enumerate', 'description']);
 // enumerate's counters by how deep it nests, and a \setcounter of one: a list's start less one.
 const COUNTERS = ['enumi', 'enumii', 'enumiii', 'enumiv'];
-const SET_COUNTER = /\\setcounter\s*\{\s*(enumi{1,3}|enumiv)\s*\}\s*\{\s*(-?\d{1,9})\s*\}/g;
+const SET_COUNTER = /\\setcounter\s*\{\s*(enumi{1,3}|enumiv)\s*\}\s*\{\s*(-?\d+)\s*\}/y;
 const FLAT = new Set(['center', 'flushleft', 'flushright', 'abstract']);
 // Arguments after \begin{name} that are layout, not words.
 const ENV_ARGS = { tabular: 1, 'tabular*': 2, tabularx: 2, minipage: 1 };
@@ -647,12 +647,24 @@ function list(body, base, name, c, depth) {
  * enumerate's four counters the first item's [n.] label. Else 1.
  */
 function startOf(lead, level, label) {
+  // A number the doc holds exactly; -0 as 0.
+  const whole = (n) => (Number.isSafeInteger(n) ? n + 0 : null);
   let start = 1;
   if (level < COUNTERS.length) {
-    for (const m of lead.matchAll(SET_COUNTER)) if (m[1] === COUNTERS[level]) start = Number(m[2]) + 1;
+    // Command by command, a backslash's escaped character passed over: \\setcounter is a line break and words.
+    for (let i = lead.indexOf('\\'); i !== -1; i = lead.indexOf('\\', i)) {
+      const m = sticky(SET_COUNTER, lead, i);
+      if (!m) {
+        i += 2;
+        continue;
+      }
+      i = SET_COUNTER.lastIndex;
+      const counter = whole(Number(m[2]));
+      if (m[1] === COUNTERS[level] && counter !== null && whole(counter + 1) !== null) start = counter + 1;
+    }
   } else {
-    const n = /^\s*(-?\d{1,9})\.\s*$/.exec(label ?? '');
-    if (n) start = Number(n[1]);
+    const n = /^(-?\d+)\.$/.exec((label ?? '').trim());
+    start = (n && whole(Number(n[1]))) ?? 1;
   }
   return start;
 }
