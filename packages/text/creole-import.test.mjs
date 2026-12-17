@@ -125,6 +125,8 @@ test('a table cell ends a [[ ]], {{ }} or << >> where a paragraph does: an escap
   assert.deepEqual(cell('[[a|x~~]]|y'), [[{ type: 'link', href: './a.json', children: [t('x~')] }], [t('y')], [t('x')]]);
   // {{{ }}} holds its words as written: a ~ there escapes nothing.
   assert.deepEqual(cell('{{{a~}}}|y'), [[{ type: 'code', value: 'a~' }], [t('y')], [t('x')]]);
+  // A {{{ with no }}} is as written, all three {: the {{ in it opens nothing, so the | still parts the cells.
+  assert.deepEqual(cell('{{{a~}}|b}}'), [[t('{{{a}}')], [t('b}}')], [t('x')]]);
 });
 
 test('the format file reads its sample as import, convert, MCP and the playground do', () => {

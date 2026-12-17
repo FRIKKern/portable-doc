@@ -240,6 +240,8 @@ export function fromCreole(creole, limits) {
       else if (open) {
         const at = end(open[1], i + open[0].length);
         if (at !== -1) i = at + open[1].length - 1;
+        // A {{{ with no }}} after it is as written, all three of its { at once, as inline reads it.
+        else if (open[0] === '{{{') i += 2;
       } else if (s[i] === '|') {
         parts.push(s.slice(start, i));
         start = i + 1;
