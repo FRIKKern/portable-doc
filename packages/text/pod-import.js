@@ -8,7 +8,8 @@
 //   B<> I<> C<> F<> S<> E<> X<> Z<> L<>  strong, em, code, code, words, a character, dropped, nothing, a link;
 //                                      C<< >> C<<< >>> and longer, closed by blank and as many >
 //   L<https://…> L<text|https://…>     a link through safeUrl; L<name>, L<name/section> name a module or a
-//                                      section: their words, one notice
+//                                      section: their words, one notice. Only a | or / written as itself
+//                                      parts an L<>: E<verbar> and E<sol> in it are words
 //   =begin fmt … =end fmt, =for fmt   code with fmt as its language, one notice
 //   =pod =cut =encoding                where POD starts and ends; the text is already characters
 // Anything outside POD (a module's code) is left out. Every line is charged its length to the import's
@@ -25,13 +26,25 @@ const LANG = /^[\w+-]{1,32}$/;
 const MOST_LISTS = 8;
 const MOST_CODES = 30;
 
+// Nodes onto a run, a text node joining the words before it, so B<aE<lt>b> is one text node as written.
+// An E<> inside an L<> is held as `char` until the link is read, so its | or / never parts the link.
 const append = (to, nodes) => {
-  for (const n of nodes) to.push(n);
+  for (const n of nodes) {
+    if (n.type === 'text' && to.at(-1)?.type === 'text') to[to.length - 1] = text(to.at(-1).value + n.value);
+    else to.push(n);
+  }
 };
-const plain = (nodes) => nodes.map((n) => (n.type === 'text' || n.type === 'code' ? n.value : plain(n.children ?? []))).join('');
+const plain = (nodes) => nodes.map((n) => (n.type === 'text' || n.type === 'code' || n.type === 'char' ? n.value : plain(n.children ?? []))).join('');
+// An unclosed L<>'s nodes as words: each E<> it held is text again, at every depth.
+const release = (nodes) => {
+  const out = [];
+  append(out, nodes.map((n) => (n.type === 'char' ? text(n.value) : n.children ? { ...n, children: release(n.children) } : n)));
+  return out;
+};
 function flat(nodes) {
   const out = [];
-  for (const n of nodes) {
+  for (const node of nodes) {
+    const n = node.type === 'char' ? text(node.value) : node;
     if (n.type === 'text' && out.at(-1)?.type === 'text') out.at(-1).value += n.value;
     else if (n.type !== 'text' || n.value !== '') out.push(n);
   }
@@ -74,10 +87,29 @@ export function fromPod(src, limits) {
   const code = (value, lang) => value.trim() && target().push({ type: 'code', value, ...(lang ? { lang } : {}) });
 
   function link(nodes) {
-    const all = plain(nodes);
-    const bar = all.indexOf('|');
+    // The link's words, and where each run an E<> wrote starts and ends: a | or / there is no separator.
+    const held = [];
+    let all = '';
+    const walk = (ns) => {
+      for (const n of ns) {
+        if (n.type === 'char') held.push([all.length, all.length + n.value.length]);
+        if (n.type === 'text' || n.type === 'code' || n.type === 'char') all += n.value;
+        else walk(n.children ?? []);
+      }
+    };
+    walk(nodes);
+    const find = (ch, from) => {
+      let h = 0;
+      for (let i = all.indexOf(ch, from); i !== -1; i = all.indexOf(ch, i + 1)) {
+        while (h < held.length && held[h][1] <= i) h++;
+        if (h === held.length || held[h][0] > i) return i;
+      }
+      return -1;
+    };
+    const bar = find('|', 0);
     const words = bar === -1 ? null : all.slice(0, bar).trim();
-    const to = (bar === -1 ? all : all.slice(bar + 1)).trim();
+    const rest = all.slice(bar + 1);
+    const to = rest.trim();
     if (/^[a-z][a-z0-9+.-]*:[^:\s]/i.test(to)) {
       const href = safeUrl(to);
       if (href) return [{ type: 'link', href, children: [text(words || to)] }];
@@ -86,16 +118,21 @@ export function fromPod(src, limits) {
     }
     note('L<name>', 'a link to a Perl module or a section has no address; its words are kept');
     if (words) return [text(words)];
-    const at = to.indexOf('/');
+    const slash = find('/', bar + 1);
+    const at = slash === -1 ? -1 : slash - (bar + 1) - (rest.length - rest.trimStart().length);
     const name = at === -1 ? to : to.slice(0, at);
     const section = (at === -1 ? (/^".*"$/.test(to) ? to : '') : to.slice(at + 1)).replace(/^"|"$/g, '');
     return [text(section && name && at !== -1 ? `"${section}" in ${name}` : section ? `"${section}"` : name)];
   }
-  function close(f, out) {
+  function close(f, out, inLink) {
     const kids = f.nodes;
     if (f.code === 'B' || f.code === 'I') out.push({ type: f.code === 'B' ? 'strong' : 'em', children: kids });
     else if (f.code === 'C' || f.code === 'F') out.push({ type: 'code', value: plain(kids) });
-    else if (f.code === 'E') out.push(text(entity(plain(kids).trim()) ?? `E<${plain(kids)}>`));
+    else if (f.code === 'E') {
+      const ch = entity(plain(kids).trim());
+      if (ch !== null && inLink) out.push({ type: 'char', value: ch });
+      else append(out, [text(ch ?? `E<${plain(kids)}>`)]);
+    }
     else if (f.code === 'L') append(out, link(kids));
     else if (f.code !== 'X' && f.code !== 'Z') {
       if (f.code !== 'S') note(`${f.code}<>`, 'a formatting code POD does not define keeps its words');
@@ -106,6 +143,7 @@ export function fromPod(src, limits) {
   function inline(s) {
     s = s.replace(/\s+/g, ' ');
     const stack = [{ nodes: [] }];
+    let links = 0; // open L<> codes
     let ghosts = 0; // codes past MOST_CODES, kept as words: their closers are words too
     const ghostN = [];
     const add = (v) => {
@@ -123,7 +161,10 @@ export function fromPod(src, limits) {
           ghosts++;
           ghostN.push(n);
           add(s.slice(i, i + 1 + n));
-        } else stack.push({ code: c, n, nodes: [] });
+        } else {
+          stack.push({ code: c, n, nodes: [] });
+          if (c === 'L') links++;
+        }
         i += n;
         if (n > 1) while (/\s/.test(s[i + 1] ?? '')) i++;
       } else if (c === '>' && stack.length > 1) {
@@ -138,9 +179,10 @@ export function fromPod(src, limits) {
           i += n - 1;
         } else {
           const f = stack.pop();
+          if (f.code === 'L') links--;
           const last = f.nodes.at(-1);
           if (n > 1 && last?.type === 'text') last.value = last.value.trimEnd();
-          close(f, stack.at(-1).nodes);
+          close(f, stack.at(-1).nodes, links > 0);
           i += n - 1;
         }
       } else add(c);
@@ -148,8 +190,7 @@ export function fromPod(src, limits) {
     // An unclosed code keeps its opener as words.
     while (stack.length > 1) {
       const f = stack.pop();
-      stack.at(-1).nodes.push(text(`${f.code}${'<'.repeat(f.n)}`));
-      append(stack.at(-1).nodes, f.nodes);
+      append(stack.at(-1).nodes, [text(`${f.code}${'<'.repeat(f.n)}`), ...(f.code === 'L' ? release(f.nodes) : f.nodes)]);
     }
     return flat(stack[0].nodes);
   }
