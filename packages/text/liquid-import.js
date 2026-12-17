@@ -24,6 +24,8 @@ const MAX_TAG = 1024;
 // Bodies open at once (hint, tab); one past it stays as written, so the indent stays small.
 const MAX_OPEN = 64;
 const TAG = /^\{%-?\s*([A-Za-z_][\w.-]*)([\s\S]*?)\s*-?%\}$/;
+// The tag that ends a raw run, wherever it stands on the line.
+const ENDRAW = /\{%-?\s*endraw\s*-?%\}/gi;
 const ARG = /([A-Za-z_][\w-]*)\s*=\s*("[^"]*"|'[^']*'|[^\s"']+)|("[^"]*"|'[^']*'|[^\s"'=]+)/g;
 const FENCE = /^[ \t]*(`{3,}|~{3,})(.*)$/;
 const IAL = /^[ \t]*\{:\s*\.(note|warning|important|highlight)\s*\}[ \t]*$/i;
@@ -69,24 +71,28 @@ export function codeSpans(s) {
   return spans;
 }
 
-/** The tags in a line as { start, end, name, args }, none in inline code, after a backslash or in a Hugo {{% … %}}. */
+/**
+ * A line's tags, one at a time: next(from) is the first tag at or past `from` as { start, end, name, args },
+ * none in inline code, after a backslash or in a Hugo {{% … %}}; null when there is none. `from` only
+ * grows from call to call, so a line costs one pass however its tags are taken.
+ */
 function tagsOf(s) {
   const spans = codeSpans(s);
-  const tags = [];
   let close = -1;
   let span = 0;
-  for (let i = s.indexOf('{%'); i !== -1; i = s.indexOf('{%', i + 2)) {
-    while (span < spans.length && spans[span][1] <= i) span++;
-    if ((span < spans.length && spans[span][0] <= i) || s[i - 1] === '{' || s[i - 1] === '\\') continue;
-    if (close < i + 2) close = s.indexOf('%}', i + 2);
-    if (close < 0) break;
-    if (close - i > MAX_TAG) continue;
-    const m = TAG.exec(s.slice(i, close + 2));
-    if (!m) continue;
-    tags.push({ start: i, end: close + 2, name: m[1].toLowerCase(), args: m[2] });
-    i = close;
-  }
-  return tags;
+  return (from) => {
+    for (let i = s.indexOf('{%', from); i !== -1; i = s.indexOf('{%', i + 2)) {
+      while (span < spans.length && spans[span][1] <= i) span++;
+      if ((span < spans.length && spans[span][0] <= i) || s[i - 1] === '{' || s[i - 1] === '\\') continue;
+      if (close < i + 2) close = s.indexOf('%}', i + 2);
+      if (close < 0) return null;
+      if (close - i > MAX_TAG) continue;
+      const m = TAG.exec(s.slice(i, close + 2));
+      if (!m) continue;
+      return { start: i, end: close + 2, name: m[1].toLowerCase(), args: m[2] };
+    }
+    return null;
+  };
 }
 
 /** A YouTube or Vimeo address as the Hugo shortcode the import reads as an embed, else null. */
@@ -170,23 +176,35 @@ export function liquidToMarkdown(md, meter = null) {
 
   // One line's text and tags, in a highlight, a raw run or Markdown. Whether a tag made structure.
   const read = (line, at) => {
+    const next = tagsOf(line);
     let buf = '';
-    let i = 0;
+    let i = 0; // the line's text is taken up to here
+    let from = 0; // and its tags looked for from here
     let made = false;
     const flush = () => {
       if (buf.trim() !== '') emit(buf, at);
       buf = '';
     };
-    for (const t of tagsOf(line)) {
+    for (;;) {
+      if (raw) {
+        // As Liquid reads it, raw runs to the first endraw tag, whatever the words before it hold:
+        // in `{% x{% endraw %}` the {% x is words, not a tag that takes the endraw's %} as its own.
+        ENDRAW.lastIndex = from;
+        const e = ENDRAW.exec(line);
+        if (!e) break;
+        buf += line.slice(i, e.index);
+        raw = false;
+        i = from = e.index + e[0].length;
+        continue;
+      }
+      const t = next(from);
+      if (!t) break;
+      from = t.end;
       if (code) {
         if (t.name !== 'endhighlight') continue;
         if (line.slice(i, t.start).trim() !== '') code.lines.push({ s: line.slice(i, t.start), at });
         code.end = at;
         highlight();
-      } else if (raw) {
-        if (t.name !== 'endraw') continue;
-        buf += line.slice(i, t.start);
-        raw = false;
       } else {
         buf += line.slice(i, t.start);
         if (!tag(t, at, flush)) {
