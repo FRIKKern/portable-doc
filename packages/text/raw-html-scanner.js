@@ -241,6 +241,8 @@ export function installRawHtmlScanner(parser) {
       // A completed image keeps the raw scope of its independently parsed alt.
       if (fallback?.[offset] !== RETRY_IMAGE) state.rawLabelFallback = fallback?.subarray(offset, offset + src.length);
     }
+    // This parse may pause where the retry below is settled (settledRetry).
+    state.mayStopSettled = true;
     this.tokenize(state);
     const span = rawBackticks.get(state)?.get(src.length);
     const ranges = rawSuffixConflicts(state, span);
@@ -285,6 +287,13 @@ export function installRawHtmlScanner(parser) {
         for (const token of kept) tokens.push(token);
         if (activeLabel?.contentState === state) activeLabel.contentState = initial;
         state = initial;
+        if (state.pausedAt !== undefined) {
+          // The first parse paused where the retry looked settled. Nothing it
+          // reads changed meanwhile: it reads on to the end as it would have.
+          state.pos = state.pausedAt;
+          state.pausedAt = undefined;
+          this.tokenize(state);
+        }
       }
     }
     for (const rule of this.ruler2.getRules('')) rule(state);
@@ -1218,9 +1227,38 @@ export function installRawHtmlScanner(parser) {
       }
       rawBackticks.get(state).set(posMax, span);
       if (posMax === src.length) (state.rawSpans ??= new Map()).set(pos, end);
+      if (end === src.length && posMax === src.length && state.mayStopSettled && !state.pending && settledRetry(state, span)) {
+        state.mayStopSettled = false;
+        state.pausedAt = state.pos;
+        state.pos = posMax;
+      }
     }
     return true;
   });
+
+  // #3095, #3099: whether the labels the retry rereads (rawSuffixConflicts)
+  // are settled where a raw text opened at the top runs to the end of the
+  // source. The rest of the first parse would then only make tokens the
+  // retry replaces, so parseInline pauses it there: a paragraph whose first
+  // piece holds a conflict is parsed about once, not twice.
+  //
+  // Every later tag in that raw text is inside it (insideParent): no later
+  // span replaces this one, and none sets a rawSpans entry. Only a comment
+  // still does, so none may follow. A later label starts past this one's
+  // opener and so cannot meet its `end <= span.open` test. And no image may
+  // begin before the last conflict's end: the retry rereads each image inside
+  // a conflict (parsedImages). If the retry is turned away after all, the
+  // first parse reads on from where it paused, with the tokens it had.
+  function settledRetry(state, span) {
+    const ranges = rawSuffixConflicts(state, span);
+    if (!ranges?.length) return false;
+    const { src, pos } = state;
+    if (src.includes('<!--', pos)) return false;
+    let last = 0;
+    for (const { end } of ranges) last = Math.max(last, end);
+    const image = src.indexOf('![', pos);
+    return image < 0 || image >= last;
+  }
 
   parser.inline.ruler.at('backticks', (state, silent) => {
     if (state.src.charCodeAt(state.pos) !== 0x60) return false;
