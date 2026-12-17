@@ -167,16 +167,22 @@ export function installRawHtmlScanner(parser) {
   const browserImage = browser.inline.ruler.__rules__.find((rule) => rule.name === 'image').fn;
   // The same answer, without a walk when no closing bracket follows. The last
   // ']' before each position is found once per inline state (its source does
-  // not change), so a run of '[' with no ']' stays linear.
+  // not change), so a run of '[' with no ']' stays linear. The states made for
+  // each image over the same source (browser_alt), between which its alt is
+  // read, reuse the index of a recent source: a paragraph of images is not
+  // indexed once per image.
   const lastBrackets = new WeakMap();
+  const recentSources = new Map();
   const lastBracketAt = (state, at) => {
     const { src } = state;
-    let last = lastBrackets.get(state);
+    let last = lastBrackets.get(state) ?? recentSources.get(src);
     if (!last) {
       last = new Int32Array(src.length);
       for (let i = 0, prev = -1; i < src.length; i++) last[i] = prev = src.charCodeAt(i) === 0x5d ? i : prev;
-      lastBrackets.set(state, last);
+      if (recentSources.size >= 4) recentSources.delete(recentSources.keys().next().value);
+      recentSources.set(src, last);
     }
+    lastBrackets.set(state, last);
     return at < 0 ? -1 : last[Math.min(at, src.length - 1)];
   };
   browser.helpers.parseLinkLabel = (state, start, disableNested) =>
@@ -213,7 +219,18 @@ export function installRawHtmlScanner(parser) {
     }
   };
 
+  // The outermost parse drops the recent sources' indexes as it ends (lastBracketAt).
+  let parseDepth = 0;
   parser.inline.parse = function (src, md, env, tokens) {
+    parseDepth++;
+    try {
+      parseInline.call(this, src, md, env, tokens);
+    } finally {
+      if (--parseDepth === 0) recentSources.clear();
+    }
+  };
+
+  function parseInline(src, md, env, tokens) {
     const first = tokens.length;
     let state = new this.State(src, md, env, tokens);
     const alt = Boolean(activeLabel?.image);
@@ -271,7 +288,7 @@ export function installRawHtmlScanner(parser) {
       }
     }
     for (const rule of this.ruler2.getRules('')) rule(state);
-  };
+  }
 
   function tokenizeLabel(rule, marker, image) {
     return (state, silent) => {
@@ -1037,6 +1054,17 @@ export function installRawHtmlScanner(parser) {
     return ascii.end <= asciiLimit ? ascii : loose;
   }
 
+  // A label in an image's label is alt text to a browser, which opens no raw text there: its
+  // scan steps over a raw tag as markdown-it's does, so a bracket in the raw body still counts
+  // (#3099: ![[<script>![<style>]</style>](x)]()w7x keeps w7x). The image's own label keeps the
+  // raw reading: where that image does not form, its raw tag is the text's, and reading it as
+  // alt there loses words ([![<script>/*][</script>](javascript:)](<style>)w4x, #3095).
+  function inImageLabel(state, label) {
+    if (state.imageAlt) return true;
+    for (let outer = label.previous; outer; outer = outer.previous) if (outer.rule === markdownImage) return true;
+    return false;
+  }
+
   function canKeepRawLabelLiteral(state, scan, label, close, limit, name) {
     const { positions, closes } = indexRawCloses(state.src, scan, markdownRawTagStarts);
     // Other raw tags in the label can belong to an enclosing raw region.
@@ -1138,7 +1166,7 @@ export function installRawHtmlScanner(parser) {
     }
 
     const label = silent ? state.rawLabel : undefined;
-    if (silent && (!label || state.rawLabelFallback?.[pos] === RETRY_IMAGE)) return true;
+    if (silent && (!label || state.rawLabelFallback?.[pos] === RETRY_IMAGE || inImageLabel(state, label))) return true;
     const parent = rawBackticks.get(state)?.get(posMax);
     const insideParent = parent && pos >= parent.start && pos < parent.end;
     if (!silent && insideParent) return true;
