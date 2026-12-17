@@ -77,6 +77,16 @@ test('a \\chftn and its {\\footnote} read as a [n] marker and a footnote block, 
   assert.ok(validate(doc).ok);
 });
 
+test('a starred {\\*\\footnote}, as LibreOffice writes it, is a note too: each marker its own number', () => {
+  const { doc, notices } = fromRtf(rtf`{\rtf1 A{\super\chftn{\*\footnote \chftn one}} B{\super\chftn{\*\footnote \chftn two}}\par}`);
+  assert.deepEqual(doc.blocks, [
+    { type: 'paragraph', content: t('A[1] B[2]') },
+    { type: 'footnote', notes: [{ text: 'one' }, { text: 'two' }] },
+  ]);
+  assert.deepEqual(notices, []);
+  assert.ok(validate(doc).ok);
+});
+
 test('a doc with notes toRtf wrote reads back as the doc: each marker in place, the notes in a footnote block', () => {
   const doc = [
     { type: 'paragraph', content: t('See the map[1] and the list[2].') },

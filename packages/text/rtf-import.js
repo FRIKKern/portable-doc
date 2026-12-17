@@ -187,7 +187,7 @@ export function fromRtf(text, limits) {
     else if (name === 'stylesheet' || name === 'info' || name === 'fldinst') st.dest = name;
     else if (name === 'fldrslt') st.href = safeUrl([LINK.exec(st.field?.inst ?? '')].map((m) => m && (m[1] ? `#${m[1]}` : m[2] ?? m[3]))[0]);
     else if (name === 'pntext' || name === 'listtext') st.dest = 'listtext';
-    else if (name === 'footnote' && !st.star) st = { ...st, dest: 'footnote', note: notes.push('') - 1 };
+    else if (name === 'footnote') st = { ...st, dest: 'footnote', note: notes.push('') - 1 };
     else if (st.star || SKIP.has(name) || name === 'pict' || name === 'object') st.dest = 'skip';
   };
   const word = (name, param) => {
