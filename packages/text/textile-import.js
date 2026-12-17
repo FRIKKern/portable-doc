@@ -108,8 +108,12 @@ export function fromTextile(textile, limits) {
     const linkTail = (end, bracketed) => {
       let to = end + 2;
       while (to < s.length && !/[\s<>"\]]/.test(s[to])) to++;
-      let url = s.slice(end + 2, to);
-      if (!bracketed) while (url && '.,;:!?)\''.includes(url.at(-1)) && !(url.at(-1) === ')' && url.includes('('))) url = url.slice(0, -1);
+      // Out of brackets, a stop at the end is no part of the address, nor a ) when it holds no (: cut in one slice.
+      if (!bracketed) {
+        const paired = s.slice(end + 2, to).includes('(');
+        while (to > end + 2 && '.,;:!?)\''.includes(s[to - 1]) && !(s[to - 1] === ')' && paired)) to--;
+      }
+      const url = s.slice(end + 2, to);
       return url === '' || (bracketed && s[to] !== ']') ? null : [end, url];
     };
     // !src(alt)! or !src!:url at `i`: [its closing !, its src, its alt, where it ends] or null.

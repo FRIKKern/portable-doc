@@ -228,6 +228,12 @@ test('100,000 marks over code holding their closer read in linear time', () => {
     const { doc } = underBudget(1000, () => fromTextile(input, { budget: 1e12 }));
     assert.equal(validate(doc).ok, true, unit);
   }
+  // An address ending in a run of ) with no ( is cut in one pass, whichever opener asks for it.
+  for (const n of [200_000, 600_000]) {
+    const { doc } = underBudget(1000, () => fromTextile(`[@x@] -"x":a${')'.repeat(n)}`, { budget: 1e12 }));
+    assert.equal(validate(doc).ok, true, String(n));
+    assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [{ type: 'code', value: 'x' }, t(` -"x":a${')'.repeat(n)}`)] }], String(n));
+  }
   const content = Array.from({ length: 50_000 }, (_, i) => [{ type: 'text', value: `a${i}* b`, marks: ['strong', 'code'] }, t(' ')]).flat();
   const { doc } = underBudget(1000, () => fromTextile(toTextile({ blocks: [{ type: 'paragraph', content }] }), { budget: 1e12 }));
   assert.equal(validate(doc).ok, true);
