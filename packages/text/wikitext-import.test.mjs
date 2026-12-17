@@ -207,3 +207,49 @@ test('nothing in the text can stand for a ref read before its number: refs are k
   assert.deepEqual(forged.blocks.at(-1), { type: 'footnote', notes: [{ text: 'real' }] });
   assert.match(JSON.stringify(forged.blocks[0]), /0|\\ue0050\\ue005/i);
 });
+
+test("a <nowiki/> parts the quote runs on each side of it: '''a'''<nowiki/>'''b''' is two strong runs", () => {
+  const read = (s) => fromWikitext(s).doc.blocks;
+  const strong = (v) => ({ type: 'strong', children: [t(v)] });
+  const em = (v) => ({ type: 'em', children: [t(v)] });
+  assert.deepEqual(read("'''a'''<nowiki/>'''b'''"), [{ type: 'paragraph', content: [strong('a'), strong('b')] }]);
+  assert.deepEqual(read("''a''<nowiki />'''b'''<NOWIKI/>''c''"), [{ type: 'paragraph', content: [em('a'), strong('b'), em('c')] }]);
+  assert.deepEqual(read('x<nowiki/>y'), [{ type: 'paragraph', content: [t('xy')] }]);
+  assert.deepEqual(read('<nowiki/>* not a list'), [{ type: 'paragraph', content: [t('* not a list')] }]);
+});
+
+test('a held piece (<nowiki/>, <nowiki>…</nowiki>, a ref) ends an address, a page name holding one is text, and no hold mark reaches the doc', () => {
+  const read = (s) => {
+    const { doc } = fromWikitext(s);
+    assert.equal(/[-]/.test(JSON.stringify(doc)), false, s);
+    assert.equal(validate(doc).ok, true, s);
+    return doc.blocks;
+  };
+  const para = (...content) => [{ type: 'paragraph', content }];
+  const link = (href, words) => ({ type: 'link', href, children: [t(words)] });
+  assert.deepEqual(read('http://example.com<nowiki/>s'), para(link('http://example.com', 'http://example.com'), t('s')));
+  assert.deepEqual(read('http://example.com<nowiki>x</nowiki>s'), para(link('http://example.com', 'http://example.com'), t('xs')));
+  assert.deepEqual(read('[http://example.com<nowiki/>s label]'), para(link('http://example.com', 's label')));
+  assert.deepEqual(read('[http://example.com<ref>n</ref>]'), [...para(link('http://example.com', '[1]')), { type: 'footnote', notes: [{ text: 'n' }] }]);
+  assert.deepEqual(read('[[Pa<nowiki/>ge]]'), para(t('[[Page]]')));
+  assert.deepEqual(read('[[Category:A<nowiki/>b]] and [[File:A<nowiki/>.png|cap]]'), para(t('[[Category:Ab]] and [[File:A.png|cap]]')));
+  assert.deepEqual(read('[[A|b [[C<nowiki/>D]] e]]'), para({ type: 'wikilink', target: 'A', children: [t('b [[CD]] e')] }));
+  assert.deepEqual(read('[[File:A.png|alt=x<nowiki/>y|thumb|cap]]'), [{ type: 'figure', child: { type: 'image', src: 'A.png', alt: 'xy' }, caption: 'cap' }]);
+  assert.deepEqual(read("'''<nowiki/>'''"), para({ type: 'strong', children: [] }));
+});
+
+test('[url words] reads its words before it falls back, and a template name or space-led code holding a held piece shows its words', () => {
+  const read = (s) => {
+    const r = fromWikitext(s);
+    assert.equal(/[-]/.test(JSON.stringify(r)), false, s);
+    assert.equal(validate(r.doc).ok, true, s);
+    return r;
+  };
+  const para = (...content) => [{ type: 'paragraph', content }];
+  assert.deepEqual(read('[ftp://example.com<nowiki/>s]').doc.blocks, para(t('s')));
+  assert.deepEqual(read('[http://example.com<nowiki/>]').doc.blocks, para({ type: 'link', href: 'http://example.com', children: [t('http://example.com')] }));
+  const template = read('{{A<nowiki/>B}}');
+  assert.deepEqual(template.doc.blocks, para(t('AB')));
+  assert.deepEqual(template.notices, [{ code: 'wikitext_template_kept', name: 'AB', path: '/blocks/0', line: 1, fix: 'the {{AB}} template has no doc form; its name and plain arguments are kept as text' }]);
+  assert.deepEqual(read(' x<ref>n</ref>').doc.blocks, [{ type: 'code', value: 'x[1]' }, { type: 'footnote', notes: [{ text: 'n' }] }]);
+});
