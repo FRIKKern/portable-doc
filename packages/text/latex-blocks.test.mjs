@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { toLatex } from './index.js';
+import { MIN_BLOCK_GOLDENS } from '../../scripts/lib/pack.mjs';
 
 const GOLDENS = new URL('../../goldens/blocks/', import.meta.url);
 const goldens = fs
@@ -129,7 +130,7 @@ test('a quote and a pullquote are quotes, a terminal and a diff verbatim with + 
 });
 
 test('every golden, alone, all together and side by side in columns, writes balanced braces and environments', () => {
-  assert.ok(goldens.length > 50, `${goldens.length} goldens`);
+  assert.ok(goldens.length >= MIN_BLOCK_GOLDENS, `${goldens.length} goldens`);
   const problems = [];
   const check = (name, doc) => {
     const why = unbalanced(toLatex(doc));

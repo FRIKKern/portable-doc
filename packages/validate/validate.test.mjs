@@ -378,7 +378,7 @@ test('inline wrappers count toward JSON depth, and references past the limit con
 });
 
 test('every type the schema names passes with just its required fields', () => {
-  assert.ok(schema.properties.type.enum.length >= 80);
+  assert.ok(schema.properties.type.enum.length >= MIN_BLOCK_GOLDENS);
   for (const type of schema.properties.type.enum) {
     const block = type === 'field-ref' ? fieldRef : { type };
     assert.deepEqual(validate({ blocks: [block] }), { ok: true }, type);

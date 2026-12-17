@@ -10,6 +10,7 @@ import { describeType, generateDocsSite, renderSpec } from './generate-docs-site
 import { playgroundExamples } from './playground/examples.mjs';
 import { fallbackHtml } from './playground/page.mjs';
 import { readBlockSchema } from '../packages/validate/spec-schema.js';
+import { MIN_BLOCK_GOLDENS } from './lib/pack.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const tmp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'portable-doc-site-'));
@@ -65,7 +66,7 @@ test('every schema block type gets a page: its fields, its golden and every rend
   const result = generateDocsSite(out);
   const definitions = readBlockSchema(path.join(root, 'spec')).definitions;
   const types = Object.keys(definitions.blocks).sort();
-  assert.ok(types.length >= 80, `${types.length} types`);
+  assert.ok(types.length >= MIN_BLOCK_GOLDENS, `${types.length} types`);
   assert.equal(result.blocks, types.length);
   assert.deepEqual(fs.readdirSync(path.join(out, 'blocks')).sort(), types.map((type) => `${type}.html`).sort());
   const index = fs.readFileSync(path.join(out, 'index.html'), 'utf8');

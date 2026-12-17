@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
 import { goldenBlocks } from './golden-reads.mjs';
 import { toEmailHtml, toPlainText } from './index.js';
+import { MIN_BLOCK_GOLDENS } from '../../scripts/lib/pack.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..', '..');
@@ -50,7 +51,7 @@ test('each element takes the style goldens/email.html gives its tag', () => {
 
 test('each golden block renders in both mail alternatives, even without a dedicated HTML layout', () => {
   const cases = goldenBlocks({ has: () => true });
-  assert.ok(cases.length >= 80, `only ${cases.length} golden blocks`);
+  assert.ok(cases.length >= MIN_BLOCK_GOLDENS, `only ${cases.length} golden blocks`);
   for (const { file, block } of cases) {
     const plain = toPlainText([block], { width: 72, links: 'notes' }).trim();
     assert.ok(plain, `${file}: empty plain text`);

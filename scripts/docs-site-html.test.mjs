@@ -5,6 +5,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { generateDocsSite } from './generate-docs-site.mjs';
 import { htmlFiles, siteHtmlProblems } from './lib/docs-site-html.mjs';
+import { MIN_BLOCK_GOLDENS } from './lib/pack.mjs';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-site-html-'));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -27,7 +28,7 @@ test('every built docs-site page is well-formed, with unique ids and fragment li
   for (const page of ['index.html', 'spec.html', 'cli.html', 'mcp.html', 'codes.html', 'formats.html', 'lint-rules.html', 'starters.html', 'playground.html', 'blocks/paragraph.html']) {
     assert.ok(files.includes(page), `${page} was not built`);
   }
-  assert.ok(files.filter((f) => f.startsWith('blocks/')).length > 50, 'the block pages were not built');
+  assert.ok(files.filter((f) => f.startsWith('blocks/')).length >= MIN_BLOCK_GOLDENS, 'the block pages were not built');
   const problems = siteHtmlProblems(site, files);
   assert.deepEqual(problems, [], `${problems.length} problems in the built site:\n${problems.join('\n')}`);
 });

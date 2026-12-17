@@ -26,6 +26,7 @@ import { renderToString } from 'react-dom/server';
 import { toMarkdown, toPlainText } from '@portable-doc/text';
 import { browserBuildSync as buildSync } from './playground/build.mjs';
 import { TEXT_FORMATS } from '../packages/cli/text-formats.js';
+import { MIN_BLOCK_GOLDENS } from './lib/pack.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 
@@ -41,7 +42,7 @@ test('the playground bundle is byte-identical across builds and carries no paths
 test('the example menu opens on the starter doc and covers every golden block type', () => {
   const examples = playgroundExamples();
   const types = fs.readdirSync(path.join(root, 'goldens', 'blocks')).filter((file) => file.endsWith('.golden.json')).map((file) => file.replace('.golden.json', '')).sort();
-  assert.ok(types.length >= 80, `${types.length} goldens`);
+  assert.ok(types.length >= MIN_BLOCK_GOLDENS, `${types.length} goldens`);
   assert.deepEqual(examples.filter((example) => example.group === 'Block types').map((example) => example.doc.blocks[0].type).sort(), types);
   assert.equal(new Set(examples.map((example) => example.id)).size, examples.length, 'example ids repeat');
   const [starter] = examples;

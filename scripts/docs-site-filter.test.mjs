@@ -9,6 +9,7 @@ import { after, before, test } from 'node:test';
 import { JSDOM } from 'jsdom';
 import { filterBlocks, generateDocsSite } from './generate-docs-site.mjs';
 import { readBlockSchema } from '../packages/validate/spec-schema.js';
+import { MIN_BLOCK_GOLDENS } from './lib/pack.mjs';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-filter-'));
 let index;
@@ -41,7 +42,7 @@ test("typing 'call' leaves only callout, h2 finds heading, no match says so, and
     const tiers = document.querySelectorAll('#block-list h3').length;
 
     assert.equal(box.closest('.find').hidden, false, 'the script shows the box');
-    assert.ok(items.length >= 80, `${items.length} types`);
+    assert.ok(items.length >= MIN_BLOCK_GOLDENS, `${items.length} types`);
     assert.equal(shown().length, items.length);
     assert.equal(count.textContent, `${items.length} types`);
 
