@@ -95,34 +95,85 @@ export function fromTextile(textile, limits) {
       }
       return at;
     };
+    // "words":url at `i`, the url to `stop` (a ]) or to white space: [where the words end, the url] or null.
+    // What follows the words depends on where they end alone, so it is read once for each end.
+    const links = new Map();
+    const linkAt = (i, bracketed) => {
+      const end = closer('":', i + 1);
+      if (end === -1 || end === i + 1) return null;
+      const key = bracketed ? -1 - end : end;
+      if (!links.has(key)) links.set(key, linkTail(end, bracketed));
+      return links.get(key);
+    };
+    const linkTail = (end, bracketed) => {
+      let to = end + 2;
+      while (to < s.length && !/[\s<>"\]]/.test(s[to])) to++;
+      let url = s.slice(end + 2, to);
+      if (!bracketed) while (url && '.,;:!?)\''.includes(url.at(-1)) && !(url.at(-1) === ')' && url.includes('('))) url = url.slice(0, -1);
+      return url === '' || (bracketed && s[to] !== ']') ? null : [end, url];
+    };
+    // !src(alt)! or !src!:url at `i`: [its closing !, its src, its alt, where it ends] or null.
+    const imageAt = (i) => {
+      const end = closer('!', i + 1);
+      if (end === -1) return null;
+      let inner = s.slice(i + 1, end);
+      inner = inner.slice(/^(?:[<>=]|\{[^}]*\})*/.exec(inner)[0].length);
+      let alt = '';
+      const paren = inner.endsWith(')') ? inner.lastIndexOf('(') : -1;
+      if (paren > 0) {
+        alt = decode(inner.slice(paren + 1, -1)).trim();
+        inner = inner.slice(0, paren);
+      }
+      if (inner === '' || /\s/.test(inner)) return null;
+      let after = end + 1;
+      if (s[after] === ':') while (after + 1 < s.length && !/\s/.test(s[after + 1])) after++;
+      if (after > end + 1) after++;
+      return [end, inner, alt, after];
+    };
     // A code closer: it hugs the code and stands before a stop, a space or the end, and is no @@.
     const codeCloses = (at) => /\S/.test(s[at - 1]) && s[at - 1] !== '@' && (at + 1 >= s.length || (AFTER.test(s[at + 1]) && s[at + 1] !== '@'));
-    // The code spans @code@, [@code@] and <code>…</code> as the loop below reads them, start and end
-    // in turn: Textile reads code first, so a mark's closer inside one is the code's, not the mark's.
-    // An @ opens code after what may stand before an opener, or after mark openers that stand there.
-    const opensCode = (i) => {
-      let j = i - 1;
-      while (j >= 0 && '*_-+^~'.includes(s[j])) j--;
-      return BEFORE.test(s[j] ?? ' ');
+    // Where a link, an image or @code@ may open: after what may stand before an opener, or after mark
+    // openers that stand there, as a mark's own words begin with them. Each looks back over its own
+    // run of mark characters only, so the runs looked at never overlap.
+    const mayOpen = (i) => {
+      let r = i;
+      while (r > 0 && '*_-+^~'.includes(s[r - 1])) r--;
+      return BEFORE.test(s[r - 1] ?? ' ');
     };
+    // The code spans [@code@] and <code>…</code>, start and end in turn: Textile reads code first, so a
+    // mark's closer inside one is the code's, not the mark's. Neither asks what stands before it, so one
+    // is read as code wherever the loop, or a mark's words, come to it. A span counts only where nothing
+    // before it may hold its start: a link, an image, @code@ or code that may open there, as loosely as
+    // anything may. Where in doubt, a closer reads as before.
     const spans = [];
-    if (s.includes('@') || s.includes('<code>')) {
+    if (s.includes('[@') || s.includes('<code>')) {
+      let reach = 0;
       for (let i = 0; i < s.length; i++) {
         let end = -1;
+        let to = -1;
         if (s[i] === '[' && s[i + 1] === '@') {
           const at = closer('@]', i + 2);
           if (at > i + 2) end = at + 2;
         } else if (s.startsWith('<code>', i)) {
           const at = closer('</code>', i + 6);
           if (at !== -1) end = at + 7;
-        } else if (s[i] === '@' && opensCode(i) && /\S/.test(s[i + 1] ?? ' ') && s[i + 1] !== '@') {
+        } else if (s[i] === '[' && s[i + 1] === '"') {
+          const got = linkAt(i + 1, true);
+          if (got) to = got[0] + 3 + got[1].length;
+        } else if (s[i] === '"' && mayOpen(i)) {
+          const got = linkAt(i, false);
+          if (got) to = got[0] + 2 + got[1].length;
+        } else if (s[i] === '!' && /\S/.test(s[i + 1] ?? ' ') && mayOpen(i)) {
+          to = imageAt(i)?.[3] ?? -1;
+        } else if (s[i] === '@' && /\S/.test(s[i + 1] ?? ' ') && s[i + 1] !== '@' && mayOpen(i)) {
           const at = closer('@', i + 1, codeCloses);
-          if (at !== -1) end = at + 1;
+          if (at !== -1) to = at + 1;
         }
-        if (end !== -1) {
+        if (end !== -1 && i >= reach) {
           spans.push(i, end);
+          reach = end;
           i = end - 1;
-        }
+        } else reach = Math.max(reach, end, to);
       }
       // The loop below searches from the start again.
       found.clear();
@@ -152,21 +203,11 @@ export function fromTextile(textile, limits) {
       const kids = flat(inline(inner, linked, depth + 1));
       return mark === 'sup' || mark === 'sub' ? { type: 'text', value: plain(kids), marks: [mark] } : { type: mark, children: unfile(kids) };
     };
-    // "words":url at `i`, the url to `stop` (a ]) or to white space; [end, nodes] or null.
-    const ends = new Map();
+    // A link at `i` as [end, nodes], or null.
     const link = (i, bracketed) => {
-      const end = closer('":', i + 1);
-      if (end === -1 || end === i + 1) return null;
-      // Where the address after `end` stops, scanned once for each `end`.
-      let to = ends.get(end);
-      if (to === undefined) {
-        to = end + 2;
-        while (to < s.length && !/[\s<>"\]]/.test(s[to])) to++;
-        ends.set(end, to);
-      }
-      let url = s.slice(end + 2, to);
-      if (!bracketed) while (url && '.,;:!?)\''.includes(url.at(-1)) && !(url.at(-1) === ')' && url.includes('('))) url = url.slice(0, -1);
-      if (url === '' || (bracketed && s[to] !== ']')) return null;
+      const got = linkAt(i, bracketed);
+      if (got === null) return null;
+      const [end, url] = got;
       const words = s.slice(i + 1, end).replace(/\s*\([^()]*\)$/, '');
       const kids = flat(inline(words, true, depth + 1));
       const href = linked ? null : safeUrl(url);
@@ -190,20 +231,9 @@ export function fromTextile(textile, limits) {
         const got = link(i, false);
         if (got) i = put(i, got[0], got[1]);
       } else if (c === '!' && open && /\S/.test(s[i + 1] ?? ' ')) {
-        const end = closer('!', i + 1);
-        if (end === -1) continue;
-        let inner = s.slice(i + 1, end);
-        inner = inner.slice(/^(?:[<>=]|\{[^}]*\})*/.exec(inner)[0].length);
-        let alt = '';
-        const paren = inner.endsWith(')') ? inner.lastIndexOf('(') : -1;
-        if (paren > 0) {
-          alt = decode(inner.slice(paren + 1, -1)).trim();
-          inner = inner.slice(0, paren);
-        }
-        if (inner === '' || /\s/.test(inner)) continue;
-        let after = end + 1;
-        if (s[after] === ':') while (after + 1 < s.length && !/\s/.test(s[after + 1])) after++;
-        if (after > end + 1) after++;
+        const got = imageAt(i);
+        if (got === null) continue;
+        const [, inner, alt, after] = got;
         const src = /^https?:/i.test(inner) || !OUTSIDE.test(inner) ? safeImageUrl(inner) : null;
         i = put(i, after, [src === null || linked ? text(alt || inner) : { type: 'file', image: { type: 'image', src, ...(alt ? { alt } : {}) } }]);
       } else if (s.startsWith('<code>', i)) {

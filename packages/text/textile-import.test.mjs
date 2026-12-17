@@ -175,19 +175,56 @@ test('code holding a mark character, inside that mark, reads back whole: a close
       assert.deepEqual(doc.blocks, one(t('see '), { type: node, children: [code(value)] }, t(' ok')), value);
     }
   }
-  // Written by hand: @code@, [@code@] and <code> in a mark, and a mark's closer after a code span.
-  assert.deepEqual(fromTextile('*@*.txt@* files').doc.blocks, one({ type: 'strong', children: [code('*.txt')] }, t(' files')));
+  // Written by hand: [@code@] and <code> in a mark, and a mark's closer after a code span.
+  assert.deepEqual(fromTextile('*[@*.txt@]* files').doc.blocks, one({ type: 'strong', children: [code('*.txt')] }, t(' files')));
   assert.deepEqual(fromTextile('_[@a_.b@]_').doc.blocks, one({ type: 'em', children: [code('a_.b')] }));
   assert.deepEqual(fromTextile('*<code>a* b</code>* c').doc.blocks, one({ type: 'strong', children: [code('a* b')] }, t(' c')));
-  assert.deepEqual(fromTextile('*a @b* c@ d* e').doc.blocks, one({ type: 'strong', children: [t('a '), code('b* c'), t(' d')] }, t(' e')));
+  assert.deepEqual(fromTextile('*a [@b* c@] d* e').doc.blocks, one({ type: 'strong', children: [t('a '), code('b* c'), t(' d')] }, t(' e')));
   // A mark with no closer outside the code stays as written; code and marks away from each other read as before.
-  assert.deepEqual(fromTextile('*a @b* c@').doc.blocks, one(t('*a '), code('b* c')));
+  assert.deepEqual(fromTextile('*a [@b* c@]').doc.blocks, one(t('*a '), code('b* c')));
   assert.deepEqual(fromTextile('*a* @b@ _c_').doc.blocks, one({ type: 'strong', children: [t('a')] }, t(' '), code('b'), t(' '), { type: 'em', children: [t('c')] }));
 });
 
+test('code the loop may never read, as an @ after an unclosed mark or in a link, an image or other code, hides no mark after it', () => {
+  const one = (...content) => [{ type: 'paragraph', content }];
+  const bold = { type: 'strong', children: [t('bold')] };
+  const code = { type: 'code', value: 'y' };
+  const href = 'https://example.org';
+  for (const [input, blocks] of [
+    ['-@x *bold* @y@', one(t('-@x '), bold, t(' '), code)],
+    ['_-@x *bold* @y@', one(t('_-@x '), bold, t(' '), code)],
+    // The first * closes at bold's, as before: the @ after it opens no code that would hide it.
+    ['*@x *bold* @y@', one({ type: 'strong', children: [t('@x *bold')] }, t(' '), code)],
+    ['["@x":https://example.org] *bold* @y@', one({ type: 'link', href, children: [t('@x')] }, t(' '), bold, t(' '), code)],
+    ['"@x":https://example.org *bold* @y@', one({ type: 'link', href, children: [t('@x')] }, t(' '), bold, t(' '), code)],
+    ['"w":https://example.org/(@x) *bold* @y@', one({ type: 'link', href: `${href}/(@x)`, children: [t('w')] }, t(' '), bold, t(' '), code)],
+    ['*"@x":https://example.org* *bold* @y@', one({ type: 'strong', children: [{ type: 'link', href, children: [t('@x')] }] }, t(' '), bold, t(' '), code)],
+    ['-"-@x *bold* @y@', one({ type: 'strikethrough', children: [t('"')] }, t('@x '), bold, t(' '), code)],
+    ['!a.png(@x)! *bold* @y@', [{ type: 'image', src: 'a.png', alt: '@x' }, { type: 'paragraph', content: [bold, t(' '), code] }]],
+  ]) {
+    const { doc } = fromTextile(input);
+    assert.equal(validate(doc).ok, true, input);
+    assert.deepEqual(doc.blocks, blocks, input);
+  }  // A [@ or <code> that a link, @code@ or other code may hold is no span: *bold* stays strong.
+  const strong = (doc) => JSON.stringify(doc).includes('{"type":"strong","children":[{"type":"text","value":"bold"}]}');
+  for (const input of [
+    '-":https://e.org/(@x)":https://e.org<code>[@ *bold* .@"@]',
+    'a["a":https://e.org/(@x)  *bold* .^!~@ ',
+    '+@][@-^[@] *bold* (_@]!@:^',
+    '~@]@[@*<code>@] *bold* </code>',
+    '*@][@*@ *bold* ',
+    '</code>_":https://e.org":https://e.org/(@x) *bold* )<code>@_ </code>',
+  ]) {
+    const { doc } = fromTextile(input);
+    assert.equal(validate(doc).ok, true, input);
+    assert.ok(strong(doc), input);
+  }
+});
+
 test('100,000 marks over code holding their closer read in linear time', () => {
-  for (const unit of ['*@a* @* ', '*[@a*@]* ', '_<code>a_ </code>_ ', ' @a*@ *']) {
-    const input = unit.repeat(100_000);
+  // And with code at the start, each link, image or @code@ that may hold a span looked at once.
+  for (const unit of ['*@a* @* ', '*[@a*@]* ', '_<code>a_ </code>_ ', ' @a*@ *', '["a":', '"[@a":https://e.org ', '(!a ', '!x.png([@a)! ', '(@a ', '-@x *b* ', `${'*'.repeat(50)}"`]) {
+    const input = `[@x@] ${unit.repeat(Math.ceil(1_000_000 / unit.length))}`;
     const { doc } = underBudget(1000, () => fromTextile(input, { budget: 1e12 }));
     assert.equal(validate(doc).ok, true, unit);
   }
