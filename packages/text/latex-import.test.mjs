@@ -176,3 +176,32 @@ test('balanced groups nested 100,000 deep, and \\textbf nested 22,000 deep, read
   // Nested groups and marks still read as before, past MAX_DEPTH as their text.
   assert.deepEqual(fromLatex('{{a}} \\textbf{\\emph{b}}').doc.blocks[0].content, [{ type: 'text', value: 'a ' }, { type: 'strong', children: [{ type: 'em', children: [{ type: 'text', value: 'b' }] }] }]);
 });
+
+test('an enumerate toLatex numbers from other than 1 reads back with its start: \\setcounter on its own level, or past four levels the first [n.] label', () => {
+  const ol = (start, items) => ({ type: 'list', ordered: true, ...(start === 1 ? {} : { start }), items });
+  const ul = (items) => ({ type: 'list', ordered: false, items });
+  let deep = ol(7, [[t('e')]]);
+  for (const start of [5, 1, 0, -2]) deep = ol(start, [{ content: [t('x')], children: [deep] }]);
+  const docs = [
+    [ol(3, [[t('a')], [t('b')]])],
+    [ol(0, [[t('a')]]), ol(-4, [[t('b')]])],
+    [ol(2, [{ content: [t('a')], children: [ol(10, [[t('b')]]), ul([{ content: [t('c')], children: [ol(4, [[t('d')]])] }])] }])],
+    [deep],
+  ];
+  for (const blocks of docs) {
+    const tex = toLatex({ title: 'T', blocks }, { body: true });
+    assert.match(tex, /\\setcounter\{enumi\}/);
+    const back = fromLatex(tex);
+    assert.deepEqual(back.doc.blocks, blocks, tex);
+    assert.deepEqual(back.notices, []);
+    assert.equal(validate(back.doc).ok, true);
+  }
+  // Only the counter of the list's own level is its start: a nested enumerate's \setcounter{enumi} is not.
+  const nested = fromLatex('\\begin{enumerate}\n\\item a\n\\begin{enumerate}\n\\setcounter{enumi}{6}\n\\setcounter{enumii}{1}\n\\item b\n\\end{enumerate}\n\\end{enumerate}');
+  assert.deepEqual(nested.doc.blocks, [ol(1, [{ content: [t('a')], children: [ol(2, [[t('b')]])] }])]);
+  // An itemize has no start, and text before the first \item that is not a counter changes nothing.
+  assert.deepEqual(fromLatex('\\begin{itemize}\\setcounter{enumi}{4}\\item a\\end{itemize}').doc.blocks, [ul([[t('a')]])]);
+  assert.deepEqual(fromLatex('\\begin{enumerate}\\setcounter{page}{4}\\setcounter{enumi}{x}\\item a\\end{enumerate}').doc.blocks, [ol(1, [[t('a')]])]);
+  // A lead of counters that never close is read once: 200 kB in under 1 s.
+  underBudget(1000, () => fromLatex(`\\begin{enumerate}${'\\setcounter { enumi } { 1'.repeat(8_000)}\\item a\\end{enumerate}`));
+});

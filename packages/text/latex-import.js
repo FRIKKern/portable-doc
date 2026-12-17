@@ -4,7 +4,8 @@
 //   \section to \subparagraph (starred too)       headings, a \label after one its id
 //   blank lines, \par                              paragraphs
 //   \textbf \emph \textit \texttt \sout \underline marks; \href{url}{words} and \url links, \ref a #link
-//   itemize, enumerate, description                lists (a description item: its bold term, then its text)
+//   itemize, enumerate, description                lists (a description item: its bold term, then its text;
+//                                                  an enumerate's \setcounter{enumi} its start)
 //   equation, align, gather, \[ \], $$ $$          display equations, their TeX kept (align as aligned)
 //   $…$ and \( \)                                  a paragraph of one: an equation; among words: inline code
 //   tabular                                        a table, the first row its head when \hline or \midrule follows it
@@ -37,6 +38,9 @@ const SKIP = { maketitle: 0, tableofcontents: 0, centering: 0, noindent: 0, meds
 const ONE = new Set([...Object.keys(MARKS), ...REFS, ...META, 'texttt', 'url', 'label', 'footnote', 'caption', 'input', 'include', 'includegraphics']);
 const MATH = { equation: '', displaymath: '', multline: '', align: 'aligned', flalign: 'aligned', eqnarray: 'aligned', gather: 'gathered' };
 const LISTS = new Set(['itemize', 'enumerate', 'description']);
+// enumerate's counters by how deep it nests, and a \setcounter of one: a list's start less one.
+const COUNTERS = ['enumi', 'enumii', 'enumiii', 'enumiv'];
+const SET_COUNTER = /\\setcounter\s*\{\s*(enumi{1,3}|enumiv)\s*\}\s*\{\s*(-?\d{1,9})\s*\}/g;
 const FLAT = new Set(['center', 'flushleft', 'flushright', 'abstract']);
 // Arguments after \begin{name} that are layout, not words.
 const ENV_ARGS = { tabular: 1, 'tabular*': 2, tabularx: 2, minipage: 1 };
@@ -610,7 +614,10 @@ function environment(s, i, name, base, c, depth, at$) {
 }
 
 function list(body, base, name, c, depth) {
-  const items = pieces(body, cuts(body, (s, k) => (s.startsWith('\\item', k) && !/[A-Za-z]/.test(s[k + 5] ?? '') ? 5 : 0))).slice(1);
+  const [lead, ...items] = pieces(body, cuts(body, (s, k) => (s.startsWith('\\item', k) && !/[A-Za-z]/.test(s[k + 5] ?? '') ? 5 : 0)));
+  // An enumerate nested in `level` others: its items' enumerates are one deeper.
+  const level = c.enums;
+  if (name === 'enumerate') c.enums++;
   const read = items.map(({ value, at }) => {
     const labelAt = sticky(GAP, value, 0) && GAP.lastIndex;
     const label = group(value, labelAt, '[');
@@ -622,14 +629,32 @@ function list(body, base, name, c, depth) {
       const term = merge(inline(label.value, base + at + labelAt + 1, c, depth + 1));
       if (term.length) content = merge([{ type: 'strong', children: term }, text(' '), ...content]);
     }
-    return { content, children: inner, checked: box === undefined ? undefined : box === 'boxtimes' };
+    return { content, children: inner, checked: box === undefined ? undefined : box === 'boxtimes', label: label?.value };
   });
+  if (name === 'enumerate') c.enums--;
   if (!read.length) return null;
   const kids = (it) => (it.children.length ? { children: it.children } : {});
   if (read.some((it) => it.checked !== undefined)) {
     return { type: 'list', ordered: false, task: true, items: read.map((it) => ({ content: it.content, checked: it.checked ?? false, ...kids(it) })) };
   }
-  return { type: 'list', ordered: name === 'enumerate', items: read.map((it) => (it.children.length ? { content: it.content, children: it.children } : it.content)) };
+  const start = name === 'enumerate' ? startOf(lead.value, level, read[0].label) : 1;
+  return { type: 'list', ordered: name === 'enumerate', ...(start !== 1 ? { start } : {}), items: read.map((it) => (it.children.length ? { content: it.content, children: it.children } : it.content)) };
+}
+
+/**
+ * An enumerate's first number, as toLatex writes it: \setcounter{enumi}{n-1} before the first \item
+ * (enumii, enumiii, enumiv as it nests in others, the last one for its own level counting), or past
+ * enumerate's four counters the first item's [n.] label. Else 1.
+ */
+function startOf(lead, level, label) {
+  let start = 1;
+  if (level < COUNTERS.length) {
+    for (const m of lead.matchAll(SET_COUNTER)) if (m[1] === COUNTERS[level]) start = Number(m[2]) + 1;
+  } else {
+    const n = /^\s*(-?\d{1,9})\.\s*$/.exec(label ?? '');
+    if (n) start = Number(n[1]);
+  }
+  return start;
 }
 
 function table(body, base, c, depth) {
@@ -699,7 +724,7 @@ function defaultLanguage(head) {
 export function fromLatex(latex, limits) {
   const src = uncomment((typeof latex === 'string' ? latex : '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n'));
   const end = src.endsWith('\n') ? src.length - 1 : src.length;
-  const c = { notices: [], seen: new Set(), notes: [], refs: [], labels: [], ids: new Set(), meta: {}, title: undefined, caption: undefined, top: 0, breaks: [], meter: meterFor(limits), cut: null, end, src, index: null };
+  const c = { notices: [], seen: new Set(), notes: [], refs: [], labels: [], ids: new Set(), meta: {}, title: undefined, caption: undefined, top: 0, enums: 0, breaks: [], meter: meterFor(limits), cut: null, end, src, index: null };
   for (let k = src.indexOf('\n'); k !== -1; k = src.indexOf('\n', k + 1)) c.breaks.push(k);
   const begin = src.indexOf('\\begin{document}');
   const from = begin === -1 ? 0 : begin + '\\begin{document}'.length;

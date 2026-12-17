@@ -1595,7 +1595,7 @@ same limits as `readMarkdown`, with the same budget notice past them.
 `title`, `\author` and `\date` under `meta`. `\section` to `\subparagraph` are headings,
 a `\label` after one its `id`; `\textbf`, `\emph`, `\textit`, `\texttt`, `\sout` and
 `\underline` marks; `\href`, `\url` links and `\ref{label}` a `#label` link. itemize,
-enumerate and description are lists, equation, align and `\[ \]` display equations that
+enumerate and description are lists (an enumerate's `\setcounter{enumi}` its `start`), equation, align and `\[ \]` display equations that
 keep their TeX, and a paragraph of one `$…$` an equation. tabular is a table (the first row
 its head when `\hline` or `\midrule` follows it), verbatim and lstlisting code, a figure
 with `\includegraphics` an image under its `\caption`, and `\footnote` a `[n]` marker with
