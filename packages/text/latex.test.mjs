@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { toLatex } from './index.js';
+import { fromLatex, toLatex } from './index.js';
 
 const t = (value, marks) => ({ type: 'text', value, ...(marks ? { marks } : {}) });
 
@@ -240,4 +240,28 @@ test('an image is included from a web address or a path inside the doc folder on
   for (const src of ['/etc/passwd.png', '../../private.png', 'img/../../../home/me/key.pdf', '~/secret.pdf', '|ls', '"|ls"', 'C:/Users/me/x.png', '..\\..\\x.png', 'file:///etc/passwd']) {
     assert.equal(img(src), 'Plan\n', src);
   }
+});
+
+test('-- --- `` \'\' << >> ,, and !` in text are written apart, so TeX sets them and fromLatex reads them back as written', () => {
+  const para = (...content) => [{ type: 'paragraph', content }];
+  const words = "a -- b --- c ``q'' <<g>> ,,l !` ?`";
+  const tex = toLatex(para(t(words)), { body: true });
+  assert.equal(tex, "a -{}- b -{}-{}- c `{}`q'{}' <{}<g>{}> ,{},l !{}` ?{}`\n");
+  assert.deepEqual(fromLatex(tex).doc.blocks, para(t(words)));
+  // A pair split across two runs, in a mark, in code, in a link label and in a heading.
+  assert.equal(toLatex(para(t('a-'), t('-b'), t(" x'"), t("'y")), { body: true }), "a-{}-b x'{}'y\n");
+  assert.deepEqual(fromLatex(toLatex(para(t('a-'), t('-b')), { body: true })).doc.blocks, para(t('a--b')));
+  // An empty run, or a mark with no words, between the two halves parts nothing.
+  const hidden = toLatex(para(t('a-'), t(''), t('-b'), t(" x'"), { type: 'strong', children: [] }, t("'y")), { body: true });
+  assert.equal(hidden, "a-{}-b x'{}'y\n");
+  assert.deepEqual(fromLatex(hidden).doc.blocks, para(t("a--b x''y")));
+  const mixed = toLatex(para(t('a--b', ['strong']), t(' and '), t('x', ['strong']), t(' '), t('c--d', ['code'])), { body: true });
+  assert.equal(mixed, '\\textbf{a-{}-b} and \\textbf{x} \\texttt{c-{}-d}\n');
+  assert.deepEqual(fromLatex(mixed).doc.blocks, para({ type: 'strong', children: [t('a--b')] }, t(' and '), { type: 'strong', children: [t('x')] }, t(' '), { type: 'code', value: 'c--d' }));
+  const linked = toLatex(para({ type: 'text', value: 'a--b', marks: [{ type: 'link', href: 'https://example.com/a--b' }] }), { body: true });
+  assert.equal(linked, '\\href{https://example.com/a--b}{a-{}-b}\n', 'the address is written as it is');
+  const heading = [{ type: 'heading', level: 2, content: [t('A -- B')] }];
+  assert.deepEqual(fromLatex(toLatex(heading, { body: true })).doc.blocks, heading);
+  // A single hyphen, quote or bracket stays as it is.
+  assert.equal(toLatex(para(t("well-known - it's < > , ! ` '")), { body: true }), "well-known - it's < > , ! ` '\n");
 });

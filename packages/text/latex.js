@@ -19,8 +19,14 @@ import { cellContent, tableParts } from './confluence.js';
 import { parseCitation } from './citations.js';
 
 const SPECIAL = { '\\': '\\textbackslash{}', '#': '\\#', $: '\\$', '%': '\\%', '&': '\\&', _: '\\_', '{': '\\{', '}': '\\}', '~': '\\textasciitilde{}', '^': '\\textasciicircum{}' };
-/** Text with every LaTeX special character escaped. */
-const esc = (s) => str(s).replace(/[\\#$%&_{}~^]/g, (c) => SPECIAL[c]);
+// Pairs T1 fonts set as one glyph: -- and --- dashes, `` and '' quotes, << >> guillemets, ,, a low
+// quote, !` and ?` inverted marks. An empty group between the two keeps each character as written.
+const LIGATURE = /-(?=-)|`(?=`)|'(?=')|<(?=<)|>(?=>)|,(?=,)|[!?](?=`)/g;
+const PAIR = /^(?:--|``|''|<<|>>|,,|[!?]`)$/;
+/** Text with every LaTeX special character escaped and no two characters set as one. */
+const esc = (s) => str(s).replace(/[\\#$%&_{}~^]/g, (c) => SPECIAL[c]).replace(LIGATURE, '$&{}');
+/** Written runs side by side, an empty group where one ends and the next starts a ligature pair; an empty run parts nothing. */
+const seam = (parts) => parts.filter((p) => p !== '').map((p, i, kept) => (i && PAIR.test(kept[i - 1].slice(-1) + p[0]) ? `{}${p}` : p)).join('');
 // An address inside \href or \includegraphics: what would break the argument is percent-encoded.
 const addr = (u) => u.replace(/[\\{}^\s]/g, (c) => encodeURIComponent(c)).replace(/[#%&]/g, (c) => `\\${c}`);
 // TeX ends a line at CR as well as LF, so both fold (an image's alt sits after a % comment).
@@ -127,7 +133,7 @@ function cites(value, c) {
 function inline(nodes, c, depth = 0, linked = false) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
   if (typeof nodes === 'string' || typeof nodes === 'number') return words(str(nodes), c);
-  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, c, depth + 1, linked)).join('');
+  if (Array.isArray(nodes)) return seam(unwrap(nodes).map((n) => inline(n, c, depth + 1, linked)));
   if (!isMap(nodes)) return '';
   const n = nodes;
   const kids = (inLink = linked) => inline(asList(n.children), c, depth + 1, inLink);
