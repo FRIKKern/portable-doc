@@ -5,6 +5,7 @@
 //   [[Page]] [[Page|words]] [[url|words]]  links: a page name its doc beside this one (./slug.json), an
 //                                          address through safeUrl; never fetched
 //   http:// and https:// addresses         links, the sentence's stop left out
+//   !WikiWord                              the CamelCase word as text, its ! escape left out
 //   {{attachment:x.png|alt}} {{url}}       images through safeImageUrl, never read; out of the folder: words
 //   " * a" " 1. a"                         lists, nested by the indent before the marker
 //   ||a||b||                               table rows; <span> markup and |||| spans dropped, one notice
@@ -29,6 +30,8 @@ const RULE = /^-{4,}[ \t]*$/;
 const OPEN = /^[ \t]*(\{{3,})/;
 const WEB = /https?:\/\/[^\s<>"'[\]{}|]+/y;
 const WORD = /[\p{L}\p{N}]/u;
+// A CamelCase word, as the writer's escape finds it: after a ! that no letter or digit stands before, the ! is MoinMoin's escape.
+const CAMEL = /(?:\p{Lu}[\p{Ll}\p{N}]+){2,}(?![\p{L}\p{N}_])/uy;
 const MARKS = { __: ['__', 'underline'], ',,': [',,', 'sub'], '--(': [')--', 'strikethrough'] };
 const PAIRS = { '[[': ']]', '{{': '}}', '<<': '>>' };
 // A path that leaves the page's folder: a .. step, or led by / or \.
@@ -181,6 +184,9 @@ export function fromMoinMoin(moin, limits) {
         const end = closer(shut, i + open.length);
         if (end === -1 || end === i + open.length) continue;
         i = put(i, end + shut.length, wrap(type, flat(inline(s.slice(i + open.length, end), linked, depth + 1))));
+      } else if (c === '!' && !WORD.test(s[i - 1] ?? '')) {
+        CAMEL.lastIndex = i + 1;
+        if (CAMEL.test(s)) i = put(i, i + 1, []);
       } else if (c === 'h' && !linked && !WORD.test(s[i - 1] ?? '')) {
         WEB.lastIndex = i;
         const m = WEB.exec(s);

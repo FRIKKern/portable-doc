@@ -77,7 +77,11 @@ test('text holding { } < > and MoinMoin markup stays text, through the one escap
   // Read back, each paragraph holds the characters it was written from, and no link, image, macro or heading.
   const back = fromMoinMoin(out).doc.blocks;
   assert.ok(back.every((b) => b.type === 'paragraph' && b.content.every((n) => n.type === 'text' || n.type === 'code')));
-  assert.deepEqual(back.slice(0, 4).map((b) => b.content.map((n) => n.value).join('')), [words, '= not a heading =', '----', '## not a comment']);
+  assert.deepEqual(back.map((b) => b.content.map((n) => n.value).join('')), [words, '= not a heading =', '----', '## not a comment', 'See WikiWord']);
+  // A ! the text holds before a CamelCase word is doubled, so the one MoinMoin reads as the escape is not the text's.
+  const bangs = '!WikiWord, x!FieldGuide, !!CampSite and a ! !Camel';
+  assert.equal(toMoinMoin([p(t(bangs))]), '!!WikiWord, x!!FieldGuide, !!!CampSite and a ! !Camel\n');
+  assert.equal(fromMoinMoin(toMoinMoin([p(t(bangs))])).doc.blocks[0].content.map((n) => n.value).join(''), bangs);
   // Link words a | would end put the link after them; an alt MoinMoin would read goes under its image; code holding }}} gets more braces.
   assert.equal(toMoinMoin([p(t('a|b', link('https://example.com/?q=<x>')))]), 'a{{{|}}}b [[https://example.com/?q=%3Cx%3E]]\n');
   assert.equal(toMoinMoin([{ type: 'image', src: 'https://example.com/a.png', alt: 'a {b}' }]), '{{https://example.com/a.png}}\n\na `{`b`}`\n');
