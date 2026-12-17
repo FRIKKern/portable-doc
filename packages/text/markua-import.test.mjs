@@ -262,3 +262,37 @@ test('hostile inputs end with the budget notice in under 1 s, every word kept', 
     assert.equal(validate(doc).ok, true, unit);
   }
 });
+
+test('a { or {i: the doc holds reads back from toMarkua as written, not as an index entry', () => {
+  const t = (value, marks) => ({ type: 'text', value, ...(marks ? { marks } : {}) });
+  const said = (content) => content.map((n) => n.value).join('');
+  const docs = [
+    [t('see {i: x} here')],
+    [t('a {i:b} c {d}')],
+    [t('call '), t('{i: "term"}', ['code'])],
+    [t('call '), t('a`{i: y}', ['code']), t(' then {i: z}')],
+  ];
+  for (const content of docs) {
+    const written = toMarkua({ blocks: [{ type: 'paragraph', content }] });
+    const { doc, notices } = fromMarkua(written);
+    assert.deepEqual(notices, [], written);
+    assert.equal(said(doc.blocks[0].content), said(content), written);
+    assert.equal(doc.blocks.length, 1, written);
+    assert.equal(validate(doc).ok, true, written);
+  }
+  // A heading keeps it too.
+  const heading = fromMarkua(toMarkua({ blocks: [{ type: 'heading', level: 2, content: [t('The {i: x} key')] }] }));
+  assert.equal(said(heading.doc.blocks[0].content), 'The {i: x} key');
+  // A real entry next to an escaped one is still left out, and one after an escaped backslash too.
+  const mixed = fromMarkua('Keep \\{i: x\\} and drop{i: "y"}, and \\\\{i: z} too, `{i: w}` kept.');
+  assert.equal(said(mixed.doc.blocks[0].content), 'Keep {i: x} and drop, and \\ too, {i: w} kept.');
+  assert.equal(mixed.notices.find((n) => n.code === MARKUA_INDEX_DROPPED)?.entries, 2);
+});
+
+test('index entries among backtick runs of every length read in under 1 s', () => {
+  const runs = Array.from({ length: 700 }, (_, k) => `${'`'.repeat(k + 1)}x {i: y}`).join(' ');
+  for (const input of [runs, `{i: ${'` '.repeat(150_000)}`, '{i:} `'.repeat(60_000), '\\`{i: x}'.repeat(40_000)]) {
+    const { doc } = underBudget(1000, () => fromMarkua(input));
+    assert.equal(validate(doc).ok, true);
+  }
+});

@@ -125,19 +125,57 @@ function sanitizeBlock(node, path, notices, line) {
   return out;
 }
 
-// Index entries {i: "x"} out of a line, scanned once: an entry ends at the first } after it.
+// The first index in `list` (ascending) above `x`, or list.length.
+function above(list, x) {
+  let lo = 0;
+  let hi = list.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (list[mid] > x) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo;
+}
+
+// Index entries {i: "x"} out of a line, scanned once: an entry ends at the first } after it. A { led by
+// a backslash is text (toMarkua writes a doc's { as \{), and a `code span` is kept whole, so neither
+// is read as an entry. A code span closes at the next backtick run of its opener's length, found
+// by a binary search over the line's runs, so the scan stays O(n log n) on any line.
 function dropIndex(line, found) {
-  let at = line.indexOf('{i:');
-  if (at < 0) return line;
+  if (!line.includes('{i:')) return line;
+  const runs = new Map(); // backtick run length -> its start positions, ascending
+  for (let i = 0; i < line.length; ) {
+    if (line[i] !== '`') {
+      i++;
+      continue;
+    }
+    let j = i;
+    while (line[j] === '`') j++;
+    if (!runs.has(j - i)) runs.set(j - i, []);
+    runs.get(j - i).push(i);
+    i = j;
+  }
   let out = '';
   let from = 0;
-  while (at >= 0) {
-    const end = line.indexOf('}', at);
-    if (end < 0) break;
-    out += line.slice(from, at);
-    from = end + 1;
-    found.n++;
-    at = line.indexOf('{i:', from);
+  let i = 0;
+  while (i < line.length) {
+    const ch = line[i];
+    if (ch === '\\') {
+      i += 2;
+    } else if (ch === '`') {
+      let j = i;
+      while (line[j] === '`') j++;
+      // A run's tail after an escaped backtick opens with its own length; the closer is a whole run.
+      const starts = runs.get(j - i) ?? [];
+      const k = above(starts, j - 1);
+      i = k < starts.length ? starts[k] + (j - i) : j;
+    } else if (ch === '{' && line.startsWith('{i:', i)) {
+      const end = line.indexOf('}', i);
+      if (end < 0) break;
+      out += line.slice(from, i);
+      from = i = end + 1;
+      found.n++;
+    } else i++;
   }
   return out + line.slice(from);
 }
