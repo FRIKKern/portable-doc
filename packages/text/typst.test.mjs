@@ -112,3 +112,9 @@ test('a 2 MB doc of markup, headings, lists and footnote markers is written in u
   const text = out.replace(/^(?:=+ |- )/gm, '').replace(/#footnote\[a note\]<fn-1>|#footnote\(<fn-1>\)/g, '');
   assert.ok(!/(?<!\\)[#*_`$@<[\]~]/.test(text), 'every markup character of the text is escaped');
 });
+
+test('code holding 200,000 blank lines is written in linear time, its line ends at the end dropped', () => {
+  const blank = '\n'.repeat(200_000);
+  const out = underBudget(200, () => toTypst([{ type: 'code', value: `a${blank}b${blank}`, lang: 'py' }]));
+  assert.equal(out, `\`\`\`py\na${blank}b\n\`\`\`\n`);
+});
