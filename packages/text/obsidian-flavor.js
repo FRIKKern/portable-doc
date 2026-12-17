@@ -100,9 +100,16 @@ export function obsidianEquation(b, tex) {
 /** How many notes a doc's top-level footnote blocks hold: the [n] markers written [^n]. */
 export const notesOf = (blocks) => blocks.reduce((n, b) => (isMap(b) && b.type === 'footnote' && Array.isArray(b.notes) ? Math.max(n, b.notes.length) : n), 0);
 
+// A line break the import's definition line cannot hold: \n, \r, U+2028, U+2029.
+const BREAK = /[\n\r\u2028\u2029]/;
+
+/** A note's text on one line: each run of whitespace holding a line break of any kind one space,
+ * other runs kept. One pass over each run, so a long run without a break stays linear. */
+const noteLine = (s) => s.replace(/\s+/g, (ws) => (BREAK.test(ws) ? ' ' : ws)).trim();
+
 /** A footnote block as `[^n]: text` lines, the definitions the import reads into one at the end. */
 export const obsidianFootnotes = (b) =>
   asList(b.notes)
-    .map((n, i) => (isMap(n) && str(n.text).trim() !== '' ? `[^${i + 1}]: ${str(n.text).replace(/\s*\n\s*/g, ' ').trim()}` : ''))
+    .map((n, i) => (isMap(n) && str(n.text).trim() !== '' ? `[^${i + 1}]: ${noteLine(str(n.text))}` : ''))
     .filter(Boolean)
     .join('\n');
