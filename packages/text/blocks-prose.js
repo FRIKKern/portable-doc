@@ -5,7 +5,7 @@
 import { anchor } from './heading-anchors.js';
 import { flavorOf, flavoredCallout } from './callout-flavors.js';
 import { gitlabCallout, gitlabOf } from './gitlab-flavor.js';
-import { notionCallout, notionOf } from './notion-flavor.js';
+import { notionCallout, notionOf, notionQuoteStart } from './notion-flavor.js';
 import { calloutLabel, calloutTone } from './callout-tone.js';
 import { hugoCallout, hugoFigure, hugoHighlight, hugoOf, hugoVideo } from './hugo-flavor.js';
 import { inlineText, spaced, unknownPieces } from './inline.js';
@@ -71,7 +71,7 @@ function paragraph(b, ctx) {
 function pullquote(b, ctx) {
   const t = ctx.inline(body(b));
   if (t === '') return '';
-  return ctx.md ? quote(ctx.narrow(2).wrap(t)) : ctx.wrap(`“${t}”`);
+  return ctx.md ? quote(notionQuoteStart(ctx.narrow(2).wrap(t))) : ctx.wrap(`“${t}”`);
 }
 
 function blockquote(b, ctx) {
@@ -79,7 +79,8 @@ function blockquote(b, ctx) {
   const cite = ctx.text(nonblank(fieldOf(b, 'cite')));
   if (t === '' && cite === '') return '';
   // Markdown wraps inside the quote's `> `.
-  if (ctx.md) return quote(ctx.narrow(2).wrap(paras(t, cite && `— ${cite}`)));
+  // A callout emoji opening it as its character reference, or the import reads a Notion callout (notion-flavor.js).
+  if (ctx.md) return quote(notionQuoteStart(ctx.narrow(2).wrap(paras(t, cite && `— ${cite}`))));
   return ctx.wrap([t && `“${t}”`, cite && `— ${cite}`].filter(Boolean).join('\n'));
 }
 

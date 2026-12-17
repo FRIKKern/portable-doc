@@ -69,6 +69,27 @@ test('text holding ▸ or $ stays words: no toggle and no maths, and fromMarkdow
   assert.deepEqual(back[1], { type: 'list', ordered: false, items: [[t('▸ an item')]] });
 });
 
+test('a quote of the doc\'s words led by a callout emoji reads back as that quote, not a callout, in every flavor', () => {
+  const quotes = [
+    { type: 'blockquote', content: [t('💡 idea')] },
+    { type: 'blockquote', content: [t('⚠️ careful\nnow')] },
+    { type: 'blockquote', content: [t('🛑')] },
+    { type: 'blockquote', content: [t('ℹ x')], cite: 'Ada' },
+  ];
+  for (const options of [{}, ...MARKDOWN_FLAVORS.map((f) => f.options)]) {
+    for (const b of quotes) {
+      const md = toMarkdown({ blocks: [b] }, options);
+      assert.doesNotMatch(md, /^> (?:💡|⚠|🛑|ℹ)/, JSON.stringify(options));
+      assert.deepEqual(fromMarkdown(md), [b], md);
+    }
+  }
+  // Only the opening emoji is escaped: one later in the words, or one with no space after it, stays as typed.
+  assert.equal(notion([{ type: 'blockquote', content: [t('💡 a 💡 b')] }]), '> &#128161; a 💡 b\n');
+  assert.equal(notion([{ type: 'blockquote', content: [t('💡x')] }]), '> 💡x\n');
+  // A callout still leads with its emoji.
+  assert.equal(notion([{ type: 'callout', tone: 'info', content: [t('💡 x')] }]), '> 💡 💡 x\n');
+});
+
 test('an equation whose TeX holds a $ is a math fence, so it cannot close early', () => {
   assert.equal(notion([{ type: 'equation', tex: 'a $$ b', display: true }]), '```math\na $$ b\n```\n');
 });
