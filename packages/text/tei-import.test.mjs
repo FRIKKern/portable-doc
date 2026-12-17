@@ -8,6 +8,7 @@ import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { format } from './formats/tei.js';
 import { fromTei } from './tei-import.js';
+import { toTei } from './writers/tei.js';
 
 const t = (value) => ({ type: 'text', value });
 const strong = (...children) => ({ type: 'strong', children });
@@ -76,6 +77,28 @@ test('a TEI file reads to its meta, sections, marks, links, breaks, lists, quote
   assert.deepEqual(refs, { type: 'list', items: [[t('Example A. Tents. 2026.')], [t('Sample Rain 2025')]] });
   assert.deepEqual(notes, { type: 'footnote', notes: [{ text: 'The first note.' }] });
   assert.equal(doc.blocks.length, 16);
+});
+
+test('a code block toTei writes reads back as code: its lines, indent, < & and language kept', () => {
+  const value = 'if (a < b && c) {\n  run("x");\n}';
+  const { doc, notices } = fromTei(toTei({ title: 'T', blocks: [{ type: 'code', lang: 'js', value: `${value}\n` }, { type: 'list', items: [{ content: [t('step')], children: [{ type: 'code', value: 'ls -l\ncd ..' }] }] }] }));
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(notices, []);
+  assert.deepEqual(doc.blocks, [
+    { type: 'code', value, lang: 'js' },
+    { type: 'list', items: [{ content: [t('step')], children: [{ type: 'code', value: 'ls -l\ncd ..' }] }] },
+  ]);
+  // A pretty-printed file's first line break is no line of the code, a subtype that is no language is left
+  // out, an <ab> of another type is a paragraph, and a note holding code keeps its words.
+  const read = fromTei(tei('<ab type="code" subtype="&quot;&gt;&lt;x">\n  a\n  b\n</ab><ab>plain\n words</ab><note type="info"><ab type="code">x = 1</ab></note>'));
+  assert.equal(validate(read.doc).ok, true);
+  assert.deepEqual(read.doc.blocks, [{ type: 'code', value: '  a\n  b' }, { type: 'paragraph', content: [t('plain words')] }, { type: 'callout', tone: 'info', content: [t('x = 1')] }]);
+});
+
+test('a code block of 100,000 spaces before its last character reads in under 1 s, every character kept', () => {
+  const { doc } = underBudget(1000, () => fromTei(`<TEI><text><body><ab type="code">${' '.repeat(100_000)}x</ab></body></text></TEI>`));
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(doc.blocks, [{ type: 'code', value: `${' '.repeat(100_000)}x` }]);
 });
 
 test('a DOCTYPE entity is never expanded: a billion laughs is kept as written, one notice, in under 1 s', () => {

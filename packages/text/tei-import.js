@@ -3,6 +3,7 @@
 //   teiHeader: titleStmt title, author       the doc's title and meta.author; publicationStmt date meta.date;
 //   language ident, keywords term            meta.lang (or the root's xml:lang) and meta.tags
 //   div, div1-div7 (head)                    a heading by its depth (h2 first), its xml:id the anchor, then its blocks
+//   ab type="code" (subtype)                 a code block, its lines as written and the subtype its lang
 //   p, ab; hi rend, emph, code               a paragraph; hi by its rend (bold, italic, underline, strike, sup,
 //                                            sub, code), emph em, code code
 //   ref, ptr target; lb                      a link through safeUrl (#id refs too); lb a line break in the text
@@ -139,7 +140,7 @@ export function fromTei(xml, limits) {
   const idOf = (n) => (ANCHOR.test(n.attrs.get('xml:id') ?? '') ? { id: n.attrs.get('xml:id') } : {});
   const para = (content) => (content.length ? [{ type: 'paragraph', content }] : []);
   // A block's words as one run of inline nodes, a space between its blocks.
-  const flat = (list, level) => tidy(blocks(list, level).flatMap((b, k) => [...(k ? [text(' ')] : []), ...(b.content ?? [text(plain(b.items?.flat() ?? []) || b.tex || '')])]));
+  const flat = (list, level) => tidy(blocks(list, level).flatMap((b, k) => [...(k ? [text(' ')] : []), ...(b.content ?? [text(plain(b.items?.flat() ?? []) || b.tex || b.value || '')])]));
 
   function blocks(list, level) {
     const out = [];
@@ -172,6 +173,12 @@ export function fromTei(xml, limits) {
       return [...heading, ...(items.length ? [{ type: 'list', items }] : [])];
     }
     if (n.name === 'head') return para(tidy(inline(n))).map((p) => ({ type: 'heading', level: Math.min(level, 6), content: p.content }));
+    // <ab type="code" subtype>, as toTei writes a code block: its lines as written, the subtype its language.
+    if (n.name === 'ab' && n.attrs.get('type') === 'code') {
+      const value = textOf(n).replace(/\r\n?/g, '\n').replace(/^[ \t]*\n/, '').trimEnd();
+      const lang = /^[\w+#.-]{1,32}$/.exec(n.attrs.get('subtype') ?? '')?.[0];
+      return value ? [{ type: 'code', value, ...(lang ? { lang } : {}) }] : [];
+    }
     if (PASS.has(n.name)) return blocks(n.kids, level);
     if (n.name === 'note') {
       const content = flat(n.kids, level);
