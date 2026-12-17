@@ -165,3 +165,32 @@ test('a heading label after a long run of spaces and an address ending in a long
   assert.ok(validate(cut.doc).ok);
   assert.deepEqual(cut.doc.blocks, [{ type: 'heading', level: 1, content: [strong('a')] }, { type: 'paragraph', content: [t('= a b <x>')] }]);
 });
+
+test('inline code keeps the link and marks round it, and empty code parts no words', () => {
+  const code = (value) => ({ type: 'code', value });
+  const link = (href, ...children) => ({ type: 'link', href, children });
+  const mark = (type, ...children) => ({ type, children });
+  // What toTypst writes of code in a link, in strong, em, strike and underline reads back as it was: the
+  // code piece took no marks, so #link("u")[`x`] lost its link and *`x`* its strong.
+  const doc = [
+    { type: 'paragraph', content: [t('Call '), link('https://example.com/api', code('fetch()')), t(' first.')] },
+    { type: 'paragraph', content: [mark('strong', code('a_b')), t(' and '), mark('em', code('c*d')), t(' then '), mark('strikethrough', code('old'))] },
+    { type: 'paragraph', content: [mark('underline', code('u')), t(' and '), link('https://example.com/', mark('strong', code('x')))] },
+    { type: 'heading', level: 2, content: [t('See '), link('https://example.com/h', code('h()'))] },
+  ];
+  const typst = toTypst(doc);
+  assert.match(typst, /#link\("https:\/\/example\.com\/api"\)\[`fetch\(\)`\]/);
+  assert.deepEqual(fromTypst(typst).doc, { blocks: doc });
+  // #raw("…") and $…$ keep them too, and a link round code and words links each.
+  assert.deepEqual(fromTypst('*#raw("x")* _$y^2$_ #link("https://example.com")[`z` w]\n').doc.blocks, [
+    {
+      type: 'paragraph',
+      content: [mark('strong', code('x')), t(' '), mark('em', code('y^2')), t(' '), link('https://example.com', code('z')), link('https://example.com', t(' w'))],
+    },
+  ]);
+  // Empty code holds no words: the text on each side of it is one run, none of it lost.
+  assert.deepEqual(fromTypst('a #raw("") b $$ c\n\n*d #raw("") e*\n').doc.blocks, [
+    { type: 'paragraph', content: [t('a  b  c')] },
+    { type: 'paragraph', content: [mark('strong', t('d  e'))] },
+  ]);
+});

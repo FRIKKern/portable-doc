@@ -130,7 +130,11 @@ function maths(c, src) {
   if (/[A-Za-z]{2}|["#]/.test(src)) notice(c, 'typst_math_kept', 'math', { fix: 'Typst maths is kept as written; rewrite it as TeX for the TeX writers' });
 }
 
-// Markup as pieces { text, b, i, s, u, href } or { code }, read with the marks `m` around it.
+// Inline code as a piece with the marks and link `m` round it, so #link("u")[`x`] or *`x`* reads back linked or
+// strong. Empty code is no piece: it holds no words, and the text on each side of it joins.
+const codePiece = (out, m, code) => code !== '' && out.push({ ...m, code });
+
+// Markup as pieces { text, b, i, s, u, href } or { code, b, i, s, u, href }, read with the marks `m` around it.
 function inline(s, c, m = {}, out = [], depth = 0) {
   const add = (text, mm = m) => (out.length && same(out.at(-1), mm) ? (out.at(-1).text += text) : out.push({ ...mm, text }));
   if (depth > MAX_DEPTH / 4) return (add(s.replace(/[[\]#*_]/g, ' ')), out);
@@ -148,13 +152,13 @@ function inline(s, c, m = {}, out = [], depth = 0) {
       const to = s.indexOf('`'.repeat(n), i + n);
       spend(c, (to === -1 ? s.length : to) - i);
       const raw = s.slice(i + n, to === -1 ? s.length : to);
-      out.push({ code: (n >= 3 ? raw.replace(/^\w*\s/, '') : raw).trim() });
+      codePiece(out, m, (n >= 3 ? raw.replace(/^\w*\s/, '') : raw).trim());
       i = to === -1 ? s.length : to + n - 1;
     } else if (ch === '$') {
       let j = i + 1;
       for (; j < s.length && s[j] !== '$'; j++) spend(c, 1), s[j] === '\\' && j++;
       maths(c, s.slice(i + 1, j));
-      out.push({ code: s.slice(i + 1, j).trim() });
+      codePiece(out, m, s.slice(i + 1, j).trim());
       i = j;
     } else if (ch === '<' && at(LABEL, s, i)) i = LABEL.lastIndex - 1;
     else if (ch === '/' && s[i + 1] === '/') i = s.indexOf('\n', i) === -1 ? s.length : s.indexOf('\n', i) - 1;
@@ -187,7 +191,7 @@ function code(x, s, c, m, out, depth, add) {
     if (x.bodies.length) body({ ...m, href: href ?? m.href });
     else add(string(to) ?? to, { ...m, href: href ?? m.href });
   } else if (x.name === 'strike' || x.name === 'underline') body({ ...m, [x.name[0]]: true });
-  else if (x.name === 'raw') out.push({ code: string(args[0]?.value) ?? '' });
+  else if (x.name === 'raw') codePiece(out, m, string(args[0]?.value) ?? '');
   else if (x.name === 'footnote') {
     const label = at(LABEL, s, x.end)?.[1];
     if (!x.bodies.length) return add(`[${c.labels.get(args[0]?.value.slice(1, -1)) ?? '?'}]`), false;
