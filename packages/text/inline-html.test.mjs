@@ -1226,6 +1226,54 @@ test('a paragraph whose first piece the retry rereads is read about once, not tw
   assert.equal(importWords(read(source)), browserWords(source));
 });
 
+test('each repeat of a conflict the retry rereads keeps its word, in linear time (#3095, #3099)', () => {
+  // The first repeat's <style> hid the rest from the first parse, so the retry
+  // reread that repeat's label alone, and the second repeat's <style> hid the
+  // rest from the retry: main kept the first w4x only. A browser shows each.
+  const wordsIn = (text) => text.match(/w\d+x/g) ?? [];
+  // Repeat k's words are numbered from 100k, so a word lost is a word in place.
+  const repeated = (piece, n, separator = '') => Array.from({ length: n }, (_, k) =>
+    piece.replace(/w(\d+)x/g, (_, d) => `w${+d + 100 * k}x`)).join(separator);
+  const shows = (source) => assert.deepEqual(wordsIn(importWords(read(source))), wordsIn(browserWords(source)), source);
+  const shapes = [
+    '[![<script>/*][</script>](javascript:)](<style>)w4x ',
+    '[![<script>/*][</SCRIPT>](javascript:)](u "<style>")w4x ',
+    '[![<script>/*][</script >](javascript:)](<style>)</script>w4x ',
+  ];
+  for (const piece of shapes) {
+    for (const n of [1, 2, 3, 8]) {
+      shows(repeated(piece, n));
+      shows(repeated(piece.trimEnd(), n));
+    }
+  }
+  // Text, a link, code or an image between the repeats.
+  const r1 = shapes[0].trimEnd();
+  shows(`w0x ${repeated(r1, 3, ' [a](b) `c` ')} w9x`);
+  shows(repeated(`${r1} ![w8x](i)`, 3, ' '));
+  // A browser that forms no link there hides the rest at the raw tag, and so
+  // does the import past the first repeat, as on main.
+  for (const piece of ['[![<script>]</script>](x)](<style>)w4x ', '[![<style>][</style>](javascript:)](/<script>)<style></script>w4x ']) {
+    assert.deepEqual(wordsIn(importWords(read(repeated(piece, 3)))), ['w4x'], piece);
+  }
+  // Nor does reading a later repeat again let through a first retry a raw text would have turned away.
+  const turnedAway = '[![<script>]</script >](x)](<script>)w4xw100x [[w102x] ![w101x](/image.png)](</style>) w105x' +
+    '[![<script>][</script>](javascript:)](<style>)</style>w204x[![<script>/*][</script>](javascript:)](<style>)w304x';
+  const visible = new Set(wordsIn(browserWords(turnedAway)));
+  assert.deepEqual(wordsIn(importWords(read(turnedAway))).filter((word) => !visible.has(word)), [], turnedAway);
+  const measure = (n) => {
+    const source = shapes[0].repeat(n);
+    const start = threadCpu();
+    const shown = (JSON.stringify(content(source)).match(/w4x/g) ?? []).length;
+    const used = threadMicrosSince(start);
+    assert.equal(shown, n);
+    return used;
+  };
+  measure(500);
+  // Linear is 4x; quadratic would be 16x. growthRatio reads it from paired runs (decision 0020).
+  const ratio = growthRatio(measure, 500, 2000);
+  assert.ok(ratio < 6, `4× input used ${ratio.toFixed(2)}× CPU`);
+});
+
 test('raw closes inside marks opened in the raw body scale with the source length (#3100)', () => {
   // One mark across many raw spans that the earlier close uncovers, and many short marks.
   const pieces = (repetitions) => [

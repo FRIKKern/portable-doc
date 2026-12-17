@@ -241,7 +241,7 @@ export function installRawHtmlScanner(parser) {
       // A completed image keeps the raw scope of its independently parsed alt.
       if (fallback?.[offset] !== RETRY_IMAGE) state.rawLabelFallback = fallback?.subarray(offset, offset + src.length);
     }
-    // This parse may pause where the retry below is settled (settledRetry).
+    // This parse may pause where the retry below is settled (settledRanges).
     state.mayStopSettled = true;
     this.tokenize(state);
     const span = rawBackticks.get(state)?.get(src.length);
@@ -251,38 +251,43 @@ export function installRawHtmlScanner(parser) {
       // Start with fresh tokens and skip state so neither parse borrows the other's
       // links, raw scopes or delimiter decisions.
       const fallback = new Uint8Array(src.length);
-      let through = 0;
-      for (const { start, end } of ranges) {
-        if (end <= through) continue;
-        fallback.fill(1, Math.max(start, through), end);
-        through = end;
-      }
-      const images = state.parsedImages ?? [];
-      let image = 0;
-      for (const { start, end } of ranges) {
-        while (images[image]?.start < start) image++;
-        while (images[image]?.end <= end) {
-          const bounds = images[image++];
-          fallback.fill(RETRY_IMAGE, bounds.start, bounds.end);
-        }
-      }
+      fillFallback(fallback, ranges, state.parsedImages ?? []);
       const kept = tokens.splice(first);
       const initial = state;
-      state = new this.State(src, md, env, tokens);
-      // The source is identical. Reuse the match indexes, which have no token
-      // or label state, and rebuild the caches that depend on the raw boundaries.
-      rawScans.set(state, newRawScan(rawScans.get(initial).closes));
-      if (activeLabel?.contentState === initial) activeLabel.contentState = state;
-      state.rawLabelFallback = fallback;
-      state.rawRetryLabels = new Map();
-      state.imageAlt = alt;
-      this.tokenize(state);
-      const retry = rawBackticks.get(state)?.get(src.length);
-      const hidesEarlier = retry?.end === src.length && (span?.end !== src.length || retry.open <= span.open);
-      // An escaped opener should return to its enclosing suffix. Reject a retry
-      // that swallows it elsewhere or produces nested anchors.
-      const unresolved = ranges.some(({ start, end, escaped }) => escaped && state.rawRetryLabels.get(start) !== end);
-      if (hidesEarlier || unresolved || hasNestedLinks(tokens, first)) {
+      const retry = (chain) => {
+        tokens.length = first;
+        const next = new this.State(src, md, env, tokens);
+        // The source is identical. Reuse the match indexes, which have no token
+        // or label state, and rebuild the caches that depend on the raw boundaries.
+        rawScans.set(next, newRawScan(rawScans.get(initial).closes));
+        if (activeLabel?.contentState === state) activeLabel.contentState = next;
+        next.rawLabelFallback = chain ? fallback.slice() : fallback;
+        next.rawRetryLabels = new Map();
+        next.imageAlt = alt;
+        // #3095, #3099: a later label can hold the same conflict, which the
+        // first parse's raw text hid. The retry reads it as the first parse
+        // would, and on meeting the conflict reads it again (chainRetry).
+        if (chain && !alt && !activeLabel) {
+          next.chainFloor = 0;
+          for (const { end } of ranges) next.chainFloor = Math.max(next.chainFloor, end);
+          next.chainRanges = [];
+          next.labelSnaps = new Map();
+          next.firstToken = first;
+        }
+        state = next;
+        this.tokenize(next);
+        const hides = (retrySpan) => retrySpan?.end === src.length && (span?.end !== src.length || retrySpan.open <= span.open);
+        // Turned away where it would have been without reading the later conflicts again.
+        if (next.unchained && (hides({ open: next.unchained.open, end: src.length }) || next.unchained.nested)) return false;
+        const hidesEarlier = hides(rawBackticks.get(next)?.get(src.length));
+        // An escaped opener should return to its enclosing suffix. Reject a retry
+        // that swallows it elsewhere or produces nested anchors.
+        const unresolved = [...ranges, ...(next.chainRanges ?? [])]
+          .some(({ start, end, escaped }) => escaped && next.rawRetryLabels.get(start) !== end);
+        return !hidesEarlier && !unresolved && !hasNestedLinks(tokens, first);
+      };
+      // A retry turned away after reading a later conflict again reads as before: without.
+      if (!retry(true) && !(state.chainRanges?.length && retry(false))) {
         tokens.length = first;
         for (const token of kept) tokens.push(token);
         if (activeLabel?.contentState === state) activeLabel.contentState = initial;
@@ -299,10 +304,30 @@ export function installRawHtmlScanner(parser) {
     for (const rule of this.ruler2.getRules('')) rule(state);
   }
 
+  // Mark the labels a retry reads with the ordinary raw boundaries, and the
+  // images inside them, whose alts keep the raw scope they had (RETRY_IMAGE).
+  function fillFallback(fallback, ranges, images) {
+    let through = 0;
+    for (const { start, end } of ranges) {
+      if (end <= through) continue;
+      fallback.fill(1, Math.max(start, through), end);
+      through = end;
+    }
+    let image = 0;
+    for (const { start, end } of ranges) {
+      while (images[image]?.start < start) image++;
+      while (images[image]?.end <= end) {
+        const bounds = images[image++];
+        fallback.fill(RETRY_IMAGE, bounds.start, bounds.end);
+      }
+    }
+  }
+
   function tokenizeLabel(rule, marker, image) {
     return (state, silent) => {
       if (silent || !state.src.startsWith(marker, state.pos)) return rule(state, silent);
       const previous = activeLabel;
+      if (state.labelSnaps && !previous && state.posMax === state.src.length) snapLabel(state);
       activeLabel = { state, start: state.pos, limit: state.posMax, image, contentState: image ? undefined : state };
       try {
         const first = state.tokens.length;
@@ -481,6 +506,7 @@ export function installRawHtmlScanner(parser) {
       }
     }
     const end = depth === 0 ? state.pos : -1;
+    if (state.labelSnaps && !(state.labelReach >= state.pos)) state.labelReach = state.pos;
     const walks = (cache[labelWalks] ??= new Map());
     if (!walks.has(posMax)) walks.set(posMax, new Map());
     walks.get(posMax).set(start + 1, { end, literal, nestedLiteral, broke, count: cache[literalCount] ?? 0 });
@@ -503,7 +529,11 @@ export function installRawHtmlScanner(parser) {
     if (previous) (state.enclosedLabels ??= new Set()).add(start);
     state.rawLabel = disableNested === undefined ? undefined : label;
     try {
-      if (disableNested === undefined) return parseLinkLabel(state, start, disableNested);
+      if (disableNested === undefined) {
+        const end = parseLinkLabel(state, start, disableNested);
+        if (state.labelSnaps) state.labelReach = Math.max(state.labelReach ?? -1, end < 0 ? state.posMax : end);
+        return end;
+      }
       let end = scanLinkLabel(state, start, disableNested, label);
       if (label.recover) {
         const scan = rawScans.get(state);
@@ -523,7 +553,9 @@ export function installRawHtmlScanner(parser) {
           }
         }
       }
-      if (!state.rawLabelFallback && label.literalLink && end >= 0) rememberRawSuffix(state, label, end);
+      if ((!state.rawLabelFallback || label.start >= state.chainFloor) && label.literalLink && end >= 0) {
+        rememberRawSuffix(state, label, end);
+      }
       // A label made only of a raw element stays literal if its apparent closing
       // bracket had to be skipped inside that element.
       const scan = rawScans.get(state);
@@ -1227,10 +1259,12 @@ export function installRawHtmlScanner(parser) {
       }
       rawBackticks.get(state).set(posMax, span);
       if (posMax === src.length) (state.rawSpans ??= new Map()).set(pos, end);
-      if (end === src.length && posMax === src.length && state.mayStopSettled && !state.pending && settledRetry(state, span)) {
-        state.mayStopSettled = false;
-        state.pausedAt = state.pos;
-        state.pos = posMax;
+      if (end === src.length && posMax === src.length && !state.pending) {
+        if (state.mayStopSettled && settledRanges(state, span)) {
+          state.mayStopSettled = false;
+          state.pausedAt = state.pos;
+          state.pos = posMax;
+        } else if (state.labelSnaps) chainRetry(state, span, pos);
       }
     }
     return true;
@@ -1249,15 +1283,111 @@ export function installRawHtmlScanner(parser) {
   // begin before the last conflict's end: the retry rereads each image inside
   // a conflict (parsedImages). If the retry is turned away after all, the
   // first parse reads on from where it paused, with the tokens it had.
-  function settledRetry(state, span) {
+  function settledRanges(state, span) {
     const ranges = rawSuffixConflicts(state, span);
-    if (!ranges?.length) return false;
+    if (!ranges?.length) return;
     const { src, pos } = state;
-    if (src.includes('<!--', pos)) return false;
+    // Indexed: a retry can ask once per conflict it reads again (chainRetry).
+    const scan = rawScans.get(state);
+    const next = (pattern) => {
+      const { positions, closes } = indexRawCloses(src, scan, pattern);
+      return closes[positions[pos]].at;
+    };
+    if (next(commentStarts) < Infinity) return;
     let last = 0;
     for (const { end } of ranges) last = Math.max(last, end);
-    const image = src.indexOf('![', pos);
-    return image < 0 || image >= last;
+    return next(imageStarts) >= last ? ranges : undefined;
+  }
+
+  // #3095, #3099: a conflict past the retry's ranges, which the first parse's
+  // raw text hid ([![<script>/*][</script>](javascript:)](<style>)w4x twice
+  // kept the first w4x only). The retry is where the first parse was when it
+  // met the first one, so it settles the same way (settledRanges). Rather than
+  // a parse per repeat, it goes back to the label, as it stood when the
+  // tokenizer reached it (snapLabel), marks the conflict's labels as a new
+  // retry would, and reads them again. Only top-level labels no earlier label
+  // walked into are kept, so nothing read before one depends on how it reads.
+  function chainRetry(state, span, at) {
+    const ranges = settledRanges(state, span);
+    const snap = ranges && state.labelSnaps.get(ranges[0].start);
+    if (!snap || (state.rawLinkCloses?.size ?? 0) !== snap.linkCloses || foreignAt.get(state)?.seen > snap.tokens) return;
+    let end = 0;
+    for (const range of ranges) end = Math.max(end, range.end);
+    if (!browserShowsPast(state, ranges[0].start, end)) return;
+    // How parseInline would judge this retry had it read on in that raw text: its
+    // tokens so far, and the raw text to the end (settledRanges).
+    state.unchained ??= { open: at, nested: hasNestedLinks(state.tokens, state.firstToken) };
+    fillFallback(state.rawLabelFallback, ranges, state.parsedImages ?? []);
+    for (const range of ranges) {
+      state.chainRanges.push(range);
+      state.chainFloor = Math.max(state.chainFloor, range.end);
+      state.rawRetryLabels.delete(range.start);
+    }
+    state.tokens.length = snap.tokens;
+    state.tokens_meta.length = snap.meta;
+    state.delimiters.length = snap.delimiters;
+    state.pending = snap.pending;
+    state.pendingLevel = snap.pendingLevel;
+    state.level = snap.level;
+    state.linkLevel = snap.linkLevel;
+    state.skipHtmlSpecial = snap.skipHtmlSpecial;
+    state.labelReach = snap.reach;
+    state.pos = ranges[0].start;
+    // Caches past the label were read with the old boundaries; none before it is read again.
+    state.cache = [];
+    const scan = rawScans.get(state);
+    const fresh = newRawScan(scan.closes);
+    fresh.ordinaryTagEnds = scan.ordinaryTagEnds;
+    fresh.literalSuffix = snap.literalSuffix;
+    rawScans.set(state, fresh);
+    rawBackticks.set(state, new Map(snap.span ? [[state.posMax, snap.span]] : []));
+    state.rawSpans = new Map();
+    state.rawSuffixes = state.parsedImages = state.enclosedLabels = undefined;
+    state.labelSnaps = new Map();
+    // As markdown-it's tokenize, up to past this tag: the rule must advance.
+    const rules = parser.inline.ruler.getRules('');
+    const { maxNesting } = state.md.options;
+    while (state.pos <= at) {
+      let ok = false;
+      if (state.level < maxNesting) for (const rule of rules) if ((ok = rule(state, false))) break;
+      if (!ok) state.pending += state.src[state.pos++];
+    }
+  }
+
+  // Whether a browser reads the label at start as a link to end, with every raw
+  // text and comment it opens there closed by then, and opens none past it
+  // that hides the rest. Where it does, its raw text hides what follows, as
+  // the retry's does: reading the conflict again would show words it hides.
+  function browserShowsPast(state, start, end) {
+    const { tops, rawStarts, regions, splits, comments, diverged } = browserReading(state);
+    if (tops.get(start) !== end || diverged < Infinity) return false;
+    // A raw text left open runs to the end, so only the last can be.
+    const last = rawStarts.at(-1);
+    if (last >= start && !((regions.get(last) ?? splits.get(last)) < Infinity)) return false;
+    let low = 0;
+    for (let high = rawStarts.length; low < high;) {
+      const mid = (low + high) >> 1;
+      if (rawStarts[mid] < start) low = mid + 1;
+      else high = mid;
+    }
+    // Nor may the label sit in a raw text opened before it.
+    if (low > 0 && !((regions.get(rawStarts[low - 1]) ?? splits.get(rawStarts[low - 1])) <= start)) return false;
+    for (; rawStarts[low] < end; low++) if (!((regions.get(rawStarts[low]) ?? splits.get(rawStarts[low])) < end)) return false;
+    const { positions, closes } = indexRawCloses(state.src, rawScans.get(state), commentStarts);
+    for (let i = positions[start]; closes[i].at < end; i++) if (comments.has(closes[i].at) && !(comments.get(closes[i].at) <= end)) return false;
+    return true;
+  }
+
+  // Where a chaining retry stood as the tokenizer reached a top-level label (chainRetry).
+  function snapLabel(state) {
+    const { pos } = state;
+    if (pos < state.chainFloor || state.labelReach > pos) return;
+    state.labelSnaps.set(pos, {
+      tokens: state.tokens.length, meta: state.tokens_meta.length, delimiters: state.delimiters.length,
+      pending: state.pending, pendingLevel: state.pendingLevel, level: state.level, linkLevel: state.linkLevel,
+      skipHtmlSpecial: state.skipHtmlSpecial, reach: state.labelReach, literalSuffix: rawScans.get(state)?.literalSuffix,
+      span: rawBackticks.get(state)?.get(state.posMax), linkCloses: state.rawLinkCloses?.size ?? 0,
+    });
   }
 
   parser.inline.ruler.at('backticks', (state, silent) => {
@@ -2275,6 +2405,8 @@ function hasNestedLinks(tokens, first) {
 }
 
 const commentEnd = /-->/g;
+const commentStarts = /<!--/g;
+const imageStarts = /!\[/g;
 const instructionEnd = /\?>/g;
 const cdataEnd = /\]\]>/g;
 const declarationEnd = />/g;
