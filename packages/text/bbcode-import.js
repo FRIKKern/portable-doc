@@ -20,10 +20,13 @@ import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { safeImageUrl, safeUrl } from './util.js';
 
 // A tag: [name], [name=value] or [/name]. Name and value are capped and the value is read once, never
-// backtracked into (the lookahead), so a try that fails costs at most TRY characters.
-const TAG = /\[(\/?)([a-z][a-z0-9]{0,15}|\*)(?:=(?=([^[\]\n]{0,256}))\3)?\]/iy;
-const TRY = 280;
-const ANY_TAG = /\[\/?(?:[a-z][a-z0-9]{0,15}|\*)(?:=(?=([^[\]\n]{0,256}))\1)?\]/gi;
+// backtracked into (the lookahead), so a try that fails costs at most TRY characters. The value's cap
+// holds a [url=address] as long as a browser's address bar takes (2,048), which toBBCode writes whole.
+const TAG = /\[(\/?)([a-z][a-z0-9]{0,15}|\*)(?:=(?=([^[\]\n]{0,2048}))\3)?\]/iy;
+const TRY = 2072;
+// What a try that fails read: up to the next [, ] or line end, as the value stops there.
+const SPAN = /[^[\]\n]{0,2072}/y;
+const ANY_TAG = /\[\/?(?:[a-z][a-z0-9]{0,15}|\*)(?:=(?=([^[\]\n]{0,2048}))\1)?\]/gi;
 const MARKS = { b: 'b', i: 'i', u: 'u', s: 's', strike: 's', sup: 'sup', sub: 'sub' };
 const WRAPS = [['s', 'strikethrough'], ['u', 'underline'], ['i', 'em'], ['b', 'strong']];
 const ZWSP = '\u200b'; // toBBCode writes one after a [ of the text, so no forum reads it as a tag
@@ -234,7 +237,8 @@ export function fromBBCode(text, limits) {
     } else if (name === 'url' || name === 'img' || name === 'code') {
       const [body, after] = raw(name, end);
       if (!meter.spend((after - end) * (stack.length + 1))) return -1;
-      const alone = !cell && !para.level && para.pieces.every((p) => !/\S/.test(p.text)) && /^[ \t]*(?:\n|$)/.test(src.slice(after, after + 200));
+      // On a line of its own, but not on an item's [*] line: there it is the item's words.
+      const alone = !cell && !para.level && para.pieces.every((p) => !/\S/.test(p.text)) && !(isList(box()) && box().starLine === line) && /^[ \t]*(?:\n|$)/.test(src.slice(after, after + 200));
       if (name === 'url') piece(body.trim(), { href: safeUrl(body.trim()) ?? on.href });
       else if (name === 'img' && !cell) {
         const at = safeImageUrl(body.trim());
@@ -264,6 +268,7 @@ export function fromBBCode(text, limits) {
     } else if (name === '*' && isList(box())) {
       endPara();
       box().item = null;
+      box().starLine = line;
     } else if (name === 'table' && !cell) open('table', { rows: [] }, true);
     else if (name === 'tr' && (box().name === 'table' || box().name === 'tr' || cell)) {
       if (box().name !== 'table') closeTag('tr');
@@ -292,7 +297,8 @@ export function fromBBCode(text, limits) {
     TAG.lastIndex = i;
     const tried = /[a-z/*]/i.test(src[i + 1] ?? '');
     const m = tried ? TAG.exec(src) : null;
-    if (!meter.spend((m ? m[0].length : tried ? Math.min(TRY, src.length - i) : 1) * (stack.length + 1))) break;
+    SPAN.lastIndex = i + 1;
+    if (!meter.spend((m ? m[0].length : tried ? Math.min(TRY, SPAN.exec(src)[0].length + 2) : 1) * (stack.length + 1))) break;
     if (m) {
       const next = tag(m, i + m[0].length);
       if (next < 0) break;

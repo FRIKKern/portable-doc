@@ -102,3 +102,45 @@ test('50,000 nested [quote], 100,000 unclosed [b] and a 1 MB [code] with no end 
   assert.deepEqual(quotes.doc.blocks.at(-1), { type: 'paragraph', content: t('deep') });
   assert.deepEqual(bolds.doc.blocks.at(-1), { type: 'paragraph', content: t('end') });
 });
+
+test('a link to an address past 256 characters, which toBBCode writes as [url=…]words[/url], reads back as that link', () => {
+  const href = `https://example.com/search?${'tag=a&'.repeat(60)}end=1`;
+  const blocks = [{ type: 'paragraph', content: [...t('see '), { type: 'link', href, children: t('the results') }, ...t('.')] }];
+  for (const flavor of ['phpbb', 'steam']) {
+    const out = toBBCode({ blocks }, { flavor });
+    assert.equal(out, `see [url=${href}]the results[/url].\n`);
+    assert.deepEqual(fromBBCode(out).doc.blocks, blocks, flavor);
+  }
+  // As long as a browser takes; a longer value is no tag, its words kept as text.
+  const max = `https://e.com/${'x'.repeat(2048 - 14)}`;
+  assert.deepEqual(fromBBCode(`[url=${max}]w[/url]`).doc.blocks, [{ type: 'paragraph', content: [{ type: 'link', href: max, children: t('w') }] }]);
+  assert.deepEqual(fromBBCode(`[url=${max}x]w[/url]`).doc.blocks, [{ type: 'paragraph', content: t(`[url=${max}x]w`) }]);
+});
+
+test("an item that is only inline code, [*][code]…[/code] on the item's line, keeps it as the item's words; on a line under [*] it is a code block", () => {
+  const blocks = [
+    {
+      type: 'list',
+      ordered: false,
+      items: [
+        { content: [{ type: 'code', value: 'npm ci' }] },
+        { content: t('then'), children: [{ type: 'code', value: 'npm test\nnpm run check' }] },
+        { content: [], children: [{ type: 'code', value: 'npm run fences' }] },
+      ],
+    },
+  ];
+  for (const flavor of ['phpbb', 'steam']) {
+    const out = toBBCode({ blocks }, { flavor });
+    assert.equal(out, '[list]\n[*][code]npm ci[/code]\n[*]then\n[code]npm test\nnpm run check[/code]\n[*]\n[code]npm run fences[/code]\n[/list]\n');
+    assert.deepEqual(fromBBCode(out).doc.blocks, blocks, flavor);
+  }
+  // A [code] on a line of its own, outside a list, is still a code block.
+  assert.deepEqual(fromBBCode('[code]npm ci[/code]').doc.blocks, [{ type: 'code', value: 'npm ci' }]);
+});
+
+test('300,000 [ that open no tag and 500 values of 2,100 characters that never close are read whole, each charged what it read, in linear time', () => {
+  const short = underBudget(1000, () => fromBBCode('[a '.repeat(300_000)));
+  const long = underBudget(1000, () => fromBBCode(`[a=${'x'.repeat(2100)}`.repeat(500)));
+  for (const out of [short, long]) assert.ok(validate(out.doc).ok);
+  assert.equal(short.doc.blocks[0].content[0].value.length, 900_000 - 1);
+});
