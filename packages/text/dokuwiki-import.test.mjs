@@ -127,6 +127,22 @@ test('<sup> and <sub> read as text marked sup and sub, as the DokuWiki writer wr
   assert.equal(validate(doc).ok, true);
 });
 
+test("a block whose marks run out of budget is cut with the budget's notice, never kept half read", () => {
+  // The line costs 18 and the outer run 17: the run inside the <sup> finds the budget spent.
+  const { doc, notices } = fromDokuWiki('<sup>%%x%%</sup>', { budget: 35 });
+  assert.deepEqual(doc, { blocks: [{ type: 'paragraph', content: [t('<sup>%%x%%</sup>')] }] });
+  assert.deepEqual(notices.map((n) => [n.code, n.path, n.line, n.lines]), [['import_work_spent', '/blocks/0', 1, 1]]);
+  // At every budget each block type is read whole, or cut with the notice from the line it starts on.
+  for (const page of ['<sup>%%x%%</sup>', '**%%x%%**', "''%%x%%''", '[[a|**b**]]', '^ **%%x%%** ^', '  * **%%x%%**', 'ok\n\n**%%x%%**', '== **%%x%%** ==', '> **%%x%%**']) {
+    const whole = fromDokuWiki(page).doc;
+    for (let budget = 1; budget < 100; budget++) {
+      const r = fromDokuWiki(page, { budget });
+      assert.equal(validate(r.doc).ok, true);
+      if (!r.notices.some((n) => n.code === 'import_work_spent')) assert.deepEqual(r.doc, whole, `${page} at ${budget}`);
+    }
+  }
+});
+
 test('anything at all reads without throwing, as a valid doc', () => {
   for (const s of [undefined, '', '[[', '{{', '**', '<code>', '<file', '^', '|', '  *', '  -', '======', '== ==', '>', '~~NOTOC', '[[|]]', '{{?|}}', '|[[a|b]]|']) {
     const { doc } = fromDokuWiki(s);

@@ -156,9 +156,14 @@ export function fromDokuWiki(dokuwiki, limits, { page } = {}) {
     return [{ type: 'file', image }];
   }
 
-  // Inline nodes; `linked` inside a link's words, where links and images are their words.
+  // Inline nodes; `linked` inside a link's words, where links and images are their words. `starved` once a run
+  // finds the budget spent: what it read is then its words as written, never a block's whole form.
+  let starved = false;
   function inline(s, linked = false) {
-    if (!meter.spend(s.length + 1)) return [text(s)];
+    if (!meter.spend(s.length + 1)) {
+      starved = true;
+      return [text(s)];
+    }
     const out = [];
     const missing = new Set();
     let marked;
@@ -212,13 +217,20 @@ export function fromDokuWiki(dokuwiki, limits, { page } = {}) {
   const starter = (l) => BLANK.test(l) || isHeading(l.trim()) || /^[ \t]*-{4,}[ \t]*$/.test(l) || CODE.test(l) || /^[ \t]*[\^|>]/.test(l) || /^(?: {2}|\t)/.test(l);
   const missingClose = {};
   let cut = null;
+  // Line k and every line after it as one plain paragraph, as written, with the budget's notice.
+  const cutAt = (k) => {
+    const words = all.slice(k).join(' ').replace(/\s+/g, ' ').trim();
+    if (words) own({ type: 'paragraph', content: [text(words)] }, k + 1);
+    cut = budgetNotice(meter, `/blocks/${Math.max(0, blocks.length - 1)}`, k + 1, all.length - k);
+  };
   for (let k = 0; k < all.length;) {
     if (!pay(k)) {
-      const words = all.slice(k).join(' ').replace(/\s+/g, ' ').trim();
-      if (words) own({ type: 'paragraph', content: [text(words)] }, k + 1);
-      cut = budgetNotice(meter, `/blocks/${Math.max(0, blocks.length - 1)}`, k + 1, all.length - k);
+      cutAt(k);
       break;
     }
+    // A block whose inline runs ran out of budget is half read: it is dropped, and the cut starts at its first line.
+    const first = k;
+    const held = blocks.length;
     const l = all[k];
     const t = l.trim();
     const line = k + 1;
@@ -310,6 +322,11 @@ export function fromDokuWiki(dokuwiki, limits, { page } = {}) {
         }
       }
       flush();
+    }
+    if (starved) {
+      blocks.length = starts.length = held;
+      cutAt(first);
+      break;
     }
   }
 
