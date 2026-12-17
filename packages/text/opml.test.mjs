@@ -137,12 +137,13 @@ test('every shared case writes an outline that parses as XML and that fromOpml r
 test('a heading holding & < " is escaped in the text attribute, as are a title, a note and an address: no word makes an element', () => {
   const words = 'A & B < "C" ]]> <outline text="x"/> &amp;';
   const out = toOpml({ title: words, meta: { date: words }, blocks: [p(t('link', link('https://example.com/?a=1&b="2"'))), h(2, words), p(t(words))] });
-  assert.ok(out.includes('text="A &amp; B &lt; &quot;C&quot; ]]&gt; &lt;outline text=&quot;x&quot;/&gt; &amp;amp;"'), out);
+  // The text attribute is inline HTML, so the tag-like < and the reference-like & are escaped there first.
+  assert.ok(out.includes('text="A &amp; B &lt; &quot;C&quot; ]]&gt; &amp;lt;outline text=&quot;x&quot;/&gt; &amp;amp;amp;"'), out);
   const opml = parse(out);
   assert.equal(all(opml, 'title')[0].children.join(''), words);
   assert.equal(all(opml, 'dateCreated')[0].children.join(''), words);
   const outlines = all(opml, 'outline');
-  assert.deepEqual(outlines.map((o) => o.attrs.text), ['link', words]);
+  assert.deepEqual(outlines.map((o) => o.attrs.text), ['link', 'A & B < "C" ]]> &lt;outline text="x"/> &amp;amp;']);
   assert.deepEqual([outlines[0].attrs.type, outlines[0].attrs.url], ['link', 'https://example.com/?a=1&b="2"']);
   assert.equal(outlines[1].attrs._note, words);
 });
@@ -157,6 +158,22 @@ test('a 2 MB doc of nested lists of markup is written in under 1 s of CPU, and p
   const opml = parse(out);
   const outlines = all(opml, 'outline');
   assert.equal(outlines.length, blocks.length * 3);
-  assert.equal(outlines[0].attrs.text, `${evil}0`);
+  assert.equal(outlines[0].attrs.text, `${evil.replace('<x', '&lt;x')}0`);
   assert.equal(outlines.filter((o) => o.attrs._status === 'checked').length, Math.ceil(blocks.length / 4));
+});
+
+test('words that look like HTML read back as written: a tag-like < and a reference-like & in a text attribute are its HTML escapes', () => {
+  const said = ['use <div> here', 'press <b>bold</b> and <code>x</code>', 'a <br> b', 'AT&T, &amp; and &copy; 2026', 'x < y > z & w', '<em>'];
+  const doc = { blocks: [h(2, 'Tags <i>in</i> a heading'), { type: 'list', items: said.map((s) => [t(s)]) }, h(2, 'Linked'), { type: 'list', items: [[t('<u>see</u>', link('https://example.com/'))]] }] };
+  const out = toOpml(doc);
+  assert.ok(out.includes('text="use &amp;lt;div&gt; here"'), out);
+  const { doc: back, failure } = fromOpml(out);
+  assert.equal(failure, undefined);
+  assert.ok(validate(back).ok, JSON.stringify(validate(back)));
+  assert.deepEqual(back.blocks, [
+    { type: 'heading', level: 2, content: [t('Tags <i>in</i> a heading')] },
+    { type: 'list', ordered: false, items: said.map((s) => [t(s)]) },
+    { type: 'heading', level: 2, content: [t('Linked')] },
+    { type: 'list', ordered: false, items: [[{ type: 'link', href: 'https://example.com/', children: [t('<u>see</u>')] }]] },
+  ]);
 });

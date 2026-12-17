@@ -101,3 +101,14 @@ test('a tiny budget cuts the parse, and the rest of the outline is kept as one p
   assert.ok(notices.some((n) => n.code === 'import_work_spent'));
   assert.ok(JSON.stringify(doc).includes('item 49'));
 });
+
+test('an outline text\'s own HTML references are read: &amp;lt; is a <, &amp;amp; an &, &amp;copy; a sign, while its tags stay marks', () => {
+  const opml = '<opml><body><outline text="H"><outline text="a &amp;lt;div&amp;gt; b"/><outline text="AT&amp;amp;T &amp;copy; &amp;#60;3"/><outline text="&lt;i&gt;x&lt;/i&gt; &amp;lt;i&amp;gt;y"/></outline></body></opml>';
+  const { doc, notices } = fromOpml(opml);
+  assert.ok(validate(doc).ok, JSON.stringify(validate(doc)));
+  assert.deepEqual(notices, []);
+  assert.deepEqual(doc.blocks, [
+    { type: 'heading', level: 2, content: [t('H')] },
+    { type: 'list', ordered: false, items: [[t('a <div> b')], [t('AT&T \u00a9 <3')], [{ type: 'em', children: [t('x')] }, t(' <i>y')]] },
+  ]);
+});
