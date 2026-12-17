@@ -241,3 +241,23 @@ test('an address ending a marked run gives back nested closers past trailing pun
   const spans = underBudget(1000, () => fromJira(`${'{{_x}} '.repeat(20_000)}https://example.com/a_`)).doc.blocks;
   assert.equal(spans[0].content.at(-1).href, 'https://example.com/a_');
 });
+
+test('a mark in an !image! opens nothing outside it, and closing a mark closes every mark opened inside it: the address after keeps its last character', () => {
+  const a = (href) => ({ type: 'link', href, children: [t(href)] });
+  for (const [jira, back] of [
+    ['!_x.png! https://example.com/a_', [{ type: 'image', src: '_x.png' }, p(a('https://example.com/a_'))]],
+    ['_a -b_ https://example.com/c-', [p({ type: 'em', children: [t('a -b')] }, t(' '), a('https://example.com/c-'))]],
+    // A mark opened inside one still open is closed by the address with it, and ! with a space between is no image.
+    ['_a -b https://example.com/c_', [p({ type: 'em', children: [t('a -b '), a('https://example.com/c')] })]],
+    ['! _x ! https://example.com/a_', [p(t('! '), { type: 'em', children: [t('x ! '), a('https://example.com/a')] })]],
+  ]) {
+    const read = fromJira(jira);
+    assert.deepEqual(read.doc.blocks, back, jira);
+    assert.ok(validate(read.doc).ok);
+  }
+  // 20,000 images and 20,000 nested marks closed at once on one line read in linear time.
+  const images = underBudget(1000, () => fromJira(`${'!_x.png! '.repeat(20_000)}https://example.com/a_`)).doc.blocks;
+  assert.equal(images.at(-1).content[0].href, 'https://example.com/a_');
+  const nested = underBudget(1000, () => fromJira(`${'_a -b +c ^d ~e '.repeat(20_000)}https://example.com/f~^+-_`)).doc.blocks;
+  assert.equal(nested.length, 1);
+});
