@@ -175,7 +175,7 @@ export function fromTei(xml, limits) {
     if (n.name === 'head') return para(tidy(inline(n))).map((p) => ({ type: 'heading', level: Math.min(level, 6), content: p.content }));
     // <ab type="code" subtype>, as toTei writes a code block: its lines as written, the subtype its language.
     if (n.name === 'ab' && n.attrs.get('type') === 'code') {
-      const value = textOf(n).replace(/\r\n?/g, '\n').replace(/^[ \t]*\n/, '').replace(/\s+$/, '');
+      const value = textOf(n).replace(/\r\n?/g, '\n').replace(/^[ \t]*\n/, '').trimEnd();
       const lang = /^[\w+#.-]{1,32}$/.exec(n.attrs.get('subtype') ?? '')?.[0];
       return value ? [{ type: 'code', value, ...(lang ? { lang } : {}) }] : [];
     }

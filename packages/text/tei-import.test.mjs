@@ -95,6 +95,12 @@ test('a code block toTei writes reads back as code: its lines, indent, < & and l
   assert.deepEqual(read.doc.blocks, [{ type: 'code', value: '  a\n  b' }, { type: 'paragraph', content: [t('plain words')] }, { type: 'callout', tone: 'info', content: [t('x = 1')] }]);
 });
 
+test('a code block of 100,000 spaces before its last character reads in under 1 s, every character kept', () => {
+  const { doc } = underBudget(1000, () => fromTei(`<TEI><text><body><ab type="code">${' '.repeat(100_000)}x</ab></body></text></TEI>`));
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(doc.blocks, [{ type: 'code', value: `${' '.repeat(100_000)}x` }]);
+});
+
 test('a DOCTYPE entity is never expanded: a billion laughs is kept as written, one notice, in under 1 s', () => {
   const ents = ['<!ENTITY lol0 "lol">', ...Array.from({ length: 9 }, (_, k) => `<!ENTITY lol${k + 1} "${`&lol${k};`.repeat(10)}">`)].join('\n');
   const { doc, notices } = underBudget(1000, () => fromTei(`<!DOCTYPE TEI [\n${ents}\n]>\n${tei('<p>&lol9; &amp; &#65;</p>')}`));
