@@ -25,8 +25,8 @@ const LIGATURE = /-(?=-)|`(?=`)|'(?=')|<(?=<)|>(?=>)|,(?=,)|[!?](?=`)/g;
 const PAIR = /^(?:--|``|''|<<|>>|,,|[!?]`)$/;
 /** Text with every LaTeX special character escaped and no two characters set as one. */
 const esc = (s) => str(s).replace(/[\\#$%&_{}~^]/g, (c) => SPECIAL[c]).replace(LIGATURE, '$&{}');
-/** Written runs side by side, an empty group where one ends and the next starts a ligature pair. */
-const seam = (parts) => parts.map((p, i) => (i && PAIR.test(parts[i - 1].slice(-1) + p.slice(0, 1)) ? `{}${p}` : p)).join('');
+/** Written runs side by side, an empty group where one ends and the next starts a ligature pair; an empty run parts nothing. */
+const seam = (parts) => parts.filter((p) => p !== '').map((p, i, kept) => (i && PAIR.test(kept[i - 1].slice(-1) + p[0]) ? `{}${p}` : p)).join('');
 // An address inside \href or \includegraphics: what would break the argument is percent-encoded.
 const addr = (u) => u.replace(/[\\{}^\s]/g, (c) => encodeURIComponent(c)).replace(/[#%&]/g, (c) => `\\${c}`);
 // TeX ends a line at CR as well as LF, so both fold (an image's alt sits after a % comment).
