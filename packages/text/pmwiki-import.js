@@ -12,6 +12,7 @@
 //   :term:definition                       strong terms with definitions; extra colons nest under list items
 //   ||a||!b||                              table rows; ! cells of the first row its head; attribute lines left out
 //   lines led by a space   ----   ->a      code; a divider; a quote
+//   a\\ at a line's end                     a line break (a \n in the words); \ alone joins the lines
 // Every line is charged to the import's work meter (import-work.js) before it is read, every inline run and
 // table cell as it is read; where the work passes the budget the rest is one plain paragraph with the
 // budget's notice. Each closer is searched for once from where the last search for it stopped.
@@ -101,11 +102,55 @@ function definitionLine(s) {
   return end === -1 ? null : { indent, term: s.slice(indent, end), words: s.slice(end + 1) };
 }
 
+// The page's lines, each with the line of the source it starts on. As PmWiki does before it reads any
+// block, a line that ends in backslashes is joined to the next: \ joins them, \\ breaks the line there
+// (a \n in the words, the spaces after it left out), \\\ twice, and so on. In [= =] and [@ @] a
+// backslash is a word, never a join.
+function pageLines(s) {
+  const closer = closerIn(s);
+  const joins = new Set();
+  for (let i = 0; i < s.length; i++) {
+    const shut = s[i] === '[' && LITERALS[s.slice(i, i + 2)];
+    if (shut) {
+      const at = closer(shut, i + 2);
+      if (at !== -1) i = at + 1;
+    } else if (s[i] === '\n' && s[i - 1] === '\\') joins.add(i);
+  }
+  const lines = [];
+  const first = [];
+  let words = '';
+  let from = 0;
+  let row = 0;
+  let start = 0;
+  for (let j = s.indexOf('\n'); ; j = s.indexOf('\n', j + 1)) {
+    if (joins.has(j)) {
+      let b = j;
+      while (s[b - 1] === '\\') b--;
+      words += s.slice(from, b) + '\n'.repeat(j - b - 1);
+      from = j + 1;
+      if (j - b > 1) while (s[from] === ' ' || s[from] === '\t') from++;
+      row++;
+      continue;
+    }
+    lines.push(words + s.slice(from, j === -1 ? s.length : j));
+    first.push(start);
+    if (j === -1) break;
+    words = '';
+    from = j + 1;
+    start = ++row;
+  }
+  if (lines.at(-1) === '') {
+    lines.pop();
+    first.pop();
+  }
+  // The source's lines, as many as a split at each \n gives, less the one after a last \n.
+  return { all: lines, first, rows: row + (s.endsWith('\n') ? 0 : 1) };
+}
+
 /** A PmWiki page's source as { doc, notices }. `limits`: the import's limits or its work meter. Never throws. */
 export function fromPmWiki(source, limits) {
   const meter = meterFor(limits);
-  const all = (typeof source === 'string' ? source : '').replace(/^﻿/, '').replace(/\r\n?/g, '\n').split('\n');
-  if (all.at(-1) === '') all.pop();
+  const { all, first, rows } = pageLines((typeof source === 'string' ? source : '').replace(/^﻿/, '').replace(/\r\n?/g, '\n'));
   const blocks = [];
   const kept = new Map();
   const own = (b) => blocks.push(b);
@@ -272,12 +317,12 @@ export function fromPmWiki(source, limits) {
   let cutAt = null;
   let noClose = false;
   for (let k = 0; k < all.length;) {
-    line = k + 1;
+    line = first[k] + 1;
     if (!pay(k)) {
       const words = all.slice(k).join(' ').replace(/\s+/g, ' ').trim();
       if (words) own({ type: 'paragraph', content: [text(words)] });
       cutAt = blocks.at(-1);
-      cut = budgetNotice(meter, '', k + 1, all.length - k);
+      cut = budgetNotice(meter, '', line, rows - first[k]);
       break;
     }
     const l = all[k];

@@ -505,6 +505,23 @@ test('P2-6: quote with hardBreak does not emit trailing \\\\ that turns the next
   assert.equal(lit, '->End [=\\\\=]\n->Next\n');
 });
 
+test('a hardBreak is written as \\\\ at the line end and reads back as a line break; a literal backslash stays a backslash', () => {
+  const br = { type: 'hardBreak' };
+  const cases = [
+    [[p(t('a'), br, t('y'))], 'a\\\\\ny\n', [p(t('a\ny'))]],
+    [[p(t('a\\\\'), br, t('b \\ c \\\\\\'))], 'a[=\\\\=]\\\\\nb [=\\=] c [=\\\\\\=]\n', [p(t('a\\\\\nb \\ c \\\\\\'))]],
+    [[{ type: 'list', ordered: false, items: [[t('a'), br, t('b')], [t('c')]] }], '* a\\\\\nb\n* c\n', [{ type: 'list', ordered: false, items: [[t('a\nb')], [t('c')]] }]],
+    [[p({ type: 'em', children: [t('a'), br, t('b')] })], "''a''\\\\\n''b''\n", [p({ type: 'em', children: [t('a')] }, t('\n'), { type: 'em', children: [t('b')] })]],
+  ];
+  for (const [blocks, written, read] of cases) {
+    const output = toPmWiki(blocks);
+    assert.equal(output, written);
+    assert.deepEqual(fromPmWiki(output).doc.blocks, read, written);
+  }
+  // A literal \\ at a line's end is escaped, so it never joins the next line.
+  assert.deepEqual(fromPmWiki(toPmWiki([p(t('end \\\\')), p(t('next'))])).doc.blocks, [p(t('end \\\\')), p(t('next'))]);
+});
+
 test('P2-7: preserves rich inline children inside link labels and prevents invisible [[#anchor]] wikilinks', () => {
   const richLink = toPmWiki([p({
     type: 'link',
