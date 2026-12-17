@@ -94,6 +94,41 @@ test('words ending in ~ keep their mark, link or code: ~~ before a closer is an 
   assert.deepEqual(fromCreole('//a~~~// b').doc.blocks, [{ type: 'paragraph', content: [t('//a~// b')] }]);
 });
 
+test("a heading's closing = run goes after an even ~ run, and keeps one = after an odd one, which escapes it", () => {
+  const heading = (s) => fromCreole(`p\n\n${s}\n`).doc.blocks[1];
+  for (const [creole, words] of [['= a~=', 'a='], ['= a~~=', 'a~'], ['= a~~~=', 'a~='], ['= a~~~~=', 'a~~'], ['== a~~===', 'a~'], ['== a~===', 'a='], ['= ~~=', '~'], ['= ~=', '='], ['= a~~ =', 'a~'], ['= a~~', 'a~']]) {
+    assert.deepEqual(heading(creole)?.content, [t(words)], creole);
+  }
+  // Every one of them as toCreole writes it reads back with its words.
+  for (const words of ['a~', 'a~~', 'a=', 'a~=', '~', '=', 'a~==']) {
+    assert.deepEqual(fromCreole(toCreole({ blocks: [{ type: 'paragraph', content: [t('p')] }, { type: 'heading', level: 2, content: [t(words)] }] })).doc.blocks[1].content, [t(words)], words);
+  }
+});
+
+test("words ending in : keep their italics, before or inside them, and an address's // is still never italic", () => {
+  const para = (content) => fromCreole(toCreole({ blocks: [{ type: 'paragraph', content }] })).doc.blocks[0].content;
+  assert.deepEqual(para([{ type: 'text', value: 'Note:', marks: ['italic'] }, t(' then')]), [{ type: 'em', children: [t('Note:')] }, t(' then')]);
+  assert.deepEqual(para([t('see:'), { type: 'text', value: 'this', marks: ['italic'] }]), [t('see:'), { type: 'em', children: [t('this')] }]);
+  assert.deepEqual(fromCreole('a //b~:// c\n').doc.blocks[0].content, [t('a '), { type: 'em', children: [t('b:')] }, t(' c')]);
+  // An even ~ run is an escaped ~, so the : and the // after it stay an address's.
+  assert.deepEqual(fromCreole('//a~~:// b\n').doc.blocks[0].content, [t('//a~:// b')]);
+  assert.deepEqual(fromCreole('//go to http://x.io// now\n').doc.blocks[0].content, [{ type: 'em', children: [t('go to '), { type: 'link', href: 'http://x.io', children: [t('http://x.io')] }] }, t(' now')]);
+});
+
+test('a table cell ends a [[ ]], {{ }} or << >> where a paragraph does: an escaped closer keeps it open past a |', () => {
+  const cell = (s) => fromCreole(`|${s}|x|\n`).doc.blocks[0].rows[0];
+  const para = (s) => fromCreole(`${s}\n`).doc.blocks[0];
+  assert.deepEqual(cell('[[a|x~]]|y]]'), [para('[[a|x~]]|y]]').content, [t('x')]]);
+  assert.deepEqual(cell('<<p x~>>|y>>'), [para('<<p x~>>|y>>').content, [t('x')]]);
+  assert.deepEqual(cell('{{a.png|x~}}|y}}'), [[t('x}}|y')], [t('x')]]);
+  // An even ~ run before the closer is an escaped ~: the pair ends there, as in a paragraph.
+  assert.deepEqual(cell('[[a|x~~]]|y'), [[{ type: 'link', href: './a.json', children: [t('x~')] }], [t('y')], [t('x')]]);
+  // {{{ }}} holds its words as written: a ~ there escapes nothing.
+  assert.deepEqual(cell('{{{a~}}}|y'), [[{ type: 'code', value: 'a~' }], [t('y')], [t('x')]]);
+  // A {{{ with no }}} is as written, all three {: the {{ in it opens nothing, so the | still parts the cells.
+  assert.deepEqual(cell('{{{a~}}|b}}'), [[t('{{{a}}')], [t('b}}')], [t('x')]]);
+});
+
 test('the format file reads its sample as import, convert, MCP and the playground do', () => {
   const { doc, notices } = format.read(format.sample);
   assert.deepEqual(notices, []);
@@ -132,7 +167,7 @@ test('hostile inputs end with the budget notice in under 1 s, every word kept', 
     assert.ok(strings(doc).join(' ').includes(word), what);
   }
   // Unclosed openers, each closer searched for once: 300 kB of each reads in under 1 s.
-  for (const unit of ['**a ', '//a ', '[[a ', '{{a ', '{{{a ', '<<a ', '~', 'http:// ', '|[[', '|{{{', '{{{\n', '* **a\n']) {
+  for (const unit of ['**a ', '//a ', '[[a ', '{{a ', '{{{a ', '<<a ', '~', 'http:// ', '|[[', '|{{{', '{{{\n', '* **a\n', '~://', '//a~:// ', '|[[~]]', '|<<~>>', '=~', '= a~~=\n']) {
     const { doc } = underBudget(1000, () => fromCreole(unit.repeat(Math.ceil(300_000 / unit.length))));
     assert.equal(validate(doc).ok, true, unit);
   }

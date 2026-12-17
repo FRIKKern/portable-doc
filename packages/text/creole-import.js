@@ -3,7 +3,7 @@
 // Read block by block:
 //   = to ======, the closing = optional   headings; a lone first level 1 of plain words is the title
 //   **b** //i// __u__ ##mono## {{{c}}}    strong, em, underline, code; ^^sup^^ and ,,sub,, text marked sup or
-//                                         sub; the // of an address (http://) is never italic
+//                                         sub; the // after an address's : (http://) is never italic, after ~: it is
 //   [[target|words]] [[target]]           links: an address when safeUrl keeps it; a page name a link to its
 //                                         doc beside this one, ./name.json; never fetched
 //   http:// and https:// addresses        links, the sentence's stop left out
@@ -37,6 +37,13 @@ const PAIRS = { '[[': ']]', '{{': '}}', '<<': '>>' };
 const OUTSIDE = /^[/\\]|(?:^|[/\\])\.\.(?:[/\\]|$)/;
 // The most list levels built; a deeper item is an item of the last one.
 const MOST_MARKS = 8;
+// Whether the ~ run that ends at `at` (from `from` on) escapes it: an odd run does, an even one is only
+// escaped ~ (so //a~~// is a~ in italics). Each run is looked back over once for the place it ends at.
+function escaped(s, at, from = 0) {
+  let k = at;
+  while (k > from && s[k - 1] === '~') k--;
+  return (at - k) % 2 === 1;
+}
 
 function merge(nodes) {
   const out = [];
@@ -90,21 +97,16 @@ export function fromCreole(creole, limits) {
   function inline(s, linked = false, depth = 0) {
     if (!meter.spend(s.length + 1) || depth >= MAX_VALUE_DEPTH) return [text(s)];
     const found = new Map();
-    // Whether the ~ run that ends at `at` (from `from` on) escapes it: an odd run does, an even one is
-    // only escaped ~ (so //a~~// is a~ in italics).
-    const escaped = (at, from) => {
-      let k = at;
-      while (k > from && s[k - 1] === '~') k--;
-      return (at - k) % 2 === 1;
-    };
+    // A // after a : is an address's (http://), unless a ~ escapes the :.
+    const addressed = (at, from) => s[at - 1] === ':' && !escaped(s, at - 1, from);
     // The first place from `from` on where `m` closes; an escaping ~ before it keeps it open (but never
-    // for the }}} of {{{ }}}, whose words are as written), and a // after a : is an address's. `from`
-    // only grows, so each place is looked at once.
+    // for the }}} of {{{ }}}, whose words are as written), and so does an address's //. `from` only
+    // grows, so each place is looked at once.
     const closer = (m, from) => {
       let at = found.get(m);
       if (at === undefined || (at !== -1 && at < from)) {
         at = s.indexOf(m, from);
-        while (at !== -1 && ((m !== '}}}' && escaped(at, from)) || (m === '//' && s[at - 1] === ':'))) at = s.indexOf(m, at + 1);
+        while (at !== -1 && ((m !== '}}}' && escaped(s, at, from)) || (m === '//' && addressed(at, from)))) at = s.indexOf(m, at + 1);
         found.set(m, at);
       }
       return at;
@@ -170,7 +172,7 @@ export function fromCreole(creole, limits) {
           }
         }
         i = put(i, end + 2, nodes);
-      } else if (MARKS[two] && !(two === '//' && s[i - 1] === ':')) {
+      } else if (MARKS[two] && !(two === '//' && addressed(i, 0))) {
         const end = closer(two, i + 2);
         if (end === -1 || end === i + 2) continue;
         const kids = flat(inline(s.slice(i + 2, end), linked, depth + 1));
@@ -215,14 +217,19 @@ export function fromCreole(creole, limits) {
   };
   // A line that opens a block; in a list, any marker run is an item, else a lone * or # opens a list.
   const opens = (l, inList = false) => HEADING.test(l) || ROW.test(l) || RULE.test(l) || OPEN.test(l) || (LIST.test(l) && (inList || LIST.exec(l)[1].length === 1));
-  // A table row's cells, split at the | outside [[ ]], {{ }} and {{{ }}}; a ~| stays in its cell.
+  // A table row's cells, split at the | outside [[ ]], {{ }} and {{{ }}}; a ~| stays in its cell. Each
+  // pair ends where inline ends it: an escaping ~ keeps ]] }} and >> open, never the }}} of {{{ }}}.
   function cells(row) {
     const s = row.trim().slice(1);
     const parts = [];
     const pairs = new Map();
     const end = (m, from) => {
       let at = pairs.get(m);
-      if (at === undefined || (at !== -1 && at < from)) pairs.set(m, (at = s.indexOf(m, from)));
+      if (at === undefined || (at !== -1 && at < from)) {
+        at = s.indexOf(m, from);
+        while (at !== -1 && m !== '}}}' && escaped(s, at, from)) at = s.indexOf(m, at + 1);
+        pairs.set(m, at);
+      }
       return at;
     };
     let start = 0;
@@ -233,6 +240,8 @@ export function fromCreole(creole, limits) {
       else if (open) {
         const at = end(open[1], i + open[0].length);
         if (at !== -1) i = at + open[1].length - 1;
+        // A {{{ with no }}} after it is as written, all three of its { at once, as inline reads it.
+        else if (open[0] === '{{{') i += 2;
       } else if (s[i] === '|') {
         parts.push(s.slice(start, i));
         start = i + 1;
@@ -271,7 +280,8 @@ export function fromCreole(creole, limits) {
       let body = l.slice(m[0].length).trimEnd();
       let j = body.length;
       while (j > 0 && body[j - 1] === '=') j--;
-      if (j < body.length) body = body.slice(0, body[j - 1] === '~' ? j + 1 : j);
+      // The closing = run goes; an odd ~ run before it escapes its first =, which stays (a~= is a=, a~~= is a~).
+      if (j < body.length) body = body.slice(0, escaped(body, j) ? j + 1 : j);
       const content = flat(inline(body)).map((n) => (n.type === 'text' && !n.marks ? text(n.value.replace(/\n/g, ' ')) : n));
       if (content.length) own({ type: 'heading', level: m[1].length, content });
       k++;

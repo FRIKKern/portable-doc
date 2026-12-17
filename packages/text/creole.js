@@ -6,7 +6,8 @@
 // read as the plain-text writer reads it, as toTextile does, so the word test holds this writer to the
 // same words. Text Creole would read as markup gets its ~ escape: every ~, | and \, each character of a
 // run of two or more markup characters (** // [[ {{ }}} ,, and so on), one at either end of a run of
-// text, a line opening with = * # | or ----, and a = ending a heading. Nothing is fetched or read.
+// text, a line opening with = * # | or ----, a = ending a heading, and a : just before a // mark, which
+// Creole would read as an address's (http://). Nothing is fetched or read.
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { codeValue, inlineText, leafValue, objectText, unknownRun } from './inline.js';
@@ -43,12 +44,15 @@ const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
 const para = (s) => s.split('\n').map((l) => atStart(l.trim())).filter(Boolean).join('\\\\\n');
 // Escaped plain text as paragraphs: a blank line parts them.
 const lines = (s) => join(s.split(/\n[ \t]*\n\s*/).map(para));
+// A : just before a // mark, which Creole would read as an address's (http://), gets its ~. The : this
+// writer leaves at the end of written words is never escaped already: esc doubles every ~ before it.
+const colon = (s) => (s.endsWith(':') ? `${s.slice(0, -1)}~:` : s);
 // A text effect: its marks hug the words, the spaces around them stay outside.
 function effect(m, s, end = m) {
   const core = s.trim();
   if (core === '') return s;
   const lead = s.length - s.trimStart().length;
-  return `${s.slice(0, lead)}${m}${core}${end}${s.slice(lead + core.length)}`;
+  return `${s.slice(0, lead)}${m}${end === '//' ? colon(core) : core}${end}${s.slice(lead + core.length)}`;
 }
 const bold = (s) => (nonblank(s) ? effect('**', esc(oneLine(str(s)))) : '');
 
@@ -115,7 +119,17 @@ function leaf(n, linked) {
 function inline(nodes, depth = 0, linked = false) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
   if (typeof nodes === 'string' || typeof nodes === 'number') return esc(str(nodes));
-  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, depth + 1, linked)).join('');
+  if (Array.isArray(nodes)) {
+    const parts = unwrap(nodes).map((n) => inline(n, depth + 1, linked));
+    // Words ending in : before a // that opens italics: the : gets its ~.
+    let last = -1;
+    for (let i = 0; i < parts.length; i++) {
+      if (parts[i] === '') continue;
+      if (last >= 0 && parts[i].startsWith('//')) parts[last] = colon(parts[last]);
+      last = i;
+    }
+    return parts.join('');
+  }
   if (!isMap(nodes)) return '';
   const n = nodes;
   const kids = (inLink = linked) => inline(asList(n.children), depth + 1, inLink);
