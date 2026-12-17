@@ -248,7 +248,7 @@ export function fromDita(text, limits) {
       return titled(n, lines.length ? [{ lines }] : []);
     }
     if (CODEBLOCKS.has(n.name)) {
-      const code = textOf(n).replace(/\r\n?/g, '\n').replace(/^[ \t]*\n/, '').replace(/\s+$/, '');
+      const code = textOf(n).replace(/\r\n?/g, '\n').replace(/^[ \t]*\n/, '').trimEnd();
       const fence = '`'.repeat(Math.max(3, longest(code, /`+/g) + 1));
       const lang = /^language-([\w+#.-]{1,32})$/.exec(n.attrs.get('outputclass') ?? '')?.[1] ?? '';
       for (const k of n.kids) if (isEl(k)) ref(k);
