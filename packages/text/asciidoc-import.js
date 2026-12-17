@@ -233,8 +233,11 @@ export function asciidocInline(s, meter = null, depth = 0) {
     const c = s[i];
     const prev = i > 0 ? s[i - 1] : ' ';
     if (c === '\\' && /[*_`<#+\\[\]~^&]/.test(s[i + 1] ?? '')) {
-      plain += s[i + 1];
-      i += 2;
+      // A character reference after \\ stays as written, as Asciidoctor keeps it: toAsciiDoc writes a
+      // doc's own \&#43; so.
+      const kept = s[i + 1] === '\\' ? at(CHAR_REF, i + 2) : null;
+      plain += s[i + 1] + (kept ? kept[0] : '');
+      i += 2 + (kept ? kept[0].length : 0);
       continue;
     }
     const escaped = c === '\\' ? at(ESCAPED_MACRO, i) : null;
@@ -294,10 +297,10 @@ export function asciidocInline(s, meter = null, depth = 0) {
         continue;
       }
     }
-    // A character reference is its character; a control character or a lone surrogate stays as written.
+    // A character reference is its character; a control character (C0, DEL or C1) or a lone surrogate stays as written.
     const ref = c === '&' ? at(CHAR_REF, i) : null;
     const code = ref ? (ref[1] ? Number(ref[1]) : parseInt(ref[2], 16)) : 0;
-    if (code >= 0x20 && (code < 0xd800 || code > 0xdfff)) {
+    if (code >= 0x20 && (code < 0x7f || code > 0x9f) && (code < 0xd800 || code > 0xdfff)) {
       plain += String.fromCodePoint(code);
       i += ref[0].length;
       continue;

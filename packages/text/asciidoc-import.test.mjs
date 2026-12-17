@@ -297,14 +297,14 @@ test('passthrough openers with no closer are each read once: 200 kB of each fini
 test('a numeric character reference reads as its character, so a line ending in " +", which toAsciiDoc writes as &#43;, reads back as itself', () => {
   const para = (value) => ({ type: 'paragraph', content: [t(value)] });
   const read = (adoc) => fromAsciiDoc(adoc).doc.blocks;
-  for (const value of ['C +', 'a + b +', 'x &#43; y', 'year &#123456; and &#x1F600;']) {
+  for (const value of ['C +', 'a + b +', 'x &#43; y', 'year &#123456; and &#x1F600;', '\\&#43;', 'a\\&#x2014; b']) {
     const adoc = toAsciiDoc({ blocks: [para(value)] });
     const { doc } = fromAsciiDoc(adoc);
     assert.deepEqual(doc.blocks, [para(value)], adoc);
     assert.equal(validate(doc).ok, true, adoc);
   }
   assert.equal(toAsciiDoc({ blocks: [para('C +')] }), 'C &#43;\n');
-  assert.deepEqual(read('a &#8212; b &#x2014; c &#X2014; &#1; &#xD800; \\&#43;\n'), [para('a \u2014 b \u2014 c &#X2014; &#1; &#xD800; &#43;')]);
+  assert.deepEqual(read('a &#8212; b &#x2014; c &#X2014; &#1; &#127; &#x85; &#xD800; \\&#43; \\\\&#43;\n'), [para('a \u2014 b \u2014 c &#X2014; &#1; &#127; &#x85; &#xD800; &#43; \\&#43;')]);
   assert.deepEqual(read('*&#43;* `&#43;`\n'), [{ type: 'paragraph', content: [{ type: 'strong', children: [t('+')] }, t(' '), { type: 'code', value: '&#43;' }] }]);
 });
 
