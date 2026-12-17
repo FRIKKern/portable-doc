@@ -195,6 +195,10 @@ export const parasOf = (parts) => parts.filter((p) => typeof p === 'string' && p
 /** parasOf with its parts as arguments, for a few fixed parts. */
 export const paras = (...parts) => parasOf(parts);
 
+// CommonMark allows one to nine digits. Only the first marker sets the list's start.
+export const MAX_MD_MARKER = 999_999_999;
+const listNumber = (n, md) => md ? Math.min(n, MAX_MD_MARKER) : n;
+
 /**
  * A list. Each item is { head, checked?, body?, loose? }: `head` is the item's
  * first paragraph, `body` what nests under it (indented to the item's content
@@ -204,7 +208,7 @@ export function listOut(items, { ordered = false, start = 1, task = false, wrap 
   return items
     .map((item, i) => {
       // `bullet` and `one` (each item numbered as the first): toMarkdown's style.
-      const marker = ordered ? `${one ? start : start + i}.` : bullet;
+      const marker = ordered ? `${listNumber(one ? start : start + i, md)}.` : bullet;
       const width = marker.length + 1;
       const box = task ? (item.checked ? '[x] ' : '[ ] ') : '';
       // With `wrap`, the head wraps so its first line, behind marker and box, fits; the rest hang under it.
@@ -242,8 +246,8 @@ const width = (s) => {
 export const cellWidth = width;
 
 /** The width a list's items indent their bodies by: its widest marker and a space. */
-export const listIndent = (count, { ordered = false, start = 1 } = {}) =>
-  ordered ? Math.max(`${start}.`.length, `${start + Math.max(count - 1, 0)}.`.length) + 1 : 2;
+export const listIndent = (count, { ordered = false, start = 1, md = false } = {}) =>
+  ordered ? Math.max(`${start}.`.length, `${listNumber(start + Math.max(count - 1, 0), md)}.`.length) + 1 : 2;
 
 /** A word that would open a block at the start of a Markdown line: a heading, quote, list
  * marker, setext underline or code fence. */

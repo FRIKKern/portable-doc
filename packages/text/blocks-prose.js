@@ -14,7 +14,7 @@ import { mystCallout, mystCode, mystFigure, mystOf, mystTarget } from './myst-fl
 import { embedImage, embedVideo } from './obsidian-embed.js';
 import { blockIdOf, obsidianCallout, obsidianOf } from './obsidian-flavor.js';
 import { fieldOf, itemOf, namesOf, readItem } from './read-aliases.js';
-import { asList, cellWidth, isMap, listIndent, nonblank, paras, quote, safeImageUrl, safeUrl, str } from './util.js';
+import { asList, cellWidth, isMap, listIndent, MAX_MD_MARKER, nonblank, paras, quote, safeImageUrl, safeUrl, str } from './util.js';
 
 /**
  * The inline body of a block or an item of `owner` whose `text` is an old name for `content`,
@@ -124,8 +124,9 @@ function quietList(body) {
 function list(b, ctx) {
   const ordered = b.ordered === true;
   const task = b.task === true;
-  const start = ordered && !task && Number.isInteger(b.start) ? b.start : 1;
-  const inner = ctx.narrow(listIndent(asList(b.items).length, { ordered, start }));
+  const validStart = Number.isInteger(b.start) && (!ctx.md || (b.start >= 0 && b.start <= MAX_MD_MARKER));
+  const start = ordered && !task && validStart ? b.start : 1;
+  const inner = ctx.narrow(listIndent(asList(b.items).length, { ordered, start, md: ctx.md }));
   const items = asList(b.items).map((item) => {
     const words = ctx.inline(itemContent(item));
     // flavor: 'obsidian': a linked item's id as its trailing ^id.

@@ -119,6 +119,19 @@ test('nested lists keep their numbering and indentation', () => {
   assert.equal(toPlainText(doc), '3. Plan\n   - Draft\n   - Review\n4. Ship\n\n- [x] Done\n- [ ] Next\n');
 });
 
+for (const start of [-3, 12345678901, 0, 999999999]) {
+  for (const preset of ['commonmark', 'default']) {
+    test(`ordered list starting at ${start} keeps both items under markdown-it (${preset})`, async () => {
+      const { default: MarkdownIt } = await import('markdown-it');
+      const doc = [{ type: 'list', ordered: true, start, items: ['Plan', 'Ship'] }];
+      const md = toMarkdown(doc);
+      const open = start === 0 || start === 999999999 ? `<ol start="${start}">` : '<ol>';
+      assert.equal(new MarkdownIt(preset).render(md), `${open}\n<li>Plan</li>\n<li>Ship</li>\n</ol>\n`, md);
+      assert.equal(toPlainText(doc), `${start}. Plan\n${start + 1}. Ship\n`);
+    });
+  }
+}
+
 test('a table becomes a GFM table, with a pipe in a cell escaped', () => {
   const doc = [{ type: 'table', head: [[text('Key')], [text('Value')]], rows: [[[text('a|b')], [text('1')]], [[text('long key')], [text('22')]]] }];
   assert.equal(toMarkdown(doc), '| Key | Value |\n| --- | --- |\n| a\\|b | 1 |\n| long key | 22 |\n');
