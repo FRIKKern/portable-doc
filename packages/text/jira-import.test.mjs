@@ -170,6 +170,9 @@ test('inline code naming its macro ({{quote}}, {{info}}, ...) or a \\{ before it
   ]);
   // \\ is a line break, so the { after it opens the closer.
   assert.deepEqual(fromJira('{quote}\nx\\\\{quote}\n').doc.blocks, [{ type: 'blockquote', content: [t('x')] }]);
+  // In \{{quote} the first { is an escaped brace, so {quote} after it closes; in \\{{quote}} the {{ is inline code.
+  assert.deepEqual(fromJira('{quote}x \\{{quote} tail\n').doc.blocks, [{ type: 'blockquote', content: [t('x {')] }, p(t('tail'))]);
+  assert.deepEqual(fromJira('{quote}x \\\\{{quote}} y{quote}\n').doc.blocks, [{ type: 'blockquote', content: [t('x '), code('quote'), t(' y')] }]);
   // A {code} body is raw: there {{code}} still holds the closer, as before.
   assert.deepEqual(fromJira('{code}\na {{code}} b\n{code}\n').doc.blocks, [{ type: 'code', value: 'a {' }, p(t('} b'))]);
   // An unclosed {quote} over 50,000 lines of {{quote}} and \\\{quote}, and 50,000 quotes of {{quote}}: each line is searched once per name.

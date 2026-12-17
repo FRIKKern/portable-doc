@@ -160,16 +160,21 @@ export function fromJira(jira, limits) {
     return !meter.over;
   };
   // Where {name} closes its macro on a line, or -1. A body read as markup reads \{ as a brace and
-  // {{name}} as inline code, so neither closes it there; a {code} or {noformat} body is raw, so any {name}.
+  // {{name}} as inline code, so neither closes it there, but \{{name} does: its first { is the brace.
+  // A {code} or {noformat} body is raw, so any {name}.
   const keys = {};
   const keyAt = (line, name) => {
     const re = (keys[name] ??= new RegExp(`\\{${name}\\}`, 'gi'));
     const raw = name === 'code' || name === 'noformat';
+    // Whether the character at `at` is escaped: an odd run of \ just before it.
+    const escaped = (at) => {
+      let slashes = 0;
+      while (line[at - 1 - slashes] === '\\') slashes++;
+      return slashes % 2 === 1;
+    };
     for (re.lastIndex = 0; re.exec(line) !== null;) {
       const i = re.lastIndex - name.length - 2;
-      let slashes = 0;
-      while (line[i - 1 - slashes] === '\\') slashes++;
-      if (raw || (line[i - 1] !== '{' && slashes % 2 === 0)) return i;
+      if (raw || (line[i - 1] === '{' ? escaped(i - 1) : !escaped(i))) return i;
     }
     return -1;
   };
