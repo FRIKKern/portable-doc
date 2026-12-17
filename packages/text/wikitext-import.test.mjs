@@ -237,3 +237,19 @@ test('a held piece (<nowiki/>, <nowiki>…</nowiki>, a ref) ends an address, a p
   assert.deepEqual(read('[[File:A.png|alt=x<nowiki/>y|thumb|cap]]'), [{ type: 'figure', child: { type: 'image', src: 'A.png', alt: 'xy' }, caption: 'cap' }]);
   assert.deepEqual(read("'''<nowiki/>'''"), para({ type: 'strong', children: [] }));
 });
+
+test('[url words] reads its words before it falls back, and a template name or space-led code holding a held piece shows its words', () => {
+  const read = (s) => {
+    const r = fromWikitext(s);
+    assert.equal(/[-]/.test(JSON.stringify(r)), false, s);
+    assert.equal(validate(r.doc).ok, true, s);
+    return r;
+  };
+  const para = (...content) => [{ type: 'paragraph', content }];
+  assert.deepEqual(read('[ftp://example.com<nowiki/>s]').doc.blocks, para(t('s')));
+  assert.deepEqual(read('[http://example.com<nowiki/>]').doc.blocks, para({ type: 'link', href: 'http://example.com', children: [t('http://example.com')] }));
+  const template = read('{{A<nowiki/>B}}');
+  assert.deepEqual(template.doc.blocks, para(t('AB')));
+  assert.deepEqual(template.notices, [{ code: 'wikitext_template_kept', name: 'AB', path: '/blocks/0', line: 1, fix: 'the {{AB}} template has no doc form; its name and plain arguments are kept as text' }]);
+  assert.deepEqual(read(' x<ref>n</ref>').doc.blocks, [{ type: 'code', value: 'x[1]' }, { type: 'footnote', notes: [{ text: 'n' }] }]);
+});

@@ -356,6 +356,8 @@ export function fromWikitext(wikitext, limits) {
     code.push({ value: (tag.toLowerCase() === 'pre' ? decode(body) : body).replace(/^\n|\n[ \t]*$/g, ''), ...(lang && tag.toLowerCase() !== 'pre' ? { lang: lang.toLowerCase() } : {}) });
     return `${CODE}${code.length - 1}${CODE}${lines(m)}`;
   });
+  // Text as written, each held piece (nowiki, code, a ref's marker) put back as its words.
+  const plainText = (s) => s.replace(/\uE001(\d+)\uE001|\uE002(\d+)\uE002|\uE003(\d+)\uE003|\uE004/g, (m, k, r, c) => (k !== undefined ? kept[Number(k)] ?? '' : r !== undefined ? `[${r}]` : c !== undefined ? code[Number(c)]?.value ?? '' : ''));
   // <nowiki>…</nowiki> (no attributes) or <nowiki/>: as /<nowiki>([\s\S]*?)<\/nowiki>|<nowiki\s*\/>/gi.
   // A <nowiki/> is held as empty text, so the quote runs on each side of it stay two runs.
   const keep = (body) => (kept.push(body), `${KEEP}${kept.length - 1}${KEEP}`);
@@ -373,7 +375,7 @@ export function fromWikitext(wikitext, limits) {
     const name = first.replace(/^(?:subst|safesubst|msgnw|Template):/i, '').trim();
     if (/^(?:reflist|references)$/i.test(name)) return `${NOTES}${lines(m)}`;
     if (name === '') return lines(m);
-    found.push({ name, line, depth, at });
+    found.push({ name: plainText(name), line, depth, at });
     const plainArgs = args.filter((a) => a !== '' && !/^[^=[\]]*=/.test(a));
     return `${plainArgs.length ? `${name}: ${plainArgs.join(', ')}` : name}${lines(m)}`;
   });
@@ -412,8 +414,6 @@ export function fromWikitext(wikitext, limits) {
   // ''''' ''' '' (an edge ' left for the outer run), [[ ]] with one level of [[ ]] or [ ] inside, [url words], a bare URL, <code>, <br>, held text, magic words.
   // INLINE, read by inlineMatches without its scans for a closer that never comes:
   // /'''''(?!')(.+?)(?<!')'''''(?!')|'''(?!')(.+?)(?<!')'''(?!')|''(?!')(.+?)(?<!')''(?!')|\[\[((?:[^[\]]|\[\[[^[\]]*\]\]|\[[^[\]]*\])+)\]\]([a-z]*)|\[((?:https?|ftp|mailto):[^\s\]\uE001-\uE004]+)(?:[ \t]*([^\]]*))?\]|((?:https?|ftp):\/\/[^\s<>[\]{}|"\uE001-\uE004]*[^\s<>[\]{}|"'.,;:!?)\uE001-\uE004])|<(code|tt)>([\s\S]*?)<\/\9>|<br\s*\/?>|\uE001(\d+)\uE001|\uE002(\d+)\uE002|\uE003(\d+)\uE003|\uE004|__[A-Z]+__/g
-  // Text as written, each held piece (nowiki, code, a ref's marker) put back as its words.
-  const plainText = (s) => s.replace(/\uE001(\d+)\uE001|\uE002(\d+)\uE002|\uE003(\d+)\uE003|\uE004/g, (m, k, r, c) => (k !== undefined ? kept[Number(k)] ?? '' : r !== undefined ? `[${r}]` : c !== undefined ? code[Number(c)]?.value ?? '' : ''));
 
   function inline(s, linked = false) {
     if (!meter.spend(s.length + 1)) return s ? [text(decode(plainText(s)))] : [];
@@ -435,9 +435,12 @@ export function fromWikitext(wikitext, limits) {
         const nodes = HOLDS.test(parts[0]) ? [text('[['), ...inline(`${m[4]}]]${m[5]}`, linked)] : wiki(parts, m[5]);
         for (const node of nodes) out.push(node);
       } else if (m[6] !== undefined) {
+        // Its words read first, held pieces put back: words that come to nothing show the address.
         const href = safeUrl(m[6]);
-        const words = m[7]?.trim() || m[6];
-        out.push(href === null ? text(words) : { type: 'link', href, children: unfile(inline(words, true)) });
+        const words = m[7]?.trim() ? unfile(inline(m[7].trim(), true)) : [];
+        const shown = words.length ? words : [text(m[6])];
+        if (href === null) for (const node of shown) out.push(node);
+        else out.push({ type: 'link', href, children: shown });
       } else if (m[8] !== undefined) out.push({ type: 'link', href: m[8], children: [text(m[8])] });
       else if (m[9] !== undefined) out.push({ type: 'code', value: plain(inline(m[10], true)) });
       else if (m[11] !== undefined) out.push(text(kept[Number(m[11])] ?? ''));
@@ -532,7 +535,7 @@ export function fromWikitext(wikitext, limits) {
     } else if (l.startsWith(' ')) {
       const body = [];
       for (; k < all.length && all[k].startsWith(' ') && !blank(all[k]); k++) body.push(all[k].slice(1));
-      own({ type: 'code', value: decode(body.join('\n').replace(/\uE001(\d+)\uE001/g, (x, n) => kept[Number(n)] ?? '')) }, line);
+      own({ type: 'code', value: decode(plainText(body.join('\n'))) }, line);
     } else {
       const words = [];
       do words.push(all[k++]);
