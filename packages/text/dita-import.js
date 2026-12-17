@@ -49,6 +49,8 @@ const PUNCT = /[!-/:-@[-`{-~]/g;
 const squash = (s) => s.replace(/\s+/g, ' ').trim();
 const esc = (s) => s.replace(PUNCT, '\\$&');
 const isEl = (n) => typeof n !== 'string';
+// `md` with one space before or after where the words it frames, `s`, start or end with one.
+const edged = (s, md) => `${/^\s/.test(s) ? ' ' : ''}${md}${/\s/.test(s.slice(-1)) ? ' ' : ''}`;
 const textOf = (n) => (typeof n === 'string' ? n : n.kids.map(textOf).join(''));
 // Its words, a space between elements: a table's cells must not run together.
 const spaced = (n) => (typeof n === 'string' ? n : n.kids.map(spaced).join(' '));
@@ -121,16 +123,21 @@ export function fromDita(text, limits) {
   function mark(n) {
     ref(n);
     if (SKIP.has(n.name)) return '';
-    const words = () => squash(inline(n)); // once: a second read would double each level's work, and its footnotes
-    const wrap = (by) => {
-      const said = words();
-      return said && `${by}${said}${by}`;
+    // Its words framed by `by` (inline(n) read once: a second read would double each level's work, and its
+    // footnotes). A space the element starts or ends with stays outside the frame: <b>hello </b>world keeps its gap.
+    const wrap = (by, end = by) => {
+      const s = inline(n);
+      const said = squash(s);
+      return edged(s, said && `${by}${said}${end}`);
     };
     if (BOLD.has(n.name)) return wrap('**');
     if (ITALIC.has(n.name)) return wrap('*');
     if (n.name === 'line-through') return wrap('~~');
-    if (CODE.has(n.name)) return codeSpan(textOf(n));
-    if (n.name === 'q') return `“${words()}”`;
+    if (CODE.has(n.name)) {
+      const s = textOf(n);
+      return edged(s, codeSpan(s));
+    }
+    if (n.name === 'q') return wrap('“', '”');
     if (n.name === 'menucascade') return n.kids.filter(isEl).map(mark).join(' > ');
     if (n.name === 'fn') {
       // A note's text is taken as written, never read as markdown: its words plain, not escaped.
@@ -142,9 +149,10 @@ export function fromDita(text, limits) {
       const href = n.attrs.get('href') ?? '';
       const note = n.attrs.get('type') === 'fn' && noteIds.get(href.split(/[#/]/).at(-1));
       if (note) return `[^${note}]`;
-      const said = n.name === 'link' ? squash(inline(kid(n, 'linktext') ?? { kids: [] })) : words();
+      const s = inline(n.name === 'link' ? kid(n, 'linktext') ?? { kids: [] } : n);
+      const said = squash(s);
       const url = address(href);
-      return url ? `[${said || esc(href.trim())}](<${url}>)` : said;
+      return edged(s, url ? `[${said || esc(href.trim())}](<${url}>)` : said);
     }
     if (n.name === 'image') return altOf(n);
     const block = BLOCKS.has(n.name) || CELLS.has(n.name);

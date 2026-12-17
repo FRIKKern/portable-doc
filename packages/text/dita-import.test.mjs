@@ -111,6 +111,41 @@ test('every shared case written by toDita imports back with every word its text 
   assert.ok(seen > 100, 'no shared cases');
 });
 
+test('a space a mark or a link starts or ends with stays a word gap, so what toDita writes reads back with its words apart', () => {
+  const t = (value, marks) => ({ type: 'text', value, ...(marks ? { marks } : {}) });
+  const link = { type: 'link', attrs: { href: 'https://example.com/guide' } };
+  const blocks = [
+    { type: 'paragraph', content: [t('Say '), t('hello ', ['strong']), t('world,'), t(' then', ['em']), t(' go '), t('struck ', ['s']), t('on.')] },
+    { type: 'paragraph', content: [t('Read '), t('the guide ', [link]), t('now.')] },
+  ];
+  const out = toDita({ blocks });
+  assert.match(out, /<b>hello <\/b>world,<i> then<\/i> go <line-through>struck <\/line-through>on\./);
+  assert.match(out, /the guide <\/xref>now\./);
+  const { doc, notices } = fromDita(out);
+  assert.deepEqual(notices, []);
+  assert.ok(validate(doc).ok);
+  const [first, second] = doc.blocks.slice(1);
+  assert.deepEqual(first.content, [
+    { type: 'text', value: 'Say ' },
+    { type: 'strong', children: [{ type: 'text', value: 'hello' }] },
+    { type: 'text', value: ' world, ' },
+    { type: 'em', children: [{ type: 'text', value: 'then' }] },
+    { type: 'text', value: ' go ' },
+    { type: 'strikethrough', children: [{ type: 'text', value: 'struck' }] },
+    { type: 'text', value: ' on.' },
+  ]);
+  assert.deepEqual(second.content, [
+    { type: 'text', value: 'Read ' },
+    { type: 'link', href: 'https://example.com/guide', children: [{ type: 'text', value: 'the guide' }] },
+    { type: 'text', value: ' now.' },
+  ]);
+
+  // Written by hand: a codeph, an xref, a q, a <link> with a spaced linktext, and an all-space mark between words.
+  const hand = fromDita('<topic><title>H</title><body><p>Run<codeph> ls </codeph>then<b> </b>wait<xref href="#t/x"> here </xref>ok<q> so </q>it</p><ul><li><link href="https://example.com/a"><linktext>A doc </linktext></link></li></ul></body></topic>').doc;
+  assert.equal(hand.blocks[0].content.map((n) => n.value ?? n.children.map((k) => k.value).join('')).join(''), 'Run ls then wait here ok “so” it');
+  assert.match(JSON.stringify(hand.blocks[1]), /"value":"A doc"/);
+});
+
 test('hostile DITA ends in under 1 s: a billion laughs kept as written, 50,000 nested sections and a 10,000 by 10,000 table on the budget notice', () => {
   const ents = ['<!ENTITY lol0 "lol">', ...Array.from({ length: 9 }, (_, k) => `<!ENTITY lol${k + 1} "${`&lol${k};`.repeat(10)}">`)].join('\n');
   const laughs = underBudget(1000, () => fromDita(`<!DOCTYPE topic [\n${ents}\n]>\n<topic><title>L</title><body><p>&lol9;</p></body></topic>`));
