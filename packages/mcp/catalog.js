@@ -2,8 +2,10 @@ import fs from 'node:fs';
 import { toMarkdown, toPlainText } from '@portable-doc/text';
 import { TABLE } from '../text/alias-table.js';
 import { example as smallest } from '../cli/type-example.js';
+import { readBlockSchema } from '../validate/spec-schema.js';
 
-// The `blocks` tool reads the synced spec and goldens from the repo root at startup. The
+// The `blocks` tool reads the synced spec (core and its packs, merged by validate's spec-schema.js,
+// or spec/blocks.schema.json before the split) and goldens from the repo root at startup. The
 // package is private and runs from a checkout, the same way @portable-doc/validate imports
 // the spec; nothing here copies or edits them.
 export const REPO_ROOT = new URL('../../', import.meta.url);
@@ -54,7 +56,7 @@ export function loadCatalog(root = REPO_ROOT) {
   const where = (file) => new URL(file, root);
   let defs;
   try {
-    defs = JSON.parse(fs.readFileSync(where(SPEC), 'utf8')).definitions;
+    defs = readBlockSchema(where('spec/')).definitions;
   } catch (e) {
     return { error: `blocks needs ${SPEC} from a portable-doc checkout, and it could not be read: ${e.code ?? e.message}` };
   }

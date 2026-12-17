@@ -8,6 +8,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { parse } from 'acorn';
+import { readBlockSchema } from '../packages/validate/spec-schema.js';
 import { packedFiles } from './lib/npm-pack.mjs';
 
 // F05: a new app renders a doc with one npm i and at most 10 lines. scripts/ten-lines.test.mjs holds the
@@ -45,13 +46,13 @@ const goldenDocs = () =>
 
 // validate's prepack (scripts/pack-validate-schema.mjs in) copies the schema into the package and points
 // schema.js at the copy. Run in the repo it would change files other tests read meanwhile, so it runs, as
-// npm runs it, in a copy of validate laid out as the repo is (its folder, the script and the schema), and
+// npm runs it, in a copy of validate laid out as the repo is (its folder, the script and spec/), and
 // validate's pack is that copy's after it ran.
 function preparedValidate() {
   const mirror = path.join(tmp, 'mirror');
   const dir = path.join(mirror, 'packages/validate');
   fs.cpSync(at('packages/validate'), dir, { recursive: true, filter: (src) => !/[/\\]node_modules([/\\]|$)/.test(src) });
-  for (const file of ['scripts/pack-validate-schema.mjs', 'spec/blocks.schema.json']) fs.cpSync(at(file), path.join(mirror, file));
+  for (const file of ['scripts/pack-validate-schema.mjs', 'spec']) fs.cpSync(at(file), path.join(mirror, file), { recursive: true });
   const r = spawnSync('npm', ['run', 'prepack', '--silent'], { cwd: dir, encoding: 'utf8', timeout: 60000 });
   assert.equal(r.status, 0, `validate's prepack failed: ${r.stderr}`);
   return dir;
@@ -73,7 +74,7 @@ before(() => {
   }
   const validate = path.join(app, 'node_modules/@portable-doc/validate');
   assert.ok(fs.existsSync(path.join(validate, 'blocks.schema.json')), "validate's pack has no blocks.schema.json after its prepack");
-  assert.equal(fs.readFileSync(path.join(validate, 'blocks.schema.json'), 'utf8'), read('spec/blocks.schema.json'), "validate's packed schema is not spec/blocks.schema.json");
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(validate, 'blocks.schema.json'), 'utf8')), readBlockSchema(), "validate's packed schema is not the spec's (spec-schema.js)");
   // A third-party package resolves its own dependencies from its real path, the repo's node_modules.
   for (const dep of third) {
     const to = path.join(app, 'node_modules', dep);
@@ -146,17 +147,18 @@ test('each relative import in a packed file names a file in the same pack', () =
   assert.deepEqual(missing, []);
 });
 
-test('each bare import in a packed file is node, the package itself or a dependency its package.json names', () => {
+test('each bare import in a packed file is node, the package itself, a dependency its package.json names or one of its own #imports to a file it packs', () => {
   const stray = [];
   let checked = 0;
   for (const name of PACKAGES) {
     const pkg = path.join(app, 'node_modules/@portable-doc', name);
     const manifest = JSON.parse(fs.readFileSync(path.join(pkg, 'package.json'), 'utf8'));
     const named = [manifest.name, ...Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies })];
+    const own = (spec) => spec.startsWith('#') && typeof manifest.imports?.[spec] === 'string' && fs.existsSync(path.join(pkg, manifest.imports[spec]));
     for (const file of fs.readdirSync(pkg, { recursive: true }).filter((f) => /\.(m|c)?js$/.test(f))) {
       for (const spec of specifiers(file, fs.readFileSync(path.join(pkg, file), 'utf8')).filter((s) => !/^\.{1,2}\//.test(s))) {
         checked++;
-        if (!spec.startsWith('node:') && !builtinModules.includes(spec) && !named.some((dep) => spec === dep || spec.startsWith(`${dep}/`))) stray.push(`@portable-doc/${name}/${file}: ${spec}`);
+        if (!spec.startsWith('node:') && !builtinModules.includes(spec) && !own(spec) && !named.some((dep) => spec === dep || spec.startsWith(`${dep}/`))) stray.push(`@portable-doc/${name}/${file}: ${spec}`);
       }
     }
   }

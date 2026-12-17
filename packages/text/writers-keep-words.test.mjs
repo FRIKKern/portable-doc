@@ -17,6 +17,7 @@ import { toOdt } from '../cli/odt.js';
 import { toPptx } from '../cli/pptx.js';
 import { unzip } from '../cli/zip.js';
 import { toMarkdown, toPlainText, toSlackBlocks } from './index.js';
+import { readBlockSchema } from '../validate/spec-schema.js';
 
 const writerCases = json('writers');
 
@@ -75,7 +76,7 @@ const valueAt = (blocks, path) => path.split('/').slice(2).reduce((x, k) => x?.[
 // field an inline node must have. A field the schema gives as a const or an enum is a name too:
 // a writer shows it as a label, and this test has no label check yet, so a new one stops the
 // test until it gets one.
-const schema = JSON.parse(fs.readFileSync(new URL('../../spec/blocks.schema.json', import.meta.url), 'utf8'));
+const schema = readBlockSchema();
 const blockDef = (type) => schema.definitions.blocks[type] ?? schema.definitions.aliases[type];
 function enumOf(owner, key) {
   const prop = blockDef(owner?.type)?.properties?.[key];

@@ -186,7 +186,14 @@ export function draw(root) {
   const { reports, types, errors } = readReports(root);
   if (errors.length) return { reports, errors };
   try {
-    const blocks = JSON.parse(fs.readFileSync(path.join(root, 'spec', 'blocks.schema.json'), 'utf8')).definitions?.blocks ?? {};
+    // Core's blocks (spec/blocks.schema.json, a copy of core.schema.json after Barkpark's split) and each
+    // public pack's (spec/packs/*.schema.json). Read here, not through validate, as the sync's pack check
+    // and its tests run this file in a copy of scripts/ alone.
+    const spec = path.join(root, 'spec');
+    const read = (file) => JSON.parse(fs.readFileSync(path.join(spec, file), 'utf8')).definitions?.blocks ?? {};
+    const packs = fs.existsSync(path.join(spec, 'packs')) ? fs.readdirSync(path.join(spec, 'packs')).filter((f) => f.endsWith('.schema.json')).sort() : [];
+    const blocks = read('blocks.schema.json');
+    for (const f of packs) Object.assign(blocks, read(path.join('packs', f)));
     return { reports, errors: [], svg: render(reports, types, (type) => blocks[type]?.['x-tier']) };
   } catch (e) {
     return { reports, errors: [`docs/images/conformance.svg: cannot be drawn: ${e.message}`] };

@@ -5,13 +5,13 @@
 // marked with the words, found by the word test's rule (packages/text/writers-keep-words.test.mjs): every
 // word of each string field, but a node's type, a field the schema gives as a const or enum, and the
 // settings and addresses that test excuses.
-import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readBlockSchema } from '../../packages/validate/spec-schema.js';
 import { textRows } from './docs-formats.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
-const { blocks, aliases } = JSON.parse(fs.readFileSync(path.join(root, 'spec', 'blocks.schema.json'), 'utf8')).definitions;
+const { blocks, aliases } = readBlockSchema(path.join(root, 'spec')).definitions;
 const escapeHtml = (value) => String(value)
   .replaceAll('&', '&amp;')
   .replaceAll('<', '&lt;')

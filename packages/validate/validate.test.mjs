@@ -8,6 +8,7 @@ import { underBudget, withinBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { threadCpu, threadMicrosSince } from '../../scripts/lib/thread-cpu.mjs';
 import { MIN_BLOCK_GOLDENS } from '../../scripts/lib/pack.mjs';
 import { CODES, MAX_DEPTH, MAX_ERRORS, MAX_VALUE_DEPTH, compile, validate, walkDepth } from './index.js';
+import { readBlockSchema } from './spec-schema.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..', '..');
@@ -16,7 +17,7 @@ const jsonIn = (dir) => fs.readdirSync(path.join(root, dir)).filter((f) => f.end
 const byPath = (a, b) => `${a.path} ${a.code}`.localeCompare(`${b.path} ${b.code}`);
 
 const broken = jsonIn('fixtures/broken').map((file) => ({ file, ...read(file) }));
-const schema = read('spec/blocks.schema.json');
+const schema = readBlockSchema();
 
 function gaps(codes, fixtures) {
   const used = new Set(fixtures.flatMap((f) => f.expect.map((e) => e.code)));
@@ -377,7 +378,7 @@ test('inline wrappers count toward JSON depth, and references past the limit con
 });
 
 test('every type the schema names passes with just its required fields', () => {
-  assert.ok(schema.properties.type.enum.length >= 80);
+  assert.ok(schema.properties.type.enum.length >= MIN_BLOCK_GOLDENS);
   for (const type of schema.properties.type.enum) {
     const block = type === 'field-ref' ? fieldRef : { type };
     assert.deepEqual(validate({ blocks: [block] }), { ok: true }, type);

@@ -26,6 +26,7 @@ import { writeWritingStyle } from './lib/docs-writing-style.mjs';
 import { exampleEnv } from './lib/docs-clock.mjs';
 import { rejectSymlinkPath, resolveOutputPath } from './lib/output-path.mjs';
 import { searchBox, searchCss, sitePages, writeSearchIndex } from './docs-search.mjs';
+import { readBlockSchema } from '../packages/validate/spec-schema.js';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const defaultOutput = path.join(root, 'dist', 'docs-site');
@@ -603,7 +604,7 @@ const findScript = `<script>(() => {
 })();</script>`;
 
 function writeBlockPages(staging, stamp) {
-  const { blocks, aliases } = JSON.parse(fs.readFileSync(path.join(root, 'spec', 'blocks.schema.json'), 'utf8')).definitions;
+  const { blocks, aliases } = readBlockSchema(path.join(root, 'spec')).definitions;
   const types = Object.keys(blocks).sort();
   if (types.length === 0) throw new Error('spec/blocks.schema.json: no block types');
   for (const type of types) if (!safeId.test(type)) throw new Error(`spec/blocks.schema.json: invalid block type ${JSON.stringify(type)}`);

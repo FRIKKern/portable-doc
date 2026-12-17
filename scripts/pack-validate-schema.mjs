@@ -1,18 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 // packages/validate's prepack (`in`) and postpack (`out`). validate reads its schema through
-// schema.js, which in the repo re-exports spec/blocks.schema.json, outside the package, so a packed
-// validate could not load. `in` copies the schema into the package as blocks.schema.json, then points
+// schema.js, which in the repo re-exports spec-schema.js, which reads the synced spec/ outside the
+// package, so a packed validate could not load. `in` writes that schema (core and its packs merged, or
+// spec/blocks.schema.json before the split) into the package as blocks.schema.json, then points
 // schema.js at the copy; `out` points it back, then removes the copy. Each write lands by rename, so
 // anything loading validate meanwhile reads one whole schema.js or the other, both the same schema.
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { readBlockSchema } from '../packages/validate/spec-schema.js';
 
 const at = (p) => fileURLToPath(new URL(p, import.meta.url));
-const SPEC = at('../spec/blocks.schema.json');
+const SPEC = at('../spec/');
 const COPY = at('../packages/validate/blocks.schema.json');
 const SCHEMA_JS = at('../packages/validate/schema.js');
 const line = (from) => `export { default } from '${from}' with { type: 'json' };`;
-const FROM_SPEC = line('../../spec/blocks.schema.json');
+const FROM_SPEC = `export { default } from './spec-schema.js';`;
 const FROM_COPY = line('./blocks.schema.json');
 
 /** Write `text` to `file` by rename, so a reader never sees half of it. */
@@ -31,7 +33,7 @@ function point(from, to) {
 
 const step = process.argv[2];
 if (step === 'in') {
-  put(COPY, fs.readFileSync(SPEC, 'utf8'));
+  put(COPY, `${JSON.stringify(readBlockSchema(SPEC), null, 2)}\n`);
   point(FROM_SPEC, FROM_COPY);
 } else if (step === 'out') {
   point(FROM_COPY, FROM_SPEC);

@@ -3,7 +3,7 @@
 // into a new project, gives a portable-doc whose apply and table run and whose man pages are there. Each
 // relative import in the CLI's packed files names a file the package holds, so an import reaching into
 // another package's folder (apply and table once reached into packages/mcp/ops) fails here by name.
-// validate packs its own copy of spec/blocks.schema.json (scripts/pack-validate-schema.mjs).
+// validate packs its own copy of the spec's block schema (spec-schema.js; scripts/pack-validate-schema.mjs).
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -146,12 +146,12 @@ test('the packed packages install offline into a new project, whose portable-doc
   // validate's prepack points schema.js at a copy of the schema and its postpack removes the copy. Run in the
   // repo, a test file importing validate in another process meanwhile read schema.js pointing at the copy,
   // which was gone by the time it loaded (ENOENT on packages/validate/blocks.schema.json, main red at
-  // 790aacba). So validate is packed from a copy laid out as the repo is (its folder, the script and the
-  // schema), and the repo's files are never touched while the other tests run.
+  // 790aacba). So validate is packed from a copy laid out as the repo is (its folder, the script and
+  // spec/), and the repo's files are never touched while the other tests run.
   const mirror = path.join(tmp, 'mirror');
   const root = path.join(packages, '..');
   fs.cpSync(path.join(packages, 'validate'), path.join(mirror, 'packages', 'validate'), { recursive: true, filter: (src) => !/[/\\]node_modules([/\\]|$)/.test(src) });
-  for (const file of ['scripts/pack-validate-schema.mjs', 'spec/blocks.schema.json']) fs.cpSync(path.join(root, file), path.join(mirror, file));
+  for (const file of ['scripts/pack-validate-schema.mjs', 'spec']) fs.cpSync(path.join(root, file), path.join(mirror, file), { recursive: true });
   const folderOf = (name) => (name === 'validate' ? path.join(mirror, 'packages', 'validate') : path.join(packages, name));
   for (const name of WORKSPACES) {
     // React's prepack rebuilds dist, which other tests read while they run, so its build is packed as it is.
