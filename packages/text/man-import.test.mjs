@@ -9,6 +9,7 @@ import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
 import { toMan } from './man.js';
 import { fromMan } from './man-import.js';
 import { format } from './formats/man.js';
+import { CELL_WORK, IMPORT_WORK } from './import-work.js';
 
 const t = (value) => ({ type: 'text', value });
 const b = (value) => ({ type: 'strong', children: [t(value)] });
@@ -160,6 +161,29 @@ test('hostile inputs end in under 1 s, and past a small budget with its notice',
     assert.equal(small.notices.at(-1)?.code, 'import_work_spent', what);
     assert.equal(small.doc.blocks.at(-1).type, 'paragraph', what);
   }
+});
+
+test('a ragged tbl table is charged every padded cell, so a wide row beside many short ones is cut, not squared', () => {
+  const cellsOf = (doc) => doc.blocks.filter((x) => x.type === 'table').reduce((n, x) => n + [x.head ?? [], ...x.rows].reduce((m, r) => m + r.length, 0), 0);
+  const wide = (n) => `${'a\t'.repeat(n)}a`;
+  const short = (n) => 'x\n'.repeat(n);
+  for (const [what, n, limits, rows] of [
+    ['a wide row, then short rows', 4000, undefined, (n) => `${wide(n)}\n${short(n)}`],
+    ['short rows, then a wide row', 4000, undefined, (n) => `${short(n)}${wide(n)}\n`],
+    ['a wide row, then short rows, small budget', 300, { budget: 100_000 }, (n) => `${wide(n)}\n${short(n)}`],
+  ]) {
+    const input = `.TH X 1\n.TS\nl.\n${rows(n)}.TE\nlast words\n`;
+    const { doc, notices } = underBudget(1000, () => fromMan(input, limits));
+    assert.equal(validate(doc).ok, true, what);
+    assert.ok(cellsOf(doc) * CELL_WORK <= (limits?.budget ?? IMPORT_WORK.budget), `${what}: ${cellsOf(doc)} cells`);
+    assert.equal(notices.at(-1)?.code, 'import_work_spent', what);
+    assert.equal(doc.blocks.at(-1).type, 'paragraph', what);
+    assert.ok(strings(doc.blocks.at(-1)).join(' ').endsWith('.TE last words'), what);
+  }
+  // A ragged table inside the budget is still padded to its widest row, with no notice.
+  const { doc, notices } = fromMan('.TS\nl.\na\tb\tc\nd\n.TE\n');
+  assert.deepEqual(doc.blocks, [{ type: 'table', rows: [[[t('a')], [t('b')], [t('c')]], [[t('d')], [], []]] }]);
+  assert.deepEqual(notices, []);
 });
 
 test('anything at all reads without throwing, as a valid doc', () => {
