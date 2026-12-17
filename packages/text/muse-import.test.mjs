@@ -156,3 +156,20 @@ test('anything at all reads without throwing, as a valid doc', () => {
     assert.equal(validate(fromMuse(s).doc).ok, true, JSON.stringify(s) ?? 'undefined');
   }
 });
+
+test('<code> keeps its words as written, and code runs side by side read as one run', () => {
+  const { doc } = fromMuse('Use <code>a<verbatim>=</verbatim>*b*</code> and <code>x<</code><code>/p></code>=!= here.\n');
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [t('Use '), { type: 'code', value: 'a<verbatim>=</verbatim>*b*' }, t(' and '), { type: 'code', value: 'x</p>!' }, t(' here.')] }]);
+});
+
+test('no mark closes inside a <code>, <verbatim>, <literal> or <lisp> run', () => {
+  const { doc } = fromMuse('**<code>a**b</code>** *<verbatim>c*d</verbatim>* _<literal>e_f</literal>_ and *x* <code>*</code>\n');
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [
+    { type: 'strong', children: [{ type: 'code', value: 'a**b' }] }, t(' '),
+    { type: 'em', children: [t('c*d')] }, t(' '),
+    { type: 'underline', children: [t('e_f')] }, t(' and '),
+    { type: 'em', children: [t('x')] }, t(' '), { type: 'code', value: '*' },
+  ] }]);
+});

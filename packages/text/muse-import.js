@@ -3,6 +3,7 @@
 //   #title #author #date #lang atop the text   the doc's title and meta; any other directive dropped, one notice
 //   * to ***** at line start                   headings
 //   *em* **strong** ***both*** _u_ =code=      marks, each opened after no letter and before no space
+//   <code>…</code>                             code as written, no markup read in it; code runs side by side one run
 //   [[url][words]] [[url]]                     links through safeUrl; a page name its doc beside this one (./slug.json)
 //   [[x.png][alt]], bare image addresses       images through safeImageUrl, never read; out of the folder: words
 //   " - a" " 1. a"                             lists, nested by the indent before the marker
@@ -38,6 +39,7 @@ const BLOCK = /^[ \t]*<(example|src|quote|verse|literal|lisp)(?=[ \t>])([^<>]*)>
 const TAG = /<(\/?)([a-z]+)(?:[ \t][^<>\n]*)?\/?>/y;
 const TAGS = new Set(['br', 'center', 'cite', 'class', 'code', 'comment', 'contents', 'del', 'div', 'em', 'example', 'lisp', 'literal', 'markup', 'quote', 'right', 'src', 'strong', 'sub', 'sup', 'verbatim', 'verse']);
 const RAW = { code: 'code', verbatim: 'text', literal: 'text', lisp: 'text' };
+const RAW_OPEN = /<(code|verbatim|literal|lisp)(?:[ \t][^<>\n]*)?\/?>/g;
 const WEB = /https?:\/\/[^\s<>"'[\]{}|]+/y;
 const IMAGE = /\.(?:png|jpe?g|gif|svg|webp|avif)$/i;
 const WORD = /[\p{L}\p{N}]/u;
@@ -51,6 +53,8 @@ function merge(nodes) {
   const out = [];
   for (const n of nodes) {
     if (n.type === 'text' && !n.marks && out.at(-1)?.type === 'text' && !out.at(-1).marks) out.at(-1).value += n.value;
+    // Code runs side by side are one run: <code>a<</code><code>/b></code> is the code a</b>.
+    else if (n.type === 'code' && out.at(-1)?.type === 'code') out.at(-1).value += n.value;
     else if (n.type !== 'text' || n.value !== '') out.push(n);
   }
   return out;
@@ -102,13 +106,47 @@ export function fromMuse(muse, limits) {
   function inline(s, linked = false, depth = 0) {
     if (!meter.spend(s.length + 1) || depth >= MAX_VALUE_DEPTH) return [text(s)];
     const found = new Map();
+    // Where each <code>, <verbatim>, <literal> or <lisp> run stands, start to past its closing tag: Muse
+    // reads these before marks, so no mark closes inside one. One pass, each closing tag searched for
+    // once from where the last search for it stopped.
+    const starts = [];
+    const ends = [];
+    const shuts = new Map();
+    RAW_OPEN.lastIndex = 0;
+    for (let r; (r = RAW_OPEN.exec(s));) {
+      const shut = `</${r[1]}>`;
+      let c = shuts.get(shut);
+      if (c === undefined || (c !== -1 && c < RAW_OPEN.lastIndex)) shuts.set(shut, (c = s.indexOf(shut, RAW_OPEN.lastIndex)));
+      if (c === -1) continue;
+      starts.push(r.index);
+      ends.push(c + shut.length);
+      RAW_OPEN.lastIndex = c + shut.length;
+    }
+    // Past the end of the raw run `at` is in, or -1 where it is in none.
+    const rawEnd = (at) => {
+      let lo = 0;
+      let hi = starts.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (starts[mid] <= at) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo > 0 && at < ends[lo - 1] ? ends[lo - 1] : -1;
+    };
     // The first place from `from` on where the run `m` closes: no space before it, no more of its sign
     // about it. `from` only grows, so each closer is searched for once.
     const closer = (m, from) => {
       let at = found.get(m);
       if (at === undefined || (at !== -1 && at < from)) {
         at = s.indexOf(m, from);
-        if (/^[*_=]+$/.test(m)) while (at !== -1 && (/\s/.test(s[at - 1]) || s[at - 1] === m[0] || s[at + m.length] === m[0])) at = s.indexOf(m, at + 1);
+        if (/^[*_=]+$/.test(m)) {
+          while (at !== -1) {
+            const past = rawEnd(at);
+            if (past !== -1) at = s.indexOf(m, past);
+            else if (/\s/.test(s[at - 1]) || s[at - 1] === m[0] || s[at + m.length] === m[0]) at = s.indexOf(m, at + 1);
+            else break;
+          }
+        }
         found.set(m, at);
       }
       return at;
