@@ -128,7 +128,7 @@ test('hostile inputs end with the budget notice in under 1 s, every word kept', 
     assert.ok(strings(doc).join(' ').includes(word), what);
   }
   // Unclosed openers, each closer searched for once: 300 kB of each reads in under 1 s.
-  for (const unit of ["''a ", "'''a ", '[[a ', '{{a ', '{{{a ', '<<a ', '^a ', '`a ', '--(a ', 'http:// ', '||[[', '||{{{', '{{{\n', ' * __a\n', "'", '!', '!AbCd', '!Ab', '[[a|http://b/!AbCd__ ']) {
+  for (const unit of ["''a ", "'''a ", '[[a ', '{{a ', '{{{a ', '<<a ', '^a ', '`a ', '--(a ', 'http:// ', '||[[', '||{{{', '{{{\n', ' * __a\n', "'", '!', '!AbCd', '!Ab', '[[a|http://b/!AbCd__ ', '_http://b/!AbCd ', '__http://b/__']) {
     const { doc } = underBudget(1000, () => fromMoinMoin(unit.repeat(Math.ceil(300_000 / unit.length))));
     assert.equal(validate(doc).ok, true, unit);
   }

@@ -110,6 +110,16 @@ test('markup the escape wraps right after a CamelCase word ends the word, for th
   }
 });
 
+test('an address after a run of _ starts where the importer reads one: a lone _ keeps it words, two or more are wrapped', () => {
+  for (const url of ['https://example.com/!WikiWord', 'https://example.com/WikiWord']) {
+    const linked = { type: 'link', href: url, children: [t(url)] };
+    assert.deepEqual(back(t(`_${url}`)), [p(t(`_${url}`))], `_${url}`);
+    for (const run of ['__', '___', '____']) assert.deepEqual(back(t(`${run}${url}`)), [p({ type: 'code', value: run }, linked)], `${run}${url}`);
+    assert.deepEqual(back(t('x', ['underline']), t(url)), [p({ type: 'underline', children: [t('x')] }, linked)], url);
+  }
+  assert.equal(toMoinMoin([p(t('__https://example.com/!WikiWord'))]), '{{{__}}}https://example.com/!WikiWord\n');
+});
+
 test('the same doc writes the same bytes twice', () => {
   assert.equal(toMoinMoin(structuredClone(GUIDE)), toMoinMoin(structuredClone(GUIDE)));
 });

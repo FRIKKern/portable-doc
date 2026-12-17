@@ -21,8 +21,9 @@ const RUN = /(?:'{2,}|_{2,}|,{2,}|-{2,}\(|\)-{2,}|~[-+]|[-+]~|<{2,}|>{2,}|[\^`[\
 // letter or digit after it goes on the word, as the importer reads it: a __ after it is wrapped, so it ends there.
 const CAMEL = /(?<![\p{L}\p{N}_])(?:\p{Lu}[\p{Ll}\p{N}]+){2,}(?![\p{L}\p{N}])/u.source;
 const MARKUP = new RegExp(`(${SMILEY}|${RUN})|${CAMEL}`, 'gu');
-// A web address in text stays as written, so MoinMoin links it; it ends where MoinMoin's would.
-const URL_RUN = /(?<![\p{L}\p{N}_])https?:\/\/[^\s<>"'[\]{}|\\]+/gu;
+// A web address in text stays as written, so MoinMoin links it; it ends where MoinMoin's would. It starts where
+// the importer's does, after the escape: no letter or digit before it, nor a lone _ (two or more are wrapped).
+const URL_RUN = /(?<![\p{L}\p{N}]|(?<!_)_)https?:\/\/[^\s<>"'[\]{}|\\]+/gu;
 // A run as text: its braces in ` `, the rest in {{{ }}}; neither form can hold what would close it.
 const wrap = (run) => run.replace(/`+|[{}]+|[^`{}]+/g, (p) => (/[{}]/.test(p) ? `\`${p}\`` : `{{{${p}}}}`));
 /** Text as MoinMoin shows it as written: the one escape every word of the doc goes through. */

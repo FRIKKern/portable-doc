@@ -28,9 +28,10 @@ const ITEM = /^([ \t]+)(\*|\d+\.|[aAiI]\.)(?:#\d+)?(?:[ \t]+|$)/;
 const ROW = /^[ \t]*\|\|/;
 const RULE = /^-{4,}[ \t]*$/;
 const OPEN = /^[ \t]*(\{{3,})/;
-// A web address, as the writer leaves one as written: no letter, digit or _ before it.
+// A web address, as the writer leaves one as written: no letter or digit before it, nor a lone _. Two or more
+// _ before it the writer wraps, so a } stands there; a run of _ here is an underline's closer.
 const WEB = /https?:\/\/[^\s<>"'[\]{}|\\]+/y;
-const WEB_BEFORE = /[\p{L}\p{N}_]/u;
+const WEB_BEFORE = /(?:[\p{L}\p{N}]|(?<!_)_)$/u;
 const WORD = /[\p{L}\p{N}]/u;
 // A CamelCase word, as the writer's escape finds it: after a ! that no letter or digit stands before, the ! is
 // MoinMoin's escape. Only a letter or digit after it goes on the word: a _ may open a __ the writer wrapped.
@@ -190,7 +191,7 @@ export function fromMoinMoin(moin, limits) {
       } else if (c === '!' && !WORD.test(s[i - 1] ?? '')) {
         CAMEL.lastIndex = i + 1;
         if (CAMEL.test(s)) i = put(i, i + 1, []);
-      } else if (c === 'h' && !WEB_BEFORE.test(s[i - 1] ?? '')) {
+      } else if (c === 'h' && !WEB_BEFORE.test(s.slice(Math.max(0, i - 2), i))) {
         WEB.lastIndex = i;
         const m = WEB.exec(s);
         const url = m ? urlEnd(m[0]) : '';
