@@ -31,7 +31,9 @@ const CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
 const KEY = /^([A-Za-z_][\w-]*)[ \t]*:[ \t]*(.*)$/;
 const YAML_MORE = /^(?:[ \t]+\S|[ \t]*$|-[ \t])/;
 const ITEM = /^[ \t]*-[ \t]+(\S.*)$/;
-const DIRECTIVE = /^[ \t]*(?:_?(?:theme|style|headingDivider|size|math|title|author|description|image|keywords|url|marp|paginate|header|footer|class|backgroundColor|backgroundImage|backgroundPosition|backgroundRepeat|backgroundSize|color|transition|lang)[ \t]*:.*|fit)[ \t]*$/;
+/** Marp's directive names; each with a _ before it is a directive for its one slide. toMarp keeps notes from reading as them. */
+export const DIRECTIVE_NAMES = ['theme', 'style', 'headingDivider', 'size', 'math', 'title', 'author', 'description', 'image', 'keywords', 'url', 'marp', 'paginate', 'header', 'footer', 'class', 'backgroundColor', 'backgroundImage', 'backgroundPosition', 'backgroundRepeat', 'backgroundSize', 'color', 'transition', 'lang'];
+const DIRECTIVE = new RegExp(`^[ \\t]*(?:_?(?:${DIRECTIVE_NAMES.join('|')})[ \\t]*:.*|fit)[ \\t]*$`);
 const BACKGROUND = /!\[[ \t]*bg\b[^[\]\n]*\]\(/g;
 const LAYOUTS = /^layout[ \t]*:[ \t]*['"]?(?:cover|center|end|fact|full|iframe|iframe-left|iframe-right|image-left|image-right|intro|none|quote|section|statement|two-cols|two-cols-header)['"]?[ \t]*$/m;
 const FRONT_KEYS = new Set(['title', 'author', 'date']);

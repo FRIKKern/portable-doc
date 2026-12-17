@@ -12,6 +12,7 @@
 
 import { codeSource } from './blocks-prose.js';
 import { toMarkdown, toPlainText } from './index.js';
+import { DIRECTIVE_NAMES } from './marp-import.js';
 import { isHeading, levelOf } from './mjml.js';
 import { fieldOf } from './read-aliases.js';
 import { asList, isMap, nonblank, str } from './util.js';
@@ -37,16 +38,59 @@ function width(b) {
   return /^[1-9]\d{0,4}(?:\.\d+)?$/.test(w) ? `w:${Math.round(Number(w))}` : '';
 }
 
+// What YAML lets come before a node on a line: a --- document start, then anchors (&a, ending at a
+// space, a { or a [) and tags (!!map, ending at a space; one holding a flow sign is a YAML error).
+const PROPS = '[ \\t]*(?:---[ \\t]+)?(?:&[^\\s{}[\\],]*(?:[ \\t]+|(?=[{[]))|![^\\s{}[\\],]*[ \\t]+)*';
+// A line YAML reads as a mapping key that could name a directive: a word, maybe quoted or in a flow
+// collection, or an alias, and the colon that ends it, which takes the backslash.
+const YAML_KEY = new RegExp(`^(${PROPS})((?:(?:[[{"'][ \\t]*)*_?[A-Za-z][\\w-]*["'\\]}]*|\\*[^\\s\`<$]+)[ \\t]*):(?=[ \\t]|$)`);
+// A line YAML reads as a flow mapping or a complex key: the { or ? takes the backslash.
+const YAML_OPEN = new RegExp(`^(${PROPS})()[{?]`);
+// A line Marp's loose YAML, and fromMarp, read as a directive though no space follows its colon: theme:gaia.
+const DIRECTIVE_KEY = new RegExp(`^([ \\t]*)(_?(?:${DIRECTIVE_NAMES.join('|')})[ \\t]*):`);
+
+// `line` with a backslash where `re` (two groups: the anchors and tags, then the rest of the key) says
+// a key or flow mapping starts. A backtick, < or $ in an anchor or tag may open code, HTML or maths,
+// where a backslash is no escape, so then the line's first sign (a &, ! or -) takes it instead: YAML
+// reads the line as a plain string, and Markdown reads that backslash as nothing too.
+function guard(line, re) {
+  const m = re.exec(line);
+  if (!m) return line;
+  if (/[`<$]/.test(m[1])) return line.replace(/\S/, '\\$&');
+  const at = m[1].length + m[2].length;
+  return `${line.slice(0, at)}\\${line.slice(at)}`;
+}
+
+// A line led by a fence marker opens code, whose lines are left as written: a fence at the margin is no
+// YAML key, so the comment is no mapping, and one in a list item is indented, its lines with it, so none
+// of them is a key at the top, where a directive is. A backtick fence holds no other backtick on its line
+// (CommonMark): ```x``y``` is code in the text, no fence.
+const FENCE = /^[ \t]*(`{3,}|~{3,})/;
+
 /**
  * The speaker notes: the Notes body as Markdown in an HTML comment. Marp reads a comment of YAML keys as
- * directives, so a line that could be one (a colon, or a YAML flow or key start) is led by a backslash,
- * and a --> or --!> in the text cannot close the comment early.
+ * directives, so each line outside code that YAML could read as a key gets a backslash Markdown reads
+ * as nothing: before the colon that ends the key, or before the { or ? that opens it. The notes read back
+ * as written. A --> or --!> in the text cannot close the comment early.
  */
 function notes(b) {
+  let fence = null; // the open code fence's marker
   const said = md(asList(fieldOf(b, 'blocks')).filter(shown))
     .replace(/--(?=!?>)/g, '- -')
     .split('\n')
-    .map((line) => (/:|^\s*[{[?"'&*!|>%@`-]/.test(line) && !line.startsWith('\\') ? `\\${line}` : line))
+    .map((line) => {
+      const m = FENCE.exec(line);
+      const mark = m && !(m[1][0] === '`' && line.indexOf('`', m[0].length) !== -1) ? m[1] : null;
+      if (fence) {
+        if (mark && mark[0] === fence[0] && mark.length >= fence.length && line.trim() === mark) fence = null;
+        return line;
+      }
+      if (mark) {
+        fence = mark;
+        return line;
+      }
+      return guard(guard(guard(line, YAML_OPEN), YAML_KEY), DIRECTIVE_KEY);
+    })
     .join('\n');
   return said.trim() === '' ? '' : `<!--\n${said}\n-->`;
 }
