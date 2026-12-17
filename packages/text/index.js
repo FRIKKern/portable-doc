@@ -458,7 +458,7 @@ export { OFFICE_HTML_READ } from './from-html-office.js';
  * With `{ flavor: 'gitlab' }` the Markdown is GitLab Flavored Markdown (gitlab-flavor.js): a toc block
  * [[_TOC_]], a callout > [!note] Title (tip, important, caution or warning by tone), an equation
  * $`tex`$ or ```math, and an expandable <details><summary>, its summary HTML-escaped. $, ::include and
- * line-start ;;; and +++ in the words are escaped. fromMarkdown reads the callout, maths and
+ * line-start ;;; and +++ in the words are escaped. fromMarkdown reads the toc, callout, maths and
  * expandable back. It takes no `callouts`; round-trip mode refuses it.
  * With `{ flavor: 'notion' }` the Markdown pastes into Notion as blocks (notion-flavor.js): a callout
  * > 💡 **Title** (✅ ⚠️ 🛑 by tone), an expandable - ▸ summary with its body indented under it, an
