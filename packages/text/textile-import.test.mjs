@@ -130,6 +130,35 @@ test('every shared case written by toTextile imports back with every word the Te
   assert.ok(seen > 100, 'no shared cases');
 });
 
+test('link words ending in a (group) read back whole, never as the link title, beside marks, addresses and other links', () => {
+  const a = (children, href = 'https://example.com/a') => ({ type: 'link', href, children });
+  const round = (...content) => fromTextile(toTextile({ blocks: [{ type: 'paragraph', content }] })).doc.blocks;
+  const one = (...content) => [{ type: 'paragraph', content }];
+  for (const words of ['words (aside)', 'f(x)', '(aside)', 'x (y) (z)', 'https://example.com/a (mirror)', 'a (b) c', 'ABC(def)']) {
+    assert.deepEqual(round(a([t(words)])), one(a([t(words)])), words);
+  }
+  assert.deepEqual(round(a([t('a ('), { type: 'strong', children: [t('b')] }, t(')')])), one(a([t('a ('), { type: 'strong', children: [t('b')] }, t(')')])));
+  assert.deepEqual(round(a([{ type: 'em', children: [t('(x)')] }])), one(a([{ type: 'em', children: [t('(x)')] }])));
+  assert.deepEqual(round(a([t('one (1)')]), a([t('two (2)')])), one(a([t('one (1)')]), a([t('two (2)')])));
+  assert.deepEqual(round(a([t('f(x)')]), t('s')), one(a([t('f(x)')]), t('s')));
+  // Text out of a link, and a written title, are read as before.
+  assert.deepEqual(round(t('plain (aside) and f(x)')), one(t('plain (aside) and f(x)')));
+  assert.deepEqual(fromTextile('"the site(home)":https://example.com/b\n').doc.blocks, one(a([t('the site')], 'https://example.com/b')));
+});
+
+test('100,000 links whose words end in a (group) are written and read in linear time, and past the budget end on its notice', () => {
+  const content = Array.from({ length: 100_000 }, (_, i) => ({ type: 'link', href: 'https://example.com/a', children: [t(`w${i} (n)`)] }));
+  const out = underBudget(1000, () => toTextile({ blocks: [{ type: 'paragraph', content }, { type: 'paragraph', content: [{ type: 'link', href: 'https://example.com/a', children: [t(`${'('.repeat(300_000)})`)] }] }] }));
+  assert.equal(out.match(/&#40;n\)":/g).length, 100_000);
+  const { doc, notices } = underBudget(1000, () => fromTextile(out, { budget: 500_000 }));
+  assert.equal(validate(doc).ok, true);
+  assert.equal(notices.at(-1)?.code, 'import_work_spent');
+  assert.equal(doc.blocks.at(-1).type, 'paragraph');
+  // What was read before the cut keeps its words whole; nothing past it is a half-read link.
+  const links = doc.blocks.flatMap((b) => b.content ?? []).filter((n) => n.type === 'link');
+  assert.ok(links.every((n, i) => n.children[0].value === `w${i} (n)`));
+});
+
 test('hostile inputs end with the budget notice in under 1 s, every word kept', () => {
   const hostile = [
     ['60,000 nested list markers', `* top\n${'*'.repeat(60_000)} word\n${Array.from({ length: 60_000 }, (_, i) => `${'*'.repeat(1 + (i % 100))} word`).join('\n')}`, undefined, 'word'],
