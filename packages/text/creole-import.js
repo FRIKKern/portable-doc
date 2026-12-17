@@ -6,7 +6,9 @@
 //                                         sub; the // after an address's : (http://) is never italic, after ~: it is
 //   [[target|words]] [[target]]           links: an address when safeUrl keeps it; a page name a link to its
 //                                         doc beside this one, ./name.json; never fetched
-//   http:// and https:// addresses        links, the sentence's stop left out
+//   http:// and https:// addresses        links, the sentence's stop left out; an address ends before a mark
+//                                         run that inline reads as a mark (http://x.io//em//), and keeps one
+//                                         that closes nowhere (http://x.io/a//b)
 //   {{src|alt}}                           images, never read; a path out of the page's folder is its words
 //   * # ** #*                             lists, nested by the length of the marker run
 //   |= head | cell                        table rows, a first row of |= cells the head
@@ -30,6 +32,9 @@ const RULE = /^[ \t]*-{4,}[ \t]*$/;
 const OPEN = /^\{\{\{[ \t]*$/;
 const CLOSE = /^\}\}\}[ \t]*$/;
 const WEB = /https?:\/\/[^\s<>"'[\]{}|~\\*]+/y;
+// An address's scheme, and a character an address holds: any but a space, < > " ' [ ] { } | ~ \ and *.
+const SCHEME = /https?:\/\//y;
+const URL_CHAR = /[^\s<>"'[\]{}|~\\*]/;
 const WORD = /[\p{L}\p{N}]/u;
 const MARKS = { '**': 'strong', '//': 'em', __: 'underline', '^^': 'sup', ',,': 'sub', '##': 'code' };
 const PAIRS = { '[[': ']]', '{{': '}}', '<<': '>>' };
@@ -113,6 +118,13 @@ export function fromCreole(creole, limits) {
     };
     const out = [];
     let from = 0;
+    // Whether the two characters at `i` open a mark inline reads: a mark run, not an address's //, with
+    // its closer after it and words between.
+    const opensMark = (i, two = s.slice(i, i + 2)) => {
+      if (!MARKS[two] || (two === '//' && addressed(i, 0))) return false;
+      const end = closer(two, i + 2);
+      return end !== -1 && end !== i + 2;
+    };
     const put = (i, end, nodes) => {
       out.push(text(s.slice(from, i)));
       for (const n of nodes) out.push(n);
@@ -172,17 +184,19 @@ export function fromCreole(creole, limits) {
           }
         }
         i = put(i, end + 2, nodes);
-      } else if (MARKS[two] && !(two === '//' && addressed(i, 0))) {
+      } else if (opensMark(i, two)) {
         const end = closer(two, i + 2);
-        if (end === -1 || end === i + 2) continue;
         const kids = flat(inline(s.slice(i + 2, end), linked, depth + 1));
         const mark = MARKS[two];
         const nodes = mark === 'code' ? [{ type: 'code', value: plain(kids) }] : mark === 'sup' || mark === 'sub' ? [{ type: 'text', value: plain(kids), marks: [mark] }] : [{ type: mark, children: unfile(kids) }];
         i = put(i, end + 2, nodes);
       } else if (c === 'h' && !linked && !WORD.test(s[i - 1] ?? '')) {
-        WEB.lastIndex = i;
-        const m = WEB.exec(s);
-        const url = m ? urlEnd(m[0]) : '';
+        SCHEME.lastIndex = i;
+        // The address runs to the first character it never holds or the first mark it is followed by; each
+        // character is looked at once, and each mark's closer is the one inline searches for.
+        let end = SCHEME.test(s) ? SCHEME.lastIndex : i;
+        if (end > i) while (end < s.length && URL_CHAR.test(s[end]) && !opensMark(end)) end++;
+        const url = urlEnd(s.slice(i, end));
         const href = url.includes('://') && url.length > url.indexOf('://') + 3 ? safeUrl(url) : null;
         if (href !== null) i = put(i, i + url.length, [{ type: 'link', href, children: [text(url)] }]);
       }

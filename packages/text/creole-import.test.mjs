@@ -178,3 +178,87 @@ test('anything at all reads without throwing, as a valid doc', () => {
     assert.equal(validate(fromCreole(s).doc).ok, true, JSON.stringify(s) ?? 'undefined');
   }
 });
+
+test('a bare address stops before a mark that closes after it, and keeps a mark run that closes nowhere', () => {
+  const read = (s) => fromCreole(`${s}\n`).doc.blocks[0].content;
+  const url = (href) => ({ type: 'link', href, children: [t(href)] });
+  const em = (...children) => ({ type: 'em', children });
+  // A mark right after the address is the mark's, never the address's.
+  assert.deepEqual(read('http://x.io//em//'), [url('http://x.io'), em(t('em'))]);
+  assert.deepEqual(read('http://x.io^^sup^^'), [url('http://x.io'), { type: 'text', value: 'sup', marks: ['sup'] }]);
+  assert.deepEqual(read('http://x.io,,sub,,'), [url('http://x.io'), { type: 'text', value: 'sub', marks: ['sub'] }]);
+  assert.deepEqual(read('http://x.io__u__'), [url('http://x.io'), { type: 'underline', children: [t('u')] }]);
+  assert.deepEqual(read('http://x.io##m##'), [url('http://x.io'), { type: 'code', value: 'm' }]);
+  assert.deepEqual(read('http://x.io**bold**'), [url('http://x.io'), { type: 'strong', children: [t('bold')] }]);
+  assert.deepEqual(read('http://x.io{{{code}}}'), [url('http://x.io'), { type: 'code', value: 'code' }]);
+  assert.deepEqual(read('see http://x.io/a//b// now'), [t('see '), url('http://x.io/a'), em(t('b')), t(' now')]);
+  // A mark run with no closer after it, or with nothing between, is the address's.
+  assert.deepEqual(read('http://x.io/a//b'), [url('http://x.io/a//b')]);
+  assert.deepEqual(read('http://x.io/a__b and c'), [url('http://x.io/a__b'), t(' and c')]);
+  assert.deepEqual(read('http://x.io/a,,b, c'), [url('http://x.io/a,,b'), t(', c')]);
+  assert.deepEqual(read('http://x.io/a,,b ,,'), [url('http://x.io/a'), { type: 'text', value: 'b', marks: ['sub'] }]);
+  assert.deepEqual(read('http://x.io/?u=http://a//b'), [url('http://x.io/?u=http://a//b')]);
+  // An italic around an address still closes at its own //; one of punctuation only is its words.
+  assert.deepEqual(read('//see http://x.io/a//'), [em(t('see '), url('http://x.io/a'))]);
+  assert.deepEqual(read('//https://a.b/c//'), [em(url('https://a.b/c'))]);
+  assert.deepEqual(read('http://... //ok//'), [t('http://... '), em(t('ok'))]);
+  // The sentence's stop is the sentence's, before a mark too.
+  for (const stop of ['.', ',', ':', ';', '!', '?']) {
+    assert.deepEqual(read(`http://x.io/a${stop}`), [url('http://x.io/a'), t(stop)], stop);
+    assert.deepEqual(read(`http://x.io/a${stop}__b__`), [url('http://x.io/a'), t(stop), { type: 'underline', children: [t('b')] }], stop);
+    // A // after the : is an address's, never italic; after any other stop it is.
+    if (stop !== ':') assert.deepEqual(read(`http://x.io/a${stop}//b//`), [url('http://x.io/a'), t(stop), em(t('b'))], stop);
+  }
+  assert.deepEqual(read('http://x.io/a://b//'), [url('http://x.io/a://b//')]);
+  // In a link's words an address is its words, marks and all.
+  assert.deepEqual(read('[[x|see http://a.b/c//d//]]'), [{ type: 'link', href: './x.json', children: [t('see http://a.b/c'), em(t('d'))] }]);
+  assert.deepEqual(read('[[http://a.b/c|http://d.e/f]]'), [{ type: 'link', href: 'http://a.b/c', children: [t('http://d.e/f')] }]);
+});
+
+test('an address in text written by toCreole reads back as its link and words, before a mark or holding a mark run', () => {
+  const para = (content) => fromCreole(toCreole({ blocks: [{ type: 'paragraph', content }] })).doc.blocks[0].content;
+  const marked = (value, mark) => ({ type: 'text', value, marks: [mark] });
+  const url = (href) => ({ type: 'link', href, children: [t(href)] });
+  const em = (...children) => ({ type: 'em', children });
+  const cases = [
+    // A mark right after the address: the address is linked whole and the mark kept.
+    [[t('see http://x.io'), marked('em', 'italic')], [t('see '), url('http://x.io'), em(t('em'))]],
+    [[t('see http://x.io'), marked('u', 'underline')], [t('see '), url('http://x.io'), { type: 'underline', children: [t('u')] }]],
+    [[t('see http://x.io'), marked('up', 'sup')], [t('see '), url('http://x.io'), marked('up', 'sup')]],
+    [[t('see http://x.io'), marked('down', 'sub')], [t('see '), url('http://x.io'), marked('down', 'sub')]],
+    [[t('see http://x.io'), marked('b', 'bold')], [t('see '), url('http://x.io'), { type: 'strong', children: [t('b')] }]],
+    [[t('http://x.io/a.'), marked('b', 'italic')], [url('http://x.io/a'), t('.'), em(t('b'))]],
+    // An address's / and the italic's // read as // and /: the words and the italic are kept.
+    [[t('see http://x.io/'), marked('x', 'italic'), t(':y')], [t('see '), url('http://x.io'), em(t('/x')), t(':y')]],
+    // A mark run in the address that closes nowhere stays the address's, linked whole.
+    [[t('see http://x.io/a//b ok')], [t('see '), url('http://x.io/a//b'), t(' ok')]],
+    [[t('see http://x.io/a//b'), marked('c', 'bold')], [t('see '), url('http://x.io/a//b'), { type: 'strong', children: [t('c')] }]],
+    [[t('see http://x.io/a__b ok')], [t('see '), url('http://x.io/a__b'), t(' ok')]],
+    // One that would close after it is escaped: the address is linked up to it, the rest its words.
+    [[t('see http://x.io/__init__ ok')], [t('see '), url('http://x.io/'), t('__init__ ok')]],
+    [[t('see http://x.io/a//b'), marked('c', 'italic')], [t('see '), url('http://x.io/a'), t('//b'), em(t('c'))]],
+    [[t('a http://x.io/a//b then '), marked('x', 'italic')], [t('a '), url('http://x.io/a'), t('//b then '), em(t('x'))]],
+    [[t('http://x/a//b see:'), marked('a:', 'italic')], [url('http://x/a'), t('//b see:'), em(t('a:'))]],
+    [[t('http://x.io/a^^b,,c##d'), marked('e', 'sup')], [url('http://x.io/a'), t('^^b,,c##d'), marked('e', 'sup')]],
+  ];
+  for (const [content, want] of cases) assert.deepEqual(para(content), want, content.map((n) => n.value).join(''));
+});
+
+test('a page of bare addresses beside marks, read at every budget, is a valid doc keeping every word', () => {
+  for (const page of ['http://x.io//em//', 'see http://x.io/a//b// now', '//see http://x.io/a//', 'http://x.io__u__ b', '|http://x.io^^s^^|x|', '* http://x.io,,s,, y', '= http://x.io##c## =', 'http://... //ok//']) {
+    const words = [...new Set(wordsIn(page))];
+    for (let budget = 1; budget < 120; budget++) {
+      const r = fromCreole(page, { budget });
+      assert.equal(validate(r.doc).ok, true, `${page} at ${budget}`);
+      const back = new Set(wordsIn(strings(r.doc).join(' ')));
+      assert.deepEqual(words.filter((w) => !back.has(w)), [], `${page} at ${budget}`);
+    }
+  }
+});
+
+test('300 kB of addresses beside marks reads in under 1 s', () => {
+  for (const unit of ['http://a//b// ', 'http://a//b', 'http://a__b', 'http://a.//b//', '.http://a//', ' http://a//b//c', 'http://.', 'http://a,,', ' http://x/' + '.'.repeat(40) + '//', '//x http://a/b//', 'http://a^^b^^', ' http://a##', '//http://a//b ']) {
+    const { doc } = underBudget(1000, () => fromCreole(unit.repeat(Math.ceil(300_000 / unit.length))));
+    assert.equal(validate(doc).ok, true, unit);
+  }
+});

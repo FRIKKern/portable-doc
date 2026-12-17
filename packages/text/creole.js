@@ -24,17 +24,58 @@ const MARKUP = /[~|\\]|([*/[\]{}^,_#<>])\1+|^[*/\]{}_]|[*/[{}_]$/g;
 const escRun = (s) => s.replace(MARKUP, (m) => m.replace(/./gs, '~$&'));
 // A web address in text stays as written, so the wiki links it; it ends before what would part it.
 const URL_RUN = /https?:\/\/[^\s<>"'[\]{}|~\\*]+/g;
+// The mark runs an address can hold, each of which Creole reads as a mark once it closes after it.
+const URL_MARKS = new Set(['//', '__', '^^', ',,', '##']);
+// While a block is written again (settled), the mark runs that close somewhere in it: an address in its
+// text ends before the first of them, and that run and the rest are escaped words.
+let cutAt = null;
+function address(u) {
+  if (cutAt) {
+    // The // of an address's :// is never a mark.
+    for (let j = u.indexOf('://') + 3; j + 1 < u.length; j++) {
+      const two = u.slice(j, j + 2);
+      if (cutAt.has(two) && !(two === '//' && u[j - 1] === ':')) return u.slice(0, j);
+    }
+  }
+  return u;
+}
 /** Text as Creole shows it as written: a ~ before each character it would read as markup. */
 const esc = (s) => {
   const t = str(s);
   let out = '';
   let at = 0;
   for (const m of t.matchAll(URL_RUN)) {
-    out += escRun(t.slice(at, m.index)) + m[0];
-    at = m.index + m[0].length;
+    const u = address(m[0]);
+    out += escRun(t.slice(at, m.index)) + u;
+    at = m.index + u.length;
   }
   return out + escRun(t.slice(at));
 };
+// The mark runs `s` holds twice or more, an address's :// (an unescaped : before it) left out: only
+// those can close after an address's run.
+function closing(s) {
+  const seen = new Map();
+  for (let j = 0; j + 1 < s.length; j++) {
+    const two = s.slice(j, j + 2);
+    if (URL_MARKS.has(two) && !(two === '//' && s[j - 1] === ':' && s[j - 2] !== '~')) seen.set(two, (seen.get(two) ?? 0) + 1);
+  }
+  return new Set([...seen].filter(([, n]) => n > 1).map(([two]) => two));
+}
+// What `write` writes, and when it holds an address and a mark run that closes, written again with every
+// address in text ending before that run: the wiki would read the run as a mark and part the address's
+// words. A run that closes nowhere stays the address's (https://example.com/a//b).
+function settled(write) {
+  const out = write();
+  if (!out.includes('://')) return out;
+  const runs = closing(out);
+  if (runs.size === 0) return out;
+  cutAt = runs;
+  try {
+    return write();
+  } finally {
+    cutAt = null;
+  }
+}
 // A line that would open a heading, a list, a table or a rule shows its first character as written.
 // A ** there is this writer's bold: the doc's own ** is escaped already.
 const atStart = (l) => l.replace(/^(?:[=#|]|\*(?!\*)|-{4})/, '~$&');
@@ -314,6 +355,6 @@ export function toCreole(doc) {
   const said = isHeading(first) && oneLine(inlineText(body(first))) === named;
   const notesBlock = all.find((b) => isMap(b) && b.type === 'footnote');
   const c = { depth: 0, prefix: '', notesBlock };
-  const out = join([named && !said ? bold(named) : '', ...all.map((b) => block(b, c)), notesBlock ? noteList(notesOf(notesBlock)) : '']);
+  const out = join([settled(() => (named && !said ? bold(named) : '')), ...all.map((b) => settled(() => block(b, c))), settled(() => (notesBlock ? noteList(notesOf(notesBlock)) : ''))]);
   return out === '' ? '' : `${out}\n`;
 }
