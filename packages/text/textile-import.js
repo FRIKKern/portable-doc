@@ -125,10 +125,21 @@ export function fromTextile(textile, limits) {
         inner = inner.slice(0, paren);
       }
       if (inner === '' || /\s/.test(inner)) return null;
+      // !src!:url: the url to the next white space, when it holds anything.
       let after = end + 1;
-      if (s[after] === ':') while (after + 1 < s.length && !/\s/.test(s[after + 1])) after++;
-      if (after > end + 1) after++;
+      if (s[after] === ':' && spaceAt(end + 2) > end + 2) after = spaceAt(end + 2);
       return [end, inner, alt, after];
+    };
+    // The first white space from `p` on, else the end. Asked from places that only grow, each scan
+    // starts where the last stopped, so each place is looked at once.
+    let spaceFrom = Infinity;
+    let space = -1;
+    const spaceAt = (p) => {
+      if (p < spaceFrom || space < p) {
+        spaceFrom = p;
+        for (space = p; space < s.length && !/\s/.test(s[space]); ) space++;
+      }
+      return space;
     };
     // A code closer: it hugs the code and stands before a stop, a space or the end, and is no @@.
     const codeCloses = (at) => /\S/.test(s[at - 1]) && s[at - 1] !== '@' && (at + 1 >= s.length || (AFTER.test(s[at + 1]) && s[at + 1] !== '@'));

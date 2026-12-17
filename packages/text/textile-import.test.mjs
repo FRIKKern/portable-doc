@@ -223,7 +223,7 @@ test('code the loop may never read, as an @ after an unclosed mark or in a link,
 
 test('100,000 marks over code holding their closer read in linear time', () => {
   // And with code at the start, each link, image or @code@ that may hold a span looked at once.
-  for (const unit of ['*@a* @* ', '*[@a*@]* ', '_<code>a_ </code>_ ', ' @a*@ *', '["a":', '"[@a":https://e.org ', '(!a ', '!x.png([@a)! ', '(@a ', '-@x *b* ', `${'*'.repeat(50)}"`]) {
+  for (const unit of ['*@a* @* ', '*[@a*@]* ', '_<code>a_ </code>_ ', ' @a*@ *', '["a":', '"[@a":https://e.org ', '(!a ', '!x.png([@a)! ', '(@a ', '-@x *b* ', `${'*'.repeat(50)}"`, '(!a!:']) {
     const input = `[@x@] ${unit.repeat(Math.ceil(1_000_000 / unit.length))}`;
     const { doc } = underBudget(1000, () => fromTextile(input, { budget: 1e12 }));
     assert.equal(validate(doc).ok, true, unit);
