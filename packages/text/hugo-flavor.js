@@ -38,15 +38,31 @@ export function hugoText(md) {
   return out.replaceAll(MARK, '');
 }
 
+// s.indexOf(needle, from) for a `from` that never goes back: a find not yet passed is kept, and a
+// miss stays a miss, so all the searches for one needle read s once, not once per opener.
+function finder(s, needle) {
+  let hit;
+  return (from) => {
+    if (hit === undefined || (hit !== -1 && hit < from)) hit = s.indexOf(needle, from);
+    return hit;
+  };
+}
+
 // Text holding none of the writer's own shortcodes: each {{< or {{% in it as Hugo shows it.
 function escapeShortcodes(s) {
+  const find = { '{{<': finder(s, '{{<'), '{{%': finder(s, '{{%'), '>}}': finder(s, '>}}'), '%}}': finder(s, '%}}') };
+  const nextOpen = (from) => {
+    const a = find['{{<'](from);
+    const b = find['{{%'](from);
+    return a === -1 ? b : b === -1 ? a : Math.min(a, b);
+  };
   let out = '';
   let i = 0;
-  for (let at = s.search(/\{\{[<%]/); at !== -1; at = nextOpen(s, i)) {
+  for (let at = nextOpen(0); at !== -1; at = nextOpen(i)) {
     const d = s[at + 2];
     // Its closer, before any other opener: Hugo would read one inside the words as their end.
-    const close = s.indexOf(`${d === '<' ? '>' : '%'}}}`, at + 3);
-    const next = nextOpen(s, at + 3);
+    const close = find[`${d === '<' ? '>' : '%'}}}`](at + 3);
+    const next = nextOpen(at + 3);
     if (close === -1 || (next !== -1 && next < close)) {
       out += `${s.slice(i, at)}{{\u200b${d}`;
       i = at + 3;
@@ -57,11 +73,6 @@ function escapeShortcodes(s) {
   }
   return out + s.slice(i);
 }
-const nextOpen = (s, from) => {
-  const a = s.indexOf('{{<', from);
-  const b = s.indexOf('{{%', from);
-  return a === -1 ? b : b === -1 ? a : Math.min(a, b);
-};
 
 /** The paired shortcodes hugoNotice may name: each one import reads back as a callout. */
 export const HUGO_NOTICES = Object.freeze(['notice', 'alert', 'hint', 'admonition', 'callout']);
