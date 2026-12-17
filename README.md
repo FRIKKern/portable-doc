@@ -59,11 +59,12 @@ The [specification](SPEC.md) defines the blocks. [Conformance reports](conforman
 ## What happened
 
 <!-- timeline:start -->
-- **Today** · 3 changes · The last CPU ratio tests use the thread clock, and raw-html-fuzz measures past the young-heap step ([#3138](https://github.com/FRIKKern/portable-doc/pull/3138))
-- **Yesterday** · 2 changes · docs(news): Friday 11 December ([#3134](https://github.com/FRIKKern/portable-doc/pull/3134))
-- **This week** · 70 changes · mcp: a pattern V8 runs out of stack compiling is InvalidParams, not an internal error ([#3130](https://github.com/FRIKKern/portable-doc/pull/3130))
-- **Last week** · 1616 changes, 1 milestone closed
-- **Last month** · 100 changes, 101 milestones closed
+- **Today** · 18 changes · DokuWiki import: a mark's closer inside %% %% or &lt;nowiki> no longer ends it ([#3201](https://github.com/FRIKKern/portable-doc/pull/3201))
+- **Yesterday** · 9 changes · Markdown inline import: a comment opener in an enclosing link's suffix keeps the trailing word; never-closed labels are walked once ([#3182](https://github.com/FRIKKern/portable-doc/pull/3182))
+- **This week** · 22 changes, 2 milestones closed · Sync Barkpark ac11094cf6d7 and validate nested inline field references (Decision 0013) ([#3172](https://github.com/FRIKKern/portable-doc/pull/3172))
+- **Last week** · 76 changes
+- **This month** · 1239 changes, 1 milestone closed
+- **Last month** · 477 changes, 101 milestones closed
 - **Earlier** · 3 changes, 5 milestones closed
 <!-- timeline:end -->
 
