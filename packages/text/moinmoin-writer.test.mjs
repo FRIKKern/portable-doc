@@ -140,6 +140,25 @@ test("a __ or ,, mark whose words end on its own character keeps every character
   for (const words of ['x,', ',x', ',', 'a,b']) assert.deepEqual(back(t(words, ['sub']), t('y')), [p(t(words, ['sub']), t('y'))], words);
 });
 
+test('text split over neighbouring nodes is escaped as the importer reads it: as one text, and apart from the marks beside it', () => {
+  const code = (value) => ({ type: 'code', value });
+  const url = 'https://example.com/!WikiWord';
+  const linked = { type: 'link', href: url, children: [t(url)] };
+  // A letter before the address in another node: no address, so its ! escape is doubled and read back as one !.
+  assert.equal(toMoinMoin([p(t('x'), t(url))]), 'xhttps://example.com/!!WikiWord\n');
+  assert.deepEqual(back(t('x'), t(url)), [p(t(`x${url}`))]);
+  // A lone _ before the __ that opens an underline is wrapped, so the opener stays two and the address keeps its start.
+  assert.equal(toMoinMoin([p(t('a_'), t(url, ['underline']))]), 'a{{{_}}}__https://example.com/!WikiWord__\n');
+  assert.deepEqual(back(t('a_'), t(url, ['underline'])), [p(t('a'), code('_'), { type: 'underline', children: [linked] })]);
+  // An underline left off (its words hold __) is text, escaped with the address after it.
+  assert.deepEqual(back(t('__x', ['underline']), t(url)), [p(code('__'), t(`x${url}`))]);
+  // Likewise a lone , before a sub, two nodes that make one CamelCase word, and an address that would run on into a mark.
+  assert.deepEqual(back(t('a,'), t('x', ['sub'])), [p(t('a'), code(','), t('x', ['sub']))]);
+  assert.deepEqual(back(t('Wiki'), t('Word')), [p(t('WikiWord'))]);
+  assert.equal(toMoinMoin([p(t('Wiki'), t('Word'))]), '!WikiWord\n');
+  assert.deepEqual(back(t('https://example.com/a'), t('!WikiWord', ['underline'])), [p({ type: 'link', href: 'https://example.com/', children: [t('https://example.com/')] }, code('a'), { type: 'underline', children: [t('!WikiWord')] })]);
+});
+
 test('the same doc writes the same bytes twice', () => {
   assert.equal(toMoinMoin(structuredClone(GUIDE)), toMoinMoin(structuredClone(GUIDE)));
 });

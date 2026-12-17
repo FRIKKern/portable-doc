@@ -103,6 +103,52 @@ const SUP = ['^', '^'];
 const SUB = [',,', ',,'];
 const MARK_OF = { bold: BOLD, strong: BOLD, italic: ["''", "''"], em: ["''", "''"], underline: ['__', '__'], u: ['__', '__'], strike: STRIKE, s: STRIKE, strikethrough: STRIKE, sup: SUP, superscript: SUP, sub: SUB, subscript: SUB };
 
+// A piece of inline content: `raw` when it shows as that text through the escape alone (no mark, code or link
+// around it, or one left off), escaped only once its neighbours are known; else `out`, its written form.
+const bare = (raw) => ({ raw: str(raw) });
+const written = (out) => ({ out });
+const outOf = (p) => (p.raw === undefined ? p.out : esc(p.raw));
+// `inner` with `put` written around it: `inner` again when `put` left it as it was (a mark left off, a link refused).
+function around(inner, put) {
+  const innerOut = outOf(inner);
+  const out = put(innerOut);
+  return out === innerOut ? inner : written(out);
+}
+
+// Where the escaped words end on what the next piece would join: a lone _ or , before the __ or ,, opening a mark
+// (read as a longer run), or an address running on into a mark that opens with a character an address can hold.
+const ADDRESS_STOP = /[\s<>"'[\]{}|\\]/u;
+const ADDRESS = /https?:\/\//gu;
+const ADDRESS_BEFORE = /(?:[\p{L}\p{N}]|(?<!_)_)$/u;
+function guard(s, next) {
+  let out = s;
+  if ((out.endsWith('_') && next.startsWith('__')) || (out.endsWith(',') && next.startsWith(',,'))) out = `${out.slice(0, -1)}${wrap(out.at(-1))}`;
+  if (next === '' || ADDRESS_STOP.test(next[0]) || out === '' || ADDRESS_STOP.test(out.at(-1))) return out;
+  // The words since the last character an address cannot hold: an address the importer starts there runs to the end.
+  let from = out.length;
+  while (from > 0 && !ADDRESS_STOP.test(out[from - 1])) from--;
+  for (const m of out.slice(from).matchAll(ADDRESS)) {
+    const at = from + m.index;
+    if (!ADDRESS_BEFORE.test(out.slice(Math.max(0, at - 2), at))) return `${out.slice(0, -1)}${wrap(out.at(-1))}`;
+  }
+  return out;
+}
+// Neighbouring pieces of bare text are escaped as one text, so the escape sees the neighbours the importer will.
+function joined(pieces) {
+  if (pieces.every((p) => p.raw !== undefined)) return bare(pieces.map((p) => p.raw).join(''));
+  let out = '';
+  let words = null;
+  for (const p of pieces) {
+    if (p.raw !== undefined) words = (words ?? '') + p.raw;
+    else {
+      if (words !== null) out += guard(esc(words), p.out);
+      words = null;
+      out += p.out;
+    }
+  }
+  return written(words === null ? out : out + esc(words));
+}
+
 function leaf(n, linked) {
   let text = leafValue(n);
   let code = false;
@@ -121,38 +167,47 @@ function leaf(n, linked) {
     else if (name === 'tag') text = `#${markAttr(raw[i], 'name')}`;
     else if (name === 'valueref') text = markAttr(raw[i], 'fallback');
   }
-  let out = code ? mono(text) : esc(text);
+  // Code holding both a ` and a brace is written as its words, on one line.
+  const words = code ? oneLine(str(text)) : text;
+  const plain = esc(words);
+  let out = code ? mono(text) : plain;
   for (const w of wraps) out = mark(w, out);
-  return url === undefined ? out : link(url, out);
+  if (url !== undefined) out = link(url, out);
+  return out === plain ? bare(words) : written(out);
 }
 
 /** Inline content as MoinMoin, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
-function inline(nodes, depth = 0, linked = false) {
-  if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
-  if (typeof nodes === 'string' || typeof nodes === 'number') return esc(str(nodes));
-  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, depth + 1, linked)).join('');
-  if (!isMap(nodes)) return '';
+const inline = (nodes, depth = 0, linked = false) => outOf(piece(nodes, depth, linked));
+function piece(nodes, depth, linked) {
+  if (depth >= MAX_VALUE_DEPTH) return bare(TOO_DEEP);
+  if (typeof nodes === 'string' || typeof nodes === 'number') return bare(nodes);
+  if (Array.isArray(nodes)) return joined(unwrap(nodes).map((n) => piece(n, depth + 1, linked)));
+  if (!isMap(nodes)) return bare('');
   const n = nodes;
-  const kids = (inLink = linked) => inline(asList(n.children), depth + 1, inLink);
+  const kids = (inLink = linked) => piece(asList(n.children), depth + 1, inLink);
   const type = str(n.type);
-  if (Object.hasOwn(MARK_OF, type)) return mark(MARK_OF[type], kids());
+  if (Object.hasOwn(MARK_OF, type)) return around(kids(), (s) => mark(MARK_OF[type], s));
   switch (type) {
     case 'text': return leaf(n, linked);
-    case 'code': return mono(codeValue(n));
-    case 'link': return linked ? kids() : link(str(n.href), kids(true));
-    case 'hardBreak': case 'break': return '<<BR>>';
-    case 'wikilink': {
-      const words = esc((str(n.alias) || inlineText(n.children) || str(n.target)).trim());
-      return linked || !/^[\w.-]+$/.test(str(n.target)) ? words : link(`./${str(n.target)}.json`, words);
+    case 'code': {
+      const out = mono(codeValue(n));
+      const words = oneLine(str(codeValue(n)));
+      return out === esc(words) ? bare(words) : written(out);
     }
-    case 'blockref': return esc(`^${str(n.anchor)}`);
-    case 'tag': return esc(`#${str(n.name)}`);
-    case 'chip': return esc([str(n.text), str(n.note)].filter(Boolean).join(' — '));
-    case 'valueref': return esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback));
+    case 'link': return linked ? kids() : around(kids(true), (s) => link(str(n.href), s));
+    case 'hardBreak': case 'break': return written('<<BR>>');
+    case 'wikilink': {
+      const words = bare((str(n.alias) || inlineText(n.children) || str(n.target)).trim());
+      return linked || !/^[\w.-]+$/.test(str(n.target)) ? words : around(words, (s) => link(`./${str(n.target)}.json`, s));
+    }
+    case 'blockref': return bare(`^${str(n.anchor)}`);
+    case 'tag': return bare(`#${str(n.name)}`);
+    case 'chip': return bare([str(n.text), str(n.note)].filter(Boolean).join(' — '));
+    case 'valueref': return bare(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback));
     default: {
       if (Array.isArray(n.children)) return kids();
       const run = unknownRun(n);
-      return run ? inline(run, depth + 1, linked) : esc(objectText(n));
+      return run ? piece(run, depth + 1, linked) : bare(objectText(n));
     }
   }
 }
