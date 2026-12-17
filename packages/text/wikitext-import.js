@@ -169,8 +169,12 @@ function templates(s, meter, expand) {
 // closer that never comes (a mark's quotes, a [url's ], a <code>'s close) find it from lists made in
 // one pass over the run; the rest are sticky regexes whose scans stop at the next bracket or space.
 const WIKILINK = /\[\[((?:[^[\]]|\[\[[^[\]]*\]\]|\[[^[\]]*\])+)\]\]([a-z]*)/y;
-const EXTERNAL = /\[((?:https?|ftp|mailto):[^\s\]]+)(?:[ \t]+([^\]]*))?\]/y;
-const BARE = /((?:https?|ftp):\/\/[^\s<>[\]{}|"]*[^\s<>[\]{}|"'.,;:!?)])/y;
+// An address ends at a held piece (<nowiki>, a ref, code), as MediaWiki's ends at its strip
+// marker; in [url words] the words may then follow it with no space.
+const EXTERNAL = /\[((?:https?|ftp|mailto):[^\s\]\uE001-\uE004]+)(?:[ \t]*([^\]]*))?\]/y;
+const BARE = /((?:https?|ftp):\/\/[^\s<>[\]{}|"\uE001-\uE004]*[^\s<>[\]{}|"'.,;:!?)\uE001-\uE004])/y;
+// A held piece: no address or page name holds one.
+const HOLDS = /[\uE001-\uE004]/;
 const BR = /<br\s*\/?>/y;
 const HELD = /\uE001(\d+)\uE001|\uE002(\d+)\uE002|\uE003(\d+)\uE003|\uE004/y;
 const MAGIC = /__[A-Z]+__/y;
@@ -407,7 +411,7 @@ export function fromWikitext(wikitext, limits) {
 
   // ''''' ''' '' (an edge ' left for the outer run), [[ ]] with one level of [[ ]] or [ ] inside, [url words], a bare URL, <code>, <br>, held text, magic words.
   // INLINE, read by inlineMatches without its scans for a closer that never comes:
-  // /'''''(?!')(.+?)(?<!')'''''(?!')|'''(?!')(.+?)(?<!')'''(?!')|''(?!')(.+?)(?<!')''(?!')|\[\[((?:[^[\]]|\[\[[^[\]]*\]\]|\[[^[\]]*\])+)\]\]([a-z]*)|\[((?:https?|ftp|mailto):[^\s\]]+)(?:[ \t]+([^\]]*))?\]|((?:https?|ftp):\/\/[^\s<>[\]{}|"]*[^\s<>[\]{}|"'.,;:!?)])|<(code|tt)>([\s\S]*?)<\/\9>|<br\s*\/?>|\uE001(\d+)\uE001|\uE002(\d+)\uE002|\uE003(\d+)\uE003|\uE004|__[A-Z]+__/g
+  // /'''''(?!')(.+?)(?<!')'''''(?!')|'''(?!')(.+?)(?<!')'''(?!')|''(?!')(.+?)(?<!')''(?!')|\[\[((?:[^[\]]|\[\[[^[\]]*\]\]|\[[^[\]]*\])+)\]\]([a-z]*)|\[((?:https?|ftp|mailto):[^\s\]\uE001-\uE004]+)(?:[ \t]*([^\]]*))?\]|((?:https?|ftp):\/\/[^\s<>[\]{}|"\uE001-\uE004]*[^\s<>[\]{}|"'.,;:!?)\uE001-\uE004])|<(code|tt)>([\s\S]*?)<\/\9>|<br\s*\/?>|\uE001(\d+)\uE001|\uE002(\d+)\uE002|\uE003(\d+)\uE003|\uE004|__[A-Z]+__/g
   // Text as written, each held piece (nowiki, code, a ref's marker) put back as its words.
   const plainText = (s) => s.replace(/\uE001(\d+)\uE001|\uE002(\d+)\uE002|\uE003(\d+)\uE003|\uE004/g, (m, k, r, c) => (k !== undefined ? kept[Number(k)] ?? '' : r !== undefined ? `[${r}]` : c !== undefined ? code[Number(c)]?.value ?? '' : ''));
 
@@ -421,12 +425,15 @@ export function fromWikitext(wikitext, limits) {
       out.push(text(decode(s.slice(at, m.index))));
       at = r.end;
       const isLink = m[4] !== undefined || m[6] !== undefined || m[8] !== undefined;
-      if (linked && isLink) out.push(text(m[0]));
+      if (linked && isLink) out.push(text(plainText(m[0])));
       else if (m[1] !== undefined) out.push({ type: 'strong', children: [{ type: 'em', children: unfile(inline(m[1], linked)) }] });
       else if (m[2] !== undefined) out.push({ type: 'strong', children: unfile(inline(m[2], linked)) });
       else if (m[3] !== undefined) out.push({ type: 'em', children: unfile(inline(m[3], linked)) });
       else if (m[4] !== undefined) {
-        for (const node of wiki(pipes(m[4]), m[5])) out.push(node);
+        // A page name holding a held piece is no page, as in MediaWiki: its [[ is text.
+        const parts = pipes(m[4]);
+        const nodes = HOLDS.test(parts[0]) ? [text('[['), ...inline(`${m[4]}]]${m[5]}`, linked)] : wiki(parts, m[5]);
+        for (const node of nodes) out.push(node);
       } else if (m[6] !== undefined) {
         const href = safeUrl(m[6]);
         const words = m[7]?.trim() || m[6];
@@ -454,7 +461,7 @@ export function fromWikitext(wikitext, limits) {
       const src = safeImageUrl(target.replace(/^[^:]*:/, '').trim().replace(/ /g, '_'));
       const opts = rest.map((o) => o.trim());
       const caption = tidy(inline(opts.filter((o) => o !== '' && !FILE_OPT.test(o)).at(-1) ?? ''));
-      const alt = opts.find((o) => /^alt\s*=/i.test(o))?.replace(/^alt\s*=\s*/i, '');
+      const alt = plainText(opts.find((o) => /^alt\s*=/i.test(o))?.replace(/^alt\s*=\s*/i, '') ?? '');
       const size = /^(\d*)(?:x(\d+))?\s*px$/i.exec(opts.find((o) => /^\d*(?:x\d+)?\s*px$/i.test(o)) ?? '');
       if (src === null) return caption;
       const image = { type: 'image', src, ...(alt || caption.length ? { alt: alt || plain(caption) } : {}), ...(size?.[1] ? { width: Number(size[1]) } : {}), ...(size?.[2] ? { height: Number(size[2]) } : {}) };
