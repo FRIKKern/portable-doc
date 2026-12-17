@@ -76,3 +76,10 @@ test('render --format wikitext prints the doc as wikitext', () => {
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, '= Guide =\n\nUse <nowiki>[[</nowiki>x<nowiki>]]</nowiki>\n');
 });
+
+test("marked runs side by side are parted by <nowiki/>, so one's closing quotes and the next's opening quotes stay two runs", () => {
+  assert.equal(toWikitext([p(t('a', ['bold']), t('b', ['bold']))]), "'''a'''<nowiki/>'''b'''\n");
+  assert.equal(toWikitext([p(t('a', ['italic']), t('b', ['bold']), t('c', ['italic']))]), "''a''<nowiki/>'''b'''<nowiki/>''c''\n");
+  assert.equal(toWikitext([p({ type: 'strong', children: [t('a')] }, t(''), { type: 'em', children: [t('b')] })]), "'''a'''<nowiki/>''b''\n");
+  assert.equal(toWikitext([p(t('a', ['bold']), t(' '), t('b', ['bold']))]), "'''a''' '''b'''\n");
+});

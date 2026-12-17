@@ -126,3 +126,12 @@ test('text wikitext would read as markup, in <nowiki>, reads back as its words',
   const hostile = "It's ''not italic'' and [[not a link]] {{x}} ~~~~ __TOC__ | a & b <br>";
   assert.deepEqual(readBack([p(t(hostile)), p(t('* not a list')), { type: 'heading', level: 3, content: [t('a = b =')] }]), [p(t(hostile)), p(t('* not a list')), { type: 'heading', level: 3, content: [t('a = b =')] }]);
 });
+
+test('bold and italic runs side by side read back as the runs they were', () => {
+  const run = (value, mark) => ({ type: 'text', value, marks: [mark] });
+  const strong = (v) => ({ type: 'strong', children: [t(v)] });
+  const em = (v) => ({ type: 'em', children: [t(v)] });
+  assert.deepEqual(readBack([p(run('a', 'bold'), run('b', 'bold'))]), [p(strong('a'), strong('b'))]);
+  assert.deepEqual(readBack([p(run('a', 'italic'), run('b', 'bold'), run('c', 'italic'), run('d', 'italic'))]), [p(em('a'), strong('b'), em('c'), em('d'))]);
+  assert.deepEqual(readBack([p(run("it's", 'bold'), run('b', 'bold'))]), [p(strong("it's"), strong('b'))]);
+});

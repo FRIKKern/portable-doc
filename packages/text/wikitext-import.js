@@ -353,12 +353,14 @@ export function fromWikitext(wikitext, limits) {
     return `${CODE}${code.length - 1}${CODE}${lines(m)}`;
   });
   // <nowiki>…</nowiki> (no attributes) or <nowiki/>: as /<nowiki>([\s\S]*?)<\/nowiki>|<nowiki\s*\/>/gi.
+  // A <nowiki/> is held as empty text, so the quote runs on each side of it stay two runs.
+  const keep = (body) => (kept.push(body), `${KEEP}${kept.length - 1}${KEEP}`);
   src = replacePaired(
     src,
     /<(nowiki)(?=>|\s*\/>)/gi,
     /<\/(nowiki)>/gi,
-    (m, tag, attrs, body) => (kept.push(decode(body)), `${KEEP}${kept.length - 1}${KEEP}`),
-    (i, gt) => (src[i + 7] === '>' ? null : ''),
+    (m, tag, attrs, body) => keep(decode(body)),
+    (i, gt) => (src[i + 7] === '>' ? null : keep('')),
   ).replace(/<!--[\s\S]*?(?:-->|$)/g, lines);
   // Templates, innermost first, as /\{\{([^{}]*)\}\}/g replaced again and again until none is
   // left: in one pass, a stack of the {{ open, each closed by the }} that would close it there.

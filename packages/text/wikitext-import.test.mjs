@@ -207,3 +207,13 @@ test('nothing in the text can stand for a ref read before its number: refs are k
   assert.deepEqual(forged.blocks.at(-1), { type: 'footnote', notes: [{ text: 'real' }] });
   assert.match(JSON.stringify(forged.blocks[0]), /0|\\ue0050\\ue005/i);
 });
+
+test("a <nowiki/> parts the quote runs on each side of it: '''a'''<nowiki/>'''b''' is two strong runs", () => {
+  const read = (s) => fromWikitext(s).doc.blocks;
+  const strong = (v) => ({ type: 'strong', children: [t(v)] });
+  const em = (v) => ({ type: 'em', children: [t(v)] });
+  assert.deepEqual(read("'''a'''<nowiki/>'''b'''"), [{ type: 'paragraph', content: [strong('a'), strong('b')] }]);
+  assert.deepEqual(read("''a''<nowiki />'''b'''<NOWIKI/>''c''"), [{ type: 'paragraph', content: [em('a'), strong('b'), em('c')] }]);
+  assert.deepEqual(read('x<nowiki/>y'), [{ type: 'paragraph', content: [t('xy')] }]);
+  assert.deepEqual(read('<nowiki/>* not a list'), [{ type: 'paragraph', content: [t('* not a list')] }]);
+});

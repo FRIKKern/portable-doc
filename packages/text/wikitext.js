@@ -94,11 +94,25 @@ function leaf(n, c, linked) {
   return url === undefined ? out : link(url, out, c);
 }
 
+// Runs side by side: a mark's closing quotes then the next one's opening quotes would be read as one
+// longer run, so a <nowiki/> parts them.
+function glue(parts) {
+  const out = [];
+  let last = '';
+  for (const p of parts) {
+    if (p === '') continue;
+    if (last.endsWith("'") && p.startsWith("'")) out.push('<nowiki/>');
+    out.push(p);
+    last = p;
+  }
+  return out.join('');
+}
+
 /** Inline content as wikitext, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
 function inline(nodes, c, depth = 0, linked = false) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
   if (typeof nodes === 'string' || typeof nodes === 'number') return prose(str(nodes), c);
-  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, c, depth + 1, linked)).join('');
+  if (Array.isArray(nodes)) return glue(unwrap(nodes).map((n) => inline(n, c, depth + 1, linked)));
   if (!isMap(nodes)) return '';
   const n = nodes;
   const kids = (inLink = linked) => inline(asList(n.children), c, depth + 1, inLink);
