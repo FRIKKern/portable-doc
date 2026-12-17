@@ -51,12 +51,19 @@ function fenced(text, opener = '') {
   for (const r of text.match(/\}+/g) ?? []) if (r.length >= n) n = r.length + 1;
   return `${'{'.repeat(n)}${opener}\n${text}\n${'}'.repeat(n)}`;
 }
-// A mark around escaped text, spaces outside; a mark whose closer the text holds is left off.
+// A __ or ,, mark's own character at the edge of its words would join its opener or closer into a longer run.
+const EDGE = { __: '_', ',,': ',' };
+// A mark around escaped text, spaces outside; a mark whose closer the text holds is left off, and its own
+// character at either edge of the words is wrapped.
 function mark([open, close], s) {
   const core = s.trim();
   if (core === '' || (close[0] !== "'" && core.includes(close))) return s;
   const lead = s.length - s.trimStart().length;
-  return `${s.slice(0, lead)}${open}${core}${close}${s.slice(lead + core.length)}`;
+  const edge = EDGE[open];
+  let words = core;
+  if (edge && words.startsWith(edge)) words = `${wrap(edge)}${words.slice(1)}`;
+  if (edge && words.endsWith(edge)) words = `${words.slice(0, -1)}${wrap(edge)}`;
+  return `${s.slice(0, lead)}${open}${words}${close}${s.slice(lead + core.length)}`;
 }
 const BOLD = ["'''", "'''"];
 const bold = (s) => (nonblank(s) ? mark(BOLD, esc(oneLine(str(s)))) : '');

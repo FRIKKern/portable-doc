@@ -119,8 +119,21 @@ test('an address after a run of _ starts where the importer reads one: a lone _ 
     const underlined = { type: 'underline', children: [t('x')] };
     assert.deepEqual(back(t('x', ['underline']), t(url)), [p(underlined, linked)], url);
     assert.deepEqual(back(t('x', ['underline']), t(`_${url}`)), [p(underlined, t(`_${url}`))], `_${url}`);
+    // An underline's own _ at the end of its words is wrapped, so its closer is not read early and the address keeps its start.
+    assert.deepEqual(back(t('x_', ['underline']), t(url)), [p({ type: 'underline', children: [t('x'), { type: 'code', value: '_' }] }, linked)], `x_ ${url}`);
   }
   assert.equal(toMoinMoin([p(t('__https://example.com/!WikiWord'))]), '{{{__}}}https://example.com/!WikiWord\n');
+});
+
+test("a __ or ,, mark whose words start or end on its own character keeps every character in the mark", () => {
+  const code = (value) => ({ type: 'code', value });
+  const u = (...children) => ({ type: 'underline', children });
+  assert.equal(toMoinMoin([p(t('x_', ['underline']))]), '__x{{{_}}}__\n');
+  assert.deepEqual(back(t('x_', ['underline'])), [p(u(t('x'), code('_')))]);
+  assert.deepEqual(back(t('_x', ['underline'])), [p(u(code('_'), t('x')))]);
+  assert.deepEqual(back(t('_', ['underline'])), [p(u(code('_')))]);
+  assert.deepEqual(back(t('a_b', ['underline'])), [p(u(t('a_b')))]);
+  for (const words of ['x,', ',x', ',', 'a,b']) assert.deepEqual(back(t(words, ['sub']), t('y')), [p(t(words, ['sub']), t('y'))], words);
 });
 
 test('the same doc writes the same bytes twice', () => {
