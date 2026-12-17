@@ -33,6 +33,7 @@ describe('an image width or height with no text', () => {
     'leaves out invalid pixel dimensions (%j)',
     (value) => {
       const out = img({ width: value, height: value })
+      expect(out).toContain('<img')
       expect(out).not.toMatch(/ (?:width|height)=/)
     },
   )

@@ -180,6 +180,41 @@ test('Attach: in doc text stays the words it was, never an image or a file link'
   assert.deepEqual(back[3], p({ type: 'strong', children: [t('Attach:e.png')] }));
 });
 
+test('an Attach: or a bare scheme ending one run stays words when a marked run follows it', () => {
+  const cases = [
+    [[t('Attach:'), t('a.png', ['code'])], '[=Attach:=]@@a.png@@', [t('Attach:'), { type: 'code', value: 'a.png' }]],
+    [[t('https://'), t('example.com', ['code'])], '[=https://=]@@example.com@@', [t('https://'), { type: 'code', value: 'example.com' }]],
+    [[t('See Attach:'), t('photo.jpg', ['strong'])], "See [=Attach:=]'''photo.jpg'''", [t('See Attach:'), { type: 'strong', children: [t('photo.jpg')] }]],
+    [[t('http://'), t('x.png', ['em'])], "[=http://=]''x.png''", [t('http://'), { type: 'em', children: [t('x.png')] }]],
+    [[t('ftp://'), t('x', ['underline'])], '[=ftp://=]{+x+}', [t('ftp://'), { type: 'underline', children: [t('x')] }]],
+    [[t('Attach:'), t('x', ['strike'])], '[=Attach:=]{-x-}', [t('Attach:'), { type: 'strikethrough', children: [t('x')] }]],
+    [[t('Attach:'), t('x', ['strong', 'em'])], "[=Attach:=]'''''x'''''", [t('Attach:'), { type: 'strong', children: [{ type: 'em', children: [t('x')] }] }]],
+    [[t('x', ['code']), t('Attach:'), t('y', ['code'])], '@@x@@[=Attach:=]@@y@@', [{ type: 'code', value: 'x' }, t('Attach:'), { type: 'code', value: 'y' }]],
+    [[t('Attach:'), t('y', [{ type: 'link', href: 'https://example.com' }])], '[=Attach:=][[https://example.com | y]]', [t('Attach:'), { type: 'link', href: 'https://example.com', children: [t('y')] }]],
+    // A [ before it joins the escape, and a ] after the code is escaped as #3059 and #3186 do.
+    [[t('[Attach:'), t('x', ['code']), t(']')], '[=[Attach:=]@@x@@[=]=]', [t('[Attach:'), { type: 'code', value: 'x' }, t(']')]],
+    [[t('[https://'), t('x', ['code']), t(']')], '[=[https://=]@@x@@[=]=]', [t('[https://'), { type: 'code', value: 'x' }, t(']')]],
+    // Unchanged: a space ends the name, a name already there is escaped whole, a marked Attach: is closed by its mark.
+    [[t('Attach: '), t('y', ['code'])], 'Attach: @@y@@', [t('Attach: '), { type: 'code', value: 'y' }]],
+    [[t('Attach:x'), t('y', ['code'])], '[=Attach:x=]@@y@@', [t('Attach:x'), { type: 'code', value: 'y' }]],
+    [[t('Attach:', ['strong']), t('y', ['code'])], "'''Attach:'''@@y@@", [{ type: 'strong', children: [t('Attach:')] }, { type: 'code', value: 'y' }]],
+    [[t('y', ['code']), t('Attach:')], '@@y@@Attach:', [{ type: 'code', value: 'y' }, t('Attach:')]],
+  ];
+  for (const [content, written, read] of cases) {
+    const output = toPmWiki([p(...content)]);
+    assert.equal(output, `${written}\n`, written);
+    assert.deepEqual(fromPmWiki(output).doc.blocks, [{ type: 'paragraph', content: read }], written);
+  }
+  // Before a break: the words stay, never a file link.
+  for (const prefix of ['Attach:', 'https://']) {
+    const output = toPmWiki([p(t(prefix), { type: 'hardBreak' }, t('y'))]);
+    assert.equal(output, `[=${prefix}=]\\\\\ny\n`, prefix);
+    const back = JSON.stringify(fromPmWiki(output).doc.blocks);
+    assert.equal(back.includes('"href"'), false, back);
+    assert.equal(back.includes(prefix), true, back);
+  }
+});
+
 // What PmWiki shows of [= =]: the text inside, up to the first =].
 const shown = (s) => s.replace(/\[=(.*?)=\]/gs, '$1');
 
