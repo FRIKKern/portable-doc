@@ -261,13 +261,28 @@ test('inline code holding a backtick reads back whole: its ++code++ or pass:c[co
   ]);
 });
 
+test('inline code holding a + and ending in backslashes reads back as itself, the span after it too: pass:c[…] cannot end in one, so they follow it', () => {
+  const code = (value) => ({ type: 'code', value });
+  for (const v of ['a+\\', 'a+\\\\', 'a+\\]', 'a+\\\\]', 'a+\\]\\', '+\\', 'a++\\', 'a]+']) {
+    const content = [code(v), t(' and '), code('b+')];
+    const adoc = toAsciiDoc({ blocks: [{ type: 'paragraph', content }] });
+    assert.deepEqual(fromAsciiDoc(adoc).doc.blocks, [{ type: 'paragraph', content }], adoc);
+  }
+  assert.equal(toAsciiDoc({ blocks: [{ type: 'paragraph', content: [code('a+\\\\')] }] }), '`pass:c[a+]\\\\`\n');
+  assert.equal(toAsciiDoc({ blocks: [{ type: 'paragraph', content: [code('a+\\]')] }] }), '`pass:c[a+\\\\]]`\n');
+  // A \] inside pass:c[…] is an escaped ], as Asciidoctor reads it, whatever comes before it.
+  assert.deepEqual(fromAsciiDoc('`pass:c[a\\\\]b]` c').doc.blocks[0].content, [code('a\\]b'), t(' c')]);
+});
+
 test('passthrough openers with no closer are each read once: 200 kB of each finishes in under 1 s, and past the budget the code is never cut in two', () => {
-  for (const unit of ['`++a ', '`++', '``++a ', '`pass:c[a ', '`pass:[\\]', '`++a++a ', 'x`++a++` ']) {
+  for (const unit of ['`++a ', '`++', '``++a ', '`pass:c[a ', '`pass:[\\]', '`++a++a ', 'x`++a++` ', '`pass:c[a]\\\\ ']) {
     const page = unit.repeat(Math.ceil(200_000 / unit.length));
     const { doc } = underBudget(1000, () => fromAsciiDoc(page));
     assert.equal(validate(doc).ok, true, unit);
     assert.equal(doc.blocks.length, 1, unit);
   }
+  // Many openers before one ] and a long run of backslashes read that run once.
+  underBudget(1000, () => fromAsciiDoc(`${'`pass:c['.repeat(20_000)}]${'\\'.repeat(100_000)}x`));
   const para = 'run `++echo `date`++` now';
   const whole = [t('run '), { type: 'code', value: 'echo `date`' }, t(' now')];
   const { doc, notices } = fromAsciiDoc(Array.from({ length: 6 }, () => para).join('\n\n'), { budget: 80 });
