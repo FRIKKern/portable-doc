@@ -263,22 +263,105 @@ function localReferences(html) {
 }
 
 // A character reference as a browser reads it: named (the whole HTML table, through markdown-it's helper),
-// decimal (&#123;) or hex (&#x1F;). That helper also drops a backslash before punctuation, which HTML does not,
-// so each backslash is doubled first.
+// decimal (&#123;) or hex (&#x1F;), the numeric ones with or without their ';'. That helper also drops a backslash
+// before punctuation, which HTML does not, so each backslash is doubled first. A named reference with no ';'
+// (&amp, &copy) is left as written: reading those as a browser does needs entities' decodeHTMLAttribute, which
+// is only here as markdown-it's own dependency.
 const markdownUtils = new MarkdownIt().utils;
-export const unescapeHtml = (value) => markdownUtils.unescapeAll(value.replaceAll('\\', '\\\\'));
+export const unescapeHtml = (value) => markdownUtils.unescapeAll(value
+  .replaceAll('\\', '\\\\')
+  .replace(/&#(?:([xX][\da-fA-F]+)(?![\da-fA-F;])|(\d+)(?![\d;]))/g, (_, hex, dec) => `&#${hex ?? dec};`));
 
-// Every attribute of every start tag as a browser reads it: name in any case, the value in double, single or no
-// quotes, with or without space around '=', its character references decoded. Comments are not markup, and the
-// text inside script, style, textarea and title is not either, so neither is read.
+// Elements whose content is text, not markup, up to their own end tag. plaintext has no end tag.
+const RAW_TEXT = new Set(['script', 'style', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes']);
+
+// Every attribute of every start tag as a browser reads it, in one pass through the page in document order:
+// a comment (<!-- … -->, or <!--> and <!--->), a <!…> or <?…> declaration, an end tag and the text inside
+// script, style, textarea, title and their kind are not markup, so none of their attributes are read; a start tag's
+// name and attributes are read in any case, values in double, single or no quotes, with or without space around
+// '=', the first of a repeated name kept, character references decoded. A tag left open at the end of the page is
+// not a tag. (Script's own escape states, <!--<script> inside a script, are not followed.)
 export function htmlAttributes(html) {
-  const markup = html
-    .replace(/<!--[\s\S]*?(?:-->|$)/g, '')
-    .replace(/(<(script|style|textarea|title)\b(?:[^>"']|"[^"]*"|'[^']*')*>)[\s\S]*?(?=<\/\2\s*>|$)/gi, '$1');
   const attributes = [];
-  for (const [, , body] of markup.matchAll(/<([a-z][^\s/>]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/gi)) {
-    for (const match of body.matchAll(/([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) {
-      attributes.push({ name: match[1].toLowerCase(), value: unescapeHtml(match[2] ?? match[3] ?? match[4] ?? '') });
+  const lower = html.toLowerCase();
+  const space = (c) => c === ' ' || c === '\t' || c === '\n' || c === '\f' || c === '\r';
+  // Reads the attributes of a tag from `at`; returns them and where the tag ends (past '>'), or null at the end.
+  const readTag = (at) => {
+    const found = [];
+    let i = at;
+    while (i < html.length) {
+      const c = html[i];
+      if (c === '>') return { found, end: i + 1 };
+      if (space(c) || c === '/') { i += 1; continue; }
+      let name = c;
+      i += 1;
+      while (i < html.length && !space(html[i]) && html[i] !== '/' && html[i] !== '>' && html[i] !== '=') name += html[i++];
+      while (i < html.length && space(html[i])) i += 1;
+      let value = '';
+      if (html[i] === '=') {
+        i += 1;
+        while (i < html.length && space(html[i])) i += 1;
+        const quote = html[i];
+        if (quote === '"' || quote === "'") {
+          const close = html.indexOf(quote, i + 1);
+          if (close < 0) return null;
+          value = html.slice(i + 1, close);
+          i = close + 1;
+        } else {
+          const start = i;
+          while (i < html.length && !space(html[i]) && html[i] !== '>') i += 1;
+          value = html.slice(start, i);
+        }
+      }
+      found.push({ name: name.toLowerCase(), value });
+    }
+    return null;
+  };
+  let i = 0;
+  while (i < html.length) {
+    const lt = html.indexOf('<', i);
+    if (lt < 0) break;
+    const next = html[lt + 1] ?? '';
+    if (html.startsWith('<!--', lt)) {
+      if (html.startsWith('>', lt + 4)) { i = lt + 5; continue; }
+      if (html.startsWith('->', lt + 4)) { i = lt + 6; continue; }
+      const close = html.indexOf('-->', lt + 4);
+      if (close < 0) break;
+      i = close + 3;
+      continue;
+    }
+    if (next === '!' || next === '?') {
+      const close = html.indexOf('>', lt + 2);
+      if (close < 0) break;
+      i = close + 1;
+      continue;
+    }
+    if (next === '/' && /[a-z]/i.test(html[lt + 2] ?? '')) {
+      const tag = readTag(lt + 2);
+      if (!tag) break;
+      i = tag.end;
+      continue;
+    }
+    if (!/[a-z]/i.test(next)) { i = lt + 1; continue; }
+    let nameEnd = lt + 1;
+    while (nameEnd < html.length && !space(html[nameEnd]) && html[nameEnd] !== '/' && html[nameEnd] !== '>') nameEnd += 1;
+    const name = lower.slice(lt + 1, nameEnd);
+    const tag = readTag(nameEnd);
+    if (!tag) break;
+    const seen = new Set();
+    for (const attribute of tag.found) {
+      if (seen.has(attribute.name)) continue;
+      seen.add(attribute.name);
+      attributes.push({ name: attribute.name, value: unescapeHtml(attribute.value) });
+    }
+    i = tag.end;
+    if (name === 'plaintext') break;
+    if (RAW_TEXT.has(name)) {
+      const end = new RegExp(`</${name}[\\s/>]`, 'g');
+      end.lastIndex = i;
+      const match = end.exec(lower);
+      if (!match) break;
+      i = match.index;
     }
   }
   return attributes;
@@ -293,13 +376,17 @@ const decodeLink = (value) => {
   }
 };
 
+// Where a block page puts its golden; the manual keeps it when it copies the page in.
+const GOLDEN_OPEN = '<div class="golden bp-paper-surface bp-paper-article">';
+
 // The markup each page copies from the synced goldens, whose links point at Barkpark-local assets and headings the
 // site does not hold (the build manifest lists them): a fixture page whole, a block page's golden as it is, and
 // manual.html's copy of it as the manual rewrites it. Only that markup is let off; a link the page itself writes
-// around it, even one with the same value, is checked like any other.
+// around it, even one with the same value, is checked like any other. Each region is the one place the golden was
+// put: { at, markup }, the markup right after `at` (the start of the page for a fixture, GOLDEN_OPEN for a block).
 export function goldenRegions(site) {
   const regions = new Map();
-  for (const [id] of variants) regions.set(`fixtures/${id}.html`, [fs.readFileSync(path.join(root, 'goldens', 'pages', `${id}.html`), 'utf8')]);
+  for (const [id] of variants) regions.set(`fixtures/${id}.html`, [{ at: '', markup: fs.readFileSync(path.join(root, 'goldens', 'pages', `${id}.html`), 'utf8') }]);
   const blockFiles = fs.existsSync(path.join(site, 'blocks')) ? fs.readdirSync(path.join(site, 'blocks')).filter((file) => file.endsWith('.html')).map((file) => `blocks/${file}`) : [];
   const parts = new Set([...MANUAL_PAGES, ...blockFiles]);
   const manual = [];
@@ -308,11 +395,20 @@ export function goldenRegions(site) {
     const golden = JSON.parse(fs.readFileSync(path.join(folder, name), 'utf8')).expectedHtml ?? '';
     if (!golden) continue;
     const file = `blocks/${name.replace(/\.golden\.json$/, '.html')}`;
-    regions.set(file, [golden]);
-    manual.push(manualPart(file, `<main>${golden}</main>`, parts));
+    regions.set(file, [{ at: GOLDEN_OPEN, markup: golden }]);
+    manual.push({ at: GOLDEN_OPEN, markup: manualPart(file, `<main>${golden}</main>`, parts) });
   }
   regions.set('manual.html', manual);
   return regions;
+}
+
+// The page with one copied golden taken out: only its first place, so a copy the page writes itself is still read.
+// A fixture's golden is the page from its first byte. A region not found leaves the page whole, every link checked.
+export function withoutRegion(html, { at, markup }) {
+  const start = at === '' ? (html.startsWith(markup) ? 0 : -1) : html.indexOf(at + markup);
+  if (start < 0) return html;
+  const from = start + at.length;
+  return html.slice(0, from) + html.slice(from + markup.length);
 }
 
 // A fragment the playground reads as state (playground.html#example=…, a share link), not an anchor. Only there.
@@ -330,7 +426,7 @@ export function siteLinkProblems(site, regions = new Map()) {
   const problems = [];
   for (const file of pages) {
     let html = fs.readFileSync(path.join(site, file), 'utf8');
-    for (const region of regions.get(file) ?? []) html = html.split(region).join('');
+    for (const region of regions.get(file) ?? []) html = withoutRegion(html, region);
     for (const link of new Set(valuesOf(html, ['href', 'src']))) {
       if (/^[a-z][a-z\d+.-]*:|^\/\//i.test(link)) continue;
       const hashAt = link.indexOf('#');
@@ -407,7 +503,7 @@ function blockPage(type, definition, spellings, golden, reports, stamp, { previo
   const fieldRows = fields.map(([name, node]) => `<tr><td><code>${escapeHtml(name)}</code></td><td>${escapeHtml(describeType(node))}</td><td>${required.has(name) ? 'yes' : 'no'}</td></tr>`).join('');
   const spellingList = spellings.length === 0 ? '' : `<h2>Other spellings</h2><ul>${spellings.map(([name, alias]) => `<li><code>${escapeHtml(name)}</code>${alias['x-set'] && Object.keys(alias['x-set']).length ? ` sets <code>${escapeHtml(JSON.stringify(alias['x-set']))}</code>` : ''}</li>`).join('')}</ul>`;
   const goldenPart = golden
-    ? `<h2>Reader output</h2><p>The Elixir reader's frozen output for the input below, drawn here with the pack's CSS.</p><div class="golden bp-paper-surface bp-paper-article">${golden.expectedHtml}</div><h2>Input</h2><pre class="source"><code>${escapeHtml(JSON.stringify(golden.input, null, 2))}</code></pre><h2>HTML</h2><pre class="source"><code>${escapeHtml(golden.expectedHtml)}</code></pre>${textPart('Markdown', toMarkdown, golden.input)}${textPart('Plain text', toPlainText, golden.input)}`
+    ? `<h2>Reader output</h2><p>The Elixir reader's frozen output for the input below, drawn here with the pack's CSS.</p>${GOLDEN_OPEN}${golden.expectedHtml}</div><h2>Input</h2><pre class="source"><code>${escapeHtml(JSON.stringify(golden.input, null, 2))}</code></pre><h2>HTML</h2><pre class="source"><code>${escapeHtml(golden.expectedHtml)}</code></pre>${textPart('Markdown', toMarkdown, golden.input)}${textPart('Plain text', toPlainText, golden.input)}`
     : '<h2>Reader output</h2><p>The pack holds no golden for this type.</p>';
   const resultRows = reports.map((report) => {
     const row = report.rows.find((candidate) => candidate.type === type);

@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { generateDocsSite } from './generate-docs-site.mjs';
+import { fileURLToPath } from 'node:url';
+import { generateDocsSite, htmlAttributes } from './generate-docs-site.mjs';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-links-'));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -42,7 +43,9 @@ test('the build refuses a same-page anchor the page does not have', () => {
 });
 
 test('the refusal names every broken link, not only the first', () => {
-  assert.throws(() => build('several', addPage('<a href="a.html">a</a><a href="#b">b</a>')), (error) => /extra\.html links a\.html: no such file/.test(error.message) && /extra\.html links #b: no id or name "b"/.test(error.message) && /^2 broken local links/.test(error.message));
+  assert.throws(() => build('several', addPage('<a href="a.html">a</a><a href="#b">b</a>')), {
+    message: '2 broken local links: extra.html links a.html: no such file; extra.html links #b: no id or name "b"',
+  });
 });
 
 test('links that resolve still pass: anchors, directories, escaped and encoded ids, playground state', () => {
@@ -102,4 +105,30 @@ test("a golden-bearing page's own links are checked; only the copied golden mark
   assert.throws(() => build('own-manual-link', addTo('manual.html', '<a href="#installation">x</a>')), /manual\.html links #installation: no id or name "installation"/);
   assert.throws(() => build('own-block-link', addTo('blocks/toc.html', '<a href="#installation">x</a>')), /blocks\/toc\.html links #installation: no id or name "installation"/);
   assert.throws(() => build('own-fixture-link', addTo('fixtures/light-en.html', '<script src="/assets/phoenix.js"></script>')), /fixtures\/light-en\.html links \/assets\/phoenix\.js: no such file/);
+});
+
+test('markup is read in document order: a comment inside raw text is text, raw text inside a comment is comment', () => {
+  // The textarea ends at its first </textarea>; the <!-- in it opens no comment, so the link after it is read.
+  assert.throws(() => build('textarea-comment', addPage('<textarea><!--</textarea><a href="missing-after-textarea.html">x</a>')), /extra\.html links missing-after-textarea\.html: no such file/);
+  assert.deepEqual(htmlAttributes('<textarea><!--</textarea><a href="x.html">x</a>'), [{ name: 'href', value: 'x.html' }]);
+  assert.deepEqual(htmlAttributes('<!--<script>--><a href="y.html">y</a>'), [{ name: 'href', value: 'y.html' }]);
+  assert.deepEqual(htmlAttributes('<!--><a href="z.html"><!---><a href="w.html">'), [{ name: 'href', value: 'z.html' }, { name: 'href', value: 'w.html' }]);
+  assert.deepEqual(htmlAttributes('<title><a href="no.html"></title ><a href="yes.html">'), [{ name: 'href', value: 'yes.html' }]);
+  assert.deepEqual(htmlAttributes('<a href="first.html" HREF="second.html">'), [{ name: 'href', value: 'first.html' }]);
+  assert.deepEqual(htmlAttributes('<a href="open.html'), []);
+});
+
+test('a numeric character reference with no ; is decoded as a browser does', () => {
+  assert.throws(() => build('bare-hex-ref', addPage('<a href="&#x6Dissing-bare-hex.html">x</a>')), /extra\.html links missing-bare-hex\.html: no such file/);
+  assert.deepEqual(htmlAttributes('<a href="&#65x&#x42">'), [{ name: 'href', value: 'AxB' }]);
+});
+
+test('only the one copied golden is let off; the same markup written again on the page is checked', () => {
+  const golden = JSON.parse(fs.readFileSync(fileURLToPath(new URL('../goldens/blocks/toc.golden.json', import.meta.url)), 'utf8')).expectedHtml;
+  assert.ok(golden.includes('href="#installation"'), "toc's golden no longer links #installation");
+  assert.throws(() => build('golden-copied-again', addTo('blocks/toc.html', golden)), /blocks\/toc\.html links #installation: no id or name "installation"/);
+  assert.throws(() => build('golden-copied-before', (staging) => {
+    const page = path.join(staging, 'blocks', 'toc.html');
+    fs.writeFileSync(page, fs.readFileSync(page, 'utf8').replace('<main>', `<main>${golden}`));
+  }), /blocks\/toc\.html links #installation: no id or name "installation"/);
 });
