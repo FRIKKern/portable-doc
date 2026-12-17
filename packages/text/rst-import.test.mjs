@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
-import { fromRst } from './index.js';
+import { fromRst, toRst } from './index.js';
 
 const t = (value) => ({ type: 'text', value });
 
@@ -206,4 +206,29 @@ test('list-tables, ones that are no table and nested ones read in linear time: 2
   let nested = '';
   for (let k = 0; k < 200; k++) nested += `${' '.repeat(3 * k)}.. list-table::\n\n`;
   underBudget(1000, () => fromRst(`${nested}${' '.repeat(600)}* - a\n`));
+});
+
+test('a backslash-escaped * is no closer, and an escaped backslash leaves the * after it one: em and strong read back as toRst writes them', () => {
+  const para = (rst) => fromRst(rst).doc.blocks[0].content;
+  // *a\\* is a\ in em; *x\** and **x\*** are x* in em and strong; *\** is * in em.
+  assert.deepEqual(para('*a\\\\*'), [{ type: 'em', children: [t('a\\')] }]);
+  assert.deepEqual(para('*\\\\*'), [{ type: 'em', children: [t('\\')] }]);
+  assert.deepEqual(para('*x\\**'), [{ type: 'em', children: [t('x*')] }]);
+  assert.deepEqual(para('*\\**'), [{ type: 'em', children: [t('*')] }]);
+  assert.deepEqual(para('**x\\***'), [{ type: 'strong', children: [t('x*')] }]);
+  assert.deepEqual(para('**\\*a\\***'), [{ type: 'strong', children: [t('*a*')] }]);
+  // An escaped * still ends nothing: *a\* and *\* stay their words, and **a\** is no strong.
+  assert.deepEqual(para('*a\\* b'), [t('*a* b')]);
+  assert.deepEqual(para('*\\*'), [t('**')]);
+  assert.deepEqual(para('**a\\** b'), [t('**a** b')]);
+  // Each mark toRst writes around text holding \ or * reads back as that mark and those words.
+  for (const [value, mark] of [['a\\', 'em'], ['\\', 'em'], ['x*', 'em'], ['*', 'em'], ['x*', 'strong'], ['*', 'strong'], ['\\*a\\*', 'strong'], ['a\\', 'strong']]) {
+    const rst = toRst({ title: 'T', blocks: [{ type: 'paragraph', content: [{ type: 'text', value, marks: [mark] }] }] });
+    assert.deepEqual(fromRst(rst).doc.blocks, [{ type: 'paragraph', content: [{ type: mark, children: [t(value)] }] }], `${mark} ${value}`);
+  }
+  // Escape runs and runs of * are still read in one pass: 200 kB of each in under 1 s.
+  for (const unit of ['\\', '\\*', '*\\*', '**\\**', '*a\\\\', '*x\\*']) {
+    const { doc } = underBudget(1000, () => fromRst(unit.repeat(Math.ceil(200_000 / unit.length))));
+    assert.equal(validate(doc).ok, true, unit);
+  }
 });
