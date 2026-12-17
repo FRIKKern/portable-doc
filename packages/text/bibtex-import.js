@@ -7,7 +7,7 @@
 // Each entry is one paragraph, its id the citation key (a key met again keeps its line, not the id), its
 // words "Authors (year). Title. Venue." with more than three authors shortened to the first and "et al.",
 // then its doi and url as links, kept as text and never fetched. The LaTeX in a value is decoded: accents
-// (\"{o} to ö), \ss and its kin, \& and other escapes, -- and ---, and braces ({Title} to Title). The
+// (\"{o} to ö), \ss and its kin, \& and other escapes, \\ and \ as spaces, -- and ---, and braces ({Title} to Title). The
 // paragraphs go by the first author's last name, then year, title and key. Every character the parse
 // passes, every macro it expands and every entry it makes is charged to the import's work meter
 // (import-work.js); where it runs out the rest of the text is one paragraph, with the budget notice.
@@ -34,9 +34,15 @@ const isName = (c) => c !== undefined && !STOPS.has(c);
 // The text a sort compares: no accents, no case.
 const fold = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
-/** A value's LaTeX as plain text: accents, letters, escapes, dashes and braces; spaces collapsed. */
+// A control symbol that is a space or nothing: \\ (a line break), \ and \, \; \: a space; \- \/ \@ \! nothing. One
+// left-to-right pass, so \\ pairs up first and the \ of \\- or \\, never starts another. They turn into ~ and {},
+// which end a command name as LaTeX does (\LaTeX\ is keeps its space, \o\-x is øx) and go later as a space and nothing.
+const SPACING = /\\(\\|[\s,;:]|[-/@!])/g;
+
+/** A value's LaTeX as plain text: spacing symbols, accents, letters, escapes, dashes and braces; spaces collapsed. */
 export function decodeLatex(raw) {
   return raw
+    .replace(SPACING, (_, c) => (c === '\\' || /[\s,;:]/.test(c) ? '~' : '{}'))
     .replace(/\\([uvHckrdb])(?:\s*\{\s*(\\[ij]|[A-Za-z])\s*\}|\s+([A-Za-z]))/g, (_, a, x, y) => (x ?? y).replace('\\', '') + ACCENT[a])
     .replace(/\\(["'`^~=.])\s*(?:\{\s*(\\[ij]|[A-Za-z])\s*\}|(\\[ij](?![A-Za-z])|[A-Za-z]))/g, (_, a, x, y) => (x ?? y).replace('\\', '') + ACCENT[a])
     .replace(/\\(LaTeXe|LaTeX|BibTeX|TeX|ss|ae|AE|oe|OE|aa|AA|o|O|l|L|i|j)(?![A-Za-z])\s*(?:\{\})?/g, (_, w) => LETTER[w])
