@@ -7,6 +7,7 @@ import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { format } from './formats/muse.js';
 import { fromMuse } from './muse-import.js';
+import { toMuse } from './writers/muse.js';
 
 const t = (value) => ({ type: 'text', value });
 /** Every string a value holds but a node's type. */
@@ -172,4 +173,22 @@ test('no mark closes inside a <code>, <verbatim>, <literal> or <lisp> run', () =
     { type: 'underline', children: [t('e_f')] }, t(' and '),
     { type: 'em', children: [t('x')] }, t(' '), { type: 'code', value: '*' },
   ] }]);
+});
+
+test("a ]] that <verbatim> holds in a link's words or an image's alt is words, so toMuse's links and images read back whole", () => {
+  const link = (words) => ({ type: 'link', href: 'https://example.com/w', children: [t(words)] });
+  const blocks = [
+    { type: 'paragraph', content: [t('See '), link('the [[Wiki]] syntax'), t(' now.')] },
+    { type: 'paragraph', content: [link('a]]b')] },
+    { type: 'image', src: 'maps/ridge.png', alt: 'x]]y' },
+  ];
+  const muse = toMuse({ blocks });
+  assert.ok(muse.includes('[[https://example.com/w][the <verbatim>[[</verbatim>Wiki<verbatim>]]</verbatim> syntax]]'), muse);
+  const { doc } = fromMuse(muse);
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(doc.blocks, blocks);
+  // Unclosed [[ with a held ]] after each: the closer is searched for once, past every <verbatim>.
+  const n = Math.ceil(300_000 / '[[a <verbatim>]]</verbatim> '.length);
+  const read = underBudget(1000, () => fromMuse('[[a <verbatim>]]</verbatim> '.repeat(n)));
+  assert.deepEqual(read.doc.blocks, [{ type: 'paragraph', content: [t('[[a ]] '.repeat(n).trimEnd())] }]);
 });

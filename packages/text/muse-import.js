@@ -122,28 +122,28 @@ export function fromMuse(muse, limits) {
       ends.push(c + shut.length);
       RAW_OPEN.lastIndex = c + shut.length;
     }
-    // Past the end of the raw run `at` is in, or -1 where it is in none.
-    const rawEnd = (at) => {
-      let lo = 0;
-      let hi = starts.length;
-      while (lo < hi) {
-        const mid = (lo + hi) >> 1;
-        if (starts[mid] <= at) lo = mid + 1;
-        else hi = mid;
-      }
-      return lo > 0 && at < ends[lo - 1] ? ends[lo - 1] : -1;
+    // Past the end of the raw run `at` is in, or -1 where it is in none. Each closer `m` asks with an `at`
+    // that only grows, so its cursor only steps forward over the runs: one walk over them per closer.
+    const cursors = new Map();
+    const rawEnd = (m, at) => {
+      let r = cursors.get(m) ?? 0;
+      while (r < starts.length && ends[r] <= at) r++;
+      cursors.set(m, r);
+      return r < starts.length && starts[r] <= at ? ends[r] : -1;
     };
-    // The first place from `from` on where the run `m` closes: no space before it, no more of its sign
+    // The first place from `from` on where the run `m` closes, never inside a raw run: a link's ]] that
+    // a <verbatim> holds is its words. A mark's closer also has no space before it, no more of its sign
     // about it. `from` only grows, so each closer is searched for once.
     const closer = (m, from) => {
       let at = found.get(m);
       if (at === undefined || (at !== -1 && at < from)) {
         at = s.indexOf(m, from);
-        if (/^[*_=]+$/.test(m)) {
+        const mark = /^[*_=]+$/.test(m);
+        if (mark || m === ']]') {
           while (at !== -1) {
-            const past = rawEnd(at);
+            const past = rawEnd(m, at);
             if (past !== -1) at = s.indexOf(m, past);
-            else if (/\s/.test(s[at - 1]) || s[at - 1] === m[0] || s[at + m.length] === m[0]) at = s.indexOf(m, at + 1);
+            else if (mark && (/\s/.test(s[at - 1]) || s[at - 1] === m[0] || s[at + m.length] === m[0])) at = s.indexOf(m, at + 1);
             else break;
           }
         }
