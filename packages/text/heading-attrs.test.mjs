@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { fromMarkdown, readMarkdown, toMarkdown } from './index.js';
 
 const heading = (level, value, id) => ({ type: 'heading', level, ...(id === undefined ? {} : { id }), content: [{ type: 'text', value }] });
@@ -62,4 +63,13 @@ test('round-trip mode lists a heading that would read back with an id it lacks',
   assert.deepEqual(lost, [{ path: '/blocks/0', id: null, type: 'heading', reason: 'changed' }]);
   const kept = [heading(2, 'Cost', 'a')];
   assert.deepEqual(fromMarkdown(toMarkdown(kept, { mode: 'round-trip' }).markdown), kept);
+});
+
+test('a heading with a long run of spaces is read in linear time, its text and id exact', () => {
+  const gap = ' '.repeat(100_000);
+  // No brace block at the end: the text stays whole and the heading gets no id.
+  assert.deepEqual(underBudget(200, () => fromMarkdown(`# a${gap}b`)), [heading(1, `a${gap}b`)]);
+  assert.deepEqual(underBudget(200, () => fromMarkdown(`# a${gap}{#b`)), [heading(1, `a${gap}{#b`)]);
+  // A brace block after the same run still becomes the id, and the run goes with it.
+  assert.deepEqual(underBudget(200, () => fromMarkdown(`# a${gap}x ${gap}{#b}`)), [heading(1, `a${gap}x`, 'b')]);
 });
