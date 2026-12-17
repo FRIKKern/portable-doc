@@ -261,3 +261,23 @@ test('a mark in an !image! opens nothing outside it, and closing a mark closes e
   const nested = underBudget(1000, () => fromJira(`${'_a -b +c ^d ~e '.repeat(20_000)}https://example.com/f~^+-_`)).doc.blocks;
   assert.equal(nested.length, 1);
 });
+
+test('a closer inside an !image!, {{code}} or a [link] never ends a mark opened outside it, so the address after closes it whole', () => {
+  const a = (href) => ({ type: 'link', href, children: [t(href)] });
+  const em = (...children) => ({ type: 'em', children });
+  for (const [jira, inner] of [
+    ['_a !x_.png! https://example.com/c_', { type: 'file', image: { type: 'image', src: 'x_.png' } }],
+    ['_a {{x_}} https://example.com/c_', { type: 'code', value: 'x_' }],
+    ['_a [x_|https://example.org] https://example.com/c_', { type: 'link', href: 'https://example.org', children: [t('x_')] }],
+  ]) {
+    const read = fromJira(jira);
+    assert.deepEqual(read.doc.blocks, [p(em(t('a '), inner, t(' '), a('https://example.com/c')))], jira);
+    assert.ok(validate(read.doc).ok);
+  }
+  // A mark inside a link's words still closes there.
+  assert.deepEqual(fromJira('[_a_|https://example.org] x').doc.blocks, [p({ type: 'link', href: 'https://example.org', children: [em(t('a'))] }, t(' x'))]);
+  // 20,000 spans each holding a closer, inside one mark, read in linear time.
+  const spans = underBudget(1000, () => fromJira(`_a ${'{{x_}} !y_.png! [z_|https://example.org] '.repeat(20_000)}https://example.com/c_`)).doc.blocks;
+  assert.equal(spans[0].content.length, 1);
+  assert.equal(spans[0].content[0].type, 'em');
+});

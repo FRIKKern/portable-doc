@@ -80,8 +80,9 @@ export function fromJira(jira, limits) {
     // its closers: past any . , : ; ? at its end, the address gives back the last characters that close marks
     // still open, innermost first (_-see https://a.example/b-_.). Open marks are a stack: one closing closes
     // every mark opened inside it too. Marks inside {{code}}, a [link] or an !image! open nothing outside it,
-    // and an address there keeps every character. One pass; the stack holds each mark once, so at most six
-    // characters of an address are tried.
+    // and an address there keeps every character; a mark there closes only a mark opened in the same span
+    // (`within`, read by `after`), so a closer inside never ends a mark opened outside. One pass; the stack
+    // holds each mark once, so at most six characters of an address are tried.
     const found = [...s.matchAll(TOKEN)].map((m) => ({ at: m.index, end: m.index + m[0].length, v: m[0] }));
     // Each span opener's closer: the next }} ] or ! token after it, by one pass from the end.
     const PAIR = { '{{': '}}', '[': ']', '!': '!' };
@@ -101,12 +102,16 @@ export function fromJira(jira, limits) {
         if (c === v) break;
       }
     };
+    // Each token's span: the index in `found` of the {{ [ or ! it sits in, else -1.
+    const within = [];
     let shut = -1;
+    let span = -1;
     found.forEach((k, i) => {
       toks.push(k);
+      within.push(i <= shut ? span : -1);
       if (i <= shut) return;
       const j = shutBy[i];
-      if (j > i && (k.v !== '!' || IMAGE_BODY.test(s.slice(k.end, found[j].at)))) shut = j;
+      if (j > i && (k.v !== '!' || IMAGE_BODY.test(s.slice(k.end, found[j].at)))) [shut, span] = [j, i];
       else if (MARK[k.v]) {
         if (held[k.v] && closesAt(k)) closeTo(k.v, stack, held);
         else if (!held[k.v] && opensAt(k)) (stack.push(k.v), (held[k.v] = true));
@@ -124,7 +129,7 @@ export function fromJira(jira, limits) {
           for (; x < e && has[k.v[x]] && closesAt({ at: k.at + x, end: k.at + x + 1, v: k.v[x] }); x++) closeTo(k.v[x], list, has);
           if (x < e) continue;
           toks[toks.length - 1] = { ...k, end: k.at + from, v: k.v.slice(0, from) };
-          for (let y = from; y < e; y++) toks.push({ at: k.at + y, end: k.at + y + 1, v: k.v[y] });
+          for (let y = from; y < e; y++) (toks.push({ at: k.at + y, end: k.at + y + 1, v: k.v[y] }), within.push(-1));
           stack.length = 0;
           for (const c of list) stack.push(c);
           Object.assign(held, has);
@@ -135,9 +140,11 @@ export function fromJira(jira, limits) {
     const opens = (t) => opensAt(toks[t]);
     const closes = (t) => closesAt(toks[t]);
     // Each closer's token indexes, ascending: the first after `t` and the last before `b` by binary search.
+    // A mark's closers are listed per span, so `after` finds one only in the span of its opener.
     const at = {};
+    const key = (v, t) => (MARK[v] ? `${v}${within[t]}` : v);
     toks.forEach((k, t) => {
-      if (MARK[k.v] ? closes(t) : k.v === '}}' || k.v === ']' || k.v === '!' || k.v === '|') (at[k.v] ??= []).push(t);
+      if (MARK[k.v] ? closes(t) : k.v === '}}' || k.v === ']' || k.v === '!' || k.v === '|') (at[key(k.v, t)] ??= []).push(t);
     });
     const rank = (list, t) => {
       let lo = 0;
@@ -150,7 +157,7 @@ export function fromJira(jira, limits) {
       return lo;
     };
     const after = (v, t, b) => {
-      const list = at[v] ?? [];
+      const list = at[key(v, t)] ?? [];
       const i = rank(list, t);
       return i < list.length && list[i] < b ? list[i] : -1;
     };
