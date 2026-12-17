@@ -25,6 +25,11 @@ export const inlineRawTag = (token) => token[RECOVERED_RAW_BOUNDARY] ?? htmlRawT
 // Label lookahead sees individual HTML tags inside a previously parsed image.
 // Keep this value truthy so rawLabelFallback checks still treat it as a retry.
 const RETRY_IMAGE = 2;
+// A retry's links a browser does not form (browserRule): main's, which leaves
+// links its walks meet to their label, and one that also leaves images and
+// reads every label with the ordinary raw boundaries.
+const LINKS = 1;
+const EVERY = 2;
 
 /**
  * #3109: on an image token, the alt a browser shows, where its alt holds HTML.
@@ -254,9 +259,11 @@ export function installRawHtmlScanner(parser) {
       fillFallback(fallback, ranges, state.parsedImages ?? []);
       const kept = tokens.splice(first);
       const initial = state;
-      // A retry that leaves links a browser does not form to their label reads
-      // every label with the ordinary raw boundaries, as a browser does, and is
-      // kept only where its tokens are a browser's (browserRule).
+      // A retry that leaves links and images a browser does not form to their
+      // label (EVERY) reads every label with the ordinary raw boundaries, as a
+      // browser does, and is kept only where its tokens are a browser's, each
+      // address, attribute and alt too (browserRule). main's, which leaves only
+      // links, and only those its walks meet (LINKS), reads as on main.
       const everyLabel = () => {
         const every = new Uint8Array(src.length);
         fillFallback(every, [{ start: 0, end: src.length }], initial.parsedImages ?? []);
@@ -269,10 +276,11 @@ export function installRawHtmlScanner(parser) {
         // or label state, and rebuild the caches that depend on the raw boundaries.
         rawScans.set(next, newRawScan(rawScans.get(initial).closes));
         if (activeLabel?.contentState === state) activeLabel.contentState = next;
-        next.rawLabelFallback = refuse ? everyLabel() : chain ? fallback.slice() : fallback;
+        next.rawLabelFallback = refuse === EVERY ? everyLabel() : chain ? fallback.slice() : fallback;
         next.rawRetryLabels = new Map();
         next.imageAlt = alt;
-        next.refuseLinks = refuse;
+        next.refuseLinks = Boolean(refuse);
+        next.refuseEvery = refuse === EVERY;
         // #3095, #3099: a later label can hold the same conflict, which the
         // first parse's raw text hid. The retry reads it as the first parse
         // would, and on meeting the conflict reads it again (chainRetry).
@@ -298,7 +306,7 @@ export function installRawHtmlScanner(parser) {
           .some(({ start, end, escaped }) => escaped && next.rawRetryLabels.get(start) !== end);
         if (hidesEarlier || unresolved || hasNestedLinks(tokens, first)) return false;
         if (next.matchFrom && !tokensAsBrowser(next, tokens, next.matchFrom)) return false;
-        return !refuse || (next.browserRefused?.size > 0 && tokensAsBrowser(next, tokens, { start: 0, tokens: first, pending: '' }));
+        return !refuse || (next.browserRefused?.size > 0 && tokensAsBrowser(next, tokens, { start: 0, tokens: first, pending: '' }, undefined, refuse === EVERY));
       };
       let read = retry(true);
       // One that read a label an earlier one walked into again (snapLabel), turned away, reads as main did.
@@ -309,15 +317,22 @@ export function installRawHtmlScanner(parser) {
       // (browserRule), before the one without later conflicts read again: that one reads a later
       // conflict as the first parse did (r1 then the javascript: shape lost w4x).
       const chained = state.chainRanges?.length > 0;
-      const refusable = () => state.refusable && !alt && !activeLabel;
-      let refused = false;
-      if (!read && refusable()) {
-        refused = true;
-        read = retry(false, false, true);
+      // The retry main judged its link-only one by: the last of those above, or the one without.
+      let judged = state;
+      const refusable = (by) => by.refusable && !alt && !activeLabel;
+      let every = false;
+      if (!read && refusable(state)) {
+        every = true;
+        read = retry(false, false, EVERY);
       }
       // A retry turned away after reading a later conflict again reads as before: without.
-      if (!read && chained) read = retry(false);
-      if (!read && !refused && refusable()) read = retry(false, false, true);
+      if (!read && chained) {
+        read = retry(false);
+        judged = state;
+      }
+      if (!read && !every && refusable(judged)) read = retry(false, false, EVERY);
+      // Turned away, main's link-only retry, as on main (linkRule there).
+      if (!read && judged.refusableLink && !alt && !activeLabel) read = retry(false, false, LINKS);
       if (!read) {
         tokens.length = first;
         for (const token of kept) tokens.push(token);
@@ -387,17 +402,19 @@ export function installRawHtmlScanner(parser) {
       if (!silent) {
         if (state.linkLevel === 0) return tokenize(state, false);
         // In a link's label: as the label's walk read it, or would have, had a raw text's step not crossed it.
-        if (state.refuseLinks && !state.browserRefused?.has(at) && rule(state, true)) state.pos = at;
+        if (state.refuseEvery && !state.browserRefused?.has(at) && rule(state, true)) state.pos = at;
         return state.browserRefused?.has(at) ? false : tokenize(state, false);
       }
       if (!tokenize(state, true)) return false;
       // A probe leaves such a link only in the retry that leaves them.
       const probe = probes.get(state);
-      if (probe ? !probe.parent.refuseLinks : !state.rawRetryLabels) return true;
+      if (probe ? !probe.parent.refuseEvery : !state.rawRetryLabels) return true;
       if (!browserRefuses(state, at, image)) return true;
       if (!probe) {
         state.refusable = true;
-        if (!state.refuseLinks) return true;
+        if (!image) state.refusableLink = true;
+        // main's link-only retry leaves no image.
+        if (!(image ? state.refuseEvery : state.refuseLinks)) return true;
         (state.browserRefused ??= new Set()).add(at);
       }
       state.pos = at;
@@ -416,7 +433,7 @@ export function installRawHtmlScanner(parser) {
   // the backtick runs it finds over the whole source. A walk of its own per
   // check would read them again for each conflict a retry reads again.
   const browserWalks = new WeakMap();
-  function tokensAsBrowser(state, tokens, from, to) {
+  function tokensAsBrowser(state, tokens, from, to, strict = false) {
     const walk = new browser.inline.State(state.src, browser, state.env, []);
     const shared = browserWalks.get(state);
     if (shared) {
@@ -425,13 +442,13 @@ export function installRawHtmlScanner(parser) {
       walk.backticksScanned = shared.backticksScanned;
     }
     try {
-      return walkAsBrowser(walk, tokens, from, to);
+      return walkAsBrowser(walk, tokens, from, to, strict);
     } finally {
       browserWalks.set(state, { cache: walk.cache, backticks: walk.backticks, backticksScanned: walk.backticksScanned });
     }
   }
 
-  function walkAsBrowser(walk, tokens, from, to) {
+  function walkAsBrowser(walk, tokens, from, to, strict) {
     walk.pos = from.start;
     walk.pending = from.pending;
     if (to) {
@@ -445,8 +462,13 @@ export function installRawHtmlScanner(parser) {
       }
       if (walk.pos !== to.start) return false;
     } else browser.inline.tokenize(walk);
-    const theirs = tokenText(walk.tokens, 0, walk.tokens.length, walk.pending);
-    const mine = to ? tokenText(tokens, from.tokens, to.tokens, to.pending) : tokenText(tokens, from.tokens);
+    // Strict: each token's markup, attributes and children too. The import
+    // keeps an address as written (from-markdown-inline.js normalizeLink), a
+    // browser normalizes it: the import's address is compared normalized.
+    const as = strict ? (url) => url : undefined;
+    const theirs = tokenText(walk.tokens, 0, walk.tokens.length, walk.pending, as);
+    const ours = strict ? (url) => browser.normalizeLink(url) : undefined;
+    const mine = to ? tokenText(tokens, from.tokens, to.tokens, to.pending, ours) : tokenText(tokens, from.tokens, tokens.length, '', ours);
     return mine.length === theirs.length && mine.every((piece, k) => piece === theirs[k]);
   }
 
@@ -2578,7 +2600,7 @@ function inlineDestination(state, bracket) {
 // Tokens from `first` as pieces to compare: adjacent text joined, and a
 // link's address left out (the import keeps it as written, a browser
 // normalizes it).
-function tokenText(tokens, first, last = tokens.length, pending = '') {
+function tokenText(tokens, first, last = tokens.length, pending = '', address) {
   const pieces = [];
   let text = '';
   for (let i = first; i < last; i++) {
@@ -2589,7 +2611,15 @@ function tokenText(tokens, first, last = tokens.length, pending = '') {
     }
     if (text) pieces.push(`text:${text}`);
     text = '';
-    pieces.push(`${type}:${tokens[i].nesting}:${type === 'link_open' ? '' : content}`);
+    if (!address) {
+      pieces.push(`${type}:${tokens[i].nesting}:${type === 'link_open' ? '' : content}`);
+      continue;
+    }
+    // With `address`, the whole token: its markup and info, each attribute
+    // (an href or src through `address`), and its children, as pieces.
+    const { nesting, markup, info, attrs, children } = tokens[i];
+    const attributes = (attrs ?? []).map(([name, value]) => [name, name === 'href' || name === 'src' ? address(value) : value]);
+    pieces.push(JSON.stringify([type, nesting, content, markup, info, attributes, children ? tokenText(children, 0, children.length, '', address) : null]));
   }
   text += pending;
   if (text) pieces.push(`text:${text}`);

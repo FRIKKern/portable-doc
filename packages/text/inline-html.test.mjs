@@ -1395,6 +1395,16 @@ test('the javascript: shape repeated, and with r1 before or after it, keeps each
   shows(Array.from({ length: 1000 }, (_, k) => js(k)).join(' '));
   assert.deepEqual(content(`${js(4)} ${js(5)}`), [t('![](javascript:)w4x ![](javascript:)w5x')]);
   assert.deepEqual(content(`${r1(1)} ${js(4)}`), [t('![](javascript:)w1x ![](javascript:)w4x')]);
+  // Where that retry is turned away, main's, which leaves only the links its
+  // walks meet, still reads it as on main. Here a browser forms an empty link
+  // in the image's alt ([</style>]()), which the import's alt does not: the
+  // retry's tokens are not a browser's. Without main's retry, w4x was lost.
+  const image = (raw) => `![[<${raw}>][</${raw}>]()](/i.png)`;
+  shows(`w1x ${image('style')} w2x ${js(4)} w3x`);
+  shows(`${js(4)} ${image('script')}`);
+  assert.deepEqual(content(`w1x ${image('style')} w2x ${js(4)} w3x`),
+    [t('w1x '), linked('/i.png', '[<style>]</style>'), t(' w2x ![](javascript:)w4x w3x')]);
+  assert.deepEqual(content(`${js(4)} ${image('script')}`), [t('![](javascript:)w4x '), linked('/i.png', '[<script>]</script>')]);
   for (const piece of [`${js(4)} `, js(4), `${r1(1)} ${js(4)} `, `${js(4)} ${r1(1)} `]) {
     const measure = (n) => {
       const source = piece.repeat(n);
