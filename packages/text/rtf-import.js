@@ -11,8 +11,8 @@
 // \fonttbl, \colortbl, headers and footers and every \* destination are skipped; \stylesheet is read for
 // style names and \info for title and author; \pict and \object are skipped with a notice. Anything else
 // keeps its text. Every token is charged its length times the group depth on the import's work meter
-// (import-work.js); where the work passes the budget the rest keeps its words as one paragraph, with the
-// budget's notice. Nothing is run, fetched or read but the text.
+// (import-work.js); where the work passes the budget the rest keeps its words as one paragraph, its escapes
+// read as a full read reads them, with the budget's notice. Nothing is run, fetched or read but the text.
 
 import { importMeta } from './import-meta.js';
 import { budgetNotice, meterFor } from './import-work.js';
@@ -61,6 +61,31 @@ function inline(pieces) {
     else out.push(p.href ? { type: 'link', href: p.href, children: [node] } : node);
   }
   return out;
+}
+
+// One fallback unit after a \uN: a \'hh byte or a character that is not \ { or }.
+const FALLBACK = String.raw`(?:\\'[0-9a-f]{2}|[^\\{}])`;
+
+/**
+ * The text past the budget as its words, in one linear pass: \uN as its character with its `uc` fallback units
+ * left out (and the `skip` units a \uN before the cut still had), runs of \'hh decoded in the code page, \\ \{ \}
+ * \~ and \tab \emdash … as what they write; any other control word, symbol or brace a space, and runs of
+ * spaces, tabs and line ends one space (a no-break space kept).
+ */
+function restWords(text, uc, skip, decoder) {
+  const units = (n) => `${FALLBACK}{0,${Math.min(n, 16)}}`;
+  const rest = new RegExp(String.raw`\\u(-?\d{1,10}) ?${units(uc)}|((?:\\'[0-9a-f]{2})+)|\\([a-z]{1,32})(?:-?\d{1,10})? ?|\\([^a-z])|[{}]`, 'gi');
+  return text
+    .replace(new RegExp(`^${units(skip)}`, 'i'), '')
+    .replace(rest, (_, u, hex, name, sym) => {
+      if (u !== undefined) return String.fromCharCode(Number(u) < 0 ? Number(u) + 65536 : Number(u) & 0xffff);
+      if (hex !== undefined) return decoder.decode(Uint8Array.from(hex.match(/[0-9a-f]{2}/gi), (h) => parseInt(h, 16)));
+      if (name !== undefined) return Object.hasOwn(CHARS, name) ? CHARS[name] : ' ';
+      if (sym !== undefined) return Object.hasOwn(SYMBOLS, sym) ? SYMBOLS[sym] : ' ';
+      return ' ';
+    })
+    .replace(/[ \t\n\r\f\v]+/g, ' ')
+    .trimEnd();
 }
 
 /**
@@ -257,9 +282,10 @@ export function fromRtf(text, limits) {
   if (i < src.length) {
     // Out of budget: the paragraph under way and the rest of the text, its words only, as one paragraph.
     para = { ...para, style: 0, outline: null, intbl: false, marker: null };
-    const rest = src.slice(i).replace(/\\'[0-9a-f]{2}|\\[a-z]{1,32}(?:-?\d{1,10})? ?|\\[^a-z]|[{}]/gi, ' ').replace(/\s+/g, ' ').trim();
-    const gap = /\S$/.test(para.pieces.at(-1)?.text ?? '') ? ' ' : '';
-    para.pieces.push({ text: gap + rest, b: false, i: false, s: false, u: false, href: null });
+    const rest = restWords(src.slice(i), st.uc, skip, decoder);
+    // A space only where the text has one: a cut inside a word (on|e, caf|\'e9) keeps the word whole.
+    const text = /[^ \t\n\r]$/.test(para.pieces.at(-1)?.text ?? '') ? rest : rest.replace(/^ /, '');
+    para.pieces.push({ text, b: false, i: false, s: false, u: false, href: null });
     const before = blocks.length;
     endPara();
     const made = blocks.length > before && blocks.at(-1).type === 'paragraph';
