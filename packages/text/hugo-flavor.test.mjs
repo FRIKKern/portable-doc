@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { hugoText } from './hugo-flavor.js';
 import { fromMarkdown, readMarkdown, toMarkdown } from './index.js';
 
 const HUGO = { flavor: 'hugo' };
@@ -175,4 +177,58 @@ test('a shortcode argument ending in a backslash, or holding one and a backtick,
   for (const md of [figure('x\\'), figure('x\\`'), callout('C:\\'), callout('C:\\` " >}} {{< pwn >}}')]) assert.deepEqual(hugoReads(md).live.filter((n) => n === 'pwn' || n === 'param'), [], md);
   // The figure shortcode reads back with its alt and caption.
   assert.deepEqual(fromMarkdown(figure('x\\')), [{ type: 'figure', caption: EVIL.replace(/(?<=\{\{)(?=<)|(?<=>)(?=\}\})/g, Z), child: { type: 'image', src: './a.png', alt: 'x\\' } }]);
+});
+
+test('a paragraph of 100,000 {{< or {{% that never close, or that close with none of the other kind, is written in linear time', () => {
+  // Each opener searched to the text's end for its closer and for the next {{% (or {{<), which took seconds here.
+  const Z = '\u200b';
+  const n = 25_000;
+  const cases = [
+    ['{{< '.repeat(n), `{{${Z}< `.repeat(n)],
+    ['{{% '.repeat(n), `{{${Z}% `.repeat(n)],
+    ['a {{< b >}} '.repeat(n / 3), 'a {{</* b */>}} '.repeat(n / 3)],
+    ['a {{% b %}} '.repeat(n / 3), 'a {{%/* b */%}} '.repeat(n / 3)],
+  ];
+  for (const [value, shown] of cases) {
+    const md = underBudget(150, () => toMarkdown({ blocks: [para(`x ${value}y`)] }, HUGO));
+    assert.equal(md, `x ${shown}y\n`);
+  }
+});
+
+test('hugoText writes every short run of { < % > } and words as before: an opener closed before the next opener in comment form, else broken', () => {
+  // The search hugoText kept before it read its text once, as the reference.
+  const nextOpen = (s, from) => {
+    const a = s.indexOf('{{<', from);
+    const b = s.indexOf('{{%', from);
+    return a === -1 ? b : b === -1 ? a : Math.min(a, b);
+  };
+  const reference = (s) => {
+    let out = '';
+    let i = 0;
+    for (let at = nextOpen(s, 0); at !== -1; at = nextOpen(s, i)) {
+      const d = s[at + 2];
+      const close = s.indexOf(`${d === '<' ? '>' : '%'}}}`, at + 3);
+      const next = nextOpen(s, at + 3);
+      if (close === -1 || (next !== -1 && next < close)) {
+        out += `${s.slice(i, at)}{{\u200b${d}`;
+        i = at + 3;
+      } else {
+        out += `${s.slice(i, at)}{{${d}/*${s.slice(at + 3, close)}*/${d === '<' ? '>' : '%'}}}`;
+        i = close + 3;
+      }
+    }
+    return out + s.slice(i);
+  };
+  const ABC = ['{', '<', '%', '>', '}', 'a'];
+  let tried = 0;
+  const walk = (s) => {
+    if (s.length) {
+      assert.equal(hugoText(s), reference(s), s);
+      tried++;
+    }
+    if (s.length < 7) for (const c of ABC) walk(s + c);
+  };
+  walk('');
+  assert.equal(tried, (6 ** 8 - 6) / 5);
+  for (const s of ['{{<{{%>}}%}}', '{{%{{<%}}>}}', '{{< a {{% b %}} >}}', '{{{<<>}}}', '{{%%}}}']) assert.equal(hugoText(s), reference(s), s);
 });
