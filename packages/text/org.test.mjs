@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { goldenBlocks } from './golden-reads.mjs';
 import { fromOrg, toOrg } from './index.js';
 
@@ -162,4 +163,44 @@ test('an equation over several lines is written on one line, so no line of it ca
   // One line stays as it is.
   assert.equal(eq('\\begin{pmatrix} a \\end{pmatrix}'), '\\[\\begin{pmatrix} a \\end{pmatrix}\\]\n');
   assert.equal(eq('a &= b \\\\\nc &= d'), '\\[a &= b \\\\ c &= d\\]\n');
+});
+
+test('a marker inside a marked run that Org would read as its closer, before a space or punctuation, gets a zero-width space after it, so the mark reads back whole', () => {
+  // On main, *Fields marked required*.* read back as bold "Fields marked required" and the text ".*".
+  const noZ = (x) => JSON.parse(JSON.stringify(x).replaceAll(Z, ''));
+  const back = (content) => noZ(fromOrg(toOrg([p(...content)])).doc.blocks);
+  const strong = (...children) => ({ type: 'strong', children });
+  const em = (...children) => ({ type: 'em', children });
+  const cases = [
+    [[t('Fields marked required*.', ['bold'])], [strong(t('Fields marked required*.'))]],
+    [[t('either/ or', ['italic'])], [em(t('either/ or'))]],
+    [[t('snake_ case', ['underline'])], [{ type: 'underline', children: [t('snake_ case')] }]],
+    [[t('was+, is', ['strike'])], [{ type: 'strikethrough', children: [t('was+, is')] }]],
+    // Two marks on one run, and nested nodes: each mark guards its own marker.
+    [[t('a/ b*, c', ['bold', 'italic'])], [strong(em(t('a/ b*, c')))]],
+    [[strong(t('5* rating '), em(t('and/ more')), t(' end'))], [strong(t('5* rating '), em(t('and/ more')), t(' end'))]],
+    // A link's words inside a mark, and inline code beside the marker.
+    [[strong(t('see '), { type: 'link', href: 'https://example.com/a', children: [t('it* now')] })], [strong(t('see '), { type: 'link', href: 'https://example.com/a', children: [t('it* now')] })]],
+    [[strong({ type: 'code', value: 'a* b' }), t(', then '), t('x', ['bold'])], [strong({ type: 'code', value: 'a* b' }), t(', then '), strong(t('x'))]],
+  ];
+  assert.ok(cases.length > 0);
+  for (const [content, want] of cases) assert.deepEqual(back(content), [p(...want)], JSON.stringify(content));
+  // The guard is only where a closer would be: one at the run's end, before a letter or in a link's address is as written.
+  assert.equal(toOrg([p(t('a*b and a*', ['bold']))]), '*a*b and a**\n');
+  assert.equal(toOrg([p(strong(t('go '), { type: 'link', href: 'https://example.com/a*,b', children: [t('here')] })) ]), '*go [[https://example.com/a*,b][here]]*\n');
+  // Plain prose and addresses outside a mark gain nothing.
+  assert.equal(toOrg([p(t('see https://example.com/a_b/c and 2*3, 4/ 5'))]), '#+OPTIONS: ^:{}\n\nsee https://example.com/a_b/c and 2*3, 4/ 5\n');
+});
+
+test('a marked run of 200 kB of markers that would close is written in linear time, and its Org past the import budget still gives the notice', () => {
+  for (const [mark, unit] of [['bold', 'a* '], ['italic', 'a/, '], ['underline', 'a_. ']]) {
+    const org = underBudget(1000, () => toOrg([p(t(unit.repeat(Math.ceil(200_000 / unit.length)), [mark]))]));
+    const spent = (notices) => notices.filter((n) => n.code === 'import_work_spent').map((n) => n.rule);
+    const { doc, notices } = fromOrg(org);
+    assert.deepEqual([doc.blocks.at(-1).content.length, spent(notices)], [1, []], mark);
+    // Past the budget: the notice, and the rest as its text, no mark half-read.
+    const cut = fromOrg(`para\n\n${org}`, { budget: 20 });
+    assert.deepEqual(spent(cut.notices), ['budget'], mark);
+    assert.deepEqual(cut.doc.blocks.at(-1).content.map((n) => n.type), ['text'], mark);
+  }
 });

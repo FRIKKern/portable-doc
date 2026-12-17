@@ -55,11 +55,16 @@ const oneLine = (s) => s.replace(/\s+/g, ' ').trim();
 const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
 // A paragraph's lines, each guarded at its start, parted by Org's \\ line break.
 const para = (s) => s.split('\n').map((l) => atStart(l.trim())).filter((l) => l !== '').join(' \\\\\n');
+// Org ends a mark at the first marker of its kind after a non-space and before a space or
+// -.,:;!?'")}[\ or the line's end. One the words hold there gets a zero-width space after it, so
+// the mark runs to its own end; a link's [[target] is passed over, its address as written.
+const CLOSES = Object.fromEntries([...MARKERS].map((m) => [m, new RegExp(`\\[\\[[^\\]]*\\]|(?<=\\S)\\${m}(?=[\\s\\-.,:!?;'")}[\\\\])`, 'g')]));
 /** Words between a marker pair: Org wants no space just inside the markers, so the run's own edge spaces go outside. */
 function wrap(mark, s) {
   const [lead] = /^\s*/.exec(s);
   const core = s.slice(lead.length).trimEnd();
-  return core === '' ? s : `${lead}${mark}${core}${mark}${s.slice(lead.length + core.length)}`;
+  const shut = core.replace(CLOSES[mark], (m) => (m === mark ? `${m}${ZW}` : m));
+  return core === '' ? s : `${lead}${mark}${shut}${mark}${s.slice(lead.length + core.length)}`;
 }
 // Inline code as ~code~, =code= when it holds a ~; one holding both is shown as text.
 // Org opens a ~ or = only after a space or -({'" and closes it only before a space or -.,;:!?')}["\,
