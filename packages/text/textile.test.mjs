@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { toTextile } from './index.js';
+import { fromTextile } from './textile-import.js';
 
 const t = (value, marks) => (marks ? { type: 'text', value, marks } : { type: 'text', value });
 const h = (level, value, id) => ({ type: 'heading', level, ...(id ? { id } : {}), content: [t(value)] });
@@ -60,6 +61,15 @@ test('a callout with no title is its label, code with blank lines a <pre>, code 
   assert.equal(toTextile([{ type: 'code', lang: 'html', value: '<pre>x</pre>' }]), 'bc. <pre>x</pre>\n');
   assert.equal(toTextile([{ type: 'equation', tex: 'x^2', display: true }]), 'bc. x^2\n');
   assert.equal(toTextile([{ type: 'equation', tex: 'x^2' }]), '@x^2@\n');
+});
+
+test('code that opens with a blank line keeps it: <pre> drops the one newline after its tag, so the writer puts one more there', () => {
+  assert.equal(toTextile([{ type: 'code', lang: 'js', value: '\nlet a = 1;' }]), '<pre><code class="js">\n\nlet a = 1;</code></pre>\n');
+  assert.equal(toTextile([{ type: 'code', value: '\n  x' }]), '<pre>\n\n  x</pre>\n');
+  for (const [value, lang] of [['\nlet a = 1;', 'js'], ['\n\nx\n\ny', ''], ['\n  x', ''], ['  x', ''], ['a\n\nb', 'py']]) {
+    const block = { type: 'code', value, ...(lang ? { lang } : {}) };
+    assert.deepEqual(fromTextile(toTextile([block])).doc.blocks, [block], JSON.stringify(value));
+  }
 });
 
 test('text holding *stars*, "quotes":x, a line opening with h1. and the other markup is escaped, in text, cells, titles, alts and link words', () => {
