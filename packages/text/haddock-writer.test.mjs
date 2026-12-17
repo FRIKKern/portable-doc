@@ -5,6 +5,8 @@
 // (and { } < >) stays text.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { validate } from '@portable-doc/validate';
+import { fromHaddock } from './haddock-import.js';
 import { keeps, toHaddock, writer } from './writers/haddock.js';
 
 const t = (value, marks) => (marks ? { type: 'text', value, marks } : { type: 'text', value });
@@ -92,7 +94,7 @@ test('a doc with headings, every mark, a link, an anchor link, an image, nested 
 
 test('{ } < > and Haddock markup in doc text stay text: a \\ before each mark, in every place doc text goes', () => {
   const odd = 'a {b} <c> /d/ __e__ @f@ \'g\' "h" #i# *j* [k] | l & m \\ n';
-  const escaped = 'a {b} \\<c\\> \\/d\\/ \\_\\_e\\_\\_ \\@f\\@ \\\'g\\\' \\"h\\" \\#i\\# \\*j\\* \\[k\\] \\| l \\& m \\\\ n';
+  const escaped = 'a {b} \\<c\\> \\/d\\/ \\_\\_e\\_\\_ \\@f\\@ \\\'g\\\' \\"h\\" \\#i\\# \\*j\\* \\[k] \\| l \\& m \\\\ n';
   const out = toHaddock([h(1, odd), p(t(odd)), p(t(odd, ['strong'])), p(t('x', ['code'])), p(t(odd, a('https://example.com/x'))), { type: 'callout', tone: 'info', title: odd, content: [t(odd)] }, { type: 'image', src: 'a.png', alt: odd }, { type: 'table', head: [[t(odd)]], rows: [[[t(odd)]]] }]);
   for (const place of [`= ${escaped}\n`, `\n${escaped}\n`, `__${escaped}__`, `${escaped} <https://example.com/x>`, `__Info — ${escaped}__`, `<<a.png>>\n${escaped}`, `| ${escaped} |`]) {
     assert.ok(out.includes(place), `${place}\n---\n${out}`);
@@ -103,10 +105,40 @@ test('{ } < > and Haddock markup in doc text stay text: a \\ before each mark, i
   // A line that would open code, a list, a heading, a table, a definition or an anchor stays a line of words.
   assert.equal(
     toHaddock([p(t('> not code')), p(t('- not a list')), p(t('* not one')), p(t('(1) not numbered')), p(t('1. not numbered')), p(t('= not a heading')), p(t('+---+ not a table')), p(t('[term]: not one')), p(t('#a# not an anchor'))]),
-    '\\> not code\n\n\\- not a list\n\n\\* not one\n\n(\\1) not numbered\n\n1\\. not numbered\n\n\\= not a heading\n\n\\+---+ not a table\n\n\\[term\\]: not one\n\n\\#a\\# not an anchor\n',
+    '\\> not code\n\n\\- not a list\n\n\\* not one\n\n(\\1) not numbered\n\n1\\. not numbered\n\n\\= not a heading\n\n\\+---+ not a table\n\n\\[term]: not one\n\n\\#a\\# not an anchor\n',
   );
   // In code the source is as written: bird tracks are literal.
   assert.equal(toHaddock([{ type: 'code', lang: 'html', value: '<p>{x} @y@</p>' }]), '> <p>{x} @y@</p>\n');
+});
+
+test('a [ ] in doc text reads back as its words, never as \\[ \\] display maths', () => {
+  // \[ ... \] is Haddock's display maths: a ] after an escaped [ stays as written, or the words between are an equation.
+  for (const words of ['[draft]', 'See [1] and [2].', 'list[i] = xs[j]', '[term]: not one', 'a [b\\] c', 'x \\[y] z', '[[x]] and ]['] ) {
+    const out = toHaddock([p(t(words))]);
+    assert.doesNotMatch(out.replace(/\\\\/g, ''), /\\\]/, out);
+    const { doc } = fromHaddock(out);
+    assert.ok(validate(doc).ok, out);
+    assert.deepEqual(doc.blocks, [p(t(words))], out);
+  }
+  // Marked, linked, in a heading or an item, and beside a displayed and an inline equation, which stay maths.
+  const doc = [
+    { type: 'heading', level: 2, content: [t('Step [1]')] },
+    p(t('Pick [one]', ['strong']), t(' or '), t('[two]', ['em']), t(', see '), t('docs [v2]', a('https://example.com/v2')), t('.')),
+    { type: 'list', items: [[t('[x] done')], [t('[ ] open')]] },
+    { type: 'equation', tex: 'a_{[i]}', display: true },
+    p(t('[a] and [b]')),
+    { type: 'equation', tex: 'f[x]' },
+  ];
+  const back = fromHaddock(toHaddock(doc)).doc;
+  assert.ok(validate(back).ok);
+  assert.deepEqual(back.blocks, [
+    doc[0],
+    p({ type: 'strong', children: [t('Pick [one]')] }, t(' or '), { type: 'em', children: [t('[two]')] }, t(', see '), { type: 'link', href: 'https://example.com/v2', children: [t('docs [v2]')] }, t('.')),
+    { type: 'list', ordered: false, items: [[t('[x] done')], [t('[ ] open')]] },
+    doc[3],
+    doc[4],
+    doc[5],
+  ]);
 });
 
 test('keeps hold this one writer; empty blocks write nothing; deep levels and headings in items', () => {
