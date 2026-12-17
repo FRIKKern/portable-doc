@@ -384,7 +384,7 @@ export function fromMan(src, limits, { beside } = {}) {
       case 'UE': case 'ME': return void pend.push({ after: words(args) });
       case 'TS':
         endGroup();
-        tbl = { tab: '\t', format: true, first: true, bold: null, rows: [] };
+        tbl = { tab: '\t', format: true, first: true, bold: null, width: 0, rows: [] };
         return;
       default:
         break;
@@ -407,8 +407,9 @@ export function fromMan(src, limits, { beside } = {}) {
 
   function tableLine(raw) {
     const name = /^[.'][ \t]*(\S*)/.exec(raw)?.[1];
-    if (name === 'TE') return endTable();
-    if (name === 'T&') return void (tbl.format = true);
+    if (name === 'TE') endTable();
+    else if (name === 'T&') tbl.format = true;
+    if (name === 'TE' || name === 'T&') return true;
     if (tbl.format) {
       if (tbl.first && /;[ \t]*$/.test(raw)) tbl.tab = /tab[ \t]*\((.)\)/.exec(raw)?.[1] ?? '\t';
       else {
@@ -416,12 +417,17 @@ export function fromMan(src, limits, { beside } = {}) {
         if (/\.[ \t]*$/.test(raw)) tbl.format = false;
       }
       tbl.first = false;
-      return;
+      return true;
     }
-    if (name !== undefined || /^[ \t]*[_=][ \t]*$/.test(raw)) return;
+    if (name !== undefined || /^[ \t]*[_=][ \t]*$/.test(raw)) return true;
     const cells = raw.split(tbl.tab);
-    meter.spend(cells.length * CELL_WORK);
+    // endTable makes every row as wide as the widest, so each row is charged that width: a row wider
+    // than the ones before pays for their padding too. Past the budget the line is cut, not read.
+    const wider = Math.max(0, cells.length - tbl.width);
+    if (!meter.spend((tbl.width + wider * (tbl.rows.length + 1)) * CELL_WORK)) return false;
+    tbl.width += wider;
     tbl.rows.push(cells.map((c) => tidy(runs(decode(uncomment(c).replace(/^T[{}]/, ''))))));
+    return true;
   }
 
   let cut = null;
@@ -436,8 +442,12 @@ export function fromMan(src, limits, { beside } = {}) {
     const name = req?.[1] ?? null;
     if (skip !== null) {
       if (name === skip || (skip === '.' && name?.startsWith('.'))) skip = null;
-    } else if (tbl) tableLine(raw);
-    else if (name !== null) {
+    } else if (tbl) {
+      if (!tableLine(raw)) {
+        cut = i;
+        break;
+      }
+    } else if (name !== null) {
       if (!name.startsWith('\\')) request(name, argsOf(uncomment(req[2])));
     } else if (code) code.lines.push(decode(uncomment(raw)).replace(MARKS, ''));
     else if (raw.trim() === '') flush();
