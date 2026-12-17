@@ -14,6 +14,7 @@ import { main } from '../cli/index.js';
 import { importText } from '../cli/commands/import.js';
 import { formatOf } from '../cli/import-formats.js';
 import { IMPORT_WORK } from './import-work.js';
+import { toChatMessages } from './index.js';
 import { fromSlackExport } from './slack-import.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pd-slack-import-'));
@@ -142,4 +143,31 @@ test('hostile exports stop on the work meter under a second: 200,000 messages, 1
   budgetEnd(underBudget(1000, () => fromSlackExport(cycle)));
   const small = fromSlackExport(JSON.stringify([message('1.0', { thread_ts: '2.0', text: 'a' }), message('2.0', { thread_ts: '1.0', text: 'b' })]));
   assert.deepEqual(small.doc.blocks.map((block) => block.type), ['paragraph', 'paragraph', 'paragraph', 'paragraph']);
+});
+
+test("a link's words are mrkdwn: a mark toChatMessages writes inside <url|...> reads back as that mark, not as its signs", () => {
+  const link = (href, ...children) => ({ type: 'link', href, children });
+  const words = [
+    { type: 'em', children: [t('the guide')] },
+    b('ship it'),
+    { type: 'strike', children: [t('old plan')] },
+    { type: 'code', value: 'npm test' },
+  ];
+  for (const mark of words) {
+    const doc = { blocks: [p(t('see '), link('https://example.com/run_book', mark))] };
+    const [written] = toChatMessages(doc, { flavor: 'slack' });
+    const read = fromSlackExport(JSON.stringify([message('1.0', { user: 'U1', text: written })])).doc;
+    assert.deepEqual(read.blocks[1], doc.blocks[0], written);
+    assert.ok(validate(read).ok);
+  }
+  // Words with no mark, an & and a _ inside a word stay as written; a bare <url> is its address.
+  const plain = fromSlackExport(JSON.stringify([message('1.0', { user: 'U1', text: '<https://a.example/x|snake_case &amp; more> <https://b.example/>' })])).doc;
+  assert.deepEqual(plain.blocks[1], p(link('https://a.example/x', t('snake_case & more')), t(' '), link('https://b.example/', t('https://b.example/'))));
+  // 40,000 marked links read in linear time, each one exact.
+  const many = JSON.stringify([message('1.0', { user: 'U1', text: '<https://c.example/|*a*> '.repeat(40_000) })]);
+  const read = underBudget(1000, () => fromSlackExport(many));
+  assert.deepEqual(read.notices, []);
+  const expect = [];
+  for (let i = 0; i < 40_000; i++) expect.push(link('https://c.example/', b('a')), t(' '));
+  assert.deepEqual(read.doc.blocks[1], p(...expect));
 });
