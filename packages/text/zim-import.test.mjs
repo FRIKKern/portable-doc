@@ -167,3 +167,18 @@ test('hostile pages end on the work meter under 1 s: 60,000 tab-nested list item
   assert.equal(cut.doc.blocks[0].content[0].value, '**open');
   underBudget(1000, () => fromZim(stars));
 });
+
+test("an ordered list's first number other than 1 is its start, so a list toZim writes from 3. reads back from 3", () => {
+  const item = (s) => [t(s)];
+  const doc = { blocks: [{ type: 'list', ordered: true, start: 3, items: [{ content: item('three'), children: [{ type: 'list', ordered: true, start: 7, items: [item('seven')] }] }, item('four')] }] };
+  const out = toZim(doc);
+  assert.equal(out, `${HEAD}\n3. three\n\t7. seven\n4. four\n`);
+  const back = fromZim(out).doc;
+  assert.deepEqual(back.blocks, [{ type: 'list', ordered: true, start: 3, items: [{ content: item('three'), children: [{ type: 'list', ordered: true, start: 7, items: [item('seven')] }] }, item('four')] }]);
+  assert.ok(validate(back).ok);
+  // A list from 1, a bullet list, a lettered list and a checklist carry no start; 0. is a start of 0.
+  const read = (s) => fromZim(`${HEAD}\n${s}\n`).doc.blocks.map((b) => b.start);
+  assert.deepEqual(read('1. a\n2. b\n\n* a\n\nb. a\n\n[ ] a\n\n0. a'), [undefined, undefined, undefined, undefined, 0]);
+  // A first number past the safe integers is no start: the list reads from 1.
+  assert.deepEqual(read('99999999999999999999. a'), [undefined]);
+});

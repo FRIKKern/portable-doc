@@ -8,8 +8,9 @@
 //                                            ./<page>/Child.json, as the folder import names them; [[https://x]]
 //                                            kept when safeUrl keeps it, never fetched
 //   {{./image.png?width=200}}                an image as written, with its width and height; never read
-//   * item, 1. item, [ ] [*] [x] [>] item    lists nested by tab; boxes a checklist, [*] checked, [x] struck out,
-//                                            [>] moved kept unchecked with one notice
+//   * item, 1. item, [ ] [*] [x] [>] item    lists nested by tab, a first number other than 1 its start; boxes a
+//                                            checklist, [*] checked, [x] struck out, [>] moved kept unchecked with
+//                                            one notice
 //   ''' … ''' and {{{code: lang="python" … }}}   code; any other {{{object keeps its words, one notice per kind
 //   a tab-indented run                       a blockquote
 //   @tag                                     a tag, and the doc's meta.tags
@@ -233,7 +234,9 @@ export function fromZim(zim, limits, { page } = {}) {
         while (stack.length && stack.at(-1).tabs > tabs) stack.pop();
         let top = stack.at(-1);
         if (!top || top.tabs < tabs || top.list.ordered !== ordered) {
-          const list = { type: 'list', ordered, items: [] };
+          // A first number other than 1 is the list's start, as toZim writes it.
+          const start = /^\d+\.$/.test(m[2] ?? '') ? Number(m[2].slice(0, -1)) : 1;
+          const list = { type: 'list', ordered, ...(Number.isSafeInteger(start) && start !== 1 ? { start } : {}), items: [] };
           if (top && top.tabs === tabs) stack.pop();
           const parent = stack.at(-1)?.list.items;
           if (!parent) lists.push(list);
