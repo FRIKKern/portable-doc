@@ -11,6 +11,8 @@
 //                                      section: their words, one notice. Only a | or / written as itself
 //                                      parts an L<>: E<verbar> and E<sol> in it are words
 //   =begin fmt … =end fmt, =for fmt   code with fmt as its language, one notice
+//   =for highlighter language=perl     MetaCPAN's, as toPod writes it over a code block: the language of the
+//                                      verbatim right after it, no block of its own
 //   =pod =cut =encoding                where POD starts and ends; the text is already characters
 // Anything outside POD (a module's code) is left out. Every line is charged its length to the import's
 // work meter (import-work.js) before it is read; past the budget the rest is one plain paragraph with the
@@ -22,6 +24,8 @@ const text = (value) => ({ type: 'text', value });
 const COMMAND = /^=([A-Za-z]\w*)[ \t]*(.*)$/;
 const ENTITIES = { lt: '<', gt: '>', verbar: '|', sol: '/', amp: '&', quot: '"', apos: "'", nbsp: '\u00A0', copy: '\u00A9', reg: '\u00AE', eacute: '\u00E9', egrave: '\u00E8', auml: '\u00E4', ouml: '\u00F6', uuml: '\u00FC', aring: '\u00E5', oslash: '\u00F8', aelig: '\u00E6', szlig: '\u00DF', mdash: '\u2014', ndash: '\u2013', hellip: '\u2026', laquo: '\u00AB', raquo: '\u00BB' };
 const LANG = /^[\w+-]{1,32}$/;
+// A language =for highlighter names, as toPod writes it: language=perl, or the language alone.
+const HIGHLIGHT = /^(?:language=)?([\w+#.-]{1,40})(?:\s|$)/;
 // The most lists built inside each other, and codes inside each other; deeper ones flatten.
 const MOST_LISTS = 8;
 const MOST_CODES = 30;
@@ -72,6 +76,8 @@ export function fromPod(src, limits) {
   let pod = false;
   let para = []; // the open paragraph's lines
   let verbatim = null; // the open code block's lines
+  let verbatimLang; // its language, from the =for highlighter over it
+  let highlight; // the language =for highlighter gave the next verbatim paragraph
   let gap = 0; // blank lines since the last paragraph
   let begin = null; // { lang, lines } inside =begin fmt
   const note = (kind, fix) => {
@@ -229,7 +235,7 @@ export function fromPod(src, limits) {
     let least = Infinity;
     const wide = verbatim.map((l) => l.replace(/^[ \t]+/, (ws) => ws.replace(/\t/g, '        ')));
     for (const l of wide) if (l.trim()) least = Math.min(least, l.length - l.trimStart().length);
-    code(wide.map((l) => l.slice(least)).join('\n'));
+    code(wide.map((l) => l.slice(least)).join('\n'), verbatimLang);
     verbatim = null;
   }
   function command(name, rest) {
@@ -247,6 +253,10 @@ export function fromPod(src, limits) {
     else if (name === 'begin' || name === 'for') {
       const fmt = /^\S*/.exec(rest)[0];
       if (fmt.startsWith(':')) return name === 'for' ? say(rest.slice(fmt.length)) : undefined;
+      if (name === 'for' && fmt === 'highlighter') {
+        highlight = HIGHLIGHT.exec(rest.slice(fmt.length).trim())?.[1];
+        return;
+      }
       note(`=${name}`, 'a block for one output format is kept as code in that language');
       const lang = LANG.test(fmt) ? fmt.toLowerCase() : undefined;
       if (name === 'for') code(rest.slice(fmt.length).replace(/^\s+/, ''), lang);
@@ -262,10 +272,15 @@ export function fromPod(src, limits) {
     if (/^[ \t]/.test(para[0])) {
       // Verbatim paragraphs one after another are one code block, the blank lines between them kept.
       if (verbatim) for (let k = 0; k < gap; k++) verbatim.push('');
-      else verbatim = [];
+      else {
+        verbatim = [];
+        verbatimLang = highlight;
+      }
+      highlight = undefined;
       append(verbatim, para);
     } else {
       endVerbatim();
+      highlight = undefined;
       if (m) command(m[1], [m[2], ...para.slice(1)].join('\n'));
       else say(para.join('\n'));
     }
