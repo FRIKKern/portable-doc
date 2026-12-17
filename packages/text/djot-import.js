@@ -42,6 +42,51 @@ const MARKS = { _: 'em', '*': 'strong', '^': 'sup', '~': 'sub', '+': 'underline'
 // The most list levels built; a deeper item is an item of the last one.
 const MOST_LISTS = 8;
 
+// The runs of backticks in s[from, to): at(i, n) is where the first run of exactly n of them at or past i
+// starts, or -1. The runs are found in one pass, on the first look, and each length's next run is looked for
+// from where the last look stopped: looks that only move forward take time linear in the text all together.
+function tickRuns(s, from = 0, to = s.length) {
+  let runs = null;
+  return (i, n) => {
+    if (!runs) {
+      runs = new Map();
+      for (let k = from; k < to; k++) {
+        if (s[k] !== '`') continue;
+        let j = k;
+        while (j < to && s[j] === '`') j++;
+        if (!runs.has(j - k)) runs.set(j - k, { at: [], next: 0 });
+        runs.get(j - k).at.push(k);
+        k = j - 1;
+      }
+    }
+    const run = runs.get(n);
+    if (!run) return -1;
+    while (run.next < run.at.length && run.at[run.next] < i) run.next++;
+    return run.next < run.at.length ? run.at[run.next] : -1;
+  };
+}
+// A table row's cells: it splits at each | that is not backslash-escaped and not in a code span. A code span
+// closes on the next run of exactly as many backticks as opened it, as inline reads it; unclosed, it runs to the
+// row's end. The row's last | ends it only when it splits there: escaped, or in a code span, it is the last
+// cell's. A row is read in time linear in its length.
+function cells(t) {
+  const ticks = tickRuns(t, 1);
+  const parts = [];
+  let from = 1;
+  for (let i = 1; i < t.length; i++) {
+    if (t[i] === '\\') i++;
+    else if (t[i] === '|') parts.push(t.slice(from, i)), (from = i + 1);
+    else if (t[i] === '`') {
+      let n = 1;
+      while (t[i + n] === '`') n++;
+      const close = ticks(i + n, n);
+      i = close === -1 ? t.length : close + n - 1;
+    }
+  }
+  if (from < t.length) parts.push(t.slice(from));
+  return parts;
+}
+
 function merge(nodes) {
   const out = [];
   for (const n of nodes) {
@@ -124,6 +169,8 @@ export function fromDjot(djot, limits) {
       while (s[at - n - 1] === '\\') n++;
       return n % 2 === 0;
     };
+    // A code span closes on the next run of exactly as many backticks as opened it.
+    const ticks = tickRuns(s);
     const out = [];
     let from = 0;
     const put = (i, end, nodes) => {
@@ -148,7 +195,7 @@ export function fromDjot(djot, limits) {
         TICKS.lastIndex = i + lead;
         const n = TICKS.exec(s)[0].length;
         const start = i + lead + n;
-        const end = closer('`'.repeat(n), start, (at) => s[at - 1] !== '`' && s[at + n] !== '`');
+        const end = ticks(start, n);
         const raw = s.slice(start, end === -1 ? s.length : end).replace(/\n/g, ' ');
         const node = { type: 'code', value: /^ .*[^ ] $|^ `|` $/.test(raw) ? raw.slice(1, -1) : raw };
         if (lead) maths.set(node, lead === 2);
@@ -315,12 +362,7 @@ export function fromDjot(djot, limits) {
         if (!head && rows.length) head = rows.pop();
         continue;
       }
-      const parts = [''];
-      for (let i = 1, tick = false; i < t.length - 1; i++) {
-        if (t[i] === '`') tick = !tick;
-        if (t[i] === '|' && !tick && t[i - 1] !== '\\') parts.push('');
-        else parts[parts.length - 1] += t[i];
-      }
+      const parts = cells(t);
       if (!meter.spend(parts.length * CELL_WORK)) break;
       rows.push(parts.map((p) => flat(unfile(inline(p)))));
     }

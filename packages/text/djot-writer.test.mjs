@@ -108,6 +108,15 @@ test('words that end in a backslash keep their mark or link: the escaped backsla
   assert.deepEqual(fromDjot(prose), { doc: { blocks: [p(t('See https://example.com/a?b=c, a:b and '), { type: 'link', href: 'https://example.com/x', children: [t('https://example.com/x')] }, t(' then '), { type: 'code', value: 'npm *' }, w('strong', '*bold*'), t(' and '), { type: 'em', children: [w('strong', 'em')] }, w('em', '\\'), t('!'))] }, notices: [] });
 });
 
+test('a table cell holding a backtick, as text or as code, reads back as its own cell', () => {
+  const cell = (...content) => content;
+  const code = (value) => ({ type: 'code', value });
+  const rows = [[cell(t('a`b')), cell(t('c'))], [cell(code('x`y')), cell(t('d|e'))], [cell(code('``')), cell(t('f\\'))], [cell(t('`')), cell(code('g|h'))]];
+  const written = toDjot({ blocks: [{ type: 'table', rows }] });
+  assert.equal(written, '| a\\`b | c |\n| ``x`y`` | d\\|e |\n| ``` `` ``` | f\\\\ |\n| \\` | `g|h` |\n');
+  assert.deepEqual(fromDjot(written).doc.blocks, [{ type: 'table', rows }]);
+});
+
 test('a heading gets an {#id} line only when its id is not the one Djot gives its words; a callout in a callout gets a longer fence', () => {
   assert.equal(toDjot([{ type: 'heading', level: 2, id: 'Getting-started', content: [t('Getting started')] }]), '## Getting started\n');
   assert.equal(toDjot([{ type: 'callout', tone: 'note', content: [t('Out')], slots: { body: [{ type: 'callout', tone: 'tip', content: [t('In')] }] } }]), ':::: info\n*Info*\n\nOut\n\n::: success\n*Success*\n\nIn\n:::\n::::\n');
