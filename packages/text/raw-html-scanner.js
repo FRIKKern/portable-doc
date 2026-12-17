@@ -254,6 +254,14 @@ export function installRawHtmlScanner(parser) {
       fillFallback(fallback, ranges, state.parsedImages ?? []);
       const kept = tokens.splice(first);
       const initial = state;
+      // A retry that leaves links a browser does not form to their label reads
+      // every label with the ordinary raw boundaries, as a browser does, and is
+      // kept only where its tokens are a browser's (browserRule).
+      const everyLabel = () => {
+        const every = new Uint8Array(src.length);
+        fillFallback(every, [{ start: 0, end: src.length }], initial.parsedImages ?? []);
+        return every;
+      };
       const retry = (chain, match = chain, refuse = false, reach = match) => {
         tokens.length = first;
         const next = new this.State(src, md, env, tokens);
@@ -261,7 +269,7 @@ export function installRawHtmlScanner(parser) {
         // or label state, and rebuild the caches that depend on the raw boundaries.
         rawScans.set(next, newRawScan(rawScans.get(initial).closes));
         if (activeLabel?.contentState === state) activeLabel.contentState = next;
-        next.rawLabelFallback = chain ? fallback.slice() : fallback;
+        next.rawLabelFallback = refuse ? everyLabel() : chain ? fallback.slice() : fallback;
         next.rawRetryLabels = new Map();
         next.imageAlt = alt;
         next.refuseLinks = refuse;
@@ -297,10 +305,19 @@ export function installRawHtmlScanner(parser) {
       if (!read && state.reachedChain) read = retry(true, true, false, false);
       // One that read a conflict again where only a browser's tokens can confirm it, turned away, reads as main did (browserAligned).
       if (!read && state.browserChecked) read = retry(true, false);
+      // One that met a link or image a browser does not form reads once more as a browser does
+      // (browserRule), before the one without later conflicts read again: that one reads a later
+      // conflict as the first parse did (r1 then the javascript: shape lost w4x).
+      const chained = state.chainRanges?.length > 0;
+      const refusable = () => state.refusable && !alt && !activeLabel;
+      let refused = false;
+      if (!read && refusable()) {
+        refused = true;
+        read = retry(false, false, true);
+      }
       // A retry turned away after reading a later conflict again reads as before: without.
-      if (!read && state.chainRanges?.length) read = retry(false);
-      // One that met a link a browser does not form reads once more as a browser does (linkRule).
-      if (!read && state.refusable && !alt && !activeLabel) read = retry(false, false, true);
+      if (!read && chained) read = retry(false);
+      if (!read && !refused && refusable()) read = retry(false, false, true);
       if (!read) {
         tokens.length = first;
         for (const token of kept) tokens.push(token);
@@ -346,25 +363,47 @@ export function installRawHtmlScanner(parser) {
   // more leaves it to the label (in its walk, and in a link's label: the
   // positions its walk refused), and is kept only where its tokens are a
   // browser's, every one (tokensAsBrowser); else the paragraph reads as before.
-  function browserRefuses(state, at) {
+  //
+  // That retry reads every label with the ordinary raw boundaries (parseInline):
+  // a later repeat of the shape, which the first parse's raw text hid, is read
+  // as a browser reads it too, in the one pass, not again per repeat. An image
+  // a browser does not form is left to its label the same way
+  // ([![<script>/*][</script>](javascript:)](<style>)w4x before the shape), and
+  // so is one a raw text's step crossed in the label's walk, where the label
+  // reads it. The probes that find a visible close (coveringStep) leave them
+  // too: a browser's raw text ends at a close in such a link's label.
+  function browserRefuses(state, at, image) {
     const { src, env } = state;
-    const labelEnd = state.linkLabelEnd;
+    const labelEnd = image ? state.imageLabelEnd : state.linkLabelEnd;
     if (src[state.pos - 1] !== ')' || src[labelEnd + 1] !== '(') return false;
     if (browserLink(inlineDestination(state, labelEnd))) return false;
     // A browser that drops the destination reads the label as a reference.
-    return !env.references?.[parser.utils.normalizeReference(src.slice(at + 1, labelEnd))];
+    return !env.references?.[parser.utils.normalizeReference(src.slice(at + (image ? 2 : 1), labelEnd))];
   }
 
-  function linkRule(state, silent) {
-    const at = state.pos;
-    if (!silent) return state.linkLevel > 0 && state.browserRefused?.has(at) ? false : tokenizeLink(state, silent);
-    if (!tokenizeLink(state, silent)) return false;
-    if (!state.rawRetryLabels || probes.has(state) || !browserRefuses(state, at)) return true;
-    state.refusable = true;
-    if (!state.refuseLinks) return true;
-    (state.browserRefused ??= new Set()).add(at);
-    state.pos = at;
-    return false;
+  function browserRule(tokenize, image) {
+    const rule = (state, silent) => {
+      const at = state.pos;
+      if (!silent) {
+        if (state.linkLevel === 0) return tokenize(state, false);
+        // In a link's label: as the label's walk read it, or would have, had a raw text's step not crossed it.
+        if (state.refuseLinks && !state.browserRefused?.has(at) && rule(state, true)) state.pos = at;
+        return state.browserRefused?.has(at) ? false : tokenize(state, false);
+      }
+      if (!tokenize(state, true)) return false;
+      // A probe leaves such a link only in the retry that leaves them.
+      const probe = probes.get(state);
+      if (probe ? !probe.parent.refuseLinks : !state.rawRetryLabels) return true;
+      if (!browserRefuses(state, at, image)) return true;
+      if (!probe) {
+        state.refusable = true;
+        if (!state.refuseLinks) return true;
+        (state.browserRefused ??= new Set()).add(at);
+      }
+      state.pos = at;
+      return false;
+    };
+    return rule;
   }
 
   // Whether the tokens from `from.tokens` are those a browser's markdown-it
@@ -434,9 +473,8 @@ export function installRawHtmlScanner(parser) {
       }
     };
   }
-  const tokenizeLink = tokenizeLabel(markdownLink, '[', false);
-  parser.inline.ruler.at('link', linkRule);
-  parser.inline.ruler.at('image', tokenizeLabel(markdownImage, '![', true));
+  parser.inline.ruler.at('link', browserRule(tokenizeLabel(markdownLink, '[', false), false));
+  parser.inline.ruler.at('image', browserRule(tokenizeLabel(markdownImage, '![', true), true));
 
   function matchBackticks(state, silent) {
     const parent = probes.get(state)?.parent;
@@ -603,12 +641,15 @@ export function installRawHtmlScanner(parser) {
     return end;
   }
 
-  parser.helpers.parseLinkLabel = (state, start, disableNested) => {
-    const end = readLinkLabel(state, start, disableNested);
-    // The link rule reads its destination after its own label (browserRefuses).
+  // The link and image rules read their destination after their own label (browserRefuses).
+  const noteLabelEnd = (state, disableNested, end) => {
     if (disableNested === true) state.linkLabelEnd = end;
+    else if (disableNested === false) state.imageLabelEnd = end;
     return end;
   };
+
+  parser.helpers.parseLinkLabel = (state, start, disableNested) =>
+    noteLabelEnd(state, disableNested, readLinkLabel(state, start, disableNested));
 
   function readLinkLabel(state, start, disableNested) {
     if (probes.has(state)) return parseLinkLabel(state, start, disableNested);
@@ -793,7 +834,7 @@ export function installRawHtmlScanner(parser) {
   suffixParser.helpers = {
     ...parser.helpers,
     parseLinkLabel(state, start, disableNested) {
-      if (state.labelEnd === undefined) return parseLinkLabel(state, start, disableNested);
+      if (state.labelEnd === undefined) return noteLabelEnd(state, disableNested, parseLinkLabel(state, start, disableNested));
       const end = state.labelEnd;
       state.labelEnd = undefined;
       return end;
