@@ -27,6 +27,13 @@ const MACROS = new Set(['code', 'noformat', 'expand', 'toc', ...Object.keys(TONE
 
 const decode = (s) => s.replace(ENTITY, (ref) => parser.utils.unescapeAll(ref));
 const blank = (s) => s.replace(WS, '') === '';
+// The text without its trailing spaces, tabs and line ends, read back once from the end: /[ \t\n\r\f]+$/
+// starts again at each character of a run that stops before the text does, so a long run took its square.
+const trimSpaceEnd = (s) => {
+  let e = s.length;
+  while (e > 0 && ' \t\n\r\f'.includes(s[e - 1])) e--;
+  return s.slice(0, e);
+};
 const add = (out, list) => {
   for (const x of list) out.push(x);
   return out;
@@ -218,7 +225,7 @@ function pageLink(n, c, st) {
 function content(nodes, c) {
   const out = inline(nodes, c, { space: true, link: false }).map((n) => (n.type === 'text' ? text(n.value.replace(/ \n/g, '\n')) : n));
   const last = out.at(-1);
-  if (last?.type === 'text') out[out.length - 1] = text(last.value.replace(/[ \t\n\r\f]+$/, ''));
+  if (last?.type === 'text') out[out.length - 1] = text(trimSpaceEnd(last.value));
   return merge(out);
 }
 
