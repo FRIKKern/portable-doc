@@ -92,6 +92,15 @@ test('text holding ** // [[ {{ {{{ ~ | and \\\\ is escaped with ~, as is a line 
   assert.equal(toCreole([h(3, '= x =')]), '=== ~= x ~=\n');
 });
 
+test('a : just before a // mark is escaped, as Creole would read :// as an address and never as italics', () => {
+  assert.equal(toCreole([p(t('Note:', ['italic']), t(' then'))]), '//Note~:// then\n');
+  assert.equal(toCreole([p(t('see:'), t('this', ['italic']))]), 'see~://this//\n');
+  // An address stays as written, and a : with a space or other words after it is as written.
+  assert.equal(toCreole([p(t('see: https://example.com/'), t('x', ['italic']), t(':y'))]), 'see: https://example.com///x//:y\n');
+  // A ~ before the : is escaped on its own: the : keeps its ~.
+  assert.equal(toCreole([p(t('a~:', ['italic']))]), '//a~~~://\n');
+});
+
 test('a 1 MB doc of Creole markup as words, headings, lists and code is written in under 1 s of CPU, every mark the words made escaped', () => {
   const evil = '**b** //i// [[javascript:x|y]] {{z.png|q}} {{{c}}} }}} ~ | \\\\ = * # ---- ';
   const blocks = [];
