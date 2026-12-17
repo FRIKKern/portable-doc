@@ -1327,8 +1327,11 @@ test('r2 then r1, and r1 and r2 alternating, keep each word once, in linear time
   // Each conflict read again checks the tokens before it against a browser's
   // (tokensAsBrowser): an unmatched ![ scans on, and a backtick has
   // markdown-it read the whole source's runs, once per source, not per check.
+  // A lone backtick per pair would pair up across pairs, and its code span
+  // would hide every other pair from the checks: a closed one in each pair
+  // has every check meet a backtick.
   for (const pair of [`${r2(3)} ${r1(4)} `, `${r1(4)} ${r2(3)} `, `${r2(3)}${r1(4)}`, `${r2(3)} ${r1(4)} ![ `,
-    `${r1(4)} ${r2(3)} ![ `, `${r1(4)} ${r2(3)} \` `]) {
+    `${r1(4)} ${r2(3)} ![ `, `${r1(4)} ${r2(3)} \`c\` `]) {
     const measure = (n) => {
       const source = pair.repeat(n);
       const start = threadCpu();
