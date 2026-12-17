@@ -19,9 +19,13 @@ import { cellContent, heldText, itemContent, listChildren, tableParts } from '..
 // a directive's (: :), a bracket that opens or ends [[ [= [@ [+ [-), with the marks that join a
 // run's last character, so no cluster is cut.
 const MARKUP = /(?:[{}<>|%~\\`]|''+|@@+|'[\^_+-]|[\^_+-]'|&(?=#?\w+;)|\(:|:\)|\[[[=@+-]|[\]=@+-]\])+[\p{M}\u200c\u200d\ufe0e\ufe0f]*/gu;
-// Bare addresses can become links or inline images even without bracket markup.
-const BARE_URL = /\b(?:https?|ftp):\/\/[^\s<>"'[\]{}|]+/;
-const PROSE_MARKUP = new RegExp(`${BARE_URL.source}|${MARKUP.source}`, 'giu');
+// Bare addresses can become links or inline images even without bracket markup. The importer
+// reads one after any code unit that is not a letter or digit (_ and an astral letter's low
+// surrogate included), so every address is escaped, wherever it starts.
+const BARE_URL = /(?:https?|ftp):\/\/[^\s<>"'[\]{}|]+/;
+// A [ just before a run, or a ] just after it, joins the run: left out, it meets the run's [= or =]
+// as [[ or ]], and the importer reads a link there.
+const PROSE_MARKUP = new RegExp(`\\[?(?:${BARE_URL.source}|${MARKUP.source})\\]?`, 'giu');
 const LINE_MARK = /^([!*#:]+|-+[<>]|-{4,})/gm;
 const COMBINING = /^[\p{M}\u200c\u200d\ufe0e\ufe0f]$/u;
 const norm = (s) => str(s).replace(/\r\n?/g, '\n');

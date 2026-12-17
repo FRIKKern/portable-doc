@@ -130,6 +130,23 @@ test('Hourly audit P2 4: bare URL text stays literal while links and images keep
   assert.deepEqual(fromPmWiki(output).doc.blocks, [p(t(`See ${src} and ${href}`)), ...rest]);
 });
 
+test('a bare URL in brackets, or after _, stays the words it was', () => {
+  const cases = [
+    ['[https://example.com/a.png]', '[=[https://example.com/a.png]=]'],
+    ['_https://example.com/a.png', '_[=https://example.com/a.png=]'],
+    ['_http://example.com/x', '_[=http://example.com/x=]'],
+    ['é_https://example.com/a.png', 'é_[=https://example.com/a.png=]'],
+    ['[[https://example.com/a.png]]', '[=[[=][=https://example.com/a.png]=]]'],
+    ['a [https://example.com/x] b', 'a [=[https://example.com/x]=] b'],
+    ['[{x}]', '[=[{=]x[=}]=]'],
+  ];
+  for (const [words, written] of cases) {
+    const output = toPmWiki([p(t(words))]);
+    assert.equal(output, `${written}\n`, words);
+    assert.deepEqual(fromPmWiki(output).doc.blocks, [p(t(words))], words);
+  }
+});
+
 // What PmWiki shows of [= =]: the text inside, up to the first =].
 const shown = (s) => s.replace(/\[=(.*?)=\]/gs, '$1');
 

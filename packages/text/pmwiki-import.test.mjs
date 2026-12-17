@@ -139,6 +139,15 @@ test('an unsafe address, or a page or image out of the folder, is kept as words,
   assert.equal(strings(doc.blocks[0]).join(''), 'bad up out root');
 });
 
+test('a [ or ] next to [= =] is text, and an address after _ is still read', () => {
+  const words = (src) => fromPmWiki(src).doc.blocks;
+  assert.deepEqual(words('[=[https://example.com/a.png]=]\n'), [{ type: 'paragraph', content: [{ type: 'text', value: '[https://example.com/a.png]' }] }]);
+  assert.deepEqual(words('_[=https://example.com/a.png=]\n'), [{ type: 'paragraph', content: [{ type: 'text', value: '_https://example.com/a.png' }] }]);
+  // Why the writer escapes both: unescaped, [[= =]] reads as a link and _https:// as an image.
+  assert.equal(words('[[=https://example.com/a.png=]]\n')[0].content[0].type, 'link');
+  assert.deepEqual(words('_https://example.com/a.png\n')[1], { type: 'image', src: 'https://example.com/a.png' });
+});
+
 test('{ } < > in the page stay text, as written', () => {
   const { doc } = fromPmWiki("(:title <b>{x}</b>:)\n! <i>{h}</i>\n\nA { brace } and <script>alert(1)</script> and '''<i>'''.\n\n||{y}||<z>||\n");
   assert.equal(validate(doc).ok, true);
