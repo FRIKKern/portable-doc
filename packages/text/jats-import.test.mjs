@@ -153,3 +153,17 @@ test('anything at all reads without throwing, as a valid doc or a failure', () =
     assert.ok(failure || validate(doc).ok, JSON.stringify(s) ?? 'undefined');
   }
 });
+
+test('a list lettered or numbered in Roman reads as a numbered list, as order does; bullet and simple stay bullets', () => {
+  const list = (type) => `<list list-type="${type}"><list-item><p>one</p></list-item><list-item><p>two</p></list-item></list>`;
+  const types = ['order', 'alpha-lower', 'alpha-upper', 'roman-lower', 'roman-upper', 'bullet', 'simple'];
+  const { doc, notices } = fromJats(article(types.map(list).join('')));
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(notices, []);
+  const items = [[t('one')], [t('two')]];
+  assert.deepEqual(doc.blocks, [
+    ...Array.from({ length: 5 }, () => ({ type: 'list', ordered: true, items })),
+    { type: 'list', items },
+    { type: 'list', items },
+  ]);
+});

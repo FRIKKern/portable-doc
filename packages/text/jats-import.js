@@ -7,7 +7,7 @@
 //   ext-link, uri; xref rid                a link through safeUrl; an xref a #rid link, or its note's [n]
 //   fig (caption, graphic), table-wrap     a figure: the graphic an image (safeImageUrl, inside the folder,
 //                                          never read), the XHTML table a table, the caption its caption
-//   list, disp-quote, code, preformat      a list (list-type order numbered), a quote, code
+//   list, disp-quote, code, preformat      a list (list-type order, alpha-* or roman-* numbered), a quote, code
 //   disp-formula, inline-formula tex-math  a display equation; inline, the TeX as code
 //   fn                                     a [n] marker, and its words in the one footnote block
 //   ref-list                               a heading and a numbered list of each citation in plain words
@@ -29,6 +29,8 @@ const MARKS = { bold: 'strong', b: 'strong', italic: 'em', i: 'em', underline: '
 const WORDS = new Set(['sc', 'roman', 'sans-serif', 'overline', 'named-content', 'styled-content', 'abbrev', 'email', 'inline-graphic', 'break', 'term']);
 const SKIP = new Set(['title', 'label', 'caption', 'alt-text', 'long-desc', 'object-id', 'permissions', 'attrib']);
 const CELL = /^(?:tr|td|th)$/;
+// The list-types JATS marks with a number or a letter; bullet and simple are not.
+const NUMBERED = new Set(['order', 'alpha-lower', 'alpha-upper', 'roman-lower', 'roman-upper']);
 const OUTSIDE = /^[/\\]|(?:^|[/\\])\.\.(?:[/\\]|$)/;
 
 const text = (value) => ({ type: 'text', value });
@@ -192,7 +194,7 @@ export function fromJats(xml, limits) {
         const first = own[0]?.type === 'paragraph' ? own.shift().content : [];
         return own.length ? { content: first, children: own } : first;
       });
-      return items.length ? [{ type: 'list', ...(n.attrs.get('list-type') === 'order' ? { ordered: true } : {}), items }] : [];
+      return items.length ? [{ type: 'list', ...(NUMBERED.has(n.attrs.get('list-type')) ? { ordered: true } : {}), items }] : [];
     }
     if (n.name === 'disp-quote') {
       const content = tidy(blocks(n.kids.filter((k) => !isEl(k) || k.name !== 'attrib'), level).flatMap((b, k) => [...(k ? [text(' ')] : []), ...(b.content ?? [text(plain(b.items?.flat() ?? []))])]));
