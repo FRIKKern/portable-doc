@@ -132,6 +132,42 @@ test('Hourly audit P2 2: colons inside either literal form stay in definition te
   }]);
 });
 
+test('\\\\ at the end of a line is a line break in every block; \\ alone joins the lines; [= =] and [@ @] keep a backslash as a word', () => {
+  const read = (src) => fromPmWiki(src).doc.blocks;
+  const para = (value) => [{ type: 'paragraph', content: [t(value)] }];
+  assert.deepEqual(read('a\\\\\ny\n'), para('a\ny'));
+  assert.deepEqual(read('a\\\\\\\n   y\n'), para('a\n\ny'), '\\\\\\ is two breaks, the spaces after them left out');
+  assert.deepEqual(read('a\\\ny\n'), para('ay'), 'one \\ joins the lines');
+  assert.deepEqual(read('a\\\\ y\n'), para('a\\\\ y'), 'not at the end of a line: as written');
+  assert.deepEqual(read('a\\\\'), para('a\\\\'), 'no line after it: as written');
+  assert.deepEqual(read('* a\\\\\nb\n* c\n'), [{ type: 'list', ordered: false, items: [[t('a\nb')], [t('c')]] }]);
+  assert.deepEqual(read('!! H\\\\\nmore\n'), [{ type: 'heading', level: 2, content: [t('H\nmore')] }]);
+  assert.deepEqual(read('||a\\\\\nb||c||\n'), [{ type: 'table', rows: [[[t('a\nb')], [t('c')]]] }]);
+  // The next line is joined before it is read, so its -> is a word, as PmWiki shows it.
+  assert.deepEqual(read('->a\\\\\n->b\n'), [{ type: 'blockquote', content: [t('a\n->b')] }]);
+  // As the writer escapes them: a literal backslash, never a break.
+  assert.deepEqual(read('a[=\\\\=]\ny\n'), para('a\\\\ y'));
+  assert.deepEqual(read('a [=x\\\\\ny=] [@p\\\\\nq@]\n'), [{ type: 'paragraph', content: [t('a x\\\\ y '), { type: 'code', value: 'p\\\\ q' }] }]);
+  assert.deepEqual(read('[@\nx\\\\\ny\n@]\n'), [{ type: 'code', value: 'x\\\\\ny' }]);
+  // Notices name the line of the source, joined lines counted.
+  assert.deepEqual(fromPmWiki('a\\\\\nb\n\n(:x:)\n').notices.map((n) => n.line), [4]);
+});
+
+test('a directive notice names the line of the source it is on, inside joined lines and paragraphs too', () => {
+  const lines = (src) => fromPmWiki(src).notices.map((n) => [n.name, n.line]);
+  // In a heading, joined by \\ and by \.
+  assert.deepEqual(lines('! Heading\\\\\n(:include Other:)\n'), [['include', 2]]);
+  assert.deepEqual(lines('! Heading\\\n(:include Other:)\n'), [['include', 2]]);
+  assert.deepEqual(lines('!! A\\\\\nb\\\n(:if x:) c\\\\\n(:else:)\n'), [['if', 3], ['else', 4]]);
+  // In a paragraph, on its third line.
+  assert.deepEqual(lines('one\ntwo\\\\\nthree (:include A:)\n\n(:include B:)\n'), [['include', 3]]);
+  assert.equal(fromPmWiki('one\ntwo\\\\\nthree (:include A:)\n\n(:include B:)\n').notices[0].count, 2);
+  // In a list item, after (:title:) and a (: in [= =], each skipped.
+  assert.deepEqual(lines('(:title T:)\n* a [=(:x:)=]\\\\\n(:x:)\n* b\\\n(:y:)\n'), [['x', 3], ['y', 5]]);
+  // A directive after a [@ @] block that holds a (: of the same name.
+  assert.deepEqual(lines('[@\n(:x:)\n@]\nword\\\\\n(:x:)\n'), [['x', 5]]);
+});
+
 test('an unsafe address, or a page or image out of the folder, is kept as words, never a link or an image', () => {
   const { doc } = fromPmWiki('[[javascript:alert(1)|bad]] [[Attach:../secret.pdf|up]] Attach:../x.png"out" [[Attach:/etc/x.pdf|root]]\n');
   assert.equal(JSON.stringify(doc).includes('"href"'), false);
@@ -191,14 +227,14 @@ test('hostile inputs end with the budget notice in under 1 s, every word kept', 
     assert.ok(strings(doc).join(' ').includes(word), what);
   }
   // Unclosed openers, each closer searched for once: 300 kB of each reads in under 1 s.
-  for (const unit of ["''a ", "'''a ", '[[a ', '[[a [=]]=] ', '[@a ', '[=a ', '@@a ', '{+a ', '{-a ', '(:a ', 'Attach:', 'http:// ', '||[[', '[@\n', ':a\n', "'"]) {
+  for (const unit of ["''a ", "'''a ", '[[a ', '[[a [=]]=] ', '[@a ', '[=a ', '[=\\\\\n', '\\\\\n', '@@a ', '{+a ', '{-a ', '(:a ', 'Attach:', 'http:// ', '||[[', '[@\n', ':a\n', "'"]) {
     const { doc } = underBudget(1000, () => fromPmWiki(unit.repeat(Math.ceil(300_000 / unit.length))));
     assert.equal(validate(doc).ok, true, unit);
   }
 });
 
 test('anything at all reads without throwing, as a valid doc', () => {
-  for (const s of [undefined, '', '!', '!!!!!!!', '*', '#', ':', '::', '||', '||||', '||!||', '[@', '@]', '[[]]', '[[|]]', '[[->]]', '(::)', '(:title:)', '----', '->', ' ', "''", "'''''", 'http://', '[[#]]', 'Attach:', 'Attach:x.png""']) {
+  for (const s of [undefined, '', '!', '!!!!!!!', '*', '#', ':', '::', '||', '||||', '||!||', '[@', '@]', '[[]]', '[[|]]', '[[->]]', '(::)', '(:title:)', '----', '->', ' ', "''", "'''''", 'http://', '[[#]]', 'Attach:', 'Attach:x.png""', '\\', '\\\\', '\\\n', '\\\\\n', '* \\\\\n', '||\\\\\n||']) {
     assert.equal(validate(fromPmWiki(s).doc).ok, true, JSON.stringify(s) ?? 'undefined');
   }
 });

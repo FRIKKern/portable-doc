@@ -12,6 +12,7 @@
 //   :term:definition                       strong terms with definitions; extra colons nest under list items
 //   ||a||!b||                              table rows; ! cells of the first row its head; attribute lines left out
 //   lines led by a space   ----   ->a      code; a divider; a quote
+//   a\\ at a line's end                     a line break (a \n in the words); \ alone joins the lines
 // Every line is charged to the import's work meter (import-work.js) before it is read, every inline run and
 // table cell as it is read; where the work passes the budget the rest is one plain paragraph with the
 // budget's notice. Each closer is searched for once from where the last search for it stopped.
@@ -93,6 +94,12 @@ function outsideLiterals(s, delimiter, from, closer) {
   return end;
 }
 
+// A directive's name, lower case, as far as NAME_SPAN reaches: the source's and the inline reader's compare.
+const NAME_SPAN = 200;
+const directiveName = (inner) => (/^[ \t]*([\w-]*)/.exec(inner.slice(0, NAME_SPAN))[1].toLowerCase() || 'directive');
+// How many (: past the last one matched a directive's source line is looked for among.
+const MARK_WINDOW = 64;
+
 function definitionLine(s) {
   const mark = TERM_START.exec(s);
   if (!mark) return null;
@@ -101,20 +108,85 @@ function definitionLine(s) {
   return end === -1 ? null : { indent, term: s.slice(indent, end), words: s.slice(end + 1) };
 }
 
+// The page's lines, each with the line of the source it starts on. As PmWiki does before it reads any
+// block, a line that ends in backslashes is joined to the next: \ joins them, \\ breaks the line there
+// (a \n in the words, the spaces after it left out), \\\ twice, and so on. In [= =] and [@ @] a
+// backslash is a word, never a join. With them, each (: outside [= =] and [@ @]: the line of the source it
+// is on and the name after it, as the inline reader names a directive.
+function pageLines(s) {
+  const closer = closerIn(s);
+  const joins = new Set();
+  const marks = [];
+  let at = 0;
+  for (let i = 0; i < s.length; i++) {
+    const shut = s[i] === '[' && LITERALS[s.slice(i, i + 2)];
+    if (shut) {
+      const end = closer(shut, i + 2);
+      if (end === -1) continue;
+      for (let n = s.indexOf('\n', i); n !== -1 && n < end; n = s.indexOf('\n', n + 1)) at++;
+      i = end + 1;
+    } else if (s[i] === '\n') {
+      at++;
+      if (s[i - 1] === '\\') joins.add(i);
+    } else if (s[i] === '(' && s[i + 1] === ':') marks.push({ line: at + 1, name: directiveName(s.slice(i + 2, i + 2 + NAME_SPAN)) });
+  }
+  const lines = [];
+  const first = [];
+  let words = '';
+  let from = 0;
+  let row = 0;
+  let start = 0;
+  for (let j = s.indexOf('\n'); ; j = s.indexOf('\n', j + 1)) {
+    if (joins.has(j)) {
+      let b = j;
+      while (s[b - 1] === '\\') b--;
+      words += s.slice(from, b) + '\n'.repeat(j - b - 1);
+      from = j + 1;
+      if (j - b > 1) while (s[from] === ' ' || s[from] === '\t') from++;
+      row++;
+      continue;
+    }
+    lines.push(words + s.slice(from, j === -1 ? s.length : j));
+    first.push(start);
+    if (j === -1) break;
+    words = '';
+    from = j + 1;
+    start = ++row;
+  }
+  if (lines.at(-1) === '') {
+    lines.pop();
+    first.pop();
+  }
+  // The source's lines, as many as a split at each \n gives, less the one after a last \n.
+  return { all: lines, first, rows: row + (s.endsWith('\n') ? 0 : 1), marks };
+}
+
 /** A PmWiki page's source as { doc, notices }. `limits`: the import's limits or its work meter. Never throws. */
 export function fromPmWiki(source, limits) {
   const meter = meterFor(limits);
-  const all = (typeof source === 'string' ? source : '').replace(/^﻿/, '').replace(/\r\n?/g, '\n').split('\n');
-  if (all.at(-1) === '') all.pop();
+  const { all, first, rows, marks } = pageLines((typeof source === 'string' ? source : '').replace(/^﻿/, '').replace(/\r\n?/g, '\n'));
   const blocks = [];
   const kept = new Map();
   const own = (b) => blocks.push(b);
   let title;
   let line = 1;
-  const note = (name) => {
+  // The next (: of the source a directive is matched to. Directives are read in the source's order, so
+  // each takes the first one ahead with its name; with none near, the line its block starts on.
+  let mark = 0;
+  const sourceLine = (name) => {
+    for (let d = mark; d < marks.length && d < mark + MARK_WINDOW; d++) {
+      if (marks[d].name === name) {
+        mark = d + 1;
+        return marks[d].line;
+      }
+    }
+    return line;
+  };
+  const note = (name, key) => {
+    const at = sourceLine(key);
     const seen = kept.get(name);
     if (seen) seen.count++;
-    else kept.set(name, { line, path: `/blocks/${blocks.length}`, count: 1 });
+    else kept.set(name, { line: at, path: `/blocks/${blocks.length}`, count: 1 });
   };
 
   // A link's address: a scheme through safeUrl, Attach: a file beside the page, a page name its doc.
@@ -165,8 +237,10 @@ export function fromPmWiki(source, limits) {
         if (end === -1) continue;
         const inner = s.slice(i + 2, end);
         const name = /^[ \t]*([\w-]*)/.exec(inner)[1].toLowerCase() || 'directive';
-        if (name === 'title') title = inner.trim().slice(5).trim() || title;
-        else note(name);
+        if (name === 'title') {
+          sourceLine(name);
+          title = inner.trim().slice(5).trim() || title;
+        } else note(name, directiveName(inner));
         i = put(i, end + 2, []);
       } else if (c === "'" && s[i + 1] === "'" && s[i - 1] !== "'") {
         let run = 2;
@@ -272,12 +346,13 @@ export function fromPmWiki(source, limits) {
   let cutAt = null;
   let noClose = false;
   for (let k = 0; k < all.length;) {
-    line = k + 1;
+    line = first[k] + 1;
+    while (mark < marks.length && marks[mark].line < line) mark++;
     if (!pay(k)) {
       const words = all.slice(k).join(' ').replace(/\s+/g, ' ').trim();
       if (words) own({ type: 'paragraph', content: [text(words)] });
       cutAt = blocks.at(-1);
-      cut = budgetNotice(meter, '', k + 1, all.length - k);
+      cut = budgetNotice(meter, '', line, rows - first[k]);
       break;
     }
     const l = all[k];
