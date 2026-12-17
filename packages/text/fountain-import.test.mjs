@@ -7,6 +7,7 @@ import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { fromFountain } from './fountain-import.js';
 import { format } from './formats/fountain.js';
+import { toFountain } from './writers/fountain.js';
 
 const t = (value) => ({ type: 'text', value });
 /** Every string a value holds but a node's type. */
@@ -118,6 +119,34 @@ test('a \\ before a mark\'s own sign makes it no closer: the mark holds the sign
     const { doc } = underBudget(1000, () => fromFountain(s));
     assert.equal(validate(doc).ok, true, s.slice(0, 6));
   }
+});
+
+test('a ! toFountain puts before any action line is its force, not a word: each line reads back as written', () => {
+  // toFountain forces every action line that would read as syntax, the second and later lines too.
+  const cases = [
+    ['He waits', 'HELLO'],
+    ['A door', 'INT. HOUSE is a sign'],
+    ['x', '# not a section'],
+    ['x', '=== not a break'],
+    ['a', '!b'],
+    ['!bang', 'y'],
+    ['one', 'TWO', '@three', '.four'],
+  ];
+  for (const words of cases) {
+    const value = words.join('\n');
+    const written = toFountain({ blocks: [{ type: 'paragraph', content: [t(value)] }] }, { body: true });
+    const { doc } = fromFountain(written);
+    assert.equal(validate(doc).ok, true, written);
+    assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [t(value)] }], written);
+  }
+  assert.equal(toFountain({ blocks: [{ type: 'paragraph', content: [t('He waits\nHELLO')] }] }, { body: true }), 'He waits\n!HELLO\n');
+  // Only the one leading ! is the force; a ! later in the line stays.
+  assert.deepEqual(fromFountain('Wait\n!!Now! Go!\n').doc.blocks, [{ type: 'paragraph', content: [t('Wait\n!Now! Go!')] }]);
+  // Many forced lines read in one pass, every line kept.
+  const many = `Start\n${'!HEY\n'.repeat(60_000)}`;
+  const { doc } = underBudget(1000, () => fromFountain(many));
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [t(`Start\n${'HEY\n'.repeat(60_000).slice(0, -1)}`)] }]);
 });
 
 test('the format file reads its sample as import, convert, MCP and the playground do', () => {
