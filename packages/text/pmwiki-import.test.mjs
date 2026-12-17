@@ -109,11 +109,43 @@ test('a definition list can share a parent with bullet lists at the same depth',
   }]);
 });
 
+test('Hourly audit P2 2: colons inside either literal form stay in definition terms', () => {
+  const source = '* Parent\n::[=Trail: north=]:Follow\n::[@Trail: south@]:Return\n';
+  const definition = (term, value) => ({
+    content: [{ type: 'strong', children: [term] }],
+    children: [{ type: 'paragraph', content: [t(value)] }],
+  });
+  assert.deepEqual(fromPmWiki(source).doc.blocks, [{
+    type: 'list', ordered: false, items: [{
+      content: [t('Parent')],
+      children: [{
+        type: 'list', ordered: false, items: [
+          definition(t('Trail: north'), 'Follow'),
+          definition({ type: 'code', value: 'Trail: south' }, 'Return'),
+        ],
+      }],
+    }],
+  }]);
+
+  assert.deepEqual(fromPmWiki(':[=Trail: north=]:Follow').doc.blocks, [{
+    type: 'list', ordered: false, items: [[{ type: 'strong', children: [t('Trail: north')] }, t(': Follow')]],
+  }]);
+});
+
 test('an unsafe address, or a page or image out of the folder, is kept as words, never a link or an image', () => {
   const { doc } = fromPmWiki('[[javascript:alert(1)|bad]] [[Attach:../secret.pdf|up]] Attach:../x.png"out" [[Attach:/etc/x.pdf|root]]\n');
   assert.equal(JSON.stringify(doc).includes('"href"'), false);
   assert.equal(doc.blocks.some((b) => b.type === 'image'), false);
   assert.equal(strings(doc.blocks[0]).join(''), 'bad up out root');
+});
+
+test('a [ or ] next to [= =] is text, and an address after _ is still read', () => {
+  const words = (src) => fromPmWiki(src).doc.blocks;
+  assert.deepEqual(words('[=[https://example.com/a.png]=]\n'), [{ type: 'paragraph', content: [{ type: 'text', value: '[https://example.com/a.png]' }] }]);
+  assert.deepEqual(words('_[=https://example.com/a.png=]\n'), [{ type: 'paragraph', content: [{ type: 'text', value: '_https://example.com/a.png' }] }]);
+  // Why the writer escapes both: unescaped, [[= =]] reads as a link and _https:// as an image.
+  assert.equal(words('[[=https://example.com/a.png=]]\n')[0].content[0].type, 'link');
+  assert.deepEqual(words('_https://example.com/a.png\n')[1], { type: 'image', src: 'https://example.com/a.png' });
 });
 
 test('{ } < > in the page stay text, as written', () => {
@@ -147,7 +179,7 @@ test('hostile inputs end with the budget notice in under 1 s, every word kept', 
     assert.ok(strings(doc).join(' ').includes(word), what);
   }
   // Unclosed openers, each closer searched for once: 300 kB of each reads in under 1 s.
-  for (const unit of ["''a ", "'''a ", '[[a ', '[@a ', '[=a ', '@@a ', '{+a ', '{-a ', '(:a ', 'Attach:', 'http:// ', '||[[', '[@\n', ':a\n', "'"]) {
+  for (const unit of ["''a ", "'''a ", '[[a ', '[[a [=]]=] ', '[@a ', '[=a ', '@@a ', '{+a ', '{-a ', '(:a ', 'Attach:', 'http:// ', '||[[', '[@\n', ':a\n', "'"]) {
     const { doc } = underBudget(1000, () => fromPmWiki(unit.repeat(Math.ceil(300_000 / unit.length))));
     assert.equal(validate(doc).ok, true, unit);
   }
