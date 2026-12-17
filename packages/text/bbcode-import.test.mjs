@@ -140,7 +140,29 @@ test("an item that is only inline code, [*][code]…[/code] on the item's line, 
 
 test('300,000 [ that open no tag and 500 values of 2,100 characters that never close are read whole, each charged what it read, in linear time', () => {
   const short = underBudget(1000, () => fromBBCode('[a '.repeat(300_000)));
-  const long = underBudget(1000, () => fromBBCode(`[a=${'x'.repeat(2100)}`.repeat(500)));
-  for (const out of [short, long]) assert.ok(validate(out.doc).ok);
-  assert.equal(short.doc.blocks[0].content[0].value.length, 900_000 - 1);
+  const values = [`[a=${'x'.repeat(2100)}`.repeat(500), `[url=${'x'.repeat(2100)}`.repeat(500), `[url=https://e.com/${'x'.repeat(2100)}]w`.repeat(500)];
+  const long = values.map((post) => underBudget(1000, () => fromBBCode(post)));
+  for (const out of [short, ...long]) {
+    assert.ok(validate(out.doc).ok);
+    assert.deepEqual(out.notices, []);
+  }
+  assert.deepEqual(short.doc.blocks, [{ type: 'paragraph', content: t('[a '.repeat(300_000).trimEnd()) }]);
+  // Each a text of every character as written, none cut by the budget.
+  for (const [k, out] of long.entries()) assert.deepEqual(out.doc.blocks, [{ type: 'paragraph', content: t(values[k]) }]);
+});
+
+test('20,000 inline [code], [url] or [img] of only spaces on one line are read in linear time', () => {
+  // Each such tag asks whether its paragraph has words yet; the answer is kept as the paragraph grows, not read again
+  // from every piece before it, which took seconds here.
+  const n = 20_000;
+  const code = underBudget(150, () => fromBBCode(`${'[code] [/code]'.repeat(n)}end`));
+  const url = underBudget(150, () => fromBBCode(`${'[url] [/url]'.repeat(n)}end`));
+  const img = underBudget(150, () => fromBBCode(`${' [img] [/img]'.repeat(n)}end`));
+  for (const out of [code, url, img]) {
+    assert.ok(validate(out.doc).ok);
+    assert.deepEqual(out.notices, []);
+  }
+  // The first space is the paragraph's start, trimmed; every other is kept as code.
+  assert.deepEqual(code.doc.blocks, [{ type: 'paragraph', content: [...Array.from({ length: n - 1 }, () => ({ type: 'code', value: ' ' })), ...t('end')] }]);
+  for (const out of [url, img]) assert.deepEqual(out.doc.blocks, [{ type: 'paragraph', content: t('end') }]);
 });
