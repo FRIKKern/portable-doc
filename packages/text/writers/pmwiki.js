@@ -291,6 +291,13 @@ function inline(nodes, depth = 0, linked = false, mask = 0) {
       merged.push(tok);
     }
   }
+  // A break at the end, blank words after it or not, would write \\ at the end of the block's last line,
+  // where PmWiki joins the next line to it: the blank line, then the next block. It is left out.
+  for (let i = merged.length - 1; i >= 0; i--) {
+    const tok = merged[i];
+    if (tok.kind === 'break') merged.length = i;
+    else if (tok.kind !== 'text' || tok.text.trim() !== '') break;
+  }
   const parts = merged.map((tok) => {
     if (tok.kind === 'break') return { out: '\\\\\n', plain: false };
     if (tok.kind === 'raw') return { out: tok.out, plain: false };

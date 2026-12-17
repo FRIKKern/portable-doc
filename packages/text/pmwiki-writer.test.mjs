@@ -522,6 +522,30 @@ test('a hardBreak is written as \\\\ at the line end and reads back as a line br
   assert.deepEqual(fromPmWiki(toPmWiki([p(t('end \\\\')), p(t('next'))])).doc.blocks, [p(t('end \\\\')), p(t('next'))]);
 });
 
+test('a hardBreak at the end of a block writes no \\\\, so PmWiki never joins the blank line and the next block to it', () => {
+  const br = { type: 'hardBreak' };
+  const b = p(t('b'));
+  const cases = [
+    [[p(t('a'), br), b], 'a\n\nb\n'],
+    [[p(t('a'), br, br), b], 'a\n\nb\n'],
+    [[p(t('a'), br, t('  ')), b], 'a\n\nb\n'],
+    [[p(t('a', ['strong']), br), b], "'''a'''\n\nb\n"],
+    [[p(br), b], 'b\n'],
+    [[p(t('a'), br, t('c'), br), b], 'a\\\\\nc\n\nb\n'],
+    [[{ type: 'list', ordered: false, items: [[t('x'), br], [t('y'), br]] }, b], '* x\n* y\n\nb\n'],
+    [[{ type: 'list', ordered: false, items: [{ content: [t('x')], children: [p(t('k'), br)] }] }, b], '* x\\\\\nk\n\nb\n'],
+    [[{ type: 'callout', tone: 'info', content: [t('x'), br] }, b], ">>info<<\n'''Info'''\n\nx\n>><<\n\nb\n"],
+  ];
+  for (const [blocks, written] of cases) {
+    const output = toPmWiki(blocks);
+    assert.equal(output, written);
+    assert.doesNotMatch(output, /\\\\\n(?:\n|$)/, written);
+  }
+  // Read back: two paragraphs stay two, two items stay two.
+  assert.deepEqual(fromPmWiki(toPmWiki([p(t('a'), br), b])).doc.blocks, [p(t('a')), b]);
+  assert.deepEqual(fromPmWiki(toPmWiki([{ type: 'list', ordered: false, items: [[t('x'), br], [t('y')]] }])).doc.blocks, [{ type: 'list', ordered: false, items: [[t('x')], [t('y')]] }]);
+});
+
 test('P2-7: preserves rich inline children inside link labels and prevents invisible [[#anchor]] wikilinks', () => {
   const richLink = toPmWiki([p({
     type: 'link',

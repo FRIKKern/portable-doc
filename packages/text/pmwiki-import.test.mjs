@@ -166,6 +166,11 @@ test('a directive notice names the line of the source it is on, inside joined li
   assert.deepEqual(lines('(:title T:)\n* a [=(:x:)=]\\\\\n(:x:)\n* b\\\n(:y:)\n'), [['x', 3], ['y', 5]]);
   // A directive after a [@ @] block that holds a (: of the same name.
   assert.deepEqual(lines('[@\n(:x:)\n@]\nword\\\\\n(:x:)\n'), [['x', 5]]);
+  // A directive with no (: recorded, as a [= that a blank line splits from its =] leaves it, never
+  // takes a later block's line: the lookahead stops at its block's last line.
+  for (const block of ['(:x:)=]', '* (:x:)=]', '||(:x:)=] ||', '->(:x:)=]', ':t:(:x:)=]', '! (:x:)=]']) {
+    assert.deepEqual(lines(`[=a\n\n${block}\n\nb\n\nc\n(:x:)\n`), [['x', 3]], block);
+  }
 });
 
 test('an unsafe address, or a page or image out of the folder, is kept as words, never a link or an image', () => {
