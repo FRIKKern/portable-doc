@@ -150,9 +150,20 @@ const levelOf = (b, fixed) => {
 const FIXED = { h1: 1, h2: 2, h3: 3 };
 const isHeading = (b) => isMap(b) && (b.type === 'heading' || Object.hasOwn(FIXED, b.type));
 
+// The run of = at each end of a heading's words in <nowiki>, found by one scan in from each end:
+// /=+$/ started again at each = of a run that stops before the words do, so a long one took its square.
+function edgeEquals(t) {
+  let i = 0;
+  while (i < t.length && t[i] === '=') i++;
+  if (i === t.length) return i ? nowiki(t) : t;
+  let e = t.length;
+  while (t[e - 1] === '=') e--;
+  return `${i ? nowiki(t.slice(0, i)) : ''}${t.slice(i, e)}${e < t.length ? nowiki(t.slice(e)) : ''}`;
+}
+
 // Level n is n = signs each side; an = at either end of the words is shown as written.
 function heading(b, c, fixed) {
-  const t = oneLine(inline(body(b), c)).replace(/^=+|=+$/g, nowiki);
+  const t = edgeEquals(oneLine(inline(body(b), c)));
   const eq = '='.repeat(levelOf(b, fixed));
   return t === '' ? '' : `${eq} ${t} ${eq}`;
 }

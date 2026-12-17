@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { toWikitext } from './index.js';
+import { fromWikitext, toWikitext } from './index.js';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 
 const t = (value, marks) => (marks ? { type: 'text', value, marks } : { type: 'text', value });
 const p = (...content) => ({ type: 'paragraph', content });
@@ -82,4 +83,17 @@ test("marked runs side by side are parted by <nowiki/>, so one's closing quotes 
   assert.equal(toWikitext([p(t('a', ['italic']), t('b', ['bold']), t('c', ['italic']))]), "''a''<nowiki/>'''b'''<nowiki/>''c''\n");
   assert.equal(toWikitext([p({ type: 'strong', children: [t('a')] }, t(''), { type: 'em', children: [t('b')] })]), "'''a'''<nowiki/>''b''\n");
   assert.equal(toWikitext([p(t('a', ['bold']), t(' '), t('b', ['bold']))]), "'''a''' '''b'''\n");
+});
+
+test('a long run of = inside a heading is written in linear time, each end run in <nowiki> and the words read back as written', () => {
+  // Each end's run of = is found by one scan in from that end; /=+$/ started again at each = of a run that stops
+  // before the words do, and 80,000 of them took about 2.6 s.
+  const eq = '='.repeat(80_000);
+  const words = [`a${eq}b`, `${eq}a${eq}b`, `a${eq}b${eq}`];
+  const outs = underBudget(200, () => words.map((w) => toWikitext([{ type: 'heading', level: 2, content: [t(w)] }])));
+  assert.deepEqual(outs, [`== a${eq}b ==\n`, `== <nowiki>${eq}</nowiki>a${eq}b ==\n`, `== a${eq}b<nowiki>${eq}</nowiki> ==\n`]);
+  outs.forEach((out, i) => assert.deepEqual(fromWikitext(out).doc.blocks, [{ type: 'heading', level: 2, content: [t(words[i])] }]));
+  // Words all = are one run in <nowiki>; with none at an end, nothing is added.
+  assert.equal(toWikitext([{ type: 'heading', level: 2, content: [t('===')] }]), '== <nowiki>===</nowiki> ==\n');
+  assert.equal(toWikitext([{ type: 'heading', level: 2, content: [t('a = b')] }]), '== a = b ==\n');
 });
