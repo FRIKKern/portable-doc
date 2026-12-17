@@ -115,7 +115,10 @@ test('an address after a run of _ starts where the importer reads one: a lone _ 
     const linked = { type: 'link', href: url, children: [t(url)] };
     assert.deepEqual(back(t(`_${url}`)), [p(t(`_${url}`))], `_${url}`);
     for (const run of ['__', '___', '____']) assert.deepEqual(back(t(`${run}${url}`)), [p({ type: 'code', value: run }, linked)], `${run}${url}`);
-    assert.deepEqual(back(t('x', ['underline']), t(url)), [p({ type: 'underline', children: [t('x')] }, linked)], url);
+    // The __ that closes an underline is not a _ before the address: after it, a lone _ still keeps the address words.
+    const underlined = { type: 'underline', children: [t('x')] };
+    assert.deepEqual(back(t('x', ['underline']), t(url)), [p(underlined, linked)], url);
+    assert.deepEqual(back(t('x', ['underline']), t(`_${url}`)), [p(underlined, t(`_${url}`))], `_${url}`);
   }
   assert.equal(toMoinMoin([p(t('__https://example.com/!WikiWord'))]), '{{{__}}}https://example.com/!WikiWord\n');
 });
