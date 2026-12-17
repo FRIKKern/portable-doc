@@ -148,6 +148,18 @@ test('a [ or ] next to [= =] is text, and an address after _ is still read', () 
   assert.deepEqual(words('_https://example.com/a.png\n')[1], { type: 'image', src: 'https://example.com/a.png' });
 });
 
+test('Attach: inside [= =] is text; bare, it is read as an image or a file link', () => {
+  const words = (src) => fromPmWiki(src).doc.blocks;
+  assert.deepEqual(words('See [=Attach:a.png=]\n'), [{ type: 'paragraph', content: [{ type: 'text', value: 'See Attach:a.png' }] }]);
+  assert.deepEqual(words('[=[Attach:a.png]=]\n'), [{ type: 'paragraph', content: [{ type: 'text', value: '[Attach:a.png]' }] }]);
+  assert.deepEqual(words('_[=Attach:notes.txt=]\n'), [{ type: 'paragraph', content: [{ type: 'text', value: '_Attach:notes.txt' }] }]);
+  // Why the writer escapes it: unescaped, Attach:a.png after a space, [ or _ is an image, Attach:notes.txt a link.
+  assert.deepEqual(words('See Attach:a.png\n')[1], { type: 'image', src: 'a.png' });
+  assert.deepEqual(words('[Attach:a.png]\n')[1], { type: 'image', src: 'a.png' });
+  assert.deepEqual(words('_Attach:a.png\n')[1], { type: 'image', src: 'a.png' });
+  assert.equal(words('Attach:notes.txt\n')[0].content[0].type, 'link');
+});
+
 test('{ } < > in the page stay text, as written', () => {
   const { doc } = fromPmWiki("(:title <b>{x}</b>:)\n! <i>{h}</i>\n\nA { brace } and <script>alert(1)</script> and '''<i>'''.\n\n||{y}||<z>||\n");
   assert.equal(validate(doc).ok, true);
