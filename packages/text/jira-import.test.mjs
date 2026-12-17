@@ -183,3 +183,30 @@ test('inline code naming its macro ({{quote}}, {{info}}, ...) or a \\{ before it
   assert.equal(quotes.length, 50_000);
   assert.deepEqual(new Set(quotes.map((b) => JSON.stringify(b))), new Set([JSON.stringify({ type: 'blockquote', content: [code('quote')] })]));
 });
+
+test('a marked run ending in a web address keeps its mark: the address gives back the _ - + ^ ~ that closes it', () => {
+  const a = (href) => ({ type: 'link', href, children: [t(href)] });
+  const cases = [
+    [{ type: 'em', children: [t('see https://example.com/a')] }, '_see https://example.com/a_\n', [{ type: 'em', children: [t('see '), a('https://example.com/a')] }]],
+    [{ type: 'em', children: [t('see https://example.com/a_')] }, '_see https://example.com/a__\n', [{ type: 'em', children: [t('see '), a('https://example.com/a_')] }]],
+    [{ type: 'strike', children: [t('was https://example.com/old')] }, '-was https://example.com/old-\n', [{ type: 'strike', children: [t('was '), a('https://example.com/old')] }]],
+    [{ type: 'underline', children: [t('go https://example.com/a+b')] }, '+go https://example.com/a+b+\n', [{ type: 'underline', children: [t('go '), a('https://example.com/a+b')] }]],
+  ];
+  for (const [mark, jira, back] of cases) {
+    const doc = { blocks: [p(t('x '), mark, t(' y'))] };
+    assert.equal(toJira(doc), `x ${jira.slice(0, -1)} y\n`);
+    const read = fromJira(toJira(doc));
+    assert.deepEqual(read.doc.blocks, [p(t('x '), ...back, t(' y'))]);
+    assert.equal(toPlainText(read.doc), toPlainText(doc));
+    assert.ok(validate(read.doc).ok);
+  }
+  // A sub mark ends in an address too; an address with no mark open before it keeps every character.
+  assert.deepEqual(fromJira('a ~https://example.com/b~ c').doc.blocks, [p(t('a '), { type: 'text', value: 'https://example.com/b', marks: ['sub'] }, t(' c'))]);
+  assert.deepEqual(fromJira('see https://example.com/a_ and https://example.com/b- now').doc.blocks, [
+    p(t('see '), a('https://example.com/a_'), t(' and '), a('https://example.com/b-'), t(' now')),
+  ]);
+  assert.deepEqual(fromJira('_see_ https://example.com/a_ b').doc.blocks, [p({ type: 'em', children: [t('see')] }, t(' '), a('https://example.com/a_'), t(' b'))]);
+  // 20,000 marked addresses on one line read in linear time.
+  const many = underBudget(1000, () => fromJira('_x https://example.com/a_ '.repeat(20_000))).doc.blocks;
+  assert.equal(many[0].content.filter((n) => n.type === 'em').length, 20_000);
+});

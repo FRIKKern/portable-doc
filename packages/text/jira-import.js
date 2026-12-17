@@ -71,10 +71,31 @@ export function fromJira(jira, limits) {
   function inline(s, linked = false) {
     if (!meter.spend(s.length + 1)) return [text(s)];
     if (!SPECIAL.test(s)) return [text(s)];
-    const toks = [...s.matchAll(TOKEN)].map((m) => ({ at: m.index, end: m.index + m[0].length, v: m[0] }));
     const space = (i) => i < 0 || i >= s.length || /\s/.test(s[i]);
-    const opens = (t) => !space(toks[t].end) && (toks[t].v === '^' || toks[t].v === '~' || toks[t].at === 0 || !WORD.test(s[toks[t].at - 1]));
-    const closes = (t) => !space(toks[t].at - 1) && (toks[t].v === '^' || toks[t].v === '~' || !WORD.test(s[toks[t].end] ?? ''));
+    const opensAt = (k) => !space(k.end) && (k.v === '^' || k.v === '~' || k.at === 0 || !WORD.test(s[k.at - 1]));
+    const closesAt = (k) => !space(k.at - 1) && (k.v === '^' || k.v === '~' || !WORD.test(s[k.end] ?? ''));
+    // A bare address takes _ - + ^ ~, so one ending a marked run (_see https://a.example/b_) would swallow
+    // its closer: the address gives back its last character when that character closes a mark opened
+    // earlier on the line and not closed since. One pass, each token looked at once.
+    const toks = [];
+    const open = {};
+    for (const m of s.matchAll(TOKEN)) {
+      const k = { at: m.index, end: m.index + m[0].length, v: m[0] };
+      const last = k.v.at(-1);
+      if (/^[a-z]+:/i.test(k.v) && MARK[last] && open[last] && k.v.length > k.v.indexOf('//') + 3) {
+        const closer = { at: k.end - 1, end: k.end, v: last };
+        if (closesAt(closer)) {
+          toks.push({ ...k, end: closer.at, v: k.v.slice(0, -1) }, closer);
+          open[last] = false;
+          continue;
+        }
+      }
+      toks.push(k);
+      if (MARK[k.v] && closesAt(k)) open[k.v] = false;
+      else if (MARK[k.v] && opensAt(k)) open[k.v] = true;
+    }
+    const opens = (t) => opensAt(toks[t]);
+    const closes = (t) => closesAt(toks[t]);
     // Each closer's token indexes, ascending: the first after `t` and the last before `b` by binary search.
     const at = {};
     toks.forEach((k, t) => {
