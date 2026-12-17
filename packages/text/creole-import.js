@@ -90,13 +90,21 @@ export function fromCreole(creole, limits) {
   function inline(s, linked = false, depth = 0) {
     if (!meter.spend(s.length + 1) || depth >= MAX_VALUE_DEPTH) return [text(s)];
     const found = new Map();
-    // The first place from `from` on where `m` closes; a ~ before it escapes it, and a // after a : is an
-    // address's. `from` only grows, so each place is looked at once.
+    // Whether the ~ run that ends at `at` (from `from` on) escapes it: an odd run does, an even one is
+    // only escaped ~ (so //a~~// is a~ in italics).
+    const escaped = (at, from) => {
+      let k = at;
+      while (k > from && s[k - 1] === '~') k--;
+      return (at - k) % 2 === 1;
+    };
+    // The first place from `from` on where `m` closes; an escaping ~ before it keeps it open (but never
+    // for the }}} of {{{ }}}, whose words are as written), and a // after a : is an address's. `from`
+    // only grows, so each place is looked at once.
     const closer = (m, from) => {
       let at = found.get(m);
       if (at === undefined || (at !== -1 && at < from)) {
         at = s.indexOf(m, from);
-        while (at !== -1 && (s[at - 1] === '~' || (m === '//' && s[at - 1] === ':'))) at = s.indexOf(m, at + 1);
+        while (at !== -1 && ((m !== '}}}' && escaped(at, from)) || (m === '//' && s[at - 1] === ':'))) at = s.indexOf(m, at + 1);
         found.set(m, at);
       }
       return at;

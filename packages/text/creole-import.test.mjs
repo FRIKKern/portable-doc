@@ -81,6 +81,19 @@ test('an unsafe address, or a page or image out of the folder, is kept as words,
   assert.equal(plainOf(doc.blocks[0]), 'bad up out root js');
 });
 
+test('words ending in ~ keep their mark, link or code: ~~ before a closer is an escaped ~, not an escaped closer', () => {
+  const para = (content) => fromCreole(toCreole({ blocks: [{ type: 'paragraph', content }] })).doc.blocks;
+  const one = (value, marks) => para([{ type: 'text', value, marks }]);
+  assert.deepEqual(one('a~', ['italic']), [{ type: 'paragraph', content: [{ type: 'em', children: [t('a~')] }] }]);
+  assert.deepEqual(one('x~~', ['bold']), [{ type: 'paragraph', content: [{ type: 'strong', children: [t('x~~')] }] }]);
+  assert.deepEqual(one('a~', ['sup']), [{ type: 'paragraph', content: [{ type: 'text', value: 'a~', marks: ['sup'] }] }]);
+  assert.deepEqual(one('go ~', [{ type: 'link', attrs: { href: 'https://example.com/' } }]), [{ type: 'paragraph', content: [{ type: 'link', href: 'https://example.com/', children: [t('go ~')] }] }]);
+  // {{{ }}} holds its words as written: a ~ there escapes nothing.
+  assert.deepEqual(one('a~', ['code']), [{ type: 'paragraph', content: [{ type: 'code', value: 'a~' }] }]);
+  // An odd run still escapes the closer.
+  assert.deepEqual(fromCreole('//a~~~// b').doc.blocks, [{ type: 'paragraph', content: [t('//a~// b')] }]);
+});
+
 test('the format file reads its sample as import, convert, MCP and the playground do', () => {
   const { doc, notices } = format.read(format.sample);
   assert.deepEqual(notices, []);
