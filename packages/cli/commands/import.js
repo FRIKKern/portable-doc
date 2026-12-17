@@ -27,11 +27,12 @@ import { shown } from '../words.js';
 const FORMAT_HELP = INPUT_FORMATS.filter((row) => row.help).map((row) => `${row.help.trim()}\n`).join('');
 
 export const order = 6;
-// The ids --from takes with one file or stdin, from the table, so a new row needs no edit here; and the two it takes with a folder.
+// Keep --from validation and help in sync with the format table.
 const FILE_IDS = INPUT_FORMATS.filter((row) => !row.folder).map((row) => row.id);
-const FOLDER_IDS = ['github-wiki', 'zettel'];
-/** `words` as lines of at most `width`, each starting with `indent`. */
-function wrapped(words, indent, width = 118) {
+const FOLDER_ROWS = INPUT_FORMATS.filter((row) => row.folder);
+const FOLDER_IDS = FOLDER_ROWS.map((row) => row.id);
+function wrappedIds(ids, indent = ' '.repeat(24), width = 118) {
+  const words = ids.map((id, i) => (i < ids.length - 1 ? `${id},` : id));
   const lines = [];
   for (const word of words) {
     if (lines.length && lines[lines.length - 1].length + word.length + 1 <= width) lines[lines.length - 1] += ` ${word}`;
@@ -48,7 +49,7 @@ export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids
        portable-doc import <book.xlsx> [-o <file>] [--sheet <name> | --all-sheets] [--no-head] [--json] [--ids]
        portable-doc import <notebook.enex> -o <folder> [--json] [--ids]
        portable-doc import <note.textbundle> -o <file> [--json] [--ids]
-       portable-doc import <folder> -o <folder> [--json] [--ids] [--check] [--keep-links] [--notion | --no-notion] [--drafts] [--from github-wiki | --from zettel] [--keep-ids] [--keep-wikilinks] [--report [--strict] [--verbose]]
+       portable-doc import <folder> -o <folder> [--json] [--ids] [--check] [--keep-links] [--notion | --no-notion] [--drafts] [--from <folder-format>] [--keep-ids] [--keep-wikilinks] [--report [--strict] [--verbose]]
        portable-doc import <folder> -o <folder> --watch [--prune] [--ids] [--keep-links]
 
 Reads GFM Markdown and prints it as a doc, { "blocks": [...] }, that passes validate.
@@ -242,7 +243,9 @@ and its other keys go under meta, when each is key: plain text; else it imports 
   --drafts              with a Medium export folder: import its draft_ posts too
   --from <format>       with a file or stdin: read it as that format whatever its ending, by that format's reader, so a
                         file that is not that format fails as the reader says (exit 2); the formats:
-${wrapped(FILE_IDS.map((id, i) => (i < FILE_IDS.length - 1 ? `${id},` : id)), ' '.repeat(24))}
+${wrappedIds(FILE_IDS)}
+  --from <folder-format>  read a folder as the given format, skipping detection:
+${wrappedIds(FOLDER_IDS)}
   --from github-wiki    with a folder: read it as a GitHub or GitLab wiki clone, though it has no Home.md and _Sidebar.md
   --from zettel         with a folder: read it as a Zettelkasten folder, though few of its notes are ID-named
   --keep-ids            with a Zettelkasten folder: name each doc by its note's ID, not its title
@@ -443,7 +446,7 @@ export async function runFolder(folder, outFolder, opts, io, hooks = {}) {
   const kinds = ['.md', '.markdown', '.ipynb', '.html', '.htm', '.org', '.csv', '.txt'];
   const { source } = hooks;
   const listed = (source ? source.list(kinds) : filesUnder(folder, kinds, 'Markdown (.md or .markdown)')).filter((n) => !n.endsWith('.txt') || doku(n));
-  const notion = !opts.noNotion && (opts.notion || isNotion(folder, listed));
+  const notion = !opts.noNotion && (opts.notion || opts.from === 'notion' || isNotion(folder, listed));
   const endings = notion ? /\.(?:md|markdown|ipynb|html?|org|csv)$/i : /\.(?:md|markdown|ipynb|html?|org)$/i;
   const notes = listed.filter((n) => endings.test(n) || doku(n));
   if (!notes.length) throw new UsageError(`no Markdown (.md or .markdown) file in ${shown(folder)}`);
@@ -550,15 +553,16 @@ async function runParsed(files, opts, io) {
   if (opts.prune && !opts.watch) throw new UsageError('--prune goes with --watch');
   if (opts.notion && opts.noNotion) throw new UsageError('--notion and --no-notion do not go together');
   if ((opts.notion || opts.noNotion) && (files[0] === undefined || files[0] === '-' || isWeb(files[0]) || !isFolder(files[0]))) throw new UsageError(`${opts.notion ? '--notion' : '--no-notion'} goes with a folder`);
-  // --from: with a folder, github-wiki or zettel; with one file or stdin, any file row of the table (fileRow), read by that row alone.
-  const fromRow = opts.from === undefined ? undefined : fileRow(opts.from);
+  const fromRow = opts.from === undefined ? undefined : fileRow(opts.from) ?? FOLDER_ROWS.find((row) => row.id === opts.from);
   if (opts.from !== undefined) {
     const given = files[0] !== undefined && files[0] !== '-';
     const folder = given && !isWeb(files[0]) && isFolder(files[0]);
-    if (!fromRow && !FOLDER_IDS.includes(opts.from)) throw new UsageError(`--from takes one of ${FILE_IDS.join(', ')} with a file, or ${FOLDER_IDS.join(' or ')} with a folder; not "${shown(opts.from)}"`);
+    if (!fromRow) throw new UsageError(`--from takes one of ${FILE_IDS.join(', ')} with a file, or ${FOLDER_IDS.join(', ')} with a folder; not "${shown(opts.from)}"`);
     if (given && isWeb(files[0])) throw new UsageError('--from goes with a file, stdin or a folder, not an address');
-    if (folder ? !FOLDER_IDS.includes(opts.from) : !fromRow) throw new UsageError(folder ? `--from ${opts.from} reads one file; with a folder --from takes ${FOLDER_IDS.join(' or ')}` : `--from ${opts.from} goes with a folder, not a file or stdin`);
-    if (fromRow?.module && !given) throw new UsageError(`--from ${opts.from} reads a file, not stdin`);
+    if (folder !== Boolean(fromRow.folder)) throw new UsageError(folder ? `--from ${opts.from} reads one file; with a folder --from takes ${FOLDER_IDS.join(', ')}` : `--from ${opts.from} goes with a folder, not a file or stdin`);
+    if (opts.notion && fromRow.id !== 'notion') throw new UsageError(`--notion and --from ${opts.from} do not go together`);
+    if (fromRow.id === 'notion' && opts.noNotion) throw new UsageError('--no-notion and --from notion do not go together');
+    if (fromRow.module && !given) throw new UsageError(`--from ${opts.from} reads a file, not stdin`);
   }
   if (opts.watch) {
     if (files[0] === undefined || files[0] === '-' || isWeb(files[0]) || !isFolder(files[0])) throw new UsageError('--watch watches a folder of notes; give a folder, not a file or stdin');
@@ -699,7 +703,7 @@ ending, so an AsciiDoc page saved as \`words.txt\` imports as a \`.adoc\` file
 does. It takes the id of any format import reads from a file (\`import --help\`
 lists them); the file is read by that format's reader alone, so a file that is
 not that format fails as that reader says, exit 2. With a folder, \`--from\`
-takes \`github-wiki\` or \`zettel\`.
+takes any folder format listed by \`import --help\`, such as \`confluence-html\`.
 
 An \`http\` or \`https\` address is fetched and imported as a \`.md\` file is,
 with the timeout (10 s), redirect limit (5) and user-agent of \`links --check

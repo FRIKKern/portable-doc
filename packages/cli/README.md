@@ -1918,7 +1918,7 @@ ending, so an AsciiDoc page saved as `words.txt` imports as a `.adoc` file
 does. It takes the id of any format import reads from a file (`import --help`
 lists them); the file is read by that format's reader alone, so a file that is
 not that format fails as that reader says, exit 2. With a folder, `--from`
-takes `github-wiki` or `zettel`.
+takes any folder format listed by `import --help`, such as `confluence-html`.
 
 An `http` or `https` address is fetched and imported as a `.md` file is,
 with the timeout (10 s), redirect limit (5) and user-agent of `links --check
