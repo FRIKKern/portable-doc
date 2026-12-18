@@ -8,7 +8,9 @@
 //                                               a path out of the file's folder keeps its words
 //   Math, Code, RawInline, RawBlock, CodeBlock  maths alone in a paragraph an equation, else code; raw as code, never run
 //   Note                                        a [n] marker, the notes in one footnote block at the end
-//   BulletList, OrderedList, DefinitionList     lists, nested lists as children
+//   BulletList, OrderedList, DefinitionList     lists, nested lists as children; a list whose every item leads
+//                                               with ☐ or ☒ and a space (toPandocJson's checklist, pandoc's
+//                                               task list) a checklist, each item checked by its ☒, the box left out
 //   BlockQuote                                  a quote of its words
 //   Table, Figure                               a table (spans as plain cells, one notice), captioned a figure
 //   Div .note .tip .warning ...                   a callout of that tone, a title Div or attribute its title;
@@ -43,6 +45,8 @@ const BLOCKS = new Set(['Para', 'Plain', 'Header', 'CodeBlock', 'RawBlock', 'Blo
 // The most marks, lists and divs read one in another; deeper ones keep their words.
 const MOST_INLINE = 40;
 const MOST_BLOCKS = 8;
+// The box ☐ or ☒ toPandocJson and pandoc put first in a checklist item's line, a Space or the line's end after it.
+const BOXES = new Set(['☐', '☒']);
 const isTone = (cls) => Object.hasOwn(TONE_LABELS, cls) || Object.hasOwn(TONE_ALIASES, cls);
 const fail = (message) => ({ doc: null, notices: [], failure: { kind: 'usage', message: `not Pandoc JSON: ${message}` } });
 
@@ -202,12 +206,22 @@ export function fromPandocJson(json, limits) {
   }
   const said = (words, own) => words && own({ type: 'paragraph', content: [text(words)] });
 
+  // The box an item's blocks lead with: ☐ or ☒ first in its first Plain or Para, then a Space or nothing; else null.
+  function boxOf(blocks) {
+    const first = arr(blocks)[0];
+    if (first?.t !== 'Plain' && first?.t !== 'Para') return null;
+    const [box, gap] = arr(first.c);
+    return box?.t === 'Str' && BOXES.has(box.c) && (gap === undefined || gap?.t === 'Space') ? box.c : null;
+  }
+
   // A list item's blocks as { content, children }: its first paragraph, its lists, the words of the rest.
-  function item(blocks, depth) {
+  // With `boxed`, the first block's box and the Space after it are left out of its words.
+  function item(blocks, depth, boxed = false) {
     const content = [];
     const children = [];
-    for (const b of arr(blocks)) {
-      if ((b?.t === 'Para' || b?.t === 'Plain') && !content.length) add(content, trim(unfile(inline(b.c))));
+    for (const [k, b] of arr(blocks).entries()) {
+      if (boxed && k === 0) add(content, trim(unfile(inline(arr(b.c).slice(2)))));
+      else if ((b?.t === 'Para' || b?.t === 'Plain') && !content.length) add(content, trim(unfile(inline(b.c))));
       else if ((b?.t === 'BulletList' || b?.t === 'OrderedList') && depth < MOST_BLOCKS) block(b, (x) => children.push(x), depth + 1);
       else {
         if (b?.t === 'BulletList' || b?.t === 'OrderedList') deep();
@@ -275,9 +289,17 @@ export function fromPandocJson(json, limits) {
       case 'OrderedList': {
         const ordered = b.t === 'OrderedList';
         const start = ordered ? Number(c?.[0]?.[0]) : 1;
-        const items = arr(ordered ? c?.[1] : c).map((x) => item(x, depth));
+        const list = arr(ordered ? c?.[1] : c);
+        // One look at each item's first inlines, before any is read: a box on every item makes the list a checklist.
+        const boxes = list.map(boxOf);
+        const task = boxes.length > 0 && boxes.every(Boolean);
+        const items = list.map((x, k) => {
+          if (!task) return item(x, depth);
+          const read = item(x, depth, true);
+          return { ...(Array.isArray(read) ? { content: read } : read), checked: boxes[k] === '☒' };
+        });
         if (!items.length) return;
-        return own({ type: 'list', ordered, items, ...(ordered && Number.isInteger(start) && start !== 1 ? { start } : {}) });
+        return own({ type: 'list', ordered, ...(task ? { task: true } : {}), items, ...(ordered && Number.isInteger(start) && start !== 1 ? { start } : {}) });
       }
       case 'DefinitionList':
         if (!arr(c).length) return;
