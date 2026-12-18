@@ -298,3 +298,62 @@ test("an address keeps the ; of an entity at its end, and what an entity makes t
   // A bare address goes through safeUrl as [url words] does: one it drops is its words.
   assert.deepEqual(read('ftp://example.com/a'), para(t('ftp://example.com/a')));
 });
+
+test('<s> and <u>, which toWikitext writes for strikethrough and underline, read back as those marks, not as words holding their tags', () => {
+  const read = (s) => {
+    const { doc } = fromWikitext(s);
+    assert.equal(validate(doc).ok, true, s);
+    return doc.blocks;
+  };
+  const para = (...content) => [{ type: 'paragraph', content }];
+  const s = (...children) => ({ type: 'strikethrough', children });
+  const u = (...children) => ({ type: 'underline', children });
+  assert.deepEqual(read('a <s>gone</s> and <u>under</u> z'), para(t('a '), s(t('gone')), t(' and '), u(t('under')), t(' z')));
+  assert.deepEqual(read("<s>'''b''' <code>c</code></s>"), para(s({ type: 'strong', children: [t('b')] }, t(' '), { type: 'code', value: 'c' })));
+  assert.deepEqual(read('[https://example.com/ <u>words</u>]'), para({ type: 'link', href: 'https://example.com/', children: [u(t('words'))] }));
+  // What toWikitext writes, the marks nested, comes back as it was.
+  const blocks = para(t('a '), s(t('gone')), t(' '), u({ type: 'em', children: [t('both')] }), t(' '), s(u(t('two'))));
+  assert.deepEqual(read(toWikitext({ blocks })), blocks);
+  // A tag never closed, an empty pair, and words toWikitext escaped stay as they read before.
+  assert.deepEqual(read('a <s>never closed'), para(t('a <s>never closed')));
+  assert.deepEqual(read('a <s></s>b'), para(t('a b')));
+  assert.deepEqual(read('a <u>one\ntwo</u>'), para(t('a '), u(t('one two'))));
+  assert.deepEqual(read(toWikitext({ blocks: para(t('<s>x</s> <u>y</u>')) })), para(t('<s>x</s> <u>y</u>')));
+  // Many opened and one close, or none, read in one pass.
+  for (const unit of ['<s>', '<u>', '<s>a</s>']) underBudget(1000, () => fromWikitext(`${unit.repeat(40_000)}a</s>`));
+});
+
+test('<s> and <u> close where they balance, not at the first close: a nested pair marks the whole outer span', () => {
+  const read = (s) => {
+    const { doc } = fromWikitext(s);
+    assert.equal(validate(doc).ok, true, s);
+    return doc.blocks;
+  };
+  const para = (...content) => [{ type: 'paragraph', content }];
+  const s = (...children) => ({ type: 'strikethrough', children });
+  const u = (...children) => ({ type: 'underline', children });
+  assert.deepEqual(read('<s>a<s>b</s>c</s>'), para(s(t('a'), s(t('b')), t('c'))));
+  assert.deepEqual(read('<u>a<u>b</u>c</u>'), para(u(t('a'), u(t('b')), t('c'))));
+  assert.deepEqual(read('<s>a<u>b<s>c</s>d</u>e</s> z'), para(s(t('a'), u(t('b'), s(t('c')), t('d')), t('e')), t(' z')));
+  // An open never closed is words, and so is a close with nothing open.
+  assert.deepEqual(read('<s>a<s>b</s>'), para(t('<s>a'), s(t('b'))));
+  assert.deepEqual(read('a</u> <u>b</u>'), para(t('a</u> '), u(t('b'))));
+  // In code they stay its words, as before <s> and <u> were read.
+  assert.deepEqual(read('<code><s>x</s></code>'), para({ type: 'code', value: '<s>x</s>' }));
+  assert.deepEqual(read("<tt>''<u>x</u>''</tt>"), para({ type: 'code', value: '<u>x</u>' }));
+});
+
+test('<s> and <u> opened without end read in one pass, and nested without end stop at MAX_DEPTH, a valid doc', () => {
+  // Every open looks up its close in one table made once per run: no open rescans the run.
+  for (const tag of ['<s>', '<u>', '<s><u>']) {
+    const { doc } = underBudget(1000, () => fromWikitext(`${tag.repeat(40_000)}a`));
+    assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [t(`${tag.repeat(40_000)}a`)] }]);
+  }
+  // Balanced to any depth: marks to MAX_DEPTH (100) levels, the rest words, each run read once a level.
+  const depthOf = (n) => (n.children ? 1 + Math.max(0, ...n.children.map(depthOf)) : 0);
+  for (const n of [150, 20_000]) {
+    const { doc } = underBudget(1000, () => fromWikitext(`${'<s>'.repeat(n)}a${'</s>'.repeat(n)}`));
+    assert.equal(validate(doc).ok, true);
+    assert.ok(depthOf({ children: doc.blocks[0].content }) <= 101, `${n}`);
+  }
+});
