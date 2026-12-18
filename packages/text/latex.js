@@ -207,8 +207,15 @@ function callout(b, c) {
   return env('framed', paras(`${label} ${lines(inline(body(b), c))}`.trimEnd(), blocks(isMap(b.slots) ? asList(b.slots.body) : [], { ...c, boxed: true })));
 }
 
+// The source without its trailing line feeds, as /\n+$/ drops them, walked back by hand: that regex
+// retries from each line feed of a long run inside the source, a cost of the run's length squared.
+function dropTrailingBreaks(s) {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end--;
+  return s.slice(0, end);
+}
 // Only a source holding both environments' ends is kept from ending one early, by a space.
-const verbatim = (source, name) => source.replace(/\n+$/, '').replaceAll(`\\end{${name}}`, `\\end {${name}}`);
+const verbatim = (source, name) => dropTrailingBreaks(source).replaceAll(`\\end{${name}}`, `\\end {${name}}`);
 
 function code(b) {
   const source = codeSource(b);

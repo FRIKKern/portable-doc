@@ -286,3 +286,24 @@ test('a long run of spaces in a heading, cell, alt, caption, note or title is wr
   const folded = toLatex([{ type: 'heading', level: 1, content: [t(`a  \r\n  b${run}\u2028${run}c \u0085 d\te`)] }], { body: true });
   assert.equal(folded, '\\section{a b c d\te}\n');
 });
+
+test('code, a code tab or a diff holding a long run of line ends is written in linear time, only its trailing line feeds dropped', () => {
+  const run = '\n'.repeat(50_000);
+  const LS = String.fromCharCode(0x2028);
+  const cases = [
+    [{ type: 'code', value: `a${run}b${run}` }, `\\begin{verbatim}\na${run}b\n\\end{verbatim}\n`],
+    [{ type: 'code', lang: 'python', value: `a${run}b${run}` }, `\\begin{lstlisting}[language=Python]\na${run}b\n\\end{lstlisting}\n`],
+    [{ type: 'code', value: `\\end{verbatim}${run}x${run}` }, `\\begin{lstlisting}\n\\end{verbatim}${run}x\n\\end{lstlisting}\n`],
+    [{ type: 'code-tabs', tabs: [{ label: 'One', language: 'js', value: `a${run}b${run}` }] }, `\\paragraph{One}\n\n\\begin{verbatim}\na${run}b\n\\end{verbatim}\n`],
+    [{ type: 'diff', file: 'f.txt', diff: `-a${run}+b${run}` }, `f.txt\n\n\\begin{verbatim}\n-a${run}+b\n\\end{verbatim}\n`],
+    // A long run of line ends with nothing after it.
+    [{ type: 'code', value: `a${run}` }, '\\begin{verbatim}\na\n\\end{verbatim}\n'],
+  ];
+  for (const [block, want] of cases) assert.equal(underBudget(250, () => toLatex([block], { body: true })), want);
+  // Only line feeds go: a CR, a CRLF's CR and a line separator at the end stay, as written.
+  assert.equal(toLatex([{ type: 'code', value: 'a\r\n\r\n' }], { body: true }), '\\begin{verbatim}\na\r\n\r\n\\end{verbatim}\n');
+  assert.equal(toLatex([{ type: 'code', value: `a${LS}\n\n` }], { body: true }), `\\begin{verbatim}\na${LS}\n\\end{verbatim}\n`);
+  assert.equal(toLatex([{ type: 'code', value: `a\r${run}` }], { body: true }), '\\begin{verbatim}\na\r\n\\end{verbatim}\n');
+  // A source of line feeds alone is no code.
+  assert.equal(toLatex([{ type: 'code', value: run }], { body: true }), '');
+});
