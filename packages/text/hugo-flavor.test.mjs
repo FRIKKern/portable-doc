@@ -232,3 +232,27 @@ test('hugoText writes every short run of { < % > } and words as before: an opene
   assert.equal(tried, (6 ** 8 - 6) / 5);
   for (const s of ['{{<{{%>}}%}}', '{{%{{<%}}>}}', '{{< a {{% b %}} >}}', '{{{<<>}}}', '{{%%}}}']) assert.equal(hugoText(s), reference(s), s);
 });
+
+test('code with a filename holding a long run of line breaks before its last line is written in linear time, its last breaks cut', () => {
+  // /\n+$/ tried again from each break of the run, which took seconds here.
+  const n = 100_000;
+  const code = (value) => ({ blocks: [{ type: 'code', lang: 'js', filename: 'a.js', value }] });
+  const opts = { ...HUGO, hugoHighlight: true };
+  assert.equal(toMarkdown(code('x\n\n\ny\n\n'), opts), '{{< highlight js "title=a.js" >}}\nx\n\n\ny\n{{< /highlight >}}\n');
+  const md = underBudget(250, () => toMarkdown(code(`x${'\n'.repeat(n)}y${'\n'.repeat(n)}`), opts));
+  assert.equal(md, `{{< highlight js "title=a.js" >}}\nx${'\n'.repeat(n)}y\n{{< /highlight >}}\n`);
+});
+
+test('a shortcode argument holding a backtick and a long run of backslashes is written in linear time, a run before a quote, a backtick or the end dropped', () => {
+  // /\\+(?=["`]|$)/g tried each backslash of a run that something else follows as a start, which took seconds here.
+  const n = 100_000;
+  const figure = (caption) => toMarkdown({ blocks: [{ type: 'figure', caption, child: { type: 'image', src: './a.png' } }] }, HUGO);
+  const callout = (title) => toMarkdown({ blocks: [{ type: 'callout', tone: 'warning', title, content: text('body') }] }, HUGO);
+  assert.equal(figure('`\\\\\\x'), '{{< figure src="./a.png" caption="`\\\\\\x" >}}\n');
+  assert.equal(figure('`x\\\\\\'), '{{< figure src="./a.png" caption="`x" >}}\n');
+  assert.equal(callout('a\\\\\\"`b\\\\`'), '{{< notice warning "a\\"`b`" >}}\n\nbody\n\n{{< /notice >}}\n');
+  const run = '\\'.repeat(n);
+  assert.equal(underBudget(250, () => figure(`\`${run}x`)), `{{< figure src="./a.png" caption="\`${run}x" >}}\n`);
+  assert.equal(underBudget(250, () => figure(`\`x${run}`)), '{{< figure src="./a.png" caption="`x" >}}\n');
+  assert.equal(underBudget(250, () => callout(`a${run}"\`b${run}c${run}\``)), `{{< notice warning "a\\"\`b${run}c\`" >}}\n\nbody\n\n{{< /notice >}}\n`);
+});
