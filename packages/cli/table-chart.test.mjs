@@ -103,3 +103,14 @@ test('table --to-chart writes the chart and the doc validates; --from-chart turn
   assert.match((await table([PRODUCTS], 'stock', '--from-chart')).stderr, /is a table block, not a chart/);
   assert.equal((await table([PRODUCTS], 'stock', 'sort', '--to-chart')).status, 2, 'an action with --to-chart is a usage error');
 });
+
+test('points too large or too small for plain digits come back from the table as the same chart', () => {
+  const chart = { type: 'chart', id: 'dose', kind: 'bars', axes: { xTitle: 'Sample', xLabels: ['A', 'B', 'C', 'D'] }, series: [{ label: 'Dose', points: [1e-7, -2.5e-7, 1e21, 1.5e300] }] };
+  const table = chartToTable(chart).block;
+  const cells = table.rows.map(([, c]) => c[0].value);
+  assert.equal(cells.join('|'), `0.0000001|-0.00000025|1000000000000000000000|15${'0'.repeat(299)}`);
+  assert.deepEqual(tableToChart(table).block, chart);
+  const tiny = chartToTable({ ...chart, series: [{ label: 'Dose', points: [5e-324] }], axes: { xLabels: ['A'] } }).block;
+  assert.equal(tiny.rows[0][1][0].value, `0.${'0'.repeat(323)}5`);
+  assert.equal(tableToChart(tiny).block.series[0].points[0], 5e-324);
+});
