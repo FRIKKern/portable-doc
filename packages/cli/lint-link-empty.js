@@ -21,6 +21,24 @@ const hrefOf = (n) => {
 };
 // A leaf a link mark makes a link: not a link node, with a link mark on it.
 const marked = (x) => isMap(x) && x.type !== 'link' && markHref(x) !== null;
+// Is `o[key]` a plain value or not there at all: reading it runs no getter.
+const data = (o, key) => {
+  const d = Object.getOwnPropertyDescriptor(o, key);
+  return d ? 'value' in d : !(key in o);
+};
+// Do marked and markHref read only plain values on leaf `n`: its type, its marks up to the link one, that mark's
+// type, attrs and href. Then reading them runs nothing and gives the same each time.
+function steady(n) {
+  if (!data(n, 'type') || !data(n, 'marks')) return false;
+  if (!Array.isArray(n.marks)) return true;
+  for (let i = 0; i < n.marks.length; i++) {
+    if (!data(n.marks, i)) return false;
+    const m = n.marks[i];
+    if (isMap(m) && !data(m, 'type')) return false;
+    if (isLinkMark(m)) return !isMap(m) || (data(m, 'attrs') && data(m, 'href') && (!isMap(m.attrs) || data(m.attrs, 'href')));
+  }
+  return true;
+}
 
 /** Is `href` a placeholder that leads nowhere: empty or whitespace, "#", "#!" or javascript:void(0). */
 export const isPlaceholder = (href) => {
@@ -47,12 +65,18 @@ function eachLink(blocks, visit) {
           if (paths.has(`${at}/${i}`)) continue;
           if (isMap(x) && x.type === 'link') visit({ path, href: hrefOf(x), words: flat(x.children), image: hasAlt(x.children), list: v, from: i, to: i, node: x });
           else if (marked(x)) {
-            // The run's address once: a leaf may carry any number of marks before its link.
-            const href = markHref(x);
+            // The run's address once, not again for each neighbour, as a leaf may carry any number of marks before
+            // its link: while every place read is a plain value, none a getter, so reading it again gives the same.
+            let same = data(v, i) && steady(x);
+            const href = same ? markHref(x) : null;
             let to = i;
-            while (marked(v[to + 1]) && markHref(v[to + 1]) === href) to++;
+            for (;;) {
+              same = same && data(v, to + 1) && (!isMap(v[to + 1]) || steady(v[to + 1]));
+              if (!(marked(v[to + 1]) && markHref(v[to + 1]) === (same ? href : markHref(x)))) break;
+              to++;
+            }
             const run = v.slice(i, to + 1);
-            visit({ path, href, words: flat(run), image: hasAlt(run), list: v, from: i, to });
+            visit({ path, href: same ? href : markHref(x), words: flat(run), image: hasAlt(run), list: v, from: i, to });
             i = to;
           } else walk(x, `${at}/${i}`, depth + 1);
         }
@@ -89,8 +113,9 @@ export function linkEmptyProblems(blocks, show = String) {
 // Does rebuilding each list once give what the splices give: each list's links in reading order with none
 // overlapping, the list open to growth and with no holes when a link in it is unwrapped, each marked leaf met once,
 // no leaf's marks the same array as a list or a link's children, nor a link's children a list, and every list,
-// leaf's marks and link's children a plain array, nothing frozen, sealed or read through a getter. Then no unwrap
-// or mark taken off sees another, and nothing can throw part way. A doc read from JSON always passes.
+// leaf's marks and link's children a plain array, nothing frozen, sealed or read through a getter. Only property
+// descriptors are read before a value, so asking runs no getter. Then no unwrap or mark taken off sees another, and
+// nothing can throw part way. A doc read from JSON always passes.
 function onePass(found, lists) {
   const kids = new Set();
   for (const l of found)
@@ -101,9 +126,10 @@ function onePass(found, lists) {
   for (const [list, links] of lists) {
     if (kids.has(list)) return false;
     for (let i = 1; i < links.length; i++) if (links[i - 1].to >= links[i].from) return false;
-    if (!links.some((l) => l.node)) continue;
-    if (!items(list, true)) return false;
-    for (let i = 0; i < list.length; i++) if (!(i in list)) return false;
+    // Every list first, before any leaf in it is read: a getter there runs when it is read.
+    const unwrapped = links.some((l) => l.node);
+    if (!items(list, unwrapped)) return false;
+    if (unwrapped) for (let i = 0; i < list.length; i++) if (!(i in list)) return false;
   }
   const leaves = new Set();
   for (const l of found)

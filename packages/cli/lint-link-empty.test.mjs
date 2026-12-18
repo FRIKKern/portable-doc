@@ -203,6 +203,30 @@ test('the fix reads a run before taking its mark off when a leaf\'s marks are th
   assert.deepEqual(b, text('m'));
 });
 
+test('the fix reads a list item behind a getter as often as one splice at a time does, in a list of marked leaves only', () => {
+  const leaf = text('m', ['link']);
+  const reads = [];
+  const list = [];
+  Object.defineProperty(list, 0, { get: () => (reads.push('item 0'), leaf), enumerable: true, configurable: true });
+  list.push(text(' '));
+  assert.deepEqual(fixOne(list), [{ rule: 'link-empty', path: '/blocks/0', message: 'link to (no address) -> plain text' }]);
+  assert.equal(reads.length, 5);
+  assert.deepEqual(leaf, text('m'));
+});
+
+test('a run reads its first leaf\'s address again when a getter on a neighbour can change it', () => {
+  // Reading b's marks moves a's link to "ok": the two leaves are then one run to "ok", which is no placeholder.
+  const mark = { type: 'link', href: '#' };
+  const a = text('a', [mark]);
+  const b = text('b');
+  Object.defineProperty(b, 'marks', { get: () => ((mark.href = 'ok'), [{ type: 'link', href: 'ok' }]), enumerable: true, configurable: true });
+  const doc = () => [{ type: 'paragraph', content: [a, b] }];
+  assert.deepEqual(linkEmptyProblems(doc()), []);
+  mark.href = '#';
+  assert.deepEqual(fixEmptyLinks(doc()), []);
+  assert.deepEqual(a, text('a', [{ type: 'link', href: 'ok' }]));
+});
+
 test('a run of marked leaves after one leaf of many marks is read in time linear in its marks', () => {
   const n = 40_000;
   const build = () => {
