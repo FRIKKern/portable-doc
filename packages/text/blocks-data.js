@@ -401,20 +401,92 @@ function route(b, ctx) {
 
 /* ── tables ── */
 
-/** Cells a span covers (all but its origin), as "r,c" keys. Spans are applied
- * in order until the cells they cover would exceed the table's own. */
-function coveredCells(spans, lens) {
-  const covered = new Set();
+/** A Fenwick tree over `n` places: add at a place, sum the places before one. */
+function fenwick(n) {
+  const t = new Array(n + 1).fill(0);
+  return {
+    add(i, v) {
+      for (i++; i <= n; i += i & -i) t[i] += v;
+    },
+    sum(i) {
+      let s = 0;
+      for (; i > 0; i -= i & -i) s += t[i];
+      return s;
+    },
+  };
+}
+
+/**
+ * The cells a span covers (all but its origin), as "r,c" keys, of the cells a row has: `has[r]` of
+ * them. Spans are applied in order until the cells they cover would exceed the table's own, each
+ * row `lens[r]` cells wide, which may be more than it has (a keyed row's blanks past its last value).
+ *
+ * In time near linear in the rows, spans and cells had, not in the cells the spans cover: a span's
+ * cells, the sum over its rows of min(len, c0 + cs) − min(len, c0), come from sums of min(len, x)
+ * over a run of rows, all read in one sweep up the lengths; and a cell had is covered when more
+ * applied spans hold it than have it as their origin, counted in one sweep down the rows.
+ */
+function coveredCells(spans, lens, has = lens) {
+  const rows = lens.length;
+  // Sums of min(lens[r], x) over rows a..b-1, for each span's two edges, swept in order of x.
+  const asks = [];
+  spans.forEach(([r0, c0, rs, cs], s) => {
+    if (r0 >= rows || c0 >= lens[r0]) return;
+    const end = Math.min(r0 + rs, rows);
+    asks.push([c0 + cs, r0, end, s, 1], [c0, r0, end, s, -1]);
+  });
+  asks.sort((p, q) => p[0] - q[0]);
+  const byLen = lens.map((_, r) => r).sort((a, b) => lens[a] - lens[b]);
+  const below = fenwick(rows);
+  const counted = fenwick(rows);
+  const cellsOf = new Array(spans.length).fill(0);
+  let next = 0;
+  for (const [x, a, b, s, sign] of asks) {
+    for (; next < rows && lens[byLen[next]] < x; next++) {
+      below.add(byLen[next], lens[byLen[next]]);
+      counted.add(byLen[next], 1);
+    }
+    const shorter = counted.sum(b) - counted.sum(a);
+    cellsOf[s] += sign * (below.sum(b) - below.sum(a) + x * (b - a - shorter));
+  }
+  // The spans applied, in order, as tableOut's budget lets them.
   let left = lens.reduce((n, l) => n + l, 0);
-  for (const [r0, c0, rs, cs] of spans) {
-    if (r0 >= lens.length || c0 >= lens[r0]) continue;
-    const end = Math.min(r0 + rs, lens.length);
-    let cells = 0;
-    for (let r = r0; r < end; r++) cells += Math.max(Math.min(c0 + cs, lens[r]) - c0, 0);
-    const cost = Math.max(cells, end - r0);
+  const applied = [];
+  for (let s = 0; s < spans.length; s++) {
+    const [r0, c0, rs, cs] = spans[s];
+    if (r0 >= rows || c0 >= lens[r0]) continue;
+    const end = Math.min(r0 + rs, rows);
+    const cost = Math.max(cellsOf[s], end - r0);
     if (cost > left) break;
-    for (let r = r0; r < end; r++) for (let c = c0; c < Math.min(c0 + cs, lens[r]); c++) if (r !== r0 || c !== c0) covered.add(`${r},${c}`);
+    applied.push([r0, end, c0, c0 + cs]);
     left -= cost;
+  }
+  const covered = new Set();
+  if (!applied.length) return covered;
+  // Down the rows: how many applied spans hold each column, against how many start at a cell.
+  const wide = has.reduce((m, l) => Math.max(m, l), 0);
+  const holds = fenwick(wide);
+  const starts = Array.from({ length: rows + 1 }, () => []);
+  const ends = Array.from({ length: rows + 1 }, () => []);
+  const origins = new Map();
+  for (const sp of applied) {
+    starts[sp[0]].push(sp);
+    ends[sp[1]].push(sp);
+    const key = `${sp[0]},${sp[2]}`;
+    origins.set(key, (origins.get(key) ?? 0) + 1);
+  }
+  const mark = ([, , c0, c1], v) => {
+    if (c0 >= wide) return;
+    holds.add(c0, v);
+    if (c1 < wide) holds.add(c1, -v);
+  };
+  for (let r = 0; r < rows; r++) {
+    for (const sp of ends[r]) mark(sp, -1);
+    for (const sp of starts[r]) mark(sp, 1);
+    for (let c = 0; c < has[r]; c++) {
+      const n = holds.sum(c + 1);
+      if (n > 0 && n > (origins.get(`${r},${c}`) ?? 0)) covered.add(`${r},${c}`);
+    }
   }
   return covered;
 }
@@ -555,7 +627,7 @@ function table(b, ctx) {
       // A 1x1 span merges nothing; React's tableSpans drops it too, so it uses none of the budget.
       return clipped[2] > 1 || clipped[3] > 1 ? [clipped] : [];
     });
-  const covered = coveredCells(spans, lens);
+  const covered = coveredCells(spans, lens, cells.map((r) => r.length));
   const body = cells.map((r, i) => r.map((c, j) => (covered.has(`${i},${j}`) ? '' : typed(c, types[j] ?? ''))));
   if (!head.length && !body.length) return '';
   // num and delta columns are right-aligned, as the renderer's --num modifier does.

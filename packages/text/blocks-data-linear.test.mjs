@@ -150,3 +150,19 @@ test('the cells of sparse row objects under many keyed columns are mapped in lin
   assert.deepEqual(out.rows[0], { k3: 10, k1: 20, other: 3 });
   assert.deepEqual(Object.keys(out.rows[M - 1]), ['k3', 'k1', 'other']);
 });
+
+test('a span over a keyed table of blank row objects marks only the cells the rows have, in linear time', () => {
+  const M = 3000;
+  const columns = Array.from({ length: M }, (_, j) => ({ text: 'h', key: `k${j}` }));
+  const rows = Array.from({ length: M }, () => ({}));
+  const tbl = { type: 'table', columns, rows, spans: [{ row: 0, col: 0, rowspan: M, colspan: M }] };
+  const out = underBudget(250, () => toPlainText({ blocks: [tbl] }));
+  assert.equal(out, `h${'  h'.repeat(M - 1)}\n-${'  -'.repeat(M - 1)}\n`);
+});
+
+test('spans are applied in order while their cells fit the table, an origin covered by another span blanked', () => {
+  const rows = [['a', 'b', 'c'], ['d', 'e', 'f'], ['g', 'h', 'i']];
+  const spans = [{ row: 0, col: 0, colspan: 2 }, { row: 0, col: 1, rowspan: 2 }, { row: 1, col: 0, colspan: 3, rowspan: 2 }, { row: 2, col: 2 }];
+  // The first two (2 and 2 cells) fit the 9; the third (6) would pass the 5 left, so it and all after are dropped.
+  assert.equal(toPlainText({ blocks: [{ type: 'table', rows, spans }] }), 'a     c\nd     f\ng  h  i\n');
+});
