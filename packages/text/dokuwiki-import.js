@@ -10,7 +10,7 @@
 //   <code lang> <file lang name>             code; a file's name the caption of a figure around it
 //   two spaces then * or -                   list items, nested by indent (8 levels); two spaces else code
 //   ^ head ^ and | cell |                    table rows, a first row of ^ cells the head
-//   > quote, ----                            a blockquote, a divider
+//   > quote, ----                            a blockquote, a divider; a last > line "— name" the quote's cite
 //   ~~NOTOC~~ and other ~~macros~~           dropped, one dokuwiki_macro_dropped notice per name
 // Every line is charged to the import's work meter (import-work.js) before it is read, and every inline run
 // and table cell as it is read; where the work passes the budget the rest is one plain paragraph with the
@@ -337,8 +337,12 @@ export function fromDokuWiki(dokuwiki, limits, { page } = {}) {
     } else if (/^[ \t]*>/.test(l)) {
       const words = [];
       for (; k < all.length && pay(k) && /^[ \t]*>/.test(all[k]); k++) words.push(all[k].replace(/^[ \t]*>+[ \t]?/, ''));
-      const content = flat(inline(words.join('\n')));
-      if (content.length) own({ type: 'blockquote', content }, line);
+      // toDokuWiki writes a quote's source as its last > line, "— name": that line is its cite, read once.
+      const by = /^—[ \t]+(\S.*)$/.exec(words.at(-1).trimEnd());
+      const cite = by ? plain(unfile(inline(by[1]))).replace(/\s+/g, ' ').trim() : '';
+      if (cite) words.pop();
+      const content = words.length ? flat(inline(words.join('\n'))) : [];
+      if (content.length || cite) own({ type: 'blockquote', content, ...(cite ? { cite } : {}) }, line);
     } else if (/^(?: {2}|\t)/.test(l)) {
       const body = [];
       for (; k < all.length && pay(k) && /^(?: {2}|\t)/.test(all[k]) && !ITEM.test(all[k]); k++) body.push(all[k].replace(/^(?: {2}|\t)/, ''));
