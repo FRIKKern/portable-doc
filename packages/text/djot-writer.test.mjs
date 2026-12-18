@@ -169,3 +169,21 @@ test('a table cell value shared by many cells writes the same in each, its note 
   const doc = [{ type: 'table', head: [shared, shared], rows: [[shared, 'x', shared], { cells: [shared] }] }, { type: 'footnote', notes: [{ text: 'Seen.' }] }];
   assert.equal(toDjot(doc), '| a*b[^1]* | a*b[^1]* |  |\n|---|---|---|\n| a*b[^1]* | x | a*b[^1]* |\n| a*b[^1]* |  |  |\n\n[^1]: Seen.\n');
 });
+
+// Two code spans side by side, `a``b`, read back as one span holding a``b. Bare code spans in a row go out as
+// one span of their words; a mark, a link or any word between them keeps them apart as before.
+test('code spans side by side are written as one span, so they read back as their words and not a``b', () => {
+  const code = (value) => ({ type: 'code', value });
+  const cases = [
+    [[t('a', 'code'), t('b', 'code')], '`ab`', [code('ab')]],
+    [[t('a`', 'code'), code('`b')], '```a``b```', [code('a``b')]],
+    [[t('a', 'code'), t(''), t('b ', 'code'), t('c')], '`ab` c', [code('ab'), t(' c')]],
+    [[t('a', 'code'), t('x'), t('b', 'code')], '`a`x`b`', [code('a'), t('x'), code('b')]],
+    [[t('a', 'code'), t('b', 'code', 'strong')], '`a`*`b`*', [code('a'), { type: 'strong', children: [code('b')] }]],
+  ];
+  for (const [content, written, read] of cases) {
+    const djot = toDjot([p(...content)]);
+    assert.equal(djot, `${written}\n`);
+    assert.deepEqual(fromDjot(djot), { doc: { blocks: [p(...read)] }, notices: [] });
+  }
+});
