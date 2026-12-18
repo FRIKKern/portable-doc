@@ -349,6 +349,10 @@ test('@@code@@ reads each [= =] and [@ @] in it as its words, so code toPmWiki w
     // An unclosed [= is its characters; [@ @] alone stays code as written.
     ['@@a[=b@@', [code('a[=b')]],
     ['[@a[=|=]b@]', [code('a[=|=]b')]],
+    // With no @@ outside the literals to end it, @@ is its characters and each literal is read as before.
+    ['@@x [@a@] [@b@@c@]', [t('@@x '), code('a'), t(' '), code('b@@c')]],
+    ['@@x [=a=] [@b@@c@] @@y@@', [code('x a b@@c '), t('y@@')]],
+    ['@@x [=a@@=] y', [t('@@x a@@ y')]],
   ];
   for (const [source, content] of cases) assert.deepEqual(fromPmWiki(source).doc.blocks, [{ type: 'paragraph', content }], source);
 });
@@ -360,6 +364,9 @@ test('@@code@@ with many [= =] or open [ in it reads in linear time', () => {
     [`@@${'[='.repeat(many)}@@`, null],
     ['@@[[@@'.repeat(many), null],
     [`${'@@['.repeat(many)}`, null],
+    [`@@${'[=a=]'.repeat(many)}@@`, [{ type: 'code', value: 'a'.repeat(many) }]],
+    [`@@x ${'[@a@]'.repeat(many)}`, null],
+    [`${'@@[@a@]'.repeat(many)}`, null],
   ];
   for (const [source, content] of runs) {
     const { doc } = underBudget(500, () => fromPmWiki(source));
