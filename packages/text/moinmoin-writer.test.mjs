@@ -77,11 +77,86 @@ test('text holding { } < > and MoinMoin markup stays text, through the one escap
   // Read back, each paragraph holds the characters it was written from, and no link, image, macro or heading.
   const back = fromMoinMoin(out).doc.blocks;
   assert.ok(back.every((b) => b.type === 'paragraph' && b.content.every((n) => n.type === 'text' || n.type === 'code')));
-  assert.deepEqual(back.slice(0, 4).map((b) => b.content.map((n) => n.value).join('')), [words, '= not a heading =', '----', '## not a comment']);
+  assert.deepEqual(back.map((b) => b.content.map((n) => n.value).join('')), [words, '= not a heading =', '----', '## not a comment', 'See WikiWord']);
+  // A ! the text holds before a CamelCase word is doubled, so the one MoinMoin reads as the escape is not the text's.
+  const bangs = '!WikiWord, x!FieldGuide, !!CampSite and a ! !Camel';
+  assert.equal(toMoinMoin([p(t(bangs))]), '!!WikiWord, x!!FieldGuide, !!!CampSite and a ! !Camel\n');
+  assert.equal(fromMoinMoin(toMoinMoin([p(t(bangs))])).doc.blocks[0].content.map((n) => n.value).join(''), bangs);
   // Link words a | would end put the link after them; an alt MoinMoin would read goes under its image; code holding }}} gets more braces.
   assert.equal(toMoinMoin([p(t('a|b', link('https://example.com/?q=<x>')))]), 'a{{{|}}}b [[https://example.com/?q=%3Cx%3E]]\n');
   assert.equal(toMoinMoin([{ type: 'image', src: 'https://example.com/a.png', alt: 'a {b}' }]), '{{https://example.com/a.png}}\n\na `{`b`}`\n');
   assert.equal(toMoinMoin([{ type: 'code', value: 'x\n}}}\n<script>' }]), '{{{{\nx\n}}}\n<script>\n}}}}\n');
+});
+
+const back = (...content) => fromMoinMoin(toMoinMoin([p(...content)])).doc.blocks;
+
+test("an address in a link's words reads back as written, as the writer leaves it: no ! left out, no mark read in it", () => {
+  const a = (href, ...children) => ({ type: 'link', href, children });
+  for (const words of ['https://example.com/!WikiWord', 'https://example.com/a__b__^c^,,d,,', '!WikiWord', 'WikiWord']) {
+    assert.deepEqual(back(a('https://example.com/page', t(words))), [p(a('https://example.com/page', t(words)))], words);
+  }
+});
+
+test('markup the escape wraps right after a CamelCase word ends the word, for the writer as for the importer', () => {
+  assert.equal(toMoinMoin([p(t('!WikiWord__'))]), '!!WikiWord{{{__}}}\n');
+  for (const run of ['__', "''", '^', ',,', '~-', '-~', '~+', '+~', '--(', ')--', '{{{', '}}}', '`', '[[', ']]', '<<', '>>', '|']) {
+    for (const word of ['!WikiWord', 'WikiWord']) assert.deepEqual(back(t(`${word}${run}`)), [p(t(word), { type: 'code', value: run })], `${word}${run}`);
+  }
+  for (const words of ['!WikiWord_', '!WikiWord_x', '!WikiWord1', '!WikiWordx', '!WikiWord!']) assert.deepEqual(back(t(words)), [p(t(words))], words);
+  // So does the mark of the text after it.
+  for (const word of ['!WikiWord', 'WikiWord']) {
+    assert.deepEqual(back(t(word), t('x', ['underline'])), [p(t(word), { type: 'underline', children: [t('x')] })], word);
+    assert.deepEqual(back(t(word), t('x', ['italic'])), [p(t(word), { type: 'em', children: [t('x')] })], word);
+  }
+});
+
+test('an address after a run of _ starts where the importer reads one: a lone _ keeps it words, two or more are wrapped', () => {
+  for (const url of ['https://example.com/!WikiWord', 'https://example.com/WikiWord']) {
+    const linked = { type: 'link', href: url, children: [t(url)] };
+    assert.deepEqual(back(t(`_${url}`)), [p(t(`_${url}`))], `_${url}`);
+    for (const run of ['__', '___', '____']) assert.deepEqual(back(t(`${run}${url}`)), [p({ type: 'code', value: run }, linked)], `${run}${url}`);
+    // The __ that closes an underline is not a _ before the address: after it, a lone _ still keeps the address words.
+    const underlined = { type: 'underline', children: [t('x')] };
+    assert.deepEqual(back(t('x', ['underline']), t(url)), [p(underlined, linked)], url);
+    assert.deepEqual(back(t('x', ['underline']), t(`_${url}`)), [p(underlined, t(`_${url}`))], `_${url}`);
+    // An underline's own _ at the end of its words is wrapped, so its closer is not read early and the address keeps its start.
+    assert.deepEqual(back(t('x_', ['underline']), t(url)), [p({ type: 'underline', children: [t('x'), { type: 'code', value: '_' }] }, linked)], `x_ ${url}`);
+  }
+  assert.equal(toMoinMoin([p(t('__https://example.com/!WikiWord'))]), '{{{__}}}https://example.com/!WikiWord\n');
+});
+
+test("a __ or ,, mark whose words end on its own character keeps every character in the mark", () => {
+  const code = (value) => ({ type: 'code', value });
+  const u = (...children) => ({ type: 'underline', children });
+  assert.equal(toMoinMoin([p(t('x_', ['underline']))]), '__x{{{_}}}__\n');
+  assert.deepEqual(back(t('x_', ['underline'])), [p(u(t('x'), code('_')))]);
+  // At the start its own character needs nothing (the closer is searched for after the opener), so an address there keeps its start.
+  assert.equal(toMoinMoin([p(t('_x', ['underline']))]), '___x__\n');
+  assert.deepEqual(back(t('_x', ['underline'])), [p(u(t('_x')))]);
+  assert.deepEqual(back(t('_x_', ['underline'])), [p(u(t('_x'), code('_')))]);
+  for (const url of ['https://example.com/!WikiWord', 'https://example.com/WikiWord']) assert.deepEqual(back(t(`_${url}`, ['underline'])), [p(u(t(`_${url}`)))], `_${url}`);
+  assert.deepEqual(back(t('_', ['underline'])), [p(u(code('_')))]);
+  assert.deepEqual(back(t('a_b', ['underline'])), [p(u(t('a_b')))]);
+  for (const words of ['x,', ',x', ',', 'a,b']) assert.deepEqual(back(t(words, ['sub']), t('y')), [p(t(words, ['sub']), t('y'))], words);
+});
+
+test('text split over neighbouring nodes is escaped as the importer reads it: as one text, and apart from the marks beside it', () => {
+  const code = (value) => ({ type: 'code', value });
+  const url = 'https://example.com/!WikiWord';
+  const linked = { type: 'link', href: url, children: [t(url)] };
+  // A letter before the address in another node: no address, so its ! escape is doubled and read back as one !.
+  assert.equal(toMoinMoin([p(t('x'), t(url))]), 'xhttps://example.com/!!WikiWord\n');
+  assert.deepEqual(back(t('x'), t(url)), [p(t(`x${url}`))]);
+  // A lone _ before the __ that opens an underline is wrapped, so the opener stays two and the address keeps its start.
+  assert.equal(toMoinMoin([p(t('a_'), t(url, ['underline']))]), 'a{{{_}}}__https://example.com/!WikiWord__\n');
+  assert.deepEqual(back(t('a_'), t(url, ['underline'])), [p(t('a'), code('_'), { type: 'underline', children: [linked] })]);
+  // An underline left off (its words hold __) is text, escaped with the address after it.
+  assert.deepEqual(back(t('__x', ['underline']), t(url)), [p(code('__'), t(`x${url}`))]);
+  // Likewise a lone , before a sub, two nodes that make one CamelCase word, and an address that would run on into a mark.
+  assert.deepEqual(back(t('a,'), t('x', ['sub'])), [p(t('a'), code(','), t('x', ['sub']))]);
+  assert.deepEqual(back(t('Wiki'), t('Word')), [p(t('WikiWord'))]);
+  assert.equal(toMoinMoin([p(t('Wiki'), t('Word'))]), '!WikiWord\n');
+  assert.deepEqual(back(t('https://example.com/a'), t('!WikiWord', ['underline'])), [p({ type: 'link', href: 'https://example.com/', children: [t('https://example.com/')] }, code('a'), { type: 'underline', children: [t('!WikiWord')] })]);
 });
 
 test('the same doc writes the same bytes twice', () => {

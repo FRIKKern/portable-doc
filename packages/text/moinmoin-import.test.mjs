@@ -98,6 +98,14 @@ test('{ } < > in the page stay text, as written', () => {
   assert.ok(strings(doc.blocks[1]).includes('{y}'));
 });
 
+test('a ! before a CamelCase word is its escape and is left out; any other ! stays', () => {
+  const { doc } = fromMoinMoin('See !WikiWord, !!FieldGuide, x!WikiWord; ! !Camel !lowerCase a!b [[Camp Site|!CampSite]]\n');
+  const [words, campSite] = doc.blocks[0].content;
+  assert.equal(words.value, 'See WikiWord, !FieldGuide, x!WikiWord; ! !Camel !lowerCase a!b ');
+  assert.deepEqual(campSite, { type: 'link', href: './camp-site.json', children: [t('CampSite')] });
+  assert.deepEqual(fromMoinMoin('`!WikiWord` {{{!WikiWord}}}\n').doc.blocks[0].content.map((n) => n.value), ['!WikiWord', ' ', '!WikiWord']);
+});
+
 test('the format file reads its sample as import, convert, MCP and the playground do', () => {
   const { doc, notices } = format.read(format.sample);
   assert.deepEqual(notices, []);
@@ -120,7 +128,7 @@ test('hostile inputs end with the budget notice in under 1 s, every word kept', 
     assert.ok(strings(doc).join(' ').includes(word), what);
   }
   // Unclosed openers, each closer searched for once: 300 kB of each reads in under 1 s.
-  for (const unit of ["''a ", "'''a ", '[[a ', '{{a ', '{{{a ', '<<a ', '^a ', '`a ', '--(a ', 'http:// ', '||[[', '||{{{', '{{{\n', ' * __a\n', "'"]) {
+  for (const unit of ["''a ", "'''a ", '[[a ', '{{a ', '{{{a ', '<<a ', '^a ', '`a ', '--(a ', 'http:// ', '||[[', '||{{{', '{{{\n', ' * __a\n', "'", '!', '!AbCd', '!Ab', '[[a|http://b/!AbCd__ ', '_http://b/!AbCd ', '__http://b/__']) {
     const { doc } = underBudget(1000, () => fromMoinMoin(unit.repeat(Math.ceil(300_000 / unit.length))));
     assert.equal(validate(doc).ok, true, unit);
   }

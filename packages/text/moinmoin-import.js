@@ -4,7 +4,8 @@
 //   '' ''' ''''' __ ` {{{ }}} ^ ,, --( )--   em, strong, both, underline, code, sup and sub marks, strikethrough
 //   [[Page]] [[Page|words]] [[url|words]]  links: a page name its doc beside this one (./slug.json), an
 //                                          address through safeUrl; never fetched
-//   http:// and https:// addresses         links, the sentence's stop left out
+//   http:// and https:// addresses         links, the sentence's stop left out; in a link's words, words as written
+//   !WikiWord                              the CamelCase word as text, its ! escape left out
 //   {{attachment:x.png|alt}} {{url}}       images through safeImageUrl, never read; out of the folder: words
 //   " * a" " 1. a"                         lists, nested by the indent before the marker
 //   ||a||b||                               table rows; <span> markup and |||| spans dropped, one notice
@@ -27,8 +28,15 @@ const ITEM = /^([ \t]+)(\*|\d+\.|[aAiI]\.)(?:#\d+)?(?:[ \t]+|$)/;
 const ROW = /^[ \t]*\|\|/;
 const RULE = /^-{4,}[ \t]*$/;
 const OPEN = /^[ \t]*(\{{3,})/;
-const WEB = /https?:\/\/[^\s<>"'[\]{}|]+/y;
+// A web address, as the writer leaves one as written: no letter or digit before it, nor a lone _. Two or more
+// _ before it the writer wraps, so a } stands there. Only the words since the last mark count: the __ that
+// closed an underline is not a _ before the address.
+const WEB = /https?:\/\/[^\s<>"'[\]{}|\\]+/y;
+const WEB_BEFORE = /(?:[\p{L}\p{N}]|(?<!_)_)$/u;
 const WORD = /[\p{L}\p{N}]/u;
+// A CamelCase word, as the writer's escape finds it: after a ! that no letter or digit stands before, the ! is
+// MoinMoin's escape. Only a letter or digit after it goes on the word: a _ may open a __ the writer wrapped.
+const CAMEL = /(?:\p{Lu}[\p{Ll}\p{N}]+){2,}(?![\p{L}\p{N}])/uy;
 const MARKS = { __: ['__', 'underline'], ',,': [',,', 'sub'], '--(': [')--', 'strikethrough'] };
 const PAIRS = { '[[': ']]', '{{': '}}', '<<': '>>' };
 // A path that leaves the page's folder: a .. step, or led by / or \.
@@ -181,12 +189,18 @@ export function fromMoinMoin(moin, limits) {
         const end = closer(shut, i + open.length);
         if (end === -1 || end === i + open.length) continue;
         i = put(i, end + shut.length, wrap(type, flat(inline(s.slice(i + open.length, end), linked, depth + 1))));
-      } else if (c === 'h' && !linked && !WORD.test(s[i - 1] ?? '')) {
+      } else if (c === '!' && !WORD.test(s[i - 1] ?? '')) {
+        CAMEL.lastIndex = i + 1;
+        if (CAMEL.test(s)) i = put(i, i + 1, []);
+      } else if (c === 'h' && !WEB_BEFORE.test(s.slice(Math.max(from, i - 2), i))) {
         WEB.lastIndex = i;
         const m = WEB.exec(s);
         const url = m ? urlEnd(m[0]) : '';
-        const href = url.length > url.indexOf('://') + 3 ? safeUrl(url) : null;
-        if (href !== null) i = put(i, i + url.length, [{ type: 'link', href, children: [text(url)] }]);
+        if (url.length > url.indexOf('://') + 3) {
+          // An address is read as written: a link, or its words in a link's words or where safeUrl refuses it.
+          const href = linked ? null : safeUrl(url);
+          i = put(i, i + url.length, [href === null ? text(url) : { type: 'link', href, children: [text(url)] }]);
+        }
       }
     }
     out.push(text(s.slice(from)));
