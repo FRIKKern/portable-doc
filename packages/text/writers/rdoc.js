@@ -37,8 +37,14 @@ const plain = (content) => (typeof content === 'string' ? content : toPlainText(
 const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
 const para = (s) => s.split('\n').map((l) => atStart(l.trim())).filter(Boolean).join('\n');
 const lines = (s) => join(s.split(/\n[ \t]*\n\s*/).map(para));
+// Its last newlines cut in one pass from the end: /\n+$/ tried each newline of a run as a start, a square.
+const cutEndNewlines = (s) => {
+  let end = s.length;
+  while (end > 0 && s[end - 1] === '\n') end--;
+  return s.slice(0, end);
+};
 // Verbatim: each line as written, two spaces in; a blank line stays blank.
-const verbatim = (s) => str(s).replace(/\n+$/, '').split('\n').map((l) => (l.trim() === '' ? '' : `  ${l}`)).join('\n').replace(/^\n+/, '');
+const verbatim = (s) => cutEndNewlines(str(s)).split('\n').map((l) => (l.trim() === '' ? '' : `  ${l}`)).join('\n').replace(/^\n+/, '');
 // A mark on escaped text: *word* (or _word_) on one plain word, <b> (or <em>) on more; spaces stay outside.
 function mark([one, tag], s) {
   const core = s.trim();
@@ -226,11 +232,13 @@ const HANDLERS = {
   divider: () => '---',
 };
 
+// A block's own words, its white space at the end cut by trimEnd (the same characters as \s, one pass:
+// /\s+$/ tried each space of a run inside the block as a start, a square).
 function block(b, c) {
   if (!isMap(b)) return '';
   if (c.depth >= MAX_DEPTH) return esc(TOO_DEEP);
   try {
-    return (Object.hasOwn(HANDLERS, str(b.type)) ? HANDLERS[str(b.type)] : fallback)(b, c).replace(/\s+$/, '').replace(/^\n+/, '');
+    return (Object.hasOwn(HANDLERS, str(b.type)) ? HANDLERS[str(b.type)] : fallback)(b, c).trimEnd().replace(/^\n+/, '');
   } catch {
     return '';
   }
