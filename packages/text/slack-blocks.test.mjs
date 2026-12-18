@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { SLACK_BLOCK_LIMITS, toSlackBlocks } from './index.js';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 
 const t = (value, marks) => ({ type: 'text', value, ...(marks ? { marks } : {}) });
 const p = (...content) => ({ type: 'paragraph', content });
@@ -87,4 +88,38 @@ test('a long heading is a bold section, not a header over 150 characters; an emp
   assert.deepEqual(blocksOf([{ type: 'heading', level: 2, content: [t(title)] }]), [section(`*${title}*`)]);
   assert.deepEqual(toSlackBlocks([]), { messages: [] });
   assert.deepEqual(toSlackBlocks({ blocks: [p(t('  '))] }), { messages: [] });
+});
+
+test('a title, alt, caption and header join their lines as before, and a long run of spaces is read once, not once per space', () => {
+  const fields = (v) => [
+    { type: 'callout', tone: 'info', title: v, content: [] },
+    { type: 'image', src: 'https://example.com/a.png', alt: v },
+    { type: 'figure', caption: v, child: { type: 'divider' } },
+    { type: 'heading', level: 1, content: [t(v)] },
+  ];
+  const written = (v) => [
+    { type: 'context', elements: [{ type: 'mrkdwn', text: `ℹ️ *${v}*` }] },
+    { type: 'image', image_url: 'https://example.com/a.png', alt_text: v },
+    { type: 'divider' },
+    { type: 'context', elements: [{ type: 'mrkdwn', text: `_${v}_` }] },
+    { type: 'header', text: { type: 'plain_text', text: v, emoji: true } },
+  ];
+  // A run holding a \n is one space; a run without one (\r, U+2028, a no-break space) is kept as it is;
+  // U+0085 is no whitespace to \s, so it stays a character.
+  for (const [v, line] of [
+    ['a \n b', 'a b'],
+    ['a \r\n\t b', 'a b'],
+    ['a\n\n\nb', 'a b'],
+    ['  a\nb  ', 'a b'],
+    ['a  b', 'a  b'],
+    ['a\rb', 'a\rb'],
+    ['a\u2028b', 'a\u2028b'],
+    ['a\u00a0\tb', 'a\u00a0\tb'],
+    ['a\u0085\nb', 'a\u0085 b'],
+  ]) assert.deepEqual(blocksOf(fields(v)), written(line), JSON.stringify(v));
+  // 100,000 spaces in each field: with /\s*\n\s*/g that was read once per space, seconds per field.
+  const spaces = ' '.repeat(100_000);
+  const out = underBudget(200, () => toSlackBlocks(fields(`a${spaces}b`)));
+  // The run is kept, not joined: the image's alt is cut at Slack's 2000 characters inside it.
+  assert.equal(out.messages[0].blocks.find((b) => b.type === 'image').alt_text, `a${' '.repeat(SLACK_BLOCK_LIMITS.alt - 1)}`);
 });
