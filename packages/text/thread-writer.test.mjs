@@ -4,6 +4,7 @@
 // alone over the limit. Doc text is written as it is: { } < > are never escaped.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { toThread, writer } from './writers/thread.js';
 
 const t = (value, marks) => (marks ? { type: 'text', value, marks } : { type: 'text', value });
@@ -98,4 +99,15 @@ test('the registry writer writes every block in one post, with no numbering', ()
   assert.doesNotMatch(output, /\n---\n| \d+\/\d+$/);
   assert.ok(output.includes(`the whole route guide (${LINK})`));
   assert.ok(output.startsWith('Before you go\n\nThe river'));
+});
+
+test('code or a paragraph holding a long run of line ends is written in linear time', () => {
+  const RUN = '\n'.repeat(100_000);
+  const one = { numbering: 'none', limit: Number.MAX_SAFE_INTEGER };
+  assert.equal(underBudget(250, () => toThread([{ type: 'code', value: `a${RUN}b` }], one)), `a${RUN}b\n`);
+  assert.equal(underBudget(250, () => toThread([{ type: 'code', value: `a${RUN}b${RUN}` }], one)), `a${RUN}b\n`);
+  assert.equal(underBudget(250, () => toThread([p(t(`a${RUN}b`))], one)), 'a\nb\n');
+  // The line ends that close the text still go, and nothing else does.
+  assert.equal(toThread([{ type: 'code', value: 'a\n\n b\n\n\n' }], one), 'a\n\n b\n');
+  assert.equal(toThread([{ type: 'code', value: '\n\n' }], one), '');
 });
