@@ -6,6 +6,7 @@
 // and { } < > [ ] in doc text stay text.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { writer } from './writers/kanban.js';
 
 const t = (value, marks) => (marks ? { type: 'text', value, marks } : { type: 'text', value });
@@ -104,4 +105,24 @@ test('tasks above the first heading go in a lane named by the title, else Tasks'
 
 test('the output is the same across two runs', () => {
   assert.equal(write(PLAN), write(PLAN));
+});
+
+// One lane named Tasks holding the given cards, as a board writes it.
+const board = (...cards) => ['---', '', 'kanban-plugin: board', '', '---', '', '## Tasks', '', ...cards, '', '', '', ...FOOTER, ''].join('\n');
+const one = (...content) => [tasks(task(false, content))];
+const N = 100_000;
+
+test('a tag holding a long run of / is read in linear time, and only the / it ends in is cut', () => {
+  assert.equal(write(one(t('#a/////b and #c///'))), board('- [ ] #a/////b and #c///'));
+  const slashes = '/'.repeat(N);
+  assert.equal(underBudget(250, () => write(one(t(`#a${slashes}b`)))), board(`- [ ] #a${slashes}b`));
+  assert.equal(underBudget(250, () => write(one(t(`#a${slashes}b${slashes} x`)))), board(`- [ ] #a${slashes}b${slashes} x`));
+});
+
+test('code or an address holding a long run of U+E000 with no U+E001 after it is written in linear time', () => {
+  assert.equal(write(one(t('due 2026-03-14 '), { type: 'code', value: '\uE000\uE000x' })), board('- [ ] due @{2026-03-14} `\uE000\uE000x`'));
+  const run = '\uE000'.repeat(N);
+  assert.equal(underBudget(250, () => write(one({ type: 'code', value: run }))), board(`- [ ] \`${run}\``));
+  assert.equal(underBudget(250, () => write(one(t('go', [{ type: 'link', attrs: { href: `https://example.com/${run}` } }])))), board(`- [ ] [go](https://example.com/${run})`));
+  assert.equal(underBudget(250, () => write(one(t('on 2026-03-14 '), { type: 'code', value: run }))), board(`- [ ] on @{2026-03-14} \`${run}\``));
 });
