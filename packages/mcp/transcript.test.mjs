@@ -14,19 +14,7 @@ test('TRANSCRIPT.md is what the transcript script writes today, and importing th
   assert.equal(fs.statSync(file).mtimeMs, before);
   const fresh = await transcript();
   assert.match(fresh, /## 5\. Render it through the reader/);
-  const text = fs.readFileSync(file, 'utf8');
-  // Temporary ADR 0014 bridge until #3219 merges and TRANSCRIPT.md is regenerated.
-  // Only with the split spec/core.schema.json present, and only for the one known change:
-  // divider gains the binding field. Every other byte must still match.
-  if (text !== fresh && fs.existsSync(new URL('../../spec/core.schema.json', import.meta.url))) {
-    const at = '  "type": "divider",\n  "tier": "element",\n  "fields": [\n    {\n';
-    const binding = '      "name": "binding",\n      "type": "{ fallback: string, field: string, mode: string }",\n      "required": false\n    },\n    {\n';
-    assert.equal(text.split(at).length, 2, 'the bridge needs the divider fields exactly once');
-    assert.ok(!text.includes(binding), 'TRANSCRIPT.md already has binding: drop the bridge');
-    assert.equal(text.replace(at, at + binding), fresh, 'stale: run node packages/mcp/transcript.mjs');
-    return;
-  }
-  assert.equal(text, fresh, 'stale: run node packages/mcp/transcript.mjs');
+  assert.equal(fs.readFileSync(file, 'utf8'), fresh, 'stale: run node packages/mcp/transcript.mjs');
 });
 
 // Step 0 lists the tools the steps call, not every tool, so a pull request that adds a tool
