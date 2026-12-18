@@ -3,6 +3,7 @@
 // its writer file's row (writers/markua.js).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { fromMarkua } from './markua-import.js';
 import { keeps, toMarkua, writer } from './writers/markua.js';
 
 const t = (value, ...marks) => ({ type: 'text', value, ...(marks.length ? { marks } : {}) });
@@ -116,4 +117,22 @@ test('the writer file is render --format markua and the Markua registry writer, 
   assert.equal(writer.format.write(DOC), EXPECTED);
   assert.deepEqual(writer.registry.map((w) => [w.name, w.writes, w.write(DOC.blocks).output]), [['Markua', 'markua', toMarkua(DOC.blocks)]]);
   assert.deepEqual(Object.keys(keeps), ['Markua']);
+});
+
+test('an & that opens a character reference like &amp; is escaped, so the text reads back as written', () => {
+  const words = 'Write &amp; or &copy; for & and ©, AT&T, &#43; and &CounterClockwiseContourIntegral; stay text';
+  const out = toMarkua([p(t(words))]);
+  assert.equal(out, 'Write \\&amp; or \\&copy; for & and ©, AT&T, &\\#43; and \\&CounterClockwiseContourIntegral; stay text\n');
+  const back = fromMarkua(out);
+  assert.deepEqual(back.doc.blocks, [p(t(words))]);
+  // In a heading, a table cell, a callout and an attribute's "value" too.
+  const doc = [
+    { type: 'heading', level: 2, content: [t('Q&amp;A')] },
+    { type: 'table', head: ['&lt;tag&gt;'], rows: [['a &nbsp; b']] },
+    { type: 'figure', caption: 'x &amp; y', child: { type: 'image', src: 'resources/a.png', alt: '&quot;a&quot;' } },
+  ];
+  const read = fromMarkua(toMarkua(doc)).doc.blocks;
+  assert.equal(read[0].content[0].value, 'Q&amp;A');
+  assert.deepEqual([read[1].head[0][0].value, read[1].rows[0][0][0].value], ['&lt;tag&gt;', 'a &nbsp; b']);
+  assert.deepEqual([read[2].caption, read[2].child.alt], ['x &amp; y', '&quot;a&quot;']);
 });

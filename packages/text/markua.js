@@ -7,8 +7,9 @@
 //   A> W> T> E> I> B>           a callout: a note an aside, a warning, tip, error or info its blurb, another tone a plain blurb
 //   > quote  - item  1. item  * * *  [^n] / [^n]: note
 // Doc text goes through esc, the one escape: every character Markua reads as markup ({ } < > [ ] * _ `
-// # ~ ^ | \ and the rest) and a line start that would open a block is led by a backslash, and an
-// attribute value is quoted with its " escaped, so no doc text becomes an attribute, a span or a block.
+// # ~ ^ | \, the & of &amp; and the rest) and a line start that would open a block is led by a backslash,
+// and an attribute value is quoted with its " escaped, so no doc text becomes an attribute, a span, a
+// character or a block.
 // Every address passes safeUrl. Nothing is fetched or read; the same doc writes the same text.
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
@@ -26,13 +27,14 @@ let used = new Set();
 const word = (c) => c !== undefined && /[\p{L}\p{N}]/u.test(c);
 /**
  * Text as Markua shows it as written: each character Markua reads as markup led by a backslash (an _
- * inside a word, a lone % and a $ past the start stay as they are), and a line start that would open a
+ * inside a word, a lone % and a $ past the start stay as they are; an & only where it opens a named
+ * character reference like &amp;, which a reader would decode), and a line start that would open a
  * heading, list, quote, blurb, attribute or break escaped too. `quoted`: one line, its " escaped, for an
  * attribute's "value".
  */
 function esc(s, quoted = false) {
   const t = quoted ? str(s).replace(/\s+/g, ' ').trim() : str(s);
-  const out = t.replace(/[\\`*{}[\]<>#~^|!"]|_|%(?=%)|(?<=%)%|^\$/g, (c, i) => {
+  const out = t.replace(/[\\`*{}[\]<>#~^|!"]|_|%(?=%)|(?<=%)%|^\$|&(?=[A-Za-z][A-Za-z\d]{0,31};)/g, (c, i) => {
     if (c === '_') return word(t[i - 1]) && word(t[i + 1]) ? c : '\\_';
     if (c === '"') return quoted ? '\\"' : c;
     if (c === '!') return t[i + 1] === '[' ? '\\!' : c;
