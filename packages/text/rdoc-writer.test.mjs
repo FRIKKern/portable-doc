@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { fromRdoc } from './rdoc-import.js';
 import { toRdoc, writer } from './writers/rdoc.js';
 
@@ -91,4 +92,13 @@ test('code of more than one word reads back as the code it was, every \\ the esc
 
 test('the same doc writes the same bytes twice', () => {
   assert.equal(toRdoc(structuredClone(GUIDE)), toRdoc(structuredClone(GUIDE)));
+});
+
+test('a paragraph holding a long run of spaces and code holding a long run of blank lines are written in linear time, each kept', () => {
+  // 100,000 spaces inside a paragraph and 100,000 newlines inside code. Cutting a block's end with /\s+$/
+  // tried each space of the run as a start, and cutting the code's last newlines with /\n+$/ each newline.
+  const spaces = ' '.repeat(100_000);
+  const newlines = '\n'.repeat(100_000);
+  const out = underBudget(250, () => toRdoc([p(t(`a${spaces}b`)), { type: 'code', lang: 'ruby', value: `first${newlines}last\n\n` }]));
+  assert.equal(out, `a${spaces}b\n\n  first${newlines}  last\n`);
 });
