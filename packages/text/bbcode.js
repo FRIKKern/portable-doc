@@ -170,9 +170,11 @@ const quoted = (parts) => {
 // A callout: a [quote] led by its tone's label (and title) in bold, then its content and body.
 const callout = (b, c) => quoted([bold(calloutLabel(b)), lines(inline(body(b))), blocks(isMap(b.slots) ? asList(b.slots.body) : [], c)]);
 
+// A reader drops one line end right after [code], as posts write [code] on a line of its own; a
+// source that starts with a line end gets one more, so its blank lines read back whole.
 function code(source) {
   const src = str(source).replace(/\n+$/, '');
-  return src.trim() === '' ? '' : `[code]${codeEsc(src)}[/code]`;
+  return src.trim() === '' ? '' : `[code]${src.startsWith('\n') ? '\n' : ''}${codeEsc(src)}[/code]`;
 }
 
 // BBCode has no maths: an equation is its TeX as code, a displayed one a block of its own.
