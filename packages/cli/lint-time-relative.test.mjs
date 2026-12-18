@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 // lint's time-relative: words that go stale ("currently", "new", "next month") in a sentence with no ISO date or
 // version number, off until lint.timeRelative, the add and remove lists, a non-English doc getting the add list only,
-// not fixed by lint --fix, lint.severity applying, and the same rows from MCP lint.
+// not fixed by lint --fix, lint.severity applying, the same rows from MCP lint, and long or hostile text read in linear time.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { callTool } from '../mcp/tools.js';
 import { LINT_FIXABLE } from './check-sarif.js';
 import { main } from './index.js';
 import { lint } from './lint-core.js';
+import { timeRelativeProblems } from './lint-time-relative.js';
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lint-time-relative-')));
 fs.mkdirSync(path.join(tmp, '.git'));
@@ -101,4 +103,41 @@ test('off until lint.timeRelative; lint --fix leaves it; lint.severity applies; 
   const viaConfig = (await callTool({}, 'lint', { doc, config: { lint: { timeRelative: true } } })).structuredContent.problems;
   assert.deepEqual(viaConfig.map(strip), rows.map(strip));
   assert.deepEqual((await callTool({}, 'lint', { doc })).structuredContent.problems, []);
+});
+
+const direct = (blocks) => timeRelativeProblems(blocks, { on: true }).map((p) => `${p.path} ${/^"([^"]+)"/.exec(p.message)[1]}`);
+const linked = (value) => text(value, [{ type: 'link', href: 'https://example.com' }]);
+const rows = (n, w, at = '/blocks/0') => Array.from({ length: n }, () => ({ rule: 'time-relative', path: at, message: message(w) }));
+
+test('quotes with no closer, quotes and links before many hits, and a capital after a long run with no word are read in linear time', () => {
+  // As before: a quote opens at its mark and closes at the first mark after it that closes it; one never closed quotes nothing.
+  assert.deepEqual(direct([para('He said “soon”, «new» and ‘latest’, then “today, and ‘ currently.')]), ['/blocks/0 today', '/blocks/0 currently']);
+  assert.deepEqual(direct([para('" new " new " soon')]), ['/blocks/0 new', '/blocks/0 soon']);
+  assert.deepEqual(direct([para(linked('new'), ' new ', linked(''), 'new soon ', linked('the latest'), ' today')]), ['/blocks/0 new', '/blocks/0 new', '/blocks/0 soon', '/blocks/0 today']);
+  assert.deepEqual(direct([para('— New ships soon. New is out. 42 New ones.')]), ['/blocks/0 New', '/blocks/0 soon', '/blocks/0 New']);
+
+  const n = 20000;
+  const unclosed = [para(`${'“'.repeat(n)}${'‘'.repeat(n)}${'«'.repeat(n)} new`)];
+  assert.deepEqual(underBudget(250, () => timeRelativeProblems(unclosed, { on: true })), rows(1, 'new'));
+  const quotedThenHits = [para(`${'"a" “b” '.repeat(n)}${'new '.repeat(n)}`)];
+  assert.deepEqual(underBudget(250, () => timeRelativeProblems(quotedThenHits, { on: true })), rows(n, 'new'));
+  const linksThenHits = [para(...Array.from({ length: n }, () => linked('x')), ' new'.repeat(n))];
+  assert.deepEqual(underBudget(250, () => timeRelativeProblems(linksThenHits, { on: true })), rows(n, 'new'));
+  const capitals = [para(`${'-'.repeat(4 * n)}${' New'.repeat(n)}`)];
+  assert.deepEqual(underBudget(250, () => timeRelativeProblems(capitals, { on: true })), rows(1, 'New'));
+});
+
+test('added phrases are matched as before, case aside and first in order, and a long one is read in linear time', () => {
+  const added = (value, add) => timeRelativeProblems([para(value)], { on: true, lang: 'nb', add }).map((p) => /^"([^"]+)"/.exec(p.message)[1]);
+  assert.deepEqual(added('next month, next week and next monthly; next-month.', ['next', 'next month']), ['next month', 'next', 'next']);
+  assert.deepEqual(added('a b c b c a \t b a_b', ['a b', 'b c']), ['a b', 'b c', 'a b']);
+  assert.deepEqual(added('SOON ſoon Sóon kKk KK Σς σσ.', ['soon', 'kk', 'σσ']), ['SOON', 'ſoon', 'σσ']);
+  assert.deepEqual(added('I am ı and i, (new) x(new) [a.b]', ['i', '(new)', '[a.b]']), ['I', 'i', '(new)', '[a.b]']);
+
+  // A phrase of many words over a long run of its first word: each place was read up to the phrase's length.
+  const long = `${'a '.repeat(400)}b`;
+  const run = [para(`${'a '.repeat(600000)}b`)];
+  assert.deepEqual(underBudget(250, () => timeRelativeProblems(run, { on: true, lang: 'nb', add: [long] })), rows(1, long));
+  const longer = `${'a '.repeat(20000)}b`;
+  assert.deepEqual(underBudget(250, () => timeRelativeProblems([para(`${'a '.repeat(40000)}c`)], { on: true, lang: 'nb', add: [longer, 'a'] })), rows(40000, 'a'));
 });
