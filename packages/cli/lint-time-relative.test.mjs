@@ -126,3 +126,18 @@ test('quotes with no closer, quotes and links before many hits, and a capital af
   const capitals = [para(`${'-'.repeat(4 * n)}${' New'.repeat(n)}`)];
   assert.deepEqual(underBudget(250, () => timeRelativeProblems(capitals, { on: true })), rows(1, 'New'));
 });
+
+test('added phrases are matched as before, case aside and first in order, and a long one is read in linear time', () => {
+  const added = (value, add) => timeRelativeProblems([para(value)], { on: true, lang: 'nb', add }).map((p) => /^"([^"]+)"/.exec(p.message)[1]);
+  assert.deepEqual(added('next month, next week and next monthly; next-month.', ['next', 'next month']), ['next month', 'next', 'next']);
+  assert.deepEqual(added('a b c b c a \t b a_b', ['a b', 'b c']), ['a b', 'b c', 'a b']);
+  assert.deepEqual(added('SOON ſoon Sóon kKk KK Σς σσ.', ['soon', 'kk', 'σσ']), ['SOON', 'ſoon', 'σσ']);
+  assert.deepEqual(added('I am ı and i, (new) x(new) [a.b]', ['i', '(new)', '[a.b]']), ['I', 'i', '(new)', '[a.b]']);
+
+  // A phrase of many words over a long run of its first word: each place was read up to the phrase's length.
+  const long = `${'a '.repeat(400)}b`;
+  const run = [para(`${'a '.repeat(600000)}b`)];
+  assert.deepEqual(underBudget(250, () => timeRelativeProblems(run, { on: true, lang: 'nb', add: [long] })), rows(1, long));
+  const longer = `${'a '.repeat(20000)}b`;
+  assert.deepEqual(underBudget(250, () => timeRelativeProblems([para(`${'a '.repeat(40000)}c`)], { on: true, lang: 'nb', add: [longer, 'a'] })), rows(40000, 'a'));
+});

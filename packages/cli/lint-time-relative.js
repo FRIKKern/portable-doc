@@ -27,7 +27,6 @@ const isLink = (n) => n.type === 'link' || (Array.isArray(n.marks) && n.marks.so
 const langOf = (lang) => (typeof lang === 'string' ? lang.toLowerCase().split(/[-_]/)[0] : '');
 const phrase = (p) => p.trim().toLowerCase().replace(/\s+/g, ' ');
 const listOf = (v) => (Array.isArray(v) ? v.filter((p) => typeof p === 'string' && p.trim() !== '').map(phrase) : []);
-const escape = (s) => s.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
 
 // The [from, to) stretches of `sentence` in quotes, in order: from each opening mark to the first mark after it that
 // closes it, and on from there; an opening mark no mark closes is passed over. Each closing mark is looked for once
@@ -47,13 +46,154 @@ function quotedSpans(sentence) {
   return spans;
 }
 
-// The phrases to name for `lang`, as one global RegExp, longest first; null when there are none.
+// A letter, digit, _ or -: a phrase is named only with none next to it. A run of white space but line ends: what one
+// space of a phrase takes. Both case aside, as the phrases are.
+const WORD_CHAR = /^[\p{L}\p{N}_-]$/iu;
+const SPACE_CHAR = /^[^\S\n]$/iu;
+const SPACE = -2;
+const OTHER = -1;
+
+// For each character, the first of `chars` (sorted, distinct) that is the same case aside, or OTHER: found by halving,
+// each half a character class the regex engine reads case aside, so a character is the same exactly when a regex says so.
+function sameCase(chars) {
+  const classes = new Map();
+  const has = (lo, hi, c) => {
+    const key = lo * (chars.length + 1) + hi;
+    let re = classes.get(key);
+    if (!re) classes.set(key, (re = new RegExp(`^[${chars.slice(lo, hi).map((ch) => `\\u{${ch.codePointAt(0).toString(16)}}`).join('')}]$`, 'iu')));
+    return re.test(c);
+  };
+  const known = new Map();
+  return (c) => {
+    let at = known.get(c);
+    if (at !== undefined) return at;
+    at = OTHER;
+    if (chars.length && has(0, chars.length, c)) {
+      let lo = 0;
+      let hi = chars.length;
+      while (hi - lo > 1) {
+        const mid = (lo + hi) >> 1;
+        if (has(lo, mid, c)) hi = mid;
+        else lo = mid;
+      }
+      at = lo;
+    }
+    known.set(c, at);
+    return at;
+  };
+}
+
+// Each code point of `s` as a string, a lone surrogate as one, as a u regex reads them.
+function* codePoints(s) {
+  for (let i = 0; i < s.length; ) {
+    const n = s.codePointAt(i) > 0xffff ? 2 : 1;
+    yield [i, s.slice(i, i + n)];
+    i += n;
+  }
+}
+
+/**
+ * The phrases to name for `lang`, longest first, as a function from a sentence to its hits ({ 0: words, index }, in
+ * order): what one global RegExp of the phrases, each space a run of white space but line ends and no letter, digit,
+ * _ or - on either side, case aside, matches. At each place the first phrase in that order that fits is taken, and the
+ * next is looked for after it. Read in one walk however long the phrases: each character as the phrase character it is
+ * the same as case aside, each run of spaces as one, and the phrases as an Aho-Corasick automaton over them
+ * reversed, so that walking the sentence from its end gives, at each place, every phrase that starts there. null when
+ * there are none.
+ */
 function patternOf({ add, remove, lang }) {
   const removed = new Set(listOf(remove));
   const base = langOf(lang) === '' || langOf(lang) === 'en' ? TIME_RELATIVE : [];
   const words = [...new Set([...base, ...listOf(add)])].filter((p) => !removed.has(p)).sort((a, b) => b.length - a.length);
   if (!words.length) return null;
-  return new RegExp(`(?<![\\p{L}\\p{N}_-])(?:${words.map((w) => w.split(' ').map(escape).join('[^\\S\\n]+')).join('|')})(?![\\p{L}\\p{N}_-])`, 'giu');
+  const chars = [...new Set(words.flatMap((w) => [...codePoints(w)].map(([, c]) => c)).filter((c) => c !== ' '))].sort();
+  const same = sameCase(chars);
+  const symbols = words.map((w) => [...codePoints(w)].map(([, c]) => (c === ' ' ? SPACE : same(c))));
+  const isWord = (sym) => sym >= 0 && WORD_CHAR.test(chars[sym]);
+
+  // The trie of the phrases reversed: each node's children, depth, one phrase through it, and the first phrase (in
+  // order) ending there.
+  const children = [new Map()];
+  const depth = [0];
+  const through = [0];
+  const ends = [Infinity];
+  symbols.forEach((seq, j) => {
+    let v = 0;
+    for (let i = seq.length - 1; i >= 0; i--) {
+      let next = children[v].get(seq[i]);
+      if (next === undefined) {
+        next = children.length;
+        children.push(new Map());
+        depth.push(depth[v] + 1);
+        through.push(j);
+        ends.push(Infinity);
+        children[v].set(seq[i], next);
+      }
+      v = next;
+    }
+    if (ends[v] === Infinity) ends[v] = j;
+  });
+  // Each node's fall-back (the longest proper suffix of its reversed words that is a node: in reading order, the
+  // longest phrase start that is a start of its own), and `best`: the first phrase among those shorter than the node
+  // that start where it starts and whose next character, which the node holds, is no letter, digit, _ or -.
+  const fail = new Array(children.length).fill(0);
+  const best = new Array(children.length).fill(Infinity);
+  const queue = [0];
+  for (let q = 0; q < queue.length; q++) {
+    const u = queue[q];
+    for (const [sym, v] of children[u]) {
+      let f = fail[u];
+      while (u !== 0 && f !== 0 && !children[f].has(sym)) f = fail[f];
+      fail[v] = u === 0 ? 0 : (children[f].get(sym) ?? 0);
+      const g = fail[v];
+      const after = symbols[through[v]][symbols[through[v]].length - 1 - (depth[v] - 1 - depth[g])];
+      best[v] = Math.min(best[g], ends[g] !== Infinity && !isWord(after) ? ends[g] : Infinity);
+      queue.push(v);
+    }
+  }
+
+  // Each code point's symbol (SPACE for a space) and whether it is a letter, digit, _ or -.
+  const info = new Map();
+  const infoOf = (c) => {
+    let i = info.get(c);
+    if (!i) info.set(c, (i = { sym: SPACE_CHAR.test(c) ? SPACE : same(c), word: WORD_CHAR.test(c) }));
+    return i;
+  };
+  return (sentence) => {
+    // The sentence as symbols: each run of spaces one, every other code point its phrase character or OTHER.
+    const sym = [];
+    const from = [];
+    const word = [];
+    for (let i = 0; i < sentence.length; ) {
+      const size = sentence.codePointAt(i) > 0xffff ? 2 : 1;
+      const { sym: s, word: w } = infoOf(size === 1 ? sentence[i] : sentence.slice(i, i + 2));
+      if (s !== SPACE || sym[sym.length - 1] !== SPACE) {
+        sym.push(s);
+        from.push(i);
+        word.push(w);
+      }
+      i += size;
+    }
+    const n = sym.length;
+    // From the end: at each place the first phrase that starts there with no letter, digit, _ or - before or after it.
+    const first = new Array(n).fill(Infinity);
+    for (let s = n - 1, v = 0; s >= 0; s--) {
+      while (v !== 0 && !children[v].has(sym[s])) v = fail[v];
+      v = children[v].get(sym[s]) ?? 0;
+      if (s > 0 && word[s - 1]) continue;
+      const e = s + depth[v];
+      first[s] = Math.min(best[v], ends[v] !== Infinity && (e === n || !word[e]) ? ends[v] : Infinity);
+    }
+    const hits = [];
+    for (let s = 0; s < n; s++) {
+      if (first[s] === Infinity) continue;
+      const e = s + symbols[first[s]].length;
+      const index = from[s];
+      hits.push({ 0: sentence.slice(index, e === n ? sentence.length : from[e]), index });
+      s = e - 1;
+    }
+    return hits;
+  };
 }
 
 // Each block's words outside code, headings and quotes, as one text per block path: { text, links }, links the
@@ -90,7 +230,7 @@ export function timeRelativeProblems(blocks, options = {}, show = String) {
       const quoted = quotedSpans(sentence);
       let q = 0;
       let firstWord;
-      for (const { 0: hit, index } of sentence.matchAll(pattern)) {
+      for (const { 0: hit, index } of pattern(sentence)) {
         const at = start + index;
         while (q < quoted.length && quoted[q][1] <= index) q++;
         if (q < quoted.length && quoted[q][0] <= index) continue;
