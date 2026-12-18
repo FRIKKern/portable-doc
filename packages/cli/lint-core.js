@@ -90,8 +90,26 @@ export const MAX_ALT = 150;
 // Link words that say nothing of where the link goes, English and Norwegian, matched whole.
 const VAGUE = new Set(['click here', 'here', 'read more', 'more', 'this link', 'link', 'her', 'les mer', 'trykk her']);
 
+// One code point of punctuation or white space, as the edges isVague leaves off.
+const EDGE = /^[\p{P}\s]$/u;
+
+// `text` with the punctuation and white space at either end left off. The end is read backward, a code point at a
+// time, so a long run of them before other words costs its length once, not once for each place in it.
+function trimEdges(text) {
+  const start = /^[\p{P}\s]*/u.exec(text)[0].length;
+  let end = text.length;
+  while (end > start) {
+    const low = text.charCodeAt(end - 1);
+    const high = end - 2 >= start ? text.charCodeAt(end - 2) : 0;
+    const size = low >= 0xdc00 && low <= 0xdfff && high >= 0xd800 && high <= 0xdbff ? 2 : 1;
+    if (!EDGE.test(text.slice(end - size, end))) break;
+    end -= size;
+  }
+  return text.slice(start, end);
+}
+
 /** Are a link's words only "click here", "read more" and the like: whole words, any case, outer punctuation aside. */
-export const isVague = (text) => VAGUE.has(text.replace(/^[\p{P}\s]+|[\p{P}\s]+$/gu, '').replace(/\s+/g, ' ').toLowerCase());
+export const isVague = (text) => VAGUE.has(trimEdges(text).replace(/\s+/g, ' ').toLowerCase());
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const filled = (v) => Array.isArray(v) && v.length > 0;
@@ -111,7 +129,11 @@ const foldWords = (text) => text.replace(/\s+/g, ' ').trim().toLowerCase();
 export function placeOf(href) {
   const hash = href.indexOf('#');
   const base = hash > 0 ? href.slice(0, hash) : href;
-  return base.length > 1 && base.endsWith('/') ? base.replace(/\/+$/, '') || '/' : base;
+  if (base.length <= 1 || !base.endsWith('/')) return base;
+  // Read back from the end, so a long run of / before more of the address costs its length once.
+  let end = base.length;
+  while (end > 0 && base.charCodeAt(end - 1) === 0x2f) end--;
+  return base.slice(0, end) || '/';
 }
 
 /** Is `b` a paragraph with no words and no link: what lint calls an empty paragraph. */
@@ -126,11 +148,26 @@ export function headings(blocks) {
   return out;
 }
 
-// The block path `at` (a text node's pointer) sits in: the longest of `paths` it starts with.
-function blockOf(at, paths) {
+// The block path `at` (a text node's pointer) sits in: the longest of `paths` it starts with. `known` (a Map)
+// keeps each pointer climbed past and the block it led to, so many markers in one deep node, or many nodes under
+// one deep spine, climb each step once, not once per marker.
+function blockOf(at, paths, known) {
+  const climbed = [];
   let p = at;
-  while (p.includes('/') && !paths.has(p)) p = p.slice(0, p.lastIndexOf('/'));
-  return p;
+  let found;
+  for (;;) {
+    found = known.get(p);
+    if (found !== undefined) break;
+    if (!p.includes('/') || paths.has(p)) {
+      found = p;
+      break;
+    }
+    climbed.push(p);
+    p = p.slice(0, p.lastIndexOf('/'));
+  }
+  for (const c of climbed) known.set(c, found);
+  if (!known.has(p)) known.set(p, found);
+  return found;
 }
 
 /**
@@ -152,8 +189,9 @@ export function footnoteProblems(blocks, paths, show = String) {
     out.push({ rule: 'footnote-unused', path: `/blocks/${found.index}`, message: `note ${i + 1}${words ? ` ("${show(words)}")` : ''} has no [${i + 1}] marker in the doc; refer to it or remove it` });
   });
   const told = new Set();
+  const known = new Map();
   for (const m of markers) {
-    const path = blockOf(m.at, paths);
+    const path = blockOf(m.at, paths, known);
     if (m.n <= notes.length || told.has(`${path} ${m.n}`)) continue;
     told.add(`${path} ${m.n}`);
     out.push({ rule: 'footnote-missing', path, message: `the marker [${m.n}] has no note ${m.n}: the footnote block holds ${notes.length} note${notes.length === 1 ? '' : 's'}; write the note or remove the marker` });
@@ -327,7 +365,8 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
   for (const p of footnoteProblems(blocks, new Set(byPath.keys()), show)) out.push(p);
   // One pass gives both footnote rules; its time goes to footnote-unused.
   mark('footnote-unused');
-  for (const p of tagProblems(blocks, meta, tags, show, (at) => blockOf(at, byPath))) out.push(p);
+  const blockPaths = new Map();
+  for (const p of tagProblems(blocks, meta, tags, show, (at) => blockOf(at, byPath, blockPaths))) out.push(p);
   mark('tag-unknown');
   for (const p of domainProblems(blocks, domains, show)) out.push(p);
   mark('link-domain');
