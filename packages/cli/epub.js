@@ -5,13 +5,81 @@
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
 
+// A start tag: its name, its attributes (each bare, or = a quoted or unquoted value) and an optional / before >.
+const TAG = /<([A-Za-z][\w:-]*)((?:\s+[^\s=>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?)*)\s*(\/?)>/g;
+
+const tag = (_, name, attrs, closed) => {
+  const list = [...attrs.matchAll(/([^\s=>/]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+))?/g)].map(([, a, v]) => ` ${a}=${v === undefined ? `"${a}"` : /^["']/.test(v) ? v : `"${v}"`}`);
+  if (name.toLowerCase() === 'svg' && !list.some((a) => a.startsWith(' xmlns='))) list.push(' xmlns="http://www.w3.org/2000/svg"');
+  return `<${name}${list.join('')}${closed || VOID.has(name.toLowerCase()) ? '/' : ''}>`;
+};
+
+// Code units as the regex classes above take them: \s, a name's [\w:-], an attribute name's [^\s=>/], an unquoted value's [^\s"'>].
+const isSpace = (c) => (c >= 9 && c <= 13) || c === 32 || c === 0xa0 || c === 0x1680 || (c >= 0x2000 && c <= 0x200a) || c === 0x2028 || c === 0x2029 || c === 0x202f || c === 0x205f || c === 0x3000 || c === 0xfeff;
+const isLetter = (c) => (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+const isNameChar = (c) => isLetter(c) || (c >= 48 && c <= 57) || c === 95 || c === 58 || c === 45;
+const isAttrChar = (c) => !Number.isNaN(c) && !isSpace(c) && c !== 61 && c !== 62 && c !== 47;
+const isValueChar = (c) => !Number.isNaN(c) && !isSpace(c) && c !== 34 && c !== 39 && c !== 62;
+
+/**
+ * `html` with TAG's matches replaced by `tag`, as html.replace(TAG, tag) gives, in one pass. TAG can match one way
+ * only from a given < (each class stops where the next must start), so a tag is read straight through; the regex
+ * instead reads on from each < inside an unclosed one, a square. Here a place between attributes that once led to
+ * no match is remembered and not read again, and a quote with none after it is known from the last one.
+ */
+function startTags(html) {
+  const n = html.length;
+  const dead = new Set();
+  const lastQuote = { '"': html.lastIndexOf('"'), "'": html.lastIndexOf("'") };
+  const skip = (i) => {
+    while (i < n && isSpace(html.charCodeAt(i))) i++;
+    return i;
+  };
+  // The tag from the < at p as [end, name end, attributes end, closed], or null.
+  const read = (p) => {
+    let i = p + 2;
+    while (i < n && isNameChar(html.charCodeAt(i))) i++;
+    const nameEnd = i;
+    const seen = [];
+    while (!dead.has(i)) {
+      seen.push(i);
+      const j = skip(i);
+      if (html[j] === '>') return [j + 1, nameEnd, i, ''];
+      if (html[j] === '/' && html[j + 1] === '>') return [j + 2, nameEnd, i, '/'];
+      if (j === i || !isAttrChar(html.charCodeAt(j))) break;
+      let k = j + 1;
+      while (k < n && isAttrChar(html.charCodeAt(k))) k++;
+      i = k;
+      const eq = skip(k);
+      if (html[eq] !== '=') continue;
+      const v = skip(eq + 1);
+      const q = html[v];
+      if (q === '"' || q === "'") {
+        const close = v < lastQuote[q] ? html.indexOf(q, v + 1) : -1;
+        if (close >= 0) i = close + 1;
+      } else if (isValueChar(html.charCodeAt(v))) {
+        i = v + 1;
+        while (i < n && isValueChar(html.charCodeAt(i))) i++;
+      }
+    }
+    for (const at of seen) dead.add(at);
+    return null;
+  };
+  let out = '';
+  let from = 0;
+  for (let p = html.indexOf('<'); p >= 0; p = html.indexOf('<', Math.max(p + 1, from))) {
+    const found = isLetter(html.charCodeAt(p + 1)) ? read(p) : null;
+    if (found === null) continue;
+    const [end, nameEnd, attrsEnd, closed] = found;
+    out += html.slice(from, p) + tag(html.slice(p, end), html.slice(p + 1, nameEnd), html.slice(nameEnd, attrsEnd), closed);
+    from = end;
+  }
+  return out + html.slice(from);
+}
+
 /** The renderer's HTML as XHTML: void tags closed, bare and unquoted attributes quoted, &nbsp; as a number, svg in its namespace. */
 export function xhtml(html) {
-  const tags = html.replace(/<([A-Za-z][\w:-]*)((?:\s+[^\s=>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?)*)\s*(\/?)>/g, (_, name, attrs, closed) => {
-    const list = [...attrs.matchAll(/([^\s=>/]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+))?/g)].map(([, a, v]) => ` ${a}=${v === undefined ? `"${a}"` : /^["']/.test(v) ? v : `"${v}"`}`);
-    if (name.toLowerCase() === 'svg' && !list.some((a) => a.startsWith(' xmlns='))) list.push(' xmlns="http://www.w3.org/2000/svg"');
-    return `<${name}${list.join('')}${closed || VOID.has(name.toLowerCase()) ? '/' : ''}>`;
-  });
+  const tags = typeof html === 'string' ? startTags(html) : html.replace(TAG, tag);
   return tags.replace(/&nbsp;/g, '&#160;').replace(/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/g, '&amp;');
 }
 
@@ -52,6 +120,31 @@ const CONTAINER = `<?xml version="1.0" encoding="utf-8"?>
 // Where a marker [n] is plain text: outside these elements a note link may go.
 const NO_MARKER = /^<(\/?)(a|code|pre|kbd|samp|svg|math|script|style)\b[^>]*?(\/?)>$/i;
 
+const FOOTNOTE_LIST = /<ol class="bp-footnote">[\s\S]*?<\/ol>/;
+const OPEN_LIST = '<ol class="bp-footnote">';
+
+/** html.match(FOOTNOTE_LIST) by indexOf: past the first opening with no </ol> after it, no later one has one either. */
+function footnoteList(html) {
+  const index = html.indexOf(OPEN_LIST);
+  const close = index < 0 ? -1 : html.indexOf('</ol>', index + OPEN_LIST.length);
+  if (close < 0) return null;
+  return Object.assign([html.slice(index, close + 5)], { index, input: html, groups: undefined });
+}
+
+/** part.split(/(<[^>]*>)/) by indexOf: each tag from a < to the first > after it, the text between kept, empty or not. */
+function splitTags(part) {
+  const out = [];
+  let from = 0;
+  for (let lt = part.indexOf('<'); lt >= 0; lt = part.indexOf('<', from)) {
+    const gt = part.indexOf('>', lt + 1);
+    if (gt < 0) break;
+    out.push(part.slice(from, lt), part.slice(lt, gt + 1));
+    from = gt + 1;
+  }
+  out.push(part.slice(from));
+  return out;
+}
+
 /**
  * `html` with the renderer's first footnote list as EPUB pop-up notes, `notes` the texts of the doc's footnote
  * block in order: each [n] marker whose note has text a noteref link to it, each note so marked an aside with a
@@ -59,7 +152,7 @@ const NO_MARKER = /^<(\/?)(a|code|pre|kbd|samp|svg|math|script|style)\b[^>]*?(\/
  */
 function popupNotes(html, notes) {
   const texts = Array.isArray(notes) ? notes.map((t) => (typeof t === 'string' ? t.trim() : '')) : [];
-  const list = html.match(/<ol class="bp-footnote">[\s\S]*?<\/ol>/);
+  const list = typeof html === 'string' ? footnoteList(html) : html.match(FOOTNOTE_LIST);
   if (!list || !texts.some(Boolean)) return html;
   const marked = new Map();
   let shut = 0;
@@ -72,8 +165,7 @@ function popupNotes(html, notes) {
       return `<a epub:type="noteref" role="doc-noteref" id="fnref-${n}${k > 1 ? `-${k}` : ''}" href="#fn-${n}">[${n}]</a>`;
     });
   const marks = (part) =>
-    part
-      .split(/(<[^>]*>)/)
+    splitTags(part)
       .map((t, i) => {
         if (i % 2 === 0) return shut ? t : text(t);
         const m = t.match(NO_MARKER);
@@ -92,6 +184,21 @@ function popupNotes(html, notes) {
   return `${before}<div class="bp-footnote">${rows.join('')}</div>${after}`;
 }
 
+const IMG = /<img\b[^>]*>/gi;
+
+/** html.match(IMG) ?? [] in one pass: once a <img has no > after it, no later one has. */
+function imgTags(html) {
+  const out = [];
+  const start = /<img\b/gi;
+  for (let m = start.exec(html); m; m = start.exec(html)) {
+    const gt = html.indexOf('>', m.index + 4);
+    if (gt < 0) break;
+    out.push(html.slice(m.index, gt + 1));
+    start.lastIndex = gt + 1;
+  }
+  return out;
+}
+
 /**
  * Each chapter as its XHTML page: chapters [{ title, html, heads: [{ level, text, id }], lang, dir, notes }], `html`
  * the renderer's output with heading ids, `heads` its headings with those ids and `notes` the texts of its doc's
@@ -103,7 +210,7 @@ export function chapterPages(chapters) {
   return chapters.map((c, i) => {
     const name = `chapter-${i + 1}.xhtml`;
     const html = popupNotes(c.html, c.notes);
-    const imgs = html.match(/<img\b[^>]*>/gi) ?? [];
+    const imgs = typeof html === 'string' ? imgTags(html) : (html.match(IMG) ?? []);
     const described = imgs.filter((tag) => /\salt\s*=\s*(?:"\s*[^"\s][^"]*"|'\s*[^'\s][^']*')/i.test(tag)).length;
     const body = `<section epub:type="chapter" role="doc-chapter" aria-label="${esc(c.title)}">\n${xhtml(html)}\n</section>\n`;
     const hrefs = c.heads.map((h) => `${name}#${esc(encodeURIComponent(h.id))}`);
