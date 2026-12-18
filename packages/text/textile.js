@@ -208,15 +208,17 @@ function list(b, c, ordered = b.ordered === true) {
 const callout = (b, c) => join([bold(calloutLabel(b)), para(inline(body(b))), blocks(isMap(b.slots) ? asList(b.slots.body) : [], c)]);
 
 // bc. for one paragraph of code; <pre><code class="lang"> for a language, as Redmine reads it, and
-// for code with blank lines <pre>, the source as written in both; else its escaped text.
+// for code with blank lines <pre>, the source as written in both; else its escaped text. A newline
+// right after <pre> is dropped when read, so code that opens with a blank line has one more there.
 function code(source, lang) {
   const src = str(source).replace(/\n+$/, '').replace(/[\u0001\u0002]/g, '');
   if (src.trim() === '') return '';
   const l = str(lang).trim().toLowerCase();
   const pre = !/<\/?(?:pre|code)/i.test(src);
-  if (/^[a-z0-9][\w+#.-]*$/.test(l) && pre) return `<pre><code class="${l}">${src}</code></pre>`;
+  const lead = src[0] === '\n' ? '\n' : '';
+  if (/^[a-z0-9][\w+#.-]*$/.test(l) && pre) return `<pre><code class="${l}">${lead}${src}</code></pre>`;
   if (!/\n[ \t]*\n/.test(src) && !/^\s/.test(src)) return `bc. ${src}`;
-  return pre ? `<pre>${src}</pre>` : lines(esc(src));
+  return pre ? `<pre>${lead}${src}</pre>` : lines(esc(src));
 }
 
 // Textile has no math: a displayed equation is its TeX as code, an inline one in @ @.
