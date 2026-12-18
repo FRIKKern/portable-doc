@@ -7,7 +7,8 @@
 //                                      a path out of the page's folder its words
 //   - * + 1. 1) items, [ ] [x]         lists nested by indent, task items checked or not
 //   | cells | then ^ caption           a table, a |---| row making the row above it the head; captioned, a figure
-//   ``` lang                           a code block; > lines a quote; *** or --- alone a divider
+//   ``` lang                           a code block; > lines a quote, a last paragraph "— name" its cite;
+//                                      *** or --- alone a divider
 //   ::: note|warning|tip … :::         a callout of that tone; any other div a section, one notice per class
 //   [^label] and [^label]: words       footnote markers [n], the notes in one footnote block at the end
 //   $`tex` $$`tex`                     maths: an equation block when it is the whole paragraph, else code
@@ -452,8 +453,13 @@ export function fromDjot(djot, limits) {
         if (words) paras.at(-1).push(words);
         else if (paras.at(-1).length) paras.push([]);
       }
-      const content = flat(unfile(inline(paras.filter((p) => p.length).map((p) => p.join('\n')).join('\\\n'))));
-      if (content.length) own({ type: 'blockquote', content });
+      const kept = paras.filter((p) => p.length);
+      // toDjot writes a quote's source as its own last paragraph, one line "— name": that line is its cite.
+      const by = kept.length > 1 && kept.at(-1).length === 1 ? /^—[ \t]+(\S.*)$/.exec(kept.at(-1)[0]) : null;
+      const cite = by ? plain(flat(unfile(inline(by[1])))).trim() : '';
+      if (cite) kept.pop();
+      const content = flat(unfile(inline(kept.map((p) => p.join('\n')).join('\\\n'))));
+      if (content.length) own({ type: 'blockquote', content, ...(cite ? { cite } : {}) });
     } else if (ROW.test(t)) k = table(k);
     else if (ITEM.test(t)) k = list(k);
     else if ((m = DEF.exec(l))) {
