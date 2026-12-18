@@ -24,8 +24,10 @@ const SAFE = /^(?:https?|ftp|mailto):/i;
 const BOOKMARKS = /<!DOCTYPE\s+NETSCAPE-Bookmark-file/i;
 const SAVED = /<title>\s*(?:Pocket Export|Instapaper: Export)\s*<\/title>|<h1>\s*(?:Unread|Read Archive)\s*<\/h1>/i;
 const CSV_HEAD = /^\uFEFF?(?:URL,Title,Selection,Folder,Timestamp|title,url,time_added)\b/i;
-// A tag with its attributes; [^<>] keeps each try to the next '<', so a tag never left open costs one pass.
-const TAG = /<(\/?)([a-z][a-z0-9]*)([^<>]*)>/gi;
+// A tag with its attributes; [^<>] keeps each try to the next '<', so a tag never left open costs one pass. A
+// name always runs to its last letter or digit (a shorter one leaves [^<>]* the same stop), so (?![a-z0-9])
+// stops a long name left open from being tried again at each shorter length.
+const TAG = /<(\/?)([a-z][a-z0-9]*)(?![a-z0-9])([^<>]*)>/gi;
 const ATTR = /(?:^|\s)([a-z_:][-a-z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi;
 // A tag that ends an open link, heading or title whose close tag is missing.
 const BREAKS = new Set(['a', 'dl', 'dt', 'dd', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'title', 'head', 'body']);
@@ -46,7 +48,13 @@ export const isoOf = (v) => {
   const ms = n > 1e14 ? n / 1000 : n > 1e11 ? n : n * 1000;
   return ms > 0 && ms <= 8.64e15 ? new Date(Math.floor(ms)).toISOString().replace(/\.000Z$/, 'Z') : undefined;
 };
-const tagsOf = (v) => [...new Set(String(v ?? '').replace(/[[\]"]/g, '').split(/[,|]/).map((t) => t.trim().replace(/\s+/g, '-').replace(/[^\p{L}\p{N}_\-/]/gu, '').replace(/\/+$/, '')).filter(Boolean))];
+// `t` without its trailing '/'s, read back once from its end (a /\/+$/ tries each '/' of a run in turn).
+const noTrailingSlash = (t) => {
+  let end = t.length;
+  while (end > 0 && t.charCodeAt(end - 1) === 47) end -= 1;
+  return t.slice(0, end);
+};
+const tagsOf = (v) => [...new Set(String(v ?? '').replace(/[[\]"]/g, '').split(/[,|]/).map((t) => noTrailingSlash(t.trim().replace(/\s+/g, '-').replace(/[^\p{L}\p{N}_\-/]/gu, ''))).filter(Boolean))];
 
 /** Which export `head` (the file's first bytes) is: 'bookmarks', 'saved' (Pocket or Instapaper HTML), 'csv', or undefined. */
 export function kindOf(head, name = '') {
@@ -146,6 +154,8 @@ function scanHtml(s, kind, list) {
 function scanCsv(s, list) {
   const PLAIN = /[^,\r\n]*/y;
   const folders = new Map();
+  // Each header name's first column, found once: a row's head.indexOf would read a wide header again per row.
+  const columns = new Map();
   let head;
   let row = [];
   let at = s.charCodeAt(0) === 0xfeff ? 1 : 0;
@@ -168,9 +178,11 @@ function scanCsv(s, list) {
       continue;
     }
     at += s[at] === '\r' && s[at + 1] === '\n' ? 2 : 1;
-    if (!head) head = row.map((h) => h.trim().toLowerCase());
-    else if (row.length > 1 || row[0] !== '') {
-      const col = (...names) => names.map((n) => row[head.indexOf(n)]).find((v) => v !== undefined && v !== '') ?? '';
+    if (!head) {
+      head = row.map((h) => h.trim().toLowerCase());
+      for (let i = head.length - 1; i >= 0; i--) columns.set(head[i], i);
+    } else if (row.length > 1 || row[0] !== '') {
+      const col = (...names) => names.map((n) => row[columns.get(n) ?? -1]).find((v) => v !== undefined && v !== '') ?? '';
       const name = col('folder') || STATUS[col('status').toLowerCase()] || '';
       if (name && !folders.has(name)) folders.set(name, list.folder(name, list.root));
       list.add(name ? folders.get(name) : list.root, col('url'), words(col('title')), isoOf(col('timestamp', 'time_added')), tagsOf(col('tags')));
