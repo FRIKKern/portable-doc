@@ -4,6 +4,7 @@
 //   * to ******                        headings by the run of *
 //   *b* /i/ _u_ -s- `c` ^sup^          strong, em, underline, strikethrough, code and sup marks
 //   *`x* y`* *{https://x/a*}*          a mark closes past the code or link it holds
+//   `|a`b|`                            code in free form: its words as written to the first |`, backticks and all
 //   {https://x}[words] {:file:}[words] links: an address through safeUrl, a file its doc beside this one
 //   {:file:* h} {* heading}            (./slug.json), a heading an anchor (#slug); never fetched or read
 //   .image src                         an image through safeImageUrl; out of the folder, words
@@ -141,7 +142,14 @@ export function fromNorg(norg, limits) {
     // closes past it, so *`x* y`* is bold code. A ` right after a mark's opener opens code only when that mark
     // closes past the code; *a /`x* y` is bold a /`x, as / never closes.
     const held = new Uint8Array(s.length + 1);
+    // Each code's words, from and to, and where it stops.
     const codeEnd = new Map();
+    // Where a free-form `| |` closes: the first |` from `from` on, which no \ escapes; kept, so each place is looked at once.
+    let freeAt = -2;
+    const freeEnd = (from) => {
+      if (freeAt !== -1 && freeAt < from) freeAt = s.indexOf('|`', from);
+      return freeAt;
+    };
     const links = new Map();
     const ahead = search(null);
     const past = search(null);
@@ -162,9 +170,13 @@ export function fromNorg(norg, limits) {
         while (t > 0 && j - t < 3 && MARKS[s[t - 1]] && !BEFORE.test(s[t - 1])) t--;
         const chain = s.slice(t, j);
         const lead = (t === 0 || BEFORE.test(s[t - 1])) && new Set(chain).size === chain.length;
-        const end = opens(j, '`', 0, s.length, lead) ? ahead('`', j + 2) : -1;
+        // `|a`b|` is code in free form, as toNorg writes code that holds a backtick: it runs to the first |`.
+        let free = opens(j, '`', 0, s.length, lead) && s[j + 1] === '|' ? freeEnd(j + 2) : -1;
+        // An empty `||` is no free form: it reads as code of its two bars.
+        if (free === j + 2) free = -1;
+        const end = free !== -1 ? free + 1 : opens(j, '`', 0, s.length, lead) ? ahead('`', j + 2) : -1;
         if (end !== -1 && [...chain].every((m) => past(m, end + 1) !== -1)) {
-          codeEnd.set(j, end);
+          codeEnd.set(j, free !== -1 ? [j + 2, free, end + 1] : [j + 1, end, end + 1]);
           stop = end + 1;
         }
       }
@@ -195,8 +207,8 @@ export function fromNorg(norg, limits) {
           i = put(i, stop, href === null ? { type: 'text', value: plain(kids) } : { type: 'link', href, children: kids });
         } else if (c === '`') {
           // Code where the pass found it, so what a mark's closer skips is what reads as code.
-          const end = codeEnd.get(i);
-          if (end !== undefined) i = put(i, end + 1, { type: 'code', value: s.slice(i + 1, end) });
+          const code = codeEnd.get(i);
+          if (code !== undefined) i = put(i, code[2], { type: 'code', value: s.slice(code[0], code[1]) });
         } else if (MARKS[c] && opens(i, c, lo, hi)) {
           const end = closer(c, i + 2);
           if (end === -1 || end >= hi) continue;

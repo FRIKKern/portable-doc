@@ -198,6 +198,32 @@ test('a mark closes past the code or link it holds, so marked code with its own 
   assert.deepEqual(fromNorg(toNorg(nested, { body: true })), { doc: nested, notices: [] });
 });
 
+test('code holding a backtick, which toNorg writes in free form as `|a`b|`, reads back as written', () => {
+  const code = (value) => ({ type: 'code', value });
+  const doc = {
+    blocks: [
+      { type: 'paragraph', content: [t('run '), code('echo `date`'), t(' now')] },
+      { type: 'paragraph', content: [code('`'), t(' and '), code('x`\\'), t(' and '), code('`|')] },
+      { type: 'paragraph', content: [{ type: 'strong', children: [code('a`b* c')] }] },
+    ],
+  };
+  const norg = toNorg(doc, { body: true });
+  assert.equal(norg, 'run `|echo `date`|` now\n\n`|`|` and `|x`\\|` and `|`||`\n\n*`|a`b* c|`*\n');
+  assert.equal(fromNorg(norg).doc.blocks[0].content[1].value, 'echo `date`');
+  assert.deepEqual(fromNorg(norg), { doc, notices: [] });
+  const read = (s) => fromNorg(s).doc.blocks[0].content;
+  // Free form runs to the first |`, past any ` in it; an empty `||` is code of its two bars, as before.
+  assert.deepEqual(read('`|a` b`|` c'), [code('a` b`'), t(' c')]);
+  assert.deepEqual(read('`||` and `|a`b|`'), [code('||'), t(' and '), code('a`b')]);
+  // With no |` after it, `| is the plain code it always was.
+  assert.deepEqual(read('`|a` b'), [code('|a'), t(' b')]);
+  // Free forms that never close each search for |` once: 300 kB reads in under 1 s.
+  for (const unit of ['`|a ', '`|', '`|x`| ']) {
+    const { doc: big } = underBudget(1000, () => fromNorg(unit.repeat(Math.ceil(300_000 / unit.length))));
+    assert.equal(validate(big).ok, true, unit);
+  }
+});
+
 test('the format file reads its sample as import, convert, MCP and the playground do', () => {
   const { doc, notices } = format.read(format.sample);
   assert.deepEqual(notices, []);
