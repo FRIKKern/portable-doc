@@ -316,6 +316,17 @@ test('a list with an item that has no box keeps every (/) and (x) as its words, 
   assert.deepEqual(fromJira(toJira(words)).doc.blocks, words.blocks);
 });
 
+test('a (x) or (/) split over two text runs at an item\'s start is written escaped and reads back as its words', () => {
+  const split = { blocks: [{ type: 'list', ordered: false, items: [[t('('), t('x) ferdig')], [t('('), t('/) ferdig')]] }] };
+  const jira = toJira(split);
+  assert.equal(jira, '* &#40;x) ferdig\n* &#40;/) ferdig\n');
+  assert.deepEqual(fromJira(jira).doc.blocks, [{ type: 'list', ordered: false, items: [[t('(x) ferdig')], [t('(/) ferdig')]] }]);
+  // In a checklist the box stays a box and the words after it keep their (x).
+  const task = { blocks: [{ type: 'list', ordered: false, task: true, items: [{ content: [t('('), t('x) ferdig')], checked: true }] }] };
+  assert.equal(toJira(task), '* (/) &#40;x) ferdig\n');
+  assert.deepEqual(fromJira(toJira(task)).doc.blocks, [{ type: 'list', ordered: false, task: true, items: [{ content: [t('(x) ferdig')], checked: true }] }]);
+});
+
 test('a checklist of 100,000 items, and a list of 100,000 boxed items but the last, read in linear time', () => {
   const task = underBudget(1000, () => fromJira('* (/) done *now*\n'.repeat(100_000)));
   assert.equal(task.doc.blocks.length, 1);

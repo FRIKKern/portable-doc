@@ -154,7 +154,9 @@ function list(b, c, ordered = b.ordered === true) {
   const out = [];
   for (const it of asList(b.items)) {
     const box = b.task === true ? (isMap(it) && it.checked === true ? '(/) ' : '(x) ') : '';
-    let line = `${prefix} ${box}${oneLine(inline(itemContent(it)))}`.trimEnd();
+    // A (x) or (/) the item's words open with, made of two text runs, shows its ( as written, so it reads as words, not a box.
+    const words = oneLine(inline(itemContent(it))).replace(/^\((?=[x/]\))/i, ref);
+    let line = `${prefix} ${box}${words}`.trimEnd();
     for (const k of listChildren(it)) {
       const nested = LIST_TYPES.includes(k.type);
       const s = block(k, { ...c, depth: c.depth + 1, prefix: nested ? prefix : '' });
