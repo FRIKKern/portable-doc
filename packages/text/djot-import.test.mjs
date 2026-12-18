@@ -227,3 +227,39 @@ test("a link's address holds balanced ( ), so a link toDjot writes to a page lik
   assert.equal(read.length, 1);
   assert.equal(read[0].content.filter((n) => n.type === 'link' && n.href === './b(c)').length, 30_000);
 });
+
+test('a quote\'s last paragraph "— name", which toDjot writes for its cite, reads back as that cite', () => {
+  const quote = (content, cite) => ({ type: 'blockquote', content, ...(cite ? { cite } : {}) });
+  const read = (s) => {
+    const { doc } = fromDjot(s);
+    assert.equal(validate(doc).ok, true, s);
+    return doc.blocks;
+  };
+  // Round trip: a quote and its cite, written and read back whole.
+  const one = quote([t('Leave no trace.')], 'Ranger Ada');
+  assert.equal(toDjot({ blocks: [one] }), '> Leave no trace.\n>\n> — Ranger Ada\n');
+  assert.deepEqual(read(toDjot({ blocks: [one] })), [one]);
+  // A cite holding marks toDjot escapes reads back as its words; marked quote words and a block after it too.
+  const marked = quote([{ type: 'strong', children: [t('Pack')] }, t(' light.')], 'A*B & [co] _x_');
+  const after = { type: 'paragraph', content: [t('After.')] };
+  assert.equal(toDjot({ blocks: [marked, after] }), '> *Pack* light.\n>\n> — A\\*B & \\[co\\] \\_x\\_\n\nAfter.\n');
+  assert.deepEqual(read(toDjot({ blocks: [marked, after] })), [marked, after]);
+  // A quote whose own words start with a dash keeps them; only its last paragraph is the cite.
+  const dashed = quote([t('— not a cite')], 'Bo');
+  assert.deepEqual(read(toDjot({ blocks: [dashed] })), [dashed]);
+  // Not a cite: "— name" in the quote's paragraph, with more lines under it, alone, a lone dash, or no space after it.
+  assert.deepEqual(read('> Words.\n> — Ada\n'), [quote([t('Words. — Ada')])]);
+  assert.deepEqual(read('> Words.\n>\n> — Ada\n> more\n'), [quote([t('Words.\n— Ada more')])]);
+  assert.deepEqual(read('> — Ada\n'), [quote([t('— Ada')])]);
+  assert.deepEqual(read('> Words.\n>\n> —\n'), [quote([t('Words.\n—')])]);
+  assert.deepEqual(read('> Words.\n>\n> —Ada\n'), [quote([t('Words.\n—Ada')])]);
+  // A quote of many paragraphs keeps the ones before its cite, each after a line break, as before.
+  assert.deepEqual(read('> a\n>\n> b\n>\n> — Ada\n'), [quote([t('a\nb')], 'Ada')]);
+});
+
+test('quotes with a cite read in linear time', () => {
+  for (const input of ['> a\n>\n> — b\n\n'.repeat(30_000), `> a\n${'>\n'.repeat(150_000)}> — b\n`, `> a\n>\n> — ${'b '.repeat(150_000)}\n`]) {
+    const { doc } = underBudget(1000, () => fromDjot(input));
+    assert.equal(validate(doc).ok, true);
+  }
+});
