@@ -120,11 +120,31 @@ function leaf(n, linked) {
   return out;
 }
 
+/** Adjacent unmarked text runs (and bare strings) as one text node, so esc reads across their edge: an & ending one and amp; opening the next is &amp;. */
+function runs(nodes) {
+  const out = [];
+  let words = null;
+  const flush = () => {
+    if (words) out.push({ type: 'text', value: words.join('') });
+    words = null;
+  };
+  for (const n of nodes) {
+    if (typeof n === 'string') (words ??= []).push(n);
+    else if (isMap(n) && n.type === 'text' && asList(n.marks).length === 0) (words ??= []).push(leafValue(n));
+    else {
+      flush();
+      out.push(n);
+    }
+  }
+  flush();
+  return out;
+}
+
 /** Inline content as Markua, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
 function inline(nodes, depth = 0, linked = false) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
   if (typeof nodes === 'string' || typeof nodes === 'number') return text(str(nodes));
-  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, depth + 1, linked)).join('');
+  if (Array.isArray(nodes)) return runs(unwrap(nodes)).map((n) => inline(n, depth + 1, linked)).join('');
   if (!isMap(nodes)) return '';
   const n = nodes;
   const kids = () => inline(asList(n.children), depth + 1, linked);

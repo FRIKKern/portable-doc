@@ -136,3 +136,19 @@ test('an & that opens a character reference like &amp; is escaped, so the text r
   assert.deepEqual([read[1].head[0][0].value, read[1].rows[0][0][0].value], ['&lt;tag&gt;', 'a &nbsp; b']);
   assert.deepEqual([read[2].caption, read[2].child.alt], ['x &amp; y', '&quot;a&quot;']);
 });
+
+test('a character reference split over two text runs is escaped too, so it reads back as written', () => {
+  for (const [parts, written] of [
+    [['&', 'amp;'], '\\&amp;'],
+    [['a &', 'copy; b'], 'a \\&copy; b'],
+    [['&am', 'p;', ' and ', '&lt;'], '\\&amp; and \\&lt;'],
+  ]) {
+    const out = toMarkua([p(...parts.map((v) => t(v)))]);
+    assert.equal(out, `${written}\n`);
+    assert.deepEqual(fromMarkua(out).doc.blocks, [p(t(parts.join('')))]);
+  }
+  // A mark between the & and its name keeps them apart: nothing to escape, and the words read back.
+  const marked = toMarkua([p(t('&'), t('amp;', 'strong'))]);
+  assert.equal(marked, '&**amp;**\n');
+  assert.deepEqual(fromMarkua(marked).doc.blocks[0].content, [t('&'), { type: 'strong', children: [t('amp;')] }]);
+});
