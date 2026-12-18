@@ -32,3 +32,18 @@ test('tags after a long line of spaces read that line once', () => {
   const words = `${spaces}x\n${'{% tabs %}{% endtabs %}'.repeat(4000)}`;
   assert.deepEqual(underBudget(250, () => liquidToMarkdown(words)), { markdown: `${spaces}x\n`, from: [1, 2], notices: [] });
 });
+
+test('a fence line with U+2028 or U+2029 after its run is no fence, opening or closing', () => {
+  assert.deepEqual(liquidToMarkdown('``` x\n{% hint %}\ny\n{% endhint %}'), { markdown: '``` x\n\n!!! info\n    y\n', from: [1, 2, 2, 3, 4], notices: [] });
+  assert.deepEqual(liquidToMarkdown('~~~ \n{% hint %}'), { markdown: '~~~ \n\n!!! info', from: [1, 2, 2], notices: [] });
+  assert.deepEqual(liquidToMarkdown('```js\n{% hint %}\n``` \n{% hint %}\n```'), { markdown: '```js\n{% hint %}\n``` \n{% hint %}\n```', from: [1, 2, 3, 4, 5], notices: [] });
+});
+
+test('a long fence run before U+2028 or U+2029 costs a pass, not its square', () => {
+  for (const mark of ['~', '`']) {
+    for (const line of [' ', ' ']) {
+      const md = `${mark.repeat(50000)}${line}x{%a%}`;
+      assert.deepEqual(underBudget(250, () => liquidToMarkdown(md)), { markdown: md, from: [1], notices: [kept('a')] });
+    }
+  }
+});

@@ -30,7 +30,17 @@ const SPACE = /\s/;
 // The tag that ends a raw run, wherever it stands on the line.
 const ENDRAW = /\{%-?\s*endraw\s*-?%\}/gi;
 const ARG = /([A-Za-z_][\w-]*)\s*=\s*("[^"]*"|'[^']*'|[^\s"']+)|("[^"]*"|'[^']*'|[^\s"'=]+)/g;
-const FENCE = /^[ \t]*(`{3,}|~{3,})(.*)$/;
+// A fence line: its run and the rest, as [line, run, rest], or null. The rest may hold no line
+// break (U+2028, U+2029: a line keeps them), as `(.*)$` would ask; a regex asking it backtracks
+// the run one mark at a time and rescans the rest each time, the square of the line.
+const FENCE_RUN = /^[ \t]*(`{3,}|~{3,})/;
+const BREAK = /[\n\r\u2028\u2029]/;
+const fenceOf = (line) => {
+  const m = FENCE_RUN.exec(line);
+  if (!m) return null;
+  const rest = line.slice(m[0].length);
+  return BREAK.test(rest) ? null : [line, m[1], rest];
+};
 const IAL = /^[ \t]*\{:\s*\.(note|warning|important|highlight)\s*\}[ \t]*$/i;
 const QUOTE = /^[ \t]{0,3}>/;
 const HEADING_ID = /^[ \t]*\{:\s*#([\w-]+)\s*\}[ \t]*$/;
@@ -309,7 +319,7 @@ export function liquidToMarkdown(md, meter = null) {
     const line = lines[at];
     if (fence) {
       emit(line, at);
-      const m = FENCE.exec(line);
+      const m = fenceOf(line);
       if (m && m[1][0] === fence.char && m[1].length >= fence.len && m[2].trim() === '') fence = null;
       continue;
     }
@@ -318,7 +328,7 @@ export function liquidToMarkdown(md, meter = null) {
       emit(ial.text, ial.at);
       ial = null;
     }
-    const f = plain ? FENCE.exec(line) : null;
+    const f = plain ? fenceOf(line) : null;
     if (f && !(f[1][0] === '`' && f[2].includes('`'))) {
       fence = { char: f[1][0], len: f[1].length };
       emit(title === null ? line : `${line}${f[2].trim() ? ' ' : ''}title="${title}"`, at);
