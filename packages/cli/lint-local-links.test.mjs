@@ -12,7 +12,8 @@ import { after, test } from 'node:test';
 import { callTool } from '../mcp/tools.js';
 import { main } from './index.js';
 import { lint } from './lint-core.js';
-import { localHost } from './lint-local.js';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { localHost, localProblems } from './lint-local.js';
 
 const text = (value) => ({ type: 'text', value });
 const para = (href, words = 'the setup guide') => ({ type: 'paragraph', content: [text('Read '), { type: 'link', href, children: [text(words)] }, text('.')] });
@@ -124,4 +125,35 @@ test('check and MCP lint, with lint.allowHosts in its config, give what lint giv
   assert.deepEqual(checked.map((p) => [p.path, p.message]), lintRows.map((p) => [p.path, p.message]));
   const { problems } = (await callTool({}, 'lint', { doc: doc(), config: policy, only: ['link-local'] })).structuredContent;
   assert.deepEqual(problems.map((p) => [p.rule, p.path, p.message]), lintRows.map((p) => [p.rule, p.path, p.message]));
+});
+
+test('trailing dots leave a host and an allowHosts entry, dots inside stay; brackets, case and *. read as before', () => {
+  const hrefs = ['http://printer.local.../a', 'http://a...b.local/', 'http://[::1]:8080/', 'http://build.lan./', 'http://docs.team.home.arpa/', 'http://team.home.arpa/', 'http://xteam.home.arpa/', 'http://__proto__.local/', 'http://constructor.local/'];
+  const allow = ['[::1]', 'BUILD.LAN...', '*.Team.Home.Arpa..', 'constructor.local', '*.'];
+  const why = (host) => `goes to ${host}, a name only the local machine or network knows, which works on the writer's machine and nowhere else; link to a public address, or add the host to lint.allowHosts`;
+  assert.deepEqual(localProblems(hrefs.map((href) => para(href)), allow), [
+    { rule: 'link-local', path: '/blocks/0', message: `the address http://printer.local.../a ${why('printer.local')}` },
+    { rule: 'link-local', path: '/blocks/1', message: `the address http://a...b.local/ ${why('a...b.local')}` },
+    { rule: 'link-local', path: '/blocks/6', message: `the address http://xteam.home.arpa/ ${why('xteam.home.arpa')}` },
+    { rule: 'link-local', path: '/blocks/7', message: `the address http://__proto__.local/ ${why('__proto__.local')}` },
+  ]);
+  assert.deepEqual(localProblems([para('http://a.b.local/')], ['*.B.LOCAL', 'x']), []);
+  assert.deepEqual(localProblems([para('http://a.b.local/')], ['*.a.b.local']), [], 'a *. entry allows its own name');
+  assert.deepEqual(localProblems([para('http://b.local/'), para('http://ab.local/')], ['*.a.b.local', '*.b.local']).map((p) => p.path), ['/blocks/1'], 'and names under it, not a name it is under or one ending in its letters');
+  assert.throws(() => localProblems([para('http://a.local/')], ['a.local', 2]), TypeError, 'an entry that is not text fails as before');
+});
+
+test('a host or allowHosts entry holding a long run of dots, and many local links against many allowHosts entries, are read in linear time', () => {
+  const host = `a${'.'.repeat(80000)}b.local`;
+  const long = underBudget(250, () => localProblems([para(`http://${host}/`)], [], (s) => String(s.length)));
+  assert.deepEqual(long, [{ rule: 'link-local', path: '/blocks/0', message: `the address ${host.length + 8} goes to ${host.length}, a name only the local machine or network knows, which works on the writer's machine and nowhere else; link to a public address, or add the host to lint.allowHosts` }]);
+  const entry = `a${'.'.repeat(100000)}b`;
+  assert.deepEqual(underBudget(250, () => localProblems([para('http://printer.local/')], [entry, 'printer.local'])), []);
+  const n = 8000;
+  const blocks = Array.from({ length: n }, (_, i) => para(`http://h${i}.local/`));
+  const allow = [...Array.from({ length: n }, (_, i) => `*.e${i}.org`), 'h0.local', '*.local.'];
+  const many = underBudget(250, () => localProblems(blocks, allow));
+  assert.equal(many.length, 0, 'every host is under *.local');
+  const some = underBudget(250, () => localProblems(blocks, allow.slice(0, -1)));
+  assert.deepEqual(some.map((p) => p.path), blocks.slice(1).map((_, i) => `/blocks/${i + 1}`));
 });
