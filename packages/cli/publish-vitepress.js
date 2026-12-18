@@ -105,7 +105,20 @@ function codeSpans(line) {
     if (!byLength.has(len)) byLength.set(len, { at: [], next: 0 });
     byLength.get(len).at.push(r);
   }
-  const lengths = [...byLength.keys()].sort((a, b) => b - a);
+  // Lengths rising, and past each the nearest length at or below it that may still have a run ahead (a length once
+  // passed by the run being read stays passed), so finding a closer skips spent lengths without reading them again.
+  const lengths = [...byLength.keys()].sort((a, b) => a - b);
+  const below = lengths.map((_, i) => i);
+  const live = (i) => {
+    let top = i;
+    while (top >= 0 && below[top] !== top) top = below[top];
+    while (i >= 0 && below[i] !== i) {
+      const next = below[i];
+      below[i] = top;
+      i = next;
+    }
+    return top;
+  };
   const out = [];
   let from = 0;
   let r = 0;
@@ -124,15 +137,22 @@ function codeSpans(line) {
     while (runs[r].end <= p) r++;
     const end = runs[r].end;
     // The longest opener from p with a run of its length after this one: that length's first run past r closes it.
+    let lo = 0;
+    let hi = lengths.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (lengths[mid] <= end - p) lo = mid + 1;
+      else hi = mid;
+    }
     let close;
-    for (const len of lengths) {
-      if (len > end - p) continue;
-      const of = byLength.get(len);
+    for (let i = live(lo - 1); i >= 0; i = live(i - 1)) {
+      const of = byLength.get(lengths[i]);
       while (of.next < of.at.length && of.at[of.next] <= r) of.next++;
       if (of.next < of.at.length) {
         close = runs[of.at[of.next]];
         break;
       }
+      below[i] = i - 1;
     }
     // No opener from p closes, so none from a later tick of this run does: each has the same runs after it.
     if (close === undefined) {

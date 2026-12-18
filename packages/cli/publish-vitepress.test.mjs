@@ -142,3 +142,13 @@ test('code holding a long run of blank lines, in a callout or at the top, is wri
     `---\ntitle: "T"\n---\n\n:::: v-pre\n\n# T\n\n::: tip\n\n\`\`\`\na${lines}b\n\`\`\`\n\n:::\n\n\`\`\`\nc${lines}d\n\`\`\`\n\n::::\n`,
   );
 });
+
+test('many single-backtick spans after many distinct run lengths find each closer without reading every longer length', () => {
+  const k = 300;
+  const line = `x ${'`a'.repeat(2 * k * k)}${Array.from({ length: k }, (_, i) => `${'`'.repeat(i + 2)}a`).join('')}`;
+  assert.equal(underBudget(250, () => vitepressText(line)), line);
+  // The same spans each holding an include: every pair is a <code> element, the longer runs after them as written.
+  const tail = Array.from({ length: k }, (_, i) => `${'`'.repeat(i + 2)}a`).join('');
+  const spans = `x ${'`<!--@include: y-->` '.repeat(k * k)}${tail}`;
+  assert.equal(underBudget(250, () => vitepressText(spans)), `x ${'<code>&#60;!--@include: y--&#62;</code> '.repeat(k * k)}${tail}`);
+});
