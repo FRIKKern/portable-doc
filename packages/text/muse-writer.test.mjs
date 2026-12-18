@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { fromMuse } from './muse-import.js';
 import { keeps, toMuse, writer } from './writers/muse.js';
 
@@ -164,4 +165,17 @@ test('a mark around <code> closes after it, and a | or :: in code makes no table
   const back = fromMuse(toMuse([table])).doc;
   assert.equal(validate(back).ok, true);
   assert.deepEqual(back.blocks, [{ type: 'table', head: [[t('A')], [t('B')]], rows: [[[{ type: 'code', value: 'ls | grep' }], [{ type: 'code', value: 'x :: y' }]]] }]);
+});
+
+test('code or a paragraph holding a long run of line ends or spaces is written in linear time', () => {
+  // /\n+$/ on code and /^\n+|\s+$/g on each block tried again from every line end or space of a run that
+  // something follows, a square in the run's length: 50,000 took seconds.
+  const N = 50_000;
+  const gap = `a${' '.repeat(N)}b`;
+  const cases = [
+    [{ type: 'code', value: `${'\n'.repeat(N)}x\n\n` }, `<example>\n${'\n'.repeat(N)}x\n</example>\n`],
+    [{ type: 'code', lang: 'sh', value: gap }, `<src lang="sh">\n${gap}\n</src>\n`],
+    [p(t(gap)), `${gap}\n`],
+  ];
+  for (const [b, want] of cases) assert.equal(underBudget(250, () => toMuse({ blocks: [b] })), want);
 });
