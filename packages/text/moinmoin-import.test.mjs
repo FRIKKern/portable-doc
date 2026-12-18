@@ -7,6 +7,7 @@ import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { format } from './formats/moinmoin.js';
 import { fromMoinMoin } from './moinmoin-import.js';
+import { toMoinMoin } from './writers/moinmoin.js';
 
 const t = (value) => ({ type: 'text', value });
 /** Every string a value holds but a node's type. */
@@ -112,6 +113,58 @@ test('the format file reads its sample as import, convert, MCP and the playgroun
   assert.equal(doc.title, 'Packing');
   assert.deepEqual(doc.blocks.map((b) => b.type), ['paragraph', 'list']);
   assert.deepEqual(format.ends, ['moin']);
+});
+
+test('an ordered list toMoinMoin writes from a start other than 1 reads back from that start', () => {
+  const list = (start, ...words) => ({ type: 'list', ordered: true, ...(start === undefined ? {} : { start }), items: words.map((w) => [t(w)]) });
+  const blocks = [
+    list(3, 'three', 'four'),
+    { type: 'paragraph', content: [t('Between')] },
+    list(0, 'zero'),
+    { type: 'paragraph', content: [t('And')] },
+    list(Number.MAX_SAFE_INTEGER, 'last'),
+    { type: 'paragraph', content: [t('Then')] },
+    list(undefined, 'one', 'two'),
+    { type: 'list', items: [{ content: [t('steps')], children: [list(7, 'seven', 'eight')] }] },
+  ];
+  const moin = toMoinMoin({ blocks });
+  assert.equal(moin, ' 1.#3 three\n 1. four\n\nBetween\n\n 1.#0 zero\n\nAnd\n\n 1.#9007199254740991 last\n\nThen\n\n 1. one\n 1. two\n\n * steps\n  1.#7 seven\n  1. eight\n');
+  const { doc, notices } = fromMoinMoin(moin);
+  assert.deepEqual(notices, []);
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(doc.blocks, [
+    { type: 'list', ordered: true, start: 3, items: [[t('three')], [t('four')]] },
+    { type: 'paragraph', content: [t('Between')] },
+    { type: 'list', ordered: true, start: 0, items: [[t('zero')]] },
+    { type: 'paragraph', content: [t('And')] },
+    { type: 'list', ordered: true, start: Number.MAX_SAFE_INTEGER, items: [[t('last')]] },
+    { type: 'paragraph', content: [t('Then')] },
+    { type: 'list', ordered: true, items: [[t('one')], [t('two')]] },
+    { type: 'list', ordered: false, items: [{ content: [t('steps')], children: [{ type: 'list', ordered: true, start: 7, items: [[t('seven')], [t('eight')]] }] }] },
+  ]);
+});
+
+test('#n starts only the list its item opens: #1, a later item\'s #n, a bullet\'s and one past a safe integer start none', () => {
+  const { doc } = fromMoinMoin(' 1.#1 a\n 1.#5 b\n\n *#4 c\n\n a.#2 d\n\n 1.#9007199254740993 e\n');
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(doc.blocks, [
+    { type: 'list', ordered: true, items: [[t('a')], [t('b')]] },
+    { type: 'list', ordered: false, items: [[t('c')]] },
+    { type: 'list', ordered: true, start: 2, items: [[t('d')]] },
+    { type: 'list', ordered: true, items: [[t('e')]] },
+  ]);
+});
+
+test('100,000 started lists and a #n of 300,000 digits read in under 1 s', () => {
+  const many = Array.from({ length: 100_000 }, (_, i) => ` 1.#${i + 2} w\n\n`).join('');
+  const { doc } = underBudget(1000, () => fromMoinMoin(many));
+  assert.equal(validate(doc).ok, true);
+  assert.equal(doc.blocks.length, 100_000);
+  assert.deepEqual(doc.blocks.at(-1), { type: 'list', ordered: true, start: 100_001, items: [[t('w')]] });
+  const long = underBudget(1000, () => fromMoinMoin(` 1.#${'9'.repeat(300_000)} w\n\n 1.#${'9'.repeat(300_000)}x\n`)).doc;
+  assert.equal(validate(long).ok, true);
+  assert.deepEqual(long.blocks.map((b) => b.type), ['list', 'paragraph']);
+  assert.deepEqual(long.blocks[0], { type: 'list', ordered: true, items: [[t('w')]] });
 });
 
 test('hostile inputs end with the budget notice in under 1 s, every word kept', () => {

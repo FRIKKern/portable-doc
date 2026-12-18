@@ -7,7 +7,8 @@
 //   http:// and https:// addresses         links, the sentence's stop left out; in a link's words, words as written
 //   !WikiWord                              the CamelCase word as text, its ! escape left out
 //   {{attachment:x.png|alt}} {{url}}       images through safeImageUrl, never read; out of the folder: words
-//   " * a" " 1. a"                         lists, nested by the indent before the marker
+//   " * a" " 1. a"                         lists, nested by the indent before the marker; " 1.#3 a" on the
+//                                          item that opens a list its start, as toMoinMoin writes it
 //   ||a||b||                               table rows; <span> markup and |||| spans dropped, one notice
 //   {{{ ... }}} over lines                 a code block; a #!name first line its language
 //   ----  ## comments  #pragma lines       a divider; comments and the page's # lines left out
@@ -24,7 +25,7 @@ import { safeImageUrl, safeUrl } from './util.js';
 const text = (value) => ({ type: 'text', value });
 const BLANK = /^[ \t]*$/;
 const HEADING = /^(={1,5})[ \t]/;
-const ITEM = /^([ \t]+)(\*|\d+\.|[aAiI]\.)(?:#\d+)?(?:[ \t]+|$)/;
+const ITEM = /^([ \t]+)(\*|\d+\.|[aAiI]\.)(?:#(\d+))?(?:[ \t]+|$)/;
 const ROW = /^[ \t]*\|\|/;
 const RULE = /^-{4,}[ \t]*$/;
 const OPEN = /^[ \t]*(\{{3,})/;
@@ -341,7 +342,9 @@ export function fromMoinMoin(moin, limits) {
         if (stack.length >= MOST_LISTS && stack.at(-1).indent < indent) indent = stack.at(-1).indent;
         let last = stack.at(-1);
         if (!last || last.indent < indent || last.list.ordered !== ordered) {
-          const list = { type: 'list', ordered, items: [] };
+          // #n on the item that opens an ordered list is its start; on a later item MoinMoin reads none.
+          const start = ordered && m[3] !== undefined ? Number(m[3]) : 1;
+          const list = { type: 'list', ordered, ...(Number.isSafeInteger(start) && start !== 1 ? { start } : {}), items: [] };
           if (last && last.indent === indent) stack.pop();
           const parent = stack.at(-1)?.list.items;
           if (!parent) lists.push(list);
