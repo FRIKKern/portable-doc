@@ -5,6 +5,7 @@
 // become @@ @{ @} and < > stay text.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { keeps, toTexinfo, writer } from './writers/texinfo.js';
 
 const t = (value, marks) => (marks ? { type: 'text', value, marks } : { type: 'text', value });
@@ -163,4 +164,11 @@ test('a heading with no words writes no node: the doc reads as if it were not th
   const empty = { type: 'heading', level: 2, content: [] };
   assert.equal(toTexinfo([empty]), toTexinfo([]));
   assert.equal(toTexinfo([h(1, 'One'), empty, p(t('Body'))]), toTexinfo([h(1, 'One'), p(t('Body'))]));
+});
+
+test('code holding a long run of blank lines is written in linear time, each line kept', () => {
+  // 100,000 newlines between two lines of code. Cutting the last newlines with /\n+$/ tried each one as a start.
+  const value = `first${'\n'.repeat(100_000)}last\n\n`;
+  const out = underBudget(250, () => toTexinfo([{ type: 'code', lang: 'text', value }]));
+  assert.equal(out.split('\n\n@bye')[0].split('@end ifnottex\n\n')[1], `@c text\n@example\nfirst${'\n'.repeat(100_000)}last\n@end example`);
 });
