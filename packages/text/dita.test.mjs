@@ -154,3 +154,23 @@ test('a 2 MB doc of markup, every heading level and footnote markers is written 
   assert.equal(all(topic, 'section').length, Math.ceil((blocks.length - 1) / 12));
   assert.equal(all(topic, 'fn').length, 1);
 });
+
+test('a heading or alt holding a long run of spaces is put on one line in linear time, its words unchanged', () => {
+  // /\s*\n\s*/ tried every start in a run with no line break, quadratic: seconds for these runs on its own.
+  const run = ' '.repeat(100_000);
+  const doc = { title: 'Run', blocks: [{ type: 'h1', text: `a${run}b \n c` }, { type: 'image', src: 'https://example.com/a.png', alt: `x${run}y` }] };
+  const out = underBudget(500, () => toDita(doc));
+  assert.equal(out, [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">',
+    '<topic id="run">',
+    '<title>Run</title>',
+    '<body>',
+    `<section><title>a${run}b c</title>`,
+    `<image href="https://example.com/a.png" placement="break"><alt>x${run}y</alt></image>`,
+    '</section>',
+    '</body>',
+    '</topic>',
+    '',
+  ].join('\n'));
+});
