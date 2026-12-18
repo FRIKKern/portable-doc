@@ -95,8 +95,21 @@ function inlineMatches(s) {
     const j = firstIn('break', () => [...s.matchAll(LINE_END)].map((m) => m.index), from);
     return j === -1 ? s.length : j;
   };
-  // An em's closer: a * after a character that is no *, space or backslash.
-  const emClosers = () => every('*')().filter((j) => j > 0 && !/[*\s\\]/.test(s[j - 1]));
+  // Whether a backslash escapes the character at j, found in one pass: each \ escapes the character after
+  // it, and an escaped \ escapes nothing, so *a\\* ends on its last * and *a\* does not end.
+  let escaped = null;
+  const isEscaped = (j) => {
+    if (!escaped) {
+      escaped = new Uint8Array(s.length + 1);
+      for (let k = s.indexOf('\\'); k !== -1; k = s.indexOf('\\', k + 2)) escaped[k + 1] = 1;
+    }
+    return escaped[j] === 1;
+  };
+  // A **'s closer: a ** whose first * no backslash escapes.
+  const strongClosers = () => every('**')().filter((j) => !isEscaped(j));
+  // An em's closer: a * no backslash escapes, after a character that is no space and no * of markup, and
+  // before no letter or digit, so the * in *a*b* is a word's and *a* and *b* is two ems.
+  const emClosers = () => every('*')().filter((j) => j > 0 && !isEscaped(j) && !/\s/.test(s[j - 1]) && (s[j - 1] !== '*' || isEscaped(j - 1)) && !/[\p{L}\p{N}]/u.test(s[j + 1] ?? ''));
   // name_: from each place in a run of word characters, dots and dashes, the last _ in it that no word character follows.
   let lastUnderscore = null;
   const nameEnd = (k) => {
@@ -128,7 +141,7 @@ function inlineMatches(s) {
   };
   // A pair like ``literal`` or **strong**: the first closer at least one character on, within the line.
   const paired = (mark, i, group) => {
-    const j = firstIn(mark, every(mark), i + 3);
+    const j = firstIn(mark, mark === '**' ? strongClosers : every(mark), i + 3);
     return j !== -1 && lineEnd(i + 2) >= j ? match(i, s.slice(i, j + 2), group, [s.slice(i + 2, j)]) : null;
   };
   const at1 = (i) => {
@@ -142,10 +155,9 @@ function inlineMatches(s) {
       if (r) return r;
     }
     if (c === '*' && s[i + 1] !== undefined && !/[*\s]/.test(s[i + 1])) {
-      // *x…y*: the first closer from i + 3 within the line; else *x*.
-      const j = firstIn('em', emClosers, i + 3);
+      // *x…y*: the first closer from i + 2 within the line, *x* the shortest.
+      const j = firstIn('em', emClosers, i + 2);
       if (j !== -1 && lineEnd(i + 2) >= j - 1) return match(i, s.slice(i, j + 1), 3, [s.slice(i + 1, j)]);
-      if (s[i + 2] === '*') return match(i, s.slice(i, i + 3), 3, [s[i + 1]]);
     }
     if (c === ':') {
       const r = sticky(ROLE, i, 4);
@@ -246,7 +258,9 @@ export function fromRst(rst, limits) {
 
   // `` ``c`` ``, **b**, *i*, :role:`x`, `x <url>`_, `x`_, a bare URL, name_, |sub|: the matches of
   // /``(.+?)``|\*\*(.+?)\*\*|\*([^*\s](?:.*?[^*\s\\])?)\*|:([\w.+-]+(?::[\w.+-]+)?):`([^`]+)`|`([^`]+)`(__?)?|(https?:\/\/[^\s<>`]*[^\s<>`.,;:!?)'"])|\b([A-Za-z0-9][\w.-]*)_(?!\w)|\|([^|\s][^|]*)\|/g,
-  // found by inlineMatches without that regex's scans to the end of the run for a closer that never comes.
+  // found by inlineMatches without that regex's scans to the end of the run for a closer that never comes,
+  // with no ** or * closer that a backslash escapes (*a\\* is a\ in em and *x\** is x* in em) and no * closer
+  // before a letter or digit (*a*b* is a*b in em).
   function inline(s, line) {
     if (!meter.spend(s.length + 1)) return s ? [text(s)] : [];
     const out = [];
