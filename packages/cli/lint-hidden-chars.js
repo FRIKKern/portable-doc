@@ -36,7 +36,19 @@ const wordsOf = (s) => {
     after[i] = next;
     if (space[i]) next = i;
   }
-  return (at) => chars.slice(before[at - 1], after[at - 1]).join('');
+  // Hidden characters of one word come one after another and share its bounds, so the word last cut is kept for them:
+  // a long word holding many is copied once, not once per character.
+  let from = -1;
+  let to = -1;
+  let word = '';
+  return (at) => {
+    if (before[at - 1] !== from || after[at - 1] !== to) {
+      from = before[at - 1];
+      to = after[at - 1];
+      word = chars.slice(from, to).join('');
+    }
+    return word;
+  };
 };
 const kind = (c) => (c === '\u00ad' ? 'a soft hyphen' : BIDI.test(c) ? 'a bidi control' : 'a zero-width character');
 export const isRtl = (lang) => typeof lang === 'string' && RTL_LANGS.has(lang.toLowerCase().split(/[-_]/)[0]);

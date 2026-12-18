@@ -127,3 +127,10 @@ test('a paragraph of 20,000 hidden characters is read once, not once per charact
   assert.equal(problems[0].message, 'a zero-width character (U+200B) at character 2 of the text, in "a\u200b"; it splits the word for search and copy, so take it out (lint --fix does)');
   assert.equal(problems[19999].message, 'a soft hyphen (U+00AD) at character 59999 of the text, in "b\u00ad"; it splits the word for search and copy, so take it out (lint --fix does)');
 });
+
+test('a word of 20,000 hidden characters is cut once for all their messages, not once per character', () => {
+  const problems = underBudget(250, () => hiddenCharProblems([para('a\u200b'.repeat(20000))], undefined, () => '\u2026'));
+  assert.equal(problems.length, 20000);
+  assert.equal(problems[0].message, 'a zero-width character (U+200B) at character 2 of the text, in "\u2026"; it splits the word for search and copy, so take it out (lint --fix does)');
+  assert.equal(problems[19999].message, 'a zero-width character (U+200B) at character 40000 of the text, in "\u2026"; it splits the word for search and copy, so take it out (lint --fix does)');
+});
