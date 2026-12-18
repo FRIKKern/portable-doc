@@ -121,52 +121,76 @@ function leaf(n, linked) {
 }
 
 const EMPHASIS = { strong: 'strong', bold: 'strong', em: 'em', italic: 'em' };
+const only = (n, keys) => Object.keys(n).every((k) => keys.includes(k));
 /** A bold or italic span with nothing on it but its words, as `strong`/`em`; else ''. */
-const spanKind = (n) => (isMap(n) && Object.hasOwn(EMPHASIS, n.type) && Array.isArray(n.children) && Object.keys(n).every((k) => k === 'type' || k === 'children') ? EMPHASIS[n.type] : '');
-/** A text run marked only bold and/or italic (marks with nothing on them), as its marks in order, `em+strong`; else ''. */
+const spanKind = (n) => (isMap(n) && Object.hasOwn(EMPHASIS, n.type) && Array.isArray(n.children) && only(n, ['type', 'children']) ? EMPHASIS[n.type] : '');
+/** A text run marked only bold and/or italic, or only code (marks with nothing on them), as its marks, `em+strong` or `code`; else ''. */
 function leafKind(n) {
-  if (!isMap(n) || n.type !== 'text' || !Object.keys(n).every((k) => k === 'type' || k === 'value' || k === 'marks')) return '';
+  if (!isMap(n) || n.type !== 'text' || !only(n, ['type', 'value', 'marks'])) return '';
   const marks = asList(n.marks);
   if (!marks.length) return '';
   const names = [];
   for (const m of marks) {
-    const name = typeof m === 'string' ? m : isMap(m) && Object.keys(m).every((k) => k === 'type') ? str(m.type) : '';
-    if (!Object.hasOwn(EMPHASIS, name)) return '';
-    names.push(EMPHASIS[name]);
+    const name = typeof m === 'string' ? m : isMap(m) && only(m, ['type']) ? str(m.type) : '';
+    if (Object.hasOwn(EMPHASIS, name)) names.push(EMPHASIS[name]);
+    else if (name === 'code') names.push('code');
+    else return '';
   }
-  return [...new Set(names)].sort().join('+');
+  const set = [...new Set(names)].sort();
+  return set.includes('code') && set.length > 1 ? '' : set.join('+');
 }
+/** An inline code node with nothing on it but its code. */
+const codeNode = (n) => isMap(n) && n.type === 'code' && typeof n.value === 'string' && only(n, ['type', 'value']);
+/** Whether a node writes nothing: '' as a string, text or code, or a bold/italic span of only those. */
+const blankLeaf = (n) => n === '' || (isMap(n) && (n.type === 'text' || codeNode(n)) && only(n, ['type', 'value', 'marks']) && str(n.value) === '');
+const blank = (n) => blankLeaf(n) || (spanKind(n) !== '' && n.children.every(blankLeaf));
 /**
  * Adjacent unmarked text runs (and bare strings) as one text node, so esc reads across their edge: an & ending one and amp; opening the next is &amp;.
- * Adjacent bold (or italic) spans, and text runs with the same bold/italic marks, as one: written apart, *a**b* reads back as one span holding a literal **.
- * Only spans with nothing else on them join; their words join before any is written, so the joined span is escaped as one.
+ * Adjacent bold (or italic) spans, text runs with the same bold/italic marks, and code, as one: written apart, *a**b* reads back as one span
+ * holding a literal **, and `a``b` as code holding ``. Only nodes with nothing else on them join; what writes nothing between them is
+ * dropped first, and their words join before any is written (parts joined once, so the join stays linear).
  */
 function runs(nodes) {
   const out = [];
   let words = null;
   let kind = '';
-  const flush = () => {
+  let parts = null;
+  const flushWords = () => {
     if (words) out.push({ type: 'text', value: words.join('') });
     words = null;
   };
+  const flushParts = () => {
+    if (parts) out[out.length - 1].value = parts.join('');
+    parts = null;
+  };
   for (const n of nodes) {
-    if (typeof n === 'string') (words ??= []).push(n);
-    else if (isMap(n) && n.type === 'text' && asList(n.marks).length === 0) (words ??= []).push(leafValue(n));
-    else {
-      flush();
-      const span = spanKind(n);
-      const marked = span ? '' : leafKind(n);
-      const now = span ? `span:${span}` : marked ? `leaf:${marked}` : '';
-      const prev = out[out.length - 1];
-      if (now && now === kind && span) for (const c of n.children) prev.children.push(c);
-      else if (now && now === kind) prev.value += leafValue(n);
-      else out.push(span ? { type: n.type, children: [...n.children] } : marked ? { type: 'text', value: leafValue(n), marks: n.marks } : n);
-      kind = now;
+    if (blank(n)) continue;
+    if (typeof n === 'string' || (isMap(n) && n.type === 'text' && asList(n.marks).length === 0)) {
+      flushParts();
+      (words ??= []).push(typeof n === 'string' ? n : leafValue(n));
+      kind = '';
       continue;
     }
-    kind = '';
+    flushWords();
+    const span = spanKind(n);
+    const marked = span ? '' : codeNode(n) ? 'code' : leafKind(n);
+    // Code of only spaces is written as a space, not as code, so it joins nothing.
+    const now = span ? `span:${span}` : marked === 'code' ? (/\S/.test(codeNode(n) ? n.value : leafValue(n)) ? 'code' : '') : marked ? `leaf:${marked}` : '';
+    if (now && now === kind) {
+      if (span) for (const c of n.children) out[out.length - 1].children.push(c);
+      else parts.push(codeNode(n) ? n.value : leafValue(n));
+      continue;
+    }
+    flushParts();
+    if (span) out.push({ type: n.type, children: [...n.children] });
+    else if (now) {
+      out.push(marked === 'code' ? { type: 'code', value: '' } : { type: 'text', value: '', marks: n.marks });
+      parts = [codeNode(n) ? n.value : leafValue(n)];
+    } else out.push(n);
+    kind = now;
   }
-  flush();
+  flushParts();
+  flushWords();
   return out;
 }
 

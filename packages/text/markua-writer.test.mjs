@@ -212,3 +212,40 @@ test('many adjacent italic spans are written in linear time', () => {
   const out = underBudget(1000, () => toMarkua([p(...content)]));
   assert.equal(out, `*${'ab'.repeat(20_000)}*\n`);
 });
+
+test('adjacent code, and italic spans of code, are written as one code span, so no literal `` reads back inside it', () => {
+  const em = (...children) => ({ type: 'em', children });
+  const code = (value) => ({ type: 'code', value });
+  assert.equal(toMarkua([p(code('a'), code('b'))]), '`ab`\n');
+  assert.deepEqual(fromMarkua(toMarkua([p(code('a'), code('b'))])).doc.blocks, [p(code('ab'))]);
+  assert.deepEqual(fromMarkua(toMarkua([p(t('a', 'code'), t('b', 'code'))])).doc.blocks, [p(code('ab'))]);
+  assert.equal(toMarkua([p(em(code('a')), em(code('b')))]), '*`ab`*\n');
+  assert.deepEqual(fromMarkua(toMarkua([p(em(code('a')), em(code('b')))])).doc.blocks, [p(em(code('ab')))]);
+  // Code of only spaces is a space between words, as before; it joins nothing.
+  assert.equal(toMarkua([p(t('x'), code(' '), code('b'))]), 'x `b`\n');
+});
+
+test('what writes nothing between two bold or italic spans or code does not keep them apart', () => {
+  const em = (...children) => ({ type: 'em', children });
+  const code = (value) => ({ type: 'code', value });
+  const input = p(em(t('a')), t(''), em(t('b')));
+  assert.equal(toMarkua([input]), '*ab*\n');
+  assert.deepEqual(fromMarkua(toMarkua([input])).doc.blocks, [p(em(t('ab')))]);
+  assert.equal(toMarkua([p(em(t('a')), em(), '', t('', 'strong'), em(t('b')))]), '*ab*\n');
+  assert.equal(toMarkua([p(code('a'), t(''), code(''), code('b'))]), '`ab`\n');
+  // The input is left as it was.
+  assert.deepEqual(input, p(em(t('a')), t(''), em(t('b'))));
+});
+
+test('many adjacent marked text runs and code spans are written in linear time', () => {
+  const marked = Array.from({ length: 40_000 }, (_, i) => t(i % 2 ? 'b' : 'a', 'em'));
+  assert.equal(
+    underBudget(1000, () => toMarkua([p(...marked)])),
+    `*${'ab'.repeat(20_000)}*\n`,
+  );
+  const code = Array.from({ length: 40_000 }, (_, i) => (i % 2 ? { type: 'code', value: 'b' } : t('', 'em')));
+  assert.equal(
+    underBudget(1000, () => toMarkua([p(...code)])),
+    `\`${'b'.repeat(20_000)}\`\n`,
+  );
+});
