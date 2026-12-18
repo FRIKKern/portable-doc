@@ -38,7 +38,19 @@ const BACKGROUND = /!\[[ \t]*bg\b[^[\]\n]*\]\(/g;
 const LAYOUTS = /^layout[ \t]*:[ \t]*['"]?(?:cover|center|end|fact|full|iframe|iframe-left|iframe-right|image-left|image-right|intro|none|quote|section|statement|two-cols|two-cols-header)['"]?[ \t]*$/m;
 const FRONT_KEYS = new Set(['title', 'author', 'date']);
 
-const unquote = (s) => /^(["'])(.*)\1$/.exec(s)?.[2] ?? s;
+// YAML's escapes in a double-quoted string, the ones JSON.stringify writes (toMarp's title) among them.
+const ESCAPES = { 0: '\0', a: '\x07', b: '\b', t: '\t', '\t': '\t', n: '\n', v: '\v', f: '\f', r: '\r', e: '\x1b', ' ': ' ', '"': '"', '/': '/', '\\': '\\', N: '\x85', _: '\xa0', L: '\u2028', P: '\u2029' };
+const ESCAPE = /\\(?:x([\da-fA-F]{2})|u([\da-fA-F]{4})|U([\da-fA-F]{8})|([^]))/g;
+const unescaped = (s) =>
+  s.replace(ESCAPE, (all, x, u, U, c) => {
+    const code = Number.parseInt(x ?? u ?? U ?? '', 16);
+    return c === undefined ? (code <= 0x10ffff ? String.fromCodePoint(code) : all) : (ESCAPES[c] ?? all);
+  });
+// A quoted YAML string's text: "…" with its escapes read, '…' with '' read as one '.
+const unquote = (s) => {
+  const m = /^(["'])(.*)\1$/.exec(s);
+  return !m ? s : m[1] === '"' ? unescaped(m[2]) : m[2].replaceAll("''", "'");
+};
 const listOrText = (s) => (/^\[.*\]$/.test(s) ? s.slice(1, -1).split(',').map((x) => unquote(x.trim())).filter(Boolean) : unquote(s));
 // Charge `n` on the meter only when it fits, so what came before where it ran out is still read.
 const charge = (meter, n) => meter.spent + n <= meter.limits.budget && meter.spend(n);

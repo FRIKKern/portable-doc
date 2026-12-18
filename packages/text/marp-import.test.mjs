@@ -113,3 +113,27 @@ test('hostile decks end under 1 s with the budget notice', () => {
   assert.ok(spent(underBudget(1000, () => fromMarp(comments, { budget: 300_000 }))));
   underBudget(1000, () => fromMarp(`---\nmarp: true\n---\n${'<!--'.repeat(100_000)}-->`));
 });
+
+test('a quoted front matter value reads with its escapes: the title toMarp writes reads back as the doc said it', async () => {
+  const { toMarp } = await import('./marp.js');
+  for (const title of ['Say "hi"', 'C:\\temp\\new', 'Tab \\t is not a tab', 'é 😀 \u2028 kept']) {
+    const deck = toMarp({ title, blocks: [{ type: 'heading', level: 2, content: [{ type: 'text', value: 'One' }] }] });
+    assert.equal(fromMarp(deck).doc.title, title.replace(/\s+/g, ' ').trim(), deck);
+  }
+  const deck = `---
+marp: true
+title: "Line\\x21 \\u00e9\\U0001F600 \\"q\\" \\\\ \\/"
+author:
+  - "Ada \\"Countess\\" Lovelace"
+  - 'O''Brien'
+date: '1 May'
+---
+
+# Start
+`;
+  const { doc } = fromMarp(deck);
+  assert.equal(doc.title, 'Line! é😀 "q" \\ /');
+  assert.deepEqual(doc.meta.author, ['Ada "Countess" Lovelace', "O'Brien"]);
+  assert.equal(doc.meta.date, '1 May');
+  assert.deepEqual(validate(doc), { ok: true });
+});
