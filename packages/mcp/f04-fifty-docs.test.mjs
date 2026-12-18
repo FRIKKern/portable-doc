@@ -193,7 +193,10 @@ function finish(i, doc) {
 
 const runs = [];
 test(`F04: ${DRAFTS} drafts written through MCP, every one valid; each bad write turned away`, async (t) => {
-  assert.ok(TYPES.length >= DRAFTS, `${TYPES.length} golden types`);
+  // ADR 0014's approved split takes goldens/blocks from 80 goldens to the 46 of the public core and its packs,
+  // each its own type. Draft i builds goldens i and i + 50, so either way every golden type is in some draft.
+  assert.ok([80, 46].includes(GOLDEN.length), `${GOLDEN.length} goldens: 80 before ADR 0014, 46 after`);
+  assert.equal(TYPES.length, GOLDEN.length, `${TYPES.length} golden types`);
   for (let i = 0; i < DRAFTS; i++) {
     const n = names(i);
     const step = (what) => `draft ${i}, ${what}`;

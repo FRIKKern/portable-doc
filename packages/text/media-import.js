@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Media a blog post or README carries as raw HTML, as blocks, beside image-import.js's one <img>:
 // an HTML block that is one <figure> holding one picture and maybe a <figcaption> is a figure
-// block, one <video> a video block, and one <iframe> of a YouTube or Vimeo player an embed block.
+// block, one <video> a video block, and one <iframe> of a YouTube or Vimeo player a video block of
+// its address (ADR 0014: embed is no public core type).
 // Any other iframe reads as before, and the import names its host. An address the import refuses
 // gives no block: the HTML block reads as before.
 
@@ -104,7 +105,7 @@ function video(parts) {
   return { type: 'video', src, ...(poster ? { poster } : {}), ...(attrs.has('loop') ? { loop: true } : {}), ...(captions.length ? { captions } : {}) };
 }
 
-// An <iframe> of a player as an embed block of its address, in a figure captioned with its title
+// An <iframe> of a player as a video block of its address, in a figure captioned with its title
 // when it has one; any other iframe with a web address as { host }; else null.
 function iframe(parts) {
   const body = inside(parts, 'iframe');
@@ -120,14 +121,14 @@ function iframe(parts) {
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
   const host = url.hostname.toLowerCase();
   if (!PLAYERS.some((p) => p.hosts.includes(host) && p.path.test(url.pathname))) return { host };
-  const embed = { type: 'embed', target: src };
+  const player = { type: 'video', src };
   const title = (attrs.get('title') ?? '').replace(/\s+/g, ' ');
-  return { block: title ? { type: 'figure', child: embed, caption: title } : embed };
+  return { block: title ? { type: 'figure', child: player, caption: title } : player };
 }
 
 /**
- * An HTML block that is one <figure>, <video> or <iframe> as { block }: a figure, video or embed
- * block. An <iframe> with a web address that is no YouTube or Vimeo player gives { host }, its
+ * An HTML block that is one <figure>, <video> or <iframe> as { block }: a figure or video block,
+ * a player's <iframe> a video block of its address. An <iframe> with a web address that is no YouTube or Vimeo player gives { host }, its
  * host, and reads as before. Anything else, or an address the import refuses, gives null.
  */
 export function htmlMedia(html) {

@@ -2,7 +2,7 @@
 // Hugo shortcodes, as a Hugo site's Markdown carries its media and callouts, as blocks. A shortcode
 // is `{{< name args >}}` or `{{% name args %}}`, its arguments positional or named, quoted ("…" or
 // `…`) or bare. The import reads (from-markdown.js):
-//   a paragraph that is one figure, youtube or vimeo shortcode   a figure, image or embed block
+//   a paragraph that is one figure, youtube or vimeo shortcode   a figure, image or video block
 //   {{< highlight lang "opts" >}} … {{< /highlight >}}             a code block of the lines between
 //   {{< notice type >}} … {{< /notice >}}                          a callout of the Markdown between
 // (notice, alert, hint, callout and admonition alike). A paragraph that is any other one shortcode
@@ -68,7 +68,8 @@ function figure(sc, nests) {
   return { block: caption ? { type: 'figure', child: image, caption } : image, dropped: droppedOf(sc, ['src', 'alt', 'caption', 'title', 'width', 'height'], 0) };
 }
 
-// {{< youtube id >}} and {{< vimeo id >}} (or id="…"): an embed of the player's address, in a figure captioned with its title.
+// {{< youtube id >}} and {{< vimeo id >}} (or id="…"): a video block of the player's address (ADR 0014:
+// embed is no public core type), in a figure captioned with its title.
 const PLAYERS = {
   youtube: { id: /^[\w-]{1,64}$/, url: (id) => `https://www.youtube.com/embed/${id}` },
   vimeo: { id: /^\d{1,20}$/, url: (id) => `https://player.vimeo.com/video/${id}` },
@@ -77,10 +78,10 @@ function player(sc, nests) {
   const { id: pattern, url } = PLAYERS[sc.name];
   const id = (sc.named.get('id') ?? sc.pos[0] ?? '').trim();
   if (!pattern.test(id)) return null;
-  const embed = { type: 'embed', target: url(id) };
+  const video = { type: 'video', src: url(id) };
   const title = (sc.named.get('title') ?? '').replace(/\s+/g, ' ').trim();
   if (title && !nests) return null;
-  return { block: title ? { type: 'figure', child: embed, caption: title } : embed, dropped: droppedOf(sc, ['id', 'title'], sc.named.has('id') ? 0 : 1) };
+  return { block: title ? { type: 'figure', child: video, caption: title } : video, dropped: droppedOf(sc, ['id', 'title'], sc.named.has('id') ? 0 : 1) };
 }
 
 /**

@@ -664,7 +664,7 @@ function convert(nodes, state, out = [], net = undefined) {
     const slot = state.splits.length;
     // A <details> takes the nodes up to its </details> as its body (details-import.js), an <aside> up to
     // its </aside> as a callout's (aside-import.js); a <table> is a
-    // table; a <figure>, <video> or player <iframe> a figure, video or embed (media-import.js). A Hugo
+    // table; a <figure>, <video> or player <iframe> a figure or video (media-import.js). A Hugo
     // notice shortcode takes the nodes up to its closing one as a callout (shortcode-import.js).
     const folded = node.type === 'html_block' ? details(nodes, i, state, convert) ?? aside(nodes, i, state, convert) ?? htmlTableBlock(node, i, state) ?? mediaBlock(node, i, state)
       : node.type === 'paragraph' ? shortcodeCalloutBlock(nodes, i, state) : null;

@@ -24,7 +24,6 @@ import { FORMATS, formatNames, formatRow, orList } from '../formats.js';
 import { canonicalInside, findFsPathCollision, insideFolder, isCaseInsensitiveDir, nativeRealPath, realPath, symlinkDirInside, under, writeInside } from '../inside-folder.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { loadDoc } from '../load-doc.js';
-import { withBasedOn } from '../master-ref.js';
 import { findConfigs, readConfigSources, varsFor } from '../config.js';
 import { fillVars } from '../vars.js';
 import { wikiPages } from '../wikilinks.js';
@@ -635,8 +634,6 @@ async function renderFile(files, opts, io, parsed, folderOut) {
   }
   // portable-doc.json's vars filled in the output, never in the file; convert names the file it read (io.varsFrom).
   let doc = fillVars(input.doc, varsFor(io.varsFrom ?? files[0] ?? '-')).doc;
-  // Each master-ref is a line "Based on <master title> v<version>" linking the master, in every format.
-  doc = withBasedOn(doc, files[0] ?? '-');
   if (opts.section !== undefined) {
     const cut = section(doc, opts.section);
     if (cut.missing) return io.stderr(`${input.name}: ${cut.missing}\n`), 2;
