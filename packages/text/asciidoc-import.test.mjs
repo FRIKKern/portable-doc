@@ -358,3 +358,41 @@ test('[.underline]# openers with no closer, by the ten thousand, are read in one
     assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [t(page.trim())] }], unit);
   }
 });
+
+test('a ## role with no words or no ## after them is text, and a role span, code or link inside one is read whole before it closes', () => {
+  const u = (...children) => ({ type: 'underline', children });
+  const s = (...children) => ({ type: 'strikethrough', children });
+  const para = (...content) => ({ type: 'paragraph', content });
+  const read = (adoc) => fromAsciiDoc(adoc).doc.blocks;
+  assert.deepEqual(read('[.underline]####\n'), [para(t('[.underline]####'))]);
+  assert.deepEqual(read('[.underline]##x#\n'), [para(t('[.underline]##x#'))]);
+  assert.deepEqual(read('[.underline]#a [.line-through]#b# c#\n'), [para(u(t('a '), s(t('b')), t(' c')))]);
+  assert.deepEqual(read('[.underline]#`++a#++`#\n'), [para(u({ type: 'code', value: 'a#' }))]);
+  // An inner span left open is its opener as written; the outer one closes past it.
+  assert.deepEqual(read('[.underline]#a [.line-through]#b c#\n'), [para(t('[.underline]#a '), s(t('b c')))]);
+  assert.deepEqual(read('[.underline]#[.line-through]#x\n'), [para(t('[.underline]#[.line-through]#x'))]);
+  // What toAsciiDoc writes for each reads back as the doc.
+  for (const blocks of [
+    [para(u(t('a '), s(t('b')), t(' c')))],
+    [para(u({ type: 'code', value: 'a#' }))],
+    [para(s(t('x '), { type: 'code', value: 'p#q' }, t(' y')))],
+    [para(u(t('see '), { type: 'link', href: 'https://x.io/#top', children: [t('top')] }))],
+  ]) {
+    const adoc = toAsciiDoc({ blocks });
+    const { doc } = fromAsciiDoc(adoc);
+    assert.deepEqual(doc.blocks, blocks, adoc);
+    assert.equal(validate(doc).ok, true, adoc);
+  }
+});
+
+test('role spans nested past validate\'s depth stay a valid doc, and 100,000 #s after open spans are each read once: under 1 s', () => {
+  const nest = `${'[.underline]##'.repeat(300)}x${'##'.repeat(300)}`;
+  assert.equal(validate(underBudget(1000, () => fromAsciiDoc(`${nest}\n`)).doc).ok, true);
+  const page = `${'[.underline]#a '.repeat(90)}${'b# '.repeat(100_000)}`;
+  const { doc } = underBudget(1000, () => fromAsciiDoc(`${page}\n`));
+  // Each b# closes the innermost span still open, then the rest is text.
+  let span = { type: 'underline', children: [t('a b')] };
+  for (let k = 1; k < 90; k++) span = { type: 'underline', children: [t('a '), span, t(' b')] };
+  assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [span, t(` ${'b# '.repeat(100_000 - 90).trimEnd()}`)] }]);
+  assert.equal(validate(doc).ok, true);
+});

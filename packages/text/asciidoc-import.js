@@ -116,9 +116,8 @@ const literal = (inner) => {
 /**
  * Where, in `s`, each construct that needs a closer can find one, each found in one pass over `s`,
  * so an opener never walks the rest of the run looking for its closer:
- * - closer(c, from): the first `c` at `from` or after that can close a mark (`*`, `_`, `#` or a
- *   backtick: no space before it and no word character after it), else -1; a # before another #
- *   opens or closes a ## pair, so only the last # of a run can close a single one;
+ * - closer(c, from): the first `c` at `from` or after that can close a mark (`*`, `_` or a
+ *   backtick: no space before it and no word character after it), else -1;
  * - closes(k): whether a `]` no backslash escapes comes at `k` or after;
  * - next(ch, from): indexOf, its answer kept while `from` only grows;
  * - targetEnd(t): where a link macro's target from `t` ends (a space, `[` or `]`);
@@ -139,7 +138,7 @@ function closers(s) {
     closer(c, from) {
       if (!lists.has(c)) {
         const list = [];
-        for (let j = s.indexOf(c); j !== -1; j = s.indexOf(c, j + 1)) if (j > 0 && !/\s/.test(s[j - 1]) && !WORD.test(s[j + 1] ?? '') && !(c === '#' && s[j + 1] === '#')) list.push(j);
+        for (let j = s.indexOf(c); j !== -1; j = s.indexOf(c, j + 1)) if (j > 0 && !/\s/.test(s[j - 1]) && !WORD.test(s[j + 1] ?? '')) list.push(j);
         lists.set(c, list);
         at.set(c, 0);
       }
@@ -233,6 +232,9 @@ export function asciidocInline(s, meter = null, depth = 0) {
     for (const n of nodes) out.push(n);
   };
   const at = (re, i) => ((re.lastIndex = i), re.exec(s));
+  // The [.underline]# and [.line-through]# spans open in this run, innermost last: where each began in
+  // `out`, its opener, node type, the width of its # run and where its words start.
+  const roles = [];
   let slashEnd = -1;
   for (let i = 0; i < s.length;) {
     const c = s[i];
@@ -269,7 +271,7 @@ export function asciidocInline(s, meter = null, depth = 0) {
     if (x) {
       const id = x[1].replace(/^#/, '');
       const href = /\.adoc(?:#|$)/.test(id) ? address('xref', id) : safeUrl(`#${id}`);
-      put(link(href, x[2] ?? '', id, meter, depth));
+      put(link(href, x[2] ?? '', id, meter, depth + roles.length));
       i += x[0].length;
       continue;
     }
@@ -279,7 +281,7 @@ export function asciidocInline(s, meter = null, depth = 0) {
     const open = name ? find.targetEnd(t) : -1;
     const m = open > t && s[open] === '[' && find.closes(open) ? at(MACRO_LINK, i) : null;
     if (m) {
-      put(link(address(m[1], m[2]), m[3], m[2], meter, depth));
+      put(link(address(m[1], m[2]), m[3], m[2], meter, depth + roles.length));
       i += m[0].length;
       continue;
     }
@@ -287,7 +289,7 @@ export function asciidocInline(s, meter = null, depth = 0) {
     if (url) {
       const end = i + url[0].length;
       const words = s[end] === '[' && find.closes(end) ? at(BRACKET, end) : null;
-      put(link(safeUrl(url[0]), words?.[1] ?? '', url[0], meter, depth));
+      put(link(safeUrl(url[0]), words?.[1] ?? '', url[0], meter, depth + roles.length));
       i = end + (words ? words[0].length : 0);
       continue;
     }
@@ -299,20 +301,27 @@ export function asciidocInline(s, meter = null, depth = 0) {
       i = lit.end;
       continue;
     }
-    // [.underline]#u# and [.line-through]#s#: a single # as * is, or ## to the first ## after it.
-    const role = c === '[' ? at(ROLE, i) : null;
-    if (role) {
-      const p = i + role[0].length;
-      const pair = s[p + 1] === '#' ? find.next('##', p + 2) : -1;
-      let j = -1;
-      let width = 1;
-      if (pair > p + 2) [j, width] = [pair, 2];
-      else if (!WORD.test(prev) && s[p + 1] && !/\s/.test(s[p + 1])) j = find.closer('#', p + 1);
-      if (j > p + width) {
-        put([{ type: role[1] === 'underline' ? 'underline' : 'strikethrough', children: asciidocInline(s.slice(p + width, j), meter, depth + 1) }]);
-        i = j + width;
-        continue;
-      }
+    // [.underline]#u# and [.line-through]#s#: their words are read in this same pass, so code, a link
+    // or a role span inside one is read whole first, and the innermost open span closes first. ## opens
+    // anywhere and closes at the next ## after its words; a single # opens away from a word, before a
+    // non-space, and closes after a non-space, before no word and no other #. One with no closer is text.
+    const role = c === '[' && depth + roles.length + 1 < MAX_DEPTH ? at(ROLE, i) : null;
+    const width = role && s[i + role[0].length + 1] === '#' ? 2 : 1;
+    if (role && (width === 2 || (!WORD.test(prev) && s[i + role[0].length + 1] && !/\s/.test(s[i + role[0].length + 1])))) {
+      flush();
+      const from = i + role[0].length + width;
+      roles.push({ start: out.length, open: s.slice(i, from), type: role[1] === 'underline' ? 'underline' : 'strikethrough', width, from });
+      i = from;
+      continue;
+    }
+    const top = c === '#' ? roles.at(-1) : undefined;
+    if (top && i > top.from && (top.width === 2 ? s[i + 1] === '#' : !/\s/.test(prev) && !WORD.test(s[i + 1] ?? '') && s[i + 1] !== '#')) {
+      flush();
+      const children = merge(out.splice(top.start));
+      roles.pop();
+      out.push({ type: top.type, children });
+      i += top.width;
+      continue;
     }
     if (c === '*' || c === '_' || c === '`') {
       const type = c === '*' ? 'strong' : c === '_' ? 'em' : 'code';
@@ -323,7 +332,7 @@ export function asciidocInline(s, meter = null, depth = 0) {
       else if (!WORD.test(prev) && s[i + 1] && !/\s/.test(s[i + 1])) j = find.closer(c, i + 1);
       if (j > i + width) {
         const inner = s.slice(i + width, j);
-        put(type === 'code' ? [{ type: 'code', value: literal(inner) }] : [{ type, children: asciidocInline(inner, meter, depth + 1) }]);
+        put(type === 'code' ? [{ type: 'code', value: literal(inner) }] : [{ type, children: asciidocInline(inner, meter, depth + roles.length + 1) }]);
         i = j + width;
         continue;
       }
@@ -340,7 +349,16 @@ export function asciidocInline(s, meter = null, depth = 0) {
     i += 1;
   }
   flush();
-  return merge(out);
+  if (!roles.length) return merge(out);
+  // Each span left open is its opener as written, in its place.
+  const all = [];
+  let k = 0;
+  for (const r of roles) {
+    while (k < r.start) all.push(out[k++]);
+    all.push(text(r.open));
+  }
+  while (k < out.length) all.push(out[k++]);
+  return merge(all);
 }
 
 /* ── blocks ── */
