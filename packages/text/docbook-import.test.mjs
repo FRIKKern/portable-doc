@@ -213,17 +213,68 @@ test('an <itemizedlist role="checklist">, which toDocBook writes for a checklist
   ]);
   assert.deepEqual(read('<itemizedlist><listitem role="checked"><para>a</para></listitem></itemizedlist>'), [{ type: 'list', ordered: false, items: [[t('a')]] }]);
   assert.deepEqual(read('<orderedlist role="checklist"><listitem role="checked"><para>a</para></listitem></orderedlist>'), [{ type: 'list', ordered: true, items: [[t('a')]] }]);
-  // An item that opens with no paragraph keeps its words, never a stray [x] before them.
+  // An item that opens with no paragraph keeps its words and its box, never a stray [x] in its words.
   assert.deepEqual(read('<itemizedlist role="checklist"><listitem role="checked"><programlisting>x</programlisting></listitem><listitem role="checked"><para>b</para></listitem></itemizedlist>'), [
-    { type: 'list', ordered: false, task: true, items: [{ content: [{ type: 'code', value: 'x' }], checked: false }, { content: [t('b')], checked: true }] },
+    { type: 'list', ordered: false, task: true, items: [{ content: [{ type: 'code', value: 'x' }], checked: true }, { content: [t('b')], checked: true }] },
   ]);
 });
 
-test('a checklist of 50,000 items is read in linear time', () => {
-  const items = '<listitem role="checked"><para>a</para></listitem>'.repeat(50_000);
-  const { doc } = underBudget(3000, () => fromDocBook(`<article><itemizedlist role="checklist">${items}</itemizedlist></article>`));
-  assert.ok(validate(doc).ok);
-  assert.equal(doc.blocks[0].task, true);
-  assert.equal(doc.blocks[0].items.length, 50_000);
-  assert.ok(doc.blocks[0].items.every((i) => i.checked === true));
+test('an empty checklist item, which toDocBook writes as <para/>, reads back with its box, a list under it kept', () => {
+  const t = (value) => ({ type: 'text', value });
+  const read = (xml) => fromDocBook(`<article>${xml}</article>`).doc;
+  const empty = read('<itemizedlist role="checklist"><listitem role="checked"><para/></listitem><listitem role="unchecked"><para></para></listitem><listitem role="unchecked"><para>b</para></listitem></itemizedlist>');
+  assert.deepEqual(empty.blocks, [
+    { type: 'list', ordered: false, task: true, items: [{ content: [], checked: true }, { content: [], checked: false }, { content: [t('b')], checked: false }] },
+  ]);
+  assert.ok(validate(empty).ok, JSON.stringify(validate(empty)));
+  const nested = read('<itemizedlist role="checklist"><listitem role="checked"><para/><itemizedlist><listitem><para>c</para></listitem></itemizedlist></listitem><listitem role="unchecked"><para>b</para></listitem></itemizedlist>');
+  assert.deepEqual(nested.blocks, [
+    {
+      type: 'list',
+      ordered: false,
+      task: true,
+      items: [
+        { content: [], checked: true, children: [{ type: 'list', ordered: false, items: [[t('c')]] }] },
+        { content: [t('b')], checked: false },
+      ],
+    },
+  ]);
+  assert.ok(validate(nested).ok, JSON.stringify(validate(nested)));
+
+  // The same through toDocBook: empty items, ticked or not, one holding a checklist of its own.
+  const doc = {
+    blocks: [
+      {
+        type: 'list',
+        ordered: false,
+        task: true,
+        items: [
+          { content: [], checked: true },
+          { content: [], checked: false, children: [{ type: 'list', ordered: false, task: true, items: [{ content: [], checked: true }, { content: [t('d')], checked: false }] }] },
+          { content: [t('e')], checked: true },
+        ],
+      },
+    ],
+  };
+  const back = fromDocBook(toDocBook(doc)).doc;
+  assert.deepEqual(back.blocks, doc.blocks);
+  assert.ok(validate(back).ok, JSON.stringify(validate(back)));
+
+  // A file that holds U+FFFF, as written or as a reference, keeps it as text; there an empty item is dropped, as before.
+  for (const ffff of ['\uffff', '&#xFFFF;', '&#65535;']) {
+    assert.deepEqual(read(`<itemizedlist role="checklist"><listitem role="checked"><para/></listitem><listitem role="checked"><para>${ffff}b</para></listitem></itemizedlist>`).blocks, [
+      { type: 'list', ordered: false, task: true, items: [{ content: [t('\uffffb')], checked: true }] },
+    ]);
+  }
+});
+
+test('a checklist of 50,000 items, words or empty, is read in linear time', () => {
+  for (const words of ['a', '']) {
+    const items = `<listitem role="checked"><para>${words}</para></listitem>`.repeat(50_000);
+    const { doc } = underBudget(3000, () => fromDocBook(`<article><itemizedlist role="checklist">${items}</itemizedlist></article>`));
+    assert.ok(validate(doc).ok);
+    assert.equal(doc.blocks[0].task, true);
+    assert.equal(doc.blocks[0].items.length, 50_000);
+    assert.ok(doc.blocks[0].items.every((i) => i.checked === true && i.content.length === (words ? 1 : 0)));
+  }
 });
