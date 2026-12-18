@@ -95,6 +95,18 @@ test('a code block toTei writes reads back as code: its lines, indent, < & and l
   assert.deepEqual(read.doc.blocks, [{ type: 'code', value: '  a\n  b' }, { type: 'paragraph', content: [t('plain words')] }, { type: 'callout', tone: 'info', content: [t('x = 1')] }]);
 });
 
+test('a footnote marker toTei writes twice reads back as its [n] both times, not a link to #fn-n', () => {
+  const doc = { title: 'T', blocks: [{ type: 'paragraph', content: [t('Once[1], twice[1] and[2] again[2].')] }, { type: 'footnote', notes: [{ text: 'First.' }, { text: 'Second.' }] }] };
+  const xml = toTei(doc);
+  assert.ok(xml.includes('<ptr target="#fn-1"/>') && xml.includes('<ptr target="#fn-2"/>'), xml);
+  const { doc: back, notices } = fromTei(xml);
+  assert.deepEqual(back.blocks, doc.blocks);
+  assert.deepEqual(notices, []);
+  // A ptr to anything but a footnote read already stays a link: a section, an id no note has.
+  const other = fromTei(tei('<div xml:id="s"><head>S</head><p>See <ptr target="#s"/> and <ptr target="#nope"/>.</p></div>'));
+  assert.deepEqual(other.doc.blocks[1].content, [t('See '), { type: 'link', href: '#s', children: [t('#s')] }, t(' and '), { type: 'link', href: '#nope', children: [t('#nope')] }, t('.')]);
+});
+
 test('a code block of 100,000 spaces before its last character reads in under 1 s, every character kept', () => {
   const { doc } = underBudget(1000, () => fromTei(`<TEI><text><body><ab type="code">${' '.repeat(100_000)}x</ab></body></text></TEI>`));
   assert.equal(validate(doc).ok, true);

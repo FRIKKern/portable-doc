@@ -6,7 +6,8 @@
 //   ab type="code" (subtype)                 a code block, its lines as written and the subtype its lang
 //   p, ab; hi rend, emph, code               a paragraph; hi by its rend (bold, italic, underline, strike, sup,
 //                                            sub, code), emph em, code code
-//   ref, ptr target; lb                      a link through safeUrl (#id refs too); lb a line break in the text
+//   ref, ptr target; lb                      a link through safeUrl (#id refs too); lb a line break in the text;
+//                                            a ptr to a footnote read already its [n] marker again
 //   figure (graphic url, head, figDesc)      a figure: the graphic an image (safeImageUrl, inside the folder,
 //                                            never read), head its caption, figDesc its alt
 //   table (row role="label", cell)           a table, label rows its head; a head its figure's caption
@@ -96,6 +97,8 @@ export function fromTei(xml, limits) {
     notices.push({ code: 'markup_kept_as_text', importer: 'tei', path: '/blocks', line: n.line, element: n.name, fix: `<${n.name}> has no block of its own; its words are kept` });
   };
   const notes = [];
+  // Each footnote's xml:id, the number its marker has.
+  const footIds = new Map();
   const maths = new WeakSet();
   const isFoot = (n) => n.name === 'note' && /^(?:foot|bottom|end)/.test(n.attrs.get('place') ?? '');
   const target = (n) => (n.attrs.get('target') ?? '').trim().split(/\s+/)[0];
@@ -115,12 +118,20 @@ export function fromTei(xml, limits) {
       return [...new Set(rend.map((r) => RENDS[r]).filter(Boolean))].reduceRight((children, type) => [{ type, children }], inline(n));
     }
     if (n.name === 'ref' || n.name === 'ptr') {
+      // A <ptr> to a footnote read already is its [n] marker again, as toTei writes a note's marker that comes twice.
+      const again = n.name === 'ptr' && target(n).startsWith('#') ? footIds.get(target(n).slice(1)) : undefined;
+      if (again) return [text(`[${again}]`)];
       const url = /^[^\s{}<>]+$/.test(target(n)) ? safeUrl(target(n)) : null;
       const words = n.name === 'ref' ? inline(n) : [];
       return url ? [{ type: 'link', href: url, children: plain(words).trim() ? words : [text(target(n))] }] : words;
     }
     if (n.name === 'note') {
-      if (isFoot(n)) return [text(`[${notes.push({ text: squash(said(n)) })}]`)];
+      if (isFoot(n)) {
+        const at = notes.push({ text: squash(said(n)) });
+        const id = n.attrs.get('xml:id');
+        if (id && !footIds.has(id)) footIds.set(id, at);
+        return [text(`[${at}]`)];
+      }
       return [text(' '), ...inline(n), text(' ')];
     }
     if (n.name === 'formula') {
