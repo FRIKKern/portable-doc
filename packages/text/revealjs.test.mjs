@@ -98,3 +98,28 @@ test('a 2 MB doc of markup as words, headings, lists, code and notes is written 
   assert.equal((out.match(/<section>/g) ?? []).length, (out.match(/<\/section>/g) ?? []).length);
   assert.ok(!/href="javascript/i.test(out), 'no unsafe address in an attribute');
 });
+
+test('code drops only its last line ends, and with fragments every item of every nested list is marked once', () => {
+  const code = (value) => toRevealJs([{ type: 'code', lang: 'js', value }]);
+  const pre = (s) => `<div class="slides">\n<section>\n<pre><code class="language-js" data-trim>${s}</code></pre>\n</section>\n</div>\n`;
+  const empty = '<div class="slides">\n\n</div>\n';
+  assert.deepEqual(
+    ['', '\n\n\n', 'a\n', 'a\n\nb\n\n', 'a\r\n', 'a\n\r', 'a \n', '😀\n\n', 'x\n\n\n\ny'].map(code),
+    [empty, empty, pre('a'), pre('a\n\nb'), pre('a\r'), pre('a\n\r'), pre('a '), pre('😀'), pre('x\n\n\n\ny')],
+  );
+  const item = (value, children) => ({ content: [t(value)], ...(children ? { children } : {}) });
+  const doc = [
+    { type: 'list', items: [item('a', [{ type: 'ordered-list', items: [item('b', [{ type: 'callout', title: 'Notes', content: [t('n')], slots: { body: [{ type: 'list', items: [item('c')] }] } }])] }]), item('<li>')] },
+    { type: 'callout', tone: 'info', title: 'Tip', content: [t('t')], slots: { body: [{ type: 'list', items: [item('d')] }] } },
+  ];
+  const out = toRevealJs(doc, { fragments: true });
+  assert.deepEqual(out.match(/<li[^>]*>/g), Array(5).fill('<li class="fragment">'), out);
+  assert.ok(out.includes('<li class="fragment">&lt;li&gt;</li>'), 'a doc\'s own <li> stays words');
+  assert.equal(toRevealJs(doc), out.replaceAll('<li class="fragment">', '<li>'), 'fragments changes nothing but the items');
+});
+
+test('code ending in a long run of line ends, with another run inside it, is written in linear time', () => {
+  const value = `x${'\n'.repeat(120_000)}x${'\n'.repeat(120_000)}`;
+  const out = underBudget(250, () => toRevealJs([{ type: 'code', lang: 'js', value }]));
+  assert.equal(out, `<div class="slides">\n<section>\n<pre><code class="language-js" data-trim>x${'\n'.repeat(120_000)}x</code></pre>\n</section>\n</div>\n`);
+});
