@@ -4,6 +4,7 @@
 //   ! to !!!!!!                            headings
 //   '' ''' ''''' @@ @@ {+ +} {- -}         em, strong, both, code, underline and strikethrough marks
 //   [@ @] [= =]                            code and plain words, as written; a [@ line with no @] opens a code block
+//   [==]                                   nothing: the empty separator toPmWiki writes between marks that would meet
 //   [[Page]] [[Group.Page]] [[Page|words]] links: a page its doc beside this one (./group-page.json), an address
 //   [[words -> target]] [[url|words]]      through safeUrl; never fetched
 //   http:// and https:// addresses         links, the sentence's stop left out; an image address an image
@@ -92,6 +93,29 @@ function outsideLiterals(s, delimiter, from, closer) {
     if (from > end) end = closer(delimiter, from);
   }
   return end;
+}
+
+// `s` with each empty [==] outside [= =] and [@ @] left out, as PmWiki reads it: for a link's target, which is
+// not read as inline words. One pass: each literal's closer is searched for once from where the last stopped.
+function dropEmpty(s) {
+  if (!s.includes('[==]')) return s;
+  const closer = closerIn(s);
+  let out = '';
+  let from = 0;
+  for (let i = s.indexOf('['); i !== -1; i = s.indexOf('[', i)) {
+    const shut = LITERALS[s.slice(i, i + 2)];
+    const end = shut ? closer(shut, i + 2) : -1;
+    if (end === -1) {
+      i++;
+      continue;
+    }
+    if (shut === '=]' && end === i + 2) {
+      out += s.slice(from, i);
+      from = i + 4;
+    }
+    i = end + 2;
+  }
+  return out + s.slice(from);
 }
 
 // A directive's name, lower case, as far as NAME_SPAN reaches: the source's and the inline reader's compare.
@@ -233,6 +257,11 @@ export function fromPmWiki(source, limits) {
       if (MARKS[two]) {
         const [shut, type] = MARKS[two];
         const end = closer(shut, i + 2);
+        // [==]: the empty separator, read as nothing. An empty [@@] or @@@@ stays its characters.
+        if (end === i + 2 && type === 'raw') {
+          i = put(i, end + 2, []);
+          continue;
+        }
         if (end === -1 || end === i + 2) continue;
         const inner = s.slice(i + 2, end);
         const nodes = type === 'code' ? [{ type, value: inner }] : type === 'raw' ? [text(inner)] : [{ type, children: unblock(flat(inline(inner, linked, depth + 1))) }];
@@ -266,8 +295,9 @@ export function fromPmWiki(source, limits) {
         const inner = s.slice(i + 2, end);
         const bar = outsideLiterals(inner, '|', 0, closerIn(inner));
         const arrow = bar === -1 ? outsideLiterals(inner, '->', 0, closerIn(inner)) : -1;
-        let [target, words] = bar >= 0 ? [inner.slice(0, bar), inner.slice(bar + 1)] : arrow >= 0 ? [inner.slice(arrow + 2), inner.slice(0, arrow)] : [inner, ''];
+        let [raw, words] = bar >= 0 ? [inner.slice(0, bar), inner.slice(bar + 1)] : arrow >= 0 ? [inner.slice(arrow + 2), inner.slice(0, arrow)] : [inner, ''];
         if (words.trim() === '+') words = '';
+        const target = dropEmpty(raw);
         const t = target.trim();
         const shown = /^[a-z][a-z0-9+.-]*:/i.test(t) && !/^attach:/i.test(t) ? t : t.replace(/^attach:/i, '').replace(/^.*\//, '');
         const kids = words.trim() ? flat(inline(words, true, depth + 1)) : [text(shown)];
