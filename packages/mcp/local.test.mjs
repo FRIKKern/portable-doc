@@ -12,6 +12,8 @@ import { FAKE_TOKEN, readerHtml, startFakeReader } from './test/fake-reader.mjs'
 import { READER_WAIT, REQUEST } from './test/request.mjs';
 import { readBlockSchema } from '../validate/spec-schema.js';
 import { MIN_BLOCK_GOLDENS } from '../../scripts/lib/pack.mjs';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { withoutTypes } from './local.js';
 
 const BIN = fileURLToPath(new URL('bin/portable-doc-mcp.mjs', import.meta.url));
 const spec = readBlockSchema().definitions;
@@ -145,4 +147,57 @@ test('blocks names the missing file in plain words when the checkout has no spec
   } finally {
     fs.rmSync(empty, { recursive: true });
   }
+});
+
+describe('withoutTypes', () => {
+  const para = (value) => ({ type: 'paragraph', content: [{ type: 'text', value }] });
+  const code = (value) => ({ type: 'code', code: value });
+
+  test('cuts each block of the types named at any depth, in arrays, card slots and a figure child, and leaves keys the schema holds no blocks in, __proto__ too', () => {
+    const doc = JSON.parse(JSON.stringify({
+      title: 'T',
+      blocks: [
+        para('one'),
+        code('a'),
+        { type: 'section', constructor: [code('h')], blocks: [code('b'), para('two'), { type: 'figure', caption: 'c', child: code('c') }, code('d')] },
+        { type: 'card', slots: { title: [code('e'), para('three')], body: [code('f')] } },
+        code('g'),
+      ],
+    }).replace('"constructor"', '"__proto__"'));
+    const sent = structuredClone(doc);
+    const out = withoutTypes(doc, ['code']);
+    assert.deepEqual(out, JSON.parse(JSON.stringify({
+      title: 'T',
+      blocks: [
+        para('one'),
+        { type: 'section', constructor: [code('h')], blocks: [para('two'), { type: 'figure', caption: 'c' }] },
+        { type: 'card', slots: { title: [para('three')], body: [] } },
+      ],
+    }).replace('"constructor"', '"__proto__"')));
+    assert.equal(Object.hasOwn(out.blocks[1], '__proto__'), true);
+    assert.deepEqual(doc, sent);
+    assert.deepEqual(withoutTypes([code('x'), para(' \r\n😀\uD800'), code('y')], ['code']), [para(' \r\n😀\uD800')]);
+    assert.equal(withoutTypes(doc, []), doc);
+  });
+
+  test('a block shared in a doc built in code is cut as before: once for each place it is read through', () => {
+    const shared = { type: 'section', blocks: [code('a'), para('one')] };
+    const out = withoutTypes({ blocks: [shared, shared] }, ['code']);
+    assert.deepEqual(out, { blocks: [{ type: 'section', blocks: [] }, { type: 'section', blocks: [] }] });
+    assert.equal(out.blocks[0], out.blocks[1]);
+  });
+
+  test('a long array losing every other block is cut in linear time', () => {
+    const blocks = Array.from({ length: 120_000 }, (_, i) => (i % 2 ? code('x') : para('a')));
+    const out = underBudget(250, () => withoutTypes({ blocks }, ['code']));
+    assert.equal(out.blocks.length, 60_000);
+    assert.equal(out.blocks.every((b) => b.type === 'paragraph'), true);
+  });
+
+  test('a long nested array losing every other block is cut in linear time', () => {
+    const slot = Array.from({ length: 120_000 }, (_, i) => (i % 2 ? para('a') : code('x')));
+    const out = underBudget(250, () => withoutTypes([{ type: 'section', blocks: [{ type: 'card', slots: { body: slot } }] }], ['code']));
+    assert.equal(out[0].blocks[0].slots.body.length, 60_000);
+    assert.deepEqual(out[0].blocks[0].slots.body.at(-1), para('a'));
+  });
 });
