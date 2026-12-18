@@ -13,8 +13,8 @@ Publishing additionally requires all of these owner-controlled gates:
 - that environment defines `PORTABLE_DOC_CODE_PUBLISH_ENABLED=true`; and
 - npm trusted publishing authorizes this repository and workflow.
 
-The registry currently has no `@portable-doc/code` package. An npm scope owner
-must bootstrap it before the workflow can publish. For this first alpha, the
+The registry holds only a `0.0.0-stage` placeholder for `@portable-doc/code`. An
+npm scope owner must bootstrap it before the workflow can publish. For this first alpha, the
 owner can stage the exact reviewed tarball without repacking it:
 
 ```sh
