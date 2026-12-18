@@ -4,7 +4,8 @@
 //   section, chapter, sectN, appendix  a heading by its depth (h2 first), its xml:id the heading's id
 //   para, simpara, formalpara           a paragraph; emphasis (role="strong" bold), literal and kin as code
 //   link xlink:href, link/xref linkend  a link, or a #link to the id in the doc
-//   itemizedlist, orderedlist           a list (startingnumber kept), variablelist a list of terms
+//   itemizedlist, orderedlist           a list (startingnumber kept), variablelist a list of terms;
+//                                       role="checklist" a checklist, a listitem role="checked" ticked
 //   table, informaltable                a table, thead's row its head (else the first row)
 //   programlisting, screen              code, its language kept
 //   note, tip, warning, caution,        a callout with its title
@@ -231,8 +232,8 @@ export function fromDocBook(text, limits) {
     return block ? ` ${inline(n)} ` : inline(n);
   }
 
-  // A block is { lines: [{ md, at }], list }; blocks are written with a blank line between.
-  const para = (md, at) => (squash(md) ? [{ lines: [{ md: squash(md), at }] }] : []);
+  // A block is { lines: [{ md, at }], list, para }; blocks are written with a blank line between.
+  const para = (md, at) => (squash(md) ? [{ lines: [{ md: squash(md), at }], para: true }] : []);
   const join = (blocks) => blocks.flatMap((b, k) => (k ? [{ md: '', at: b.lines[0]?.at ?? 1 }, ...b.lines] : b.lines));
   const indent = (lines, first, pad) => lines.map((l, k) => ({ md: k ? (l.md ? pad + l.md : '') : first + l.md, at: l.at }));
 
@@ -275,13 +276,18 @@ export function fromDocBook(text, limits) {
     }
     if (n.name === 'itemizedlist' || n.name === 'orderedlist' || n.name === 'variablelist') {
       const ordered = n.name === 'orderedlist';
+      // A checklist, as toDocBook writes one: each listitem's role="checked" its [x], any other its [ ].
+      const checklist = n.name === 'itemizedlist' && /^checklist$/i.test(n.attrs.get('role') ?? '');
       let num = Math.min(Number(/^\d{1,9}$/.exec(n.attrs.get('startingnumber') ?? '')?.[0] ?? 1), 999_999_999);
       const items = n.kids.filter((k) => typeof k !== 'string' && (k.name === 'listitem' || k.name === 'varlistentry'));
       const lines = items.flatMap((item) => {
         const marker = ordered ? `${num++}. ` : '- ';
         const term = item.name === 'varlistentry' ? squash(item.kids.filter((k) => k.name === 'term').map(inline).join(', ')) : '';
-        const body = join(item.name === 'varlistentry' ? [...(term ? para(`**${term}**`, item.line) : []), ...blocks(kid(item, ['listitem'])?.kids ?? [], 0)] : blocks(item.kids, 0));
-        return body.length ? indent(body, marker, ' '.repeat(marker.length)) : [{ md: marker.trim(), at: item.line }];
+        const read = item.name === 'varlistentry' ? [...(term ? para(`**${term}**`, item.line) : []), ...blocks(kid(item, ['listitem'])?.kids ?? [], 0)] : blocks(item.kids, 0);
+        // Markdown's box goes before words only: an item that opens with no paragraph keeps its words, not its box.
+        const box = checklist && read[0]?.para ? (/^checked$/i.test(item.attrs.get('role') ?? '') ? '[x] ' : '[ ] ') : '';
+        const body = join(read);
+        return body.length ? indent(body, marker + box, ' '.repeat(marker.length)) : [{ md: marker.trim(), at: item.line }];
       });
       const title = kid(n, 'title');
       return [...(title ? para(`**${squash(inline(title))}**`, n.line) : []), ...(lines.length ? [{ lines, list: true }] : [])];

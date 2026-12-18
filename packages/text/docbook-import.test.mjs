@@ -183,3 +183,47 @@ test('a table cell keeps each \\ before a |: code toDocBook writes as grep a\\|b
   assert.deepEqual(back.blocks, doc.blocks);
   assert.ok(validate(back).ok, JSON.stringify(validate(back)));
 });
+
+test('an <itemizedlist role="checklist">, which toDocBook writes for a checklist, reads back as that checklist, ticks and nesting kept', () => {
+  const t = (value) => ({ type: 'text', value });
+  const doc = {
+    blocks: [
+      {
+        type: 'list',
+        ordered: false,
+        task: true,
+        items: [
+          { content: [t('Water the beds')], checked: true },
+          { content: [t('[x] is written, not ticked')], checked: false, children: [{ type: 'list', ordered: false, items: [[t('rake')]] }] },
+          { content: [{ type: 'strong', children: [t('Seed')] }, t(' the rows')], checked: true },
+        ],
+      },
+    ],
+  };
+  const xml = toDocBook(doc);
+  assert.match(xml, /<itemizedlist role="checklist"><listitem role="checked">/);
+  const back = fromDocBook(xml).doc;
+  assert.deepEqual(back.blocks, doc.blocks);
+  assert.ok(validate(back).ok, JSON.stringify(validate(back)));
+
+  // Any role but checked is a [ ]; a list with no checklist role, or an orderedlist, stays a plain list.
+  const read = (xml) => fromDocBook(`<article>${xml}</article>`).doc.blocks;
+  assert.deepEqual(read('<itemizedlist role="Checklist"><listitem role="CHECKED"><para>a</para></listitem><listitem><para>b</para></listitem></itemizedlist>'), [
+    { type: 'list', ordered: false, task: true, items: [{ content: [t('a')], checked: true }, { content: [t('b')], checked: false }] },
+  ]);
+  assert.deepEqual(read('<itemizedlist><listitem role="checked"><para>a</para></listitem></itemizedlist>'), [{ type: 'list', ordered: false, items: [[t('a')]] }]);
+  assert.deepEqual(read('<orderedlist role="checklist"><listitem role="checked"><para>a</para></listitem></orderedlist>'), [{ type: 'list', ordered: true, items: [[t('a')]] }]);
+  // An item that opens with no paragraph keeps its words, never a stray [x] before them.
+  assert.deepEqual(read('<itemizedlist role="checklist"><listitem role="checked"><programlisting>x</programlisting></listitem><listitem role="checked"><para>b</para></listitem></itemizedlist>'), [
+    { type: 'list', ordered: false, task: true, items: [{ content: [{ type: 'code', value: 'x' }], checked: false }, { content: [t('b')], checked: true }] },
+  ]);
+});
+
+test('a checklist of 50,000 items is read in linear time', () => {
+  const items = '<listitem role="checked"><para>a</para></listitem>'.repeat(50_000);
+  const { doc } = underBudget(3000, () => fromDocBook(`<article><itemizedlist role="checklist">${items}</itemizedlist></article>`));
+  assert.ok(validate(doc).ok);
+  assert.equal(doc.blocks[0].task, true);
+  assert.equal(doc.blocks[0].items.length, 50_000);
+  assert.ok(doc.blocks[0].items.every((i) => i.checked === true));
+});
