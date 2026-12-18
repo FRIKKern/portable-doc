@@ -6,7 +6,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { main } from './index.js';
+import { azureDoc, azurePages, azureText } from './publish-azure-wiki.js';
 
 const text = (value, href) => [{ type: 'text', value, ...(href ? { marks: [{ type: 'link', href }] } : {}) }];
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
@@ -109,4 +111,50 @@ test('an image by ../ or through a symlink out of the folder is not copied', asy
   assert.match(r.stderr, /image \.\.\/away\.png at \/blocks\/0 is not a file in the folder; not copied/);
   assert.match(r.stderr, /image \.\/link\.png at \/blocks\/1 is not a file in the folder; not copied/);
   assert.equal(fs.existsSync(path.join(dir, 'wiki/.attachments')), false);
+});
+
+test('azureText escapes #<digits> outside code spans, an opener with no closer as long cut to the longest later run', () => {
+  assert.equal(azureText('#1 (#2 ](#3 a#4 #x'), '\\#1 (\\#2 ](#3 a#4 #x');
+  assert.equal(azureText('`#1` #2'), '`#1` \\#2');
+  assert.equal(azureText('``#1` #2'), '``#1` \\#2');
+  assert.equal(azureText('`#1`` #2'), '`#1`` \\#2');
+  assert.equal(azureText('a ```#1` #2 `` #3 ``'), 'a ```#1` #2 `` \\#3 ``');
+  assert.equal(azureText('`` #1 ` #2 ``` #3 `'), '`` #1 ` \\#2 ``` #3 `');
+  assert.equal(azureText('::: #1\r\n\u2028#2 \u2029#3 `\ud800` #4\u00a0#5'), '\\::: \\#1\r\n\u2028\\#2 \u2029\\#3 `\ud800` \\#4\u00a0\\#5');
+  assert.equal(azureText(''), '');
+  assert.equal(azureText('\n\n'), '\n\n');
+});
+
+test('azureText reads a long run of backticks, and runs of many lengths, in linear time', () => {
+  const run = '`'.repeat(4000);
+  assert.equal(underBudget(250, () => azureText(`#1 ${run}a #2`)), `\\#1 ${run}a \\#2`);
+  const lengths = Array.from({ length: 300 }, (_, i) => '`'.repeat(i + 2)).join('a');
+  const pairs = '`a'.repeat(20_000);
+  assert.equal(underBudget(250, () => azureText(`#1 ${lengths}${pairs} #2`)), `\\#1 ${lengths}${pairs} \\#2`);
+  // Each run of 300, 299, … 1 backticks closes at the next one, so the # after every second run is outside code.
+  const falling = (escape) => Array.from({ length: 300 }, (_, i) => `${'`'.repeat(300 - i)} ${escape && i % 2 ? '\\' : ''}#${i}`).join(' ');
+  assert.equal(underBudget(250, () => azureText(`a ${falling(false)}`)), `a ${falling(true)}`);
+});
+
+test('azureDoc cuts a diagram source holding a long run of line ends in linear time', () => {
+  const lines = '\n'.repeat(100_000);
+  assert.equal(underBudget(250, () => azureDoc([{ type: 'diagram', source: `${lines}a${lines}` }])), `::: mermaid\n${lines}a\n:::\n`);
+});
+
+test('azurePages writes a .order for a folder of many pages in linear time', () => {
+  const docs = Array.from({ length: 60_000 }, (_, i) => ({ id: `d${i}`, title: `Page ${i}` }));
+  const { orders } = underBudget(250, () => azurePages(docs, docs.map((d) => ({ id: d.id }))));
+  assert.deepEqual([...orders.keys()], ['.order']);
+  assert.equal(orders.get('.order'), `${docs.map((d) => d.title.replace(/ /g, '-')).join('\n')}\n`);
+});
+
+test('azurePages writes the .order files of many pages deep in one folder path in linear time', () => {
+  const d = 1000;
+  const docs = Array.from({ length: d }, (_, i) => ({ id: `${'a/'.repeat(d)}${i}`, title: `P${i}` }));
+  const { orders } = underBudget(250, () => azurePages(docs, docs.map((doc) => ({ id: doc.id }))));
+  const dirs = Array.from({ length: d + 1 }, (_, i) => Array(i).fill('a').join('/'));
+  assert.deepEqual(
+    [...orders],
+    dirs.map((dir, i) => [dir === '' ? '.order' : `${dir}/.order`, i < d ? 'a\n' : `${docs.map((doc) => doc.title).join('\n')}\n`]),
+  );
 });
