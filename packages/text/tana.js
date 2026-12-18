@@ -35,12 +35,16 @@ const esc = (s) => {
   return out + escRun(t.slice(at));
 };
 const oneLine = (s) => s.replace(/\s+/g, ' ').trim();
-function effect(m, s) {
+// Marks hug the words, the spaces around them stay outside: ms innermost first, all in one pass. Each
+// mark wrapped by itself trimmed the whole text again, so a run with many marks took marks x text.
+function effects(ms, s) {
+  if (ms.length === 0) return s;
   const core = s.trim();
   if (core === '') return s;
   const lead = s.length - s.trimStart().length;
-  return `${s.slice(0, lead)}${m}${core}${m}${s.slice(lead + core.length)}`;
+  return `${s.slice(0, lead)}${[...ms].reverse().join('')}${core}${ms.join('')}${s.slice(lead + core.length)}`;
 }
+const effect = (m, s) => effects([m], s);
 const bold = (s) => (nonblank(s) ? effect('**', esc(oneLine(str(s)))) : '');
 // A node: one line of text (a code node's fence runs on), its children under it. One with no text
 // gives its children its place, so nothing writes an empty bullet but an empty list item or cell.
@@ -97,9 +101,8 @@ function leaf(n, linked) {
     else if (name === 'tag') text = `#${markAttr(m, 'name')}`;
     else if (name === 'valueref') text = markAttr(m, 'fallback');
   }
-  let out = url !== undefined ? link(url, text) : code ? mono(text) : esc(text);
-  for (const w of wraps) out = effect(MARKS[w], out);
-  return out;
+  const out = url !== undefined ? link(url, text) : code ? mono(text) : esc(text);
+  return effects(wraps.map((w) => MARKS[w]), out);
 }
 
 /** Inline content as Tana Paste, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
@@ -167,7 +170,11 @@ const callout = (b, c) => nodes([bold(calloutLabel(b)), line(body(b))].filter(Bo
 
 // The source in a ``` fence with its language; a line of only ``` would end it early, so it gets a space before it.
 function code(source, lang = '') {
-  const src = str(source).replace(/\n+$/, '');
+  // The line ends at the end cut by a walk back from it: /\n+$/ tried a long run of them again from each one.
+  const raw = str(source);
+  let end = raw.length;
+  while (end > 0 && raw.charCodeAt(end - 1) === 10) end--;
+  const src = raw.slice(0, end);
   if (src.trim() === '') return [];
   const l = str(lang).trim();
   return [node(`\`\`\`${/^[\w+#.-]{1,40}$/.test(l) ? l : ''}\n${src.replace(/^`{3,}[ \t]*$/gm, (m) => ` ${m}`)}\n\`\`\``)];
@@ -205,7 +212,16 @@ function table(b, caption = '') {
   if (parts === null) return fallback(b);
   const { head, cells, n } = parts;
   if (n === 0) return [];
-  const cell = (x) => line(cellContent(x ?? ''));
+  // Each text or object cell read once: keyed columns may share a key, so one row value fills many
+  // cells. A number or other value is short, and read each time.
+  const read = new Map();
+  const cell = (x) => {
+    const v = x ?? '';
+    if (typeof v !== 'string' && typeof v !== 'object') return line(cellContent(v));
+    let s = read.get(v);
+    if (s === undefined) read.set(v, (s = line(cellContent(v))));
+    return s;
+  };
   const names = Array.from({ length: n }, (_, j) => cell(head[j]).replace(/:$/, '\\:') || `Column ${j + 1}`);
   const rows = cells.map((r) => node(cell(r[0]), names.slice(1).map((name, j) => node(`${name}:: ${cell(r[j + 1])}`.trimEnd()))));
   return nodes([esc(oneLine(caption)), head.length ? cell(head[0]) : ''].filter(Boolean).join(' — '), rows);
