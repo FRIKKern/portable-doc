@@ -225,3 +225,33 @@ test('an enumerate toLatex numbers from other than 1 reads back with its start: 
     assert.deepEqual(doc.blocks, [ol(5, [[t('a')]])], run.slice(0, 40));
   }
 });
+
+test('a quote\'s last paragraph "--- name", which toLatex writes for its cite, reads back as that cite', () => {
+  const quote = (b) => fromLatex(toLatex({ blocks: [b] })).doc.blocks;
+  const cases = [
+    { type: 'blockquote', content: [t('Be kind.')], cite: 'Ann' },
+    { type: 'blockquote', content: [t('Be kind.\nTwice.')], cite: 'Ann & Bo_b {x} -- 50%' },
+    { type: 'blockquote', content: [{ type: 'strong', children: [t('Bold')] }, t(' words')], cite: 'Ann' },
+    { type: 'blockquote', content: [], cite: 'Ann' },
+  ];
+  for (const b of cases) {
+    const blocks = quote(b);
+    assert.deepEqual(blocks, [b]);
+    assert.equal(validate({ version: 1, blocks }).ok, true);
+  }
+  assert.deepEqual(fromLatex('\\begin{quotation}\nSo it goes.\n\n---   K. V.\n\\end{quotation}').doc.blocks, [{ type: 'blockquote', content: [t('So it goes.')], cite: 'K. V.' }]);
+  // A dash the quote's text holds is no cite: toLatex never writes a bare --- for text.
+  assert.deepEqual(quote({ type: 'blockquote', content: [t('x\n\n— y')] }), [{ type: 'blockquote', content: [t('x — y')] }]);
+  assert.deepEqual(quote({ type: 'blockquote', content: [t('x\n\n--- y')] }), [{ type: 'blockquote', content: [t('x --- y')] }]);
+  for (const tex of ['x\n\n---', 'x\n\n---y', 'x --- y', '--- x\n\ny']) {
+    assert.equal(fromLatex(`\\begin{quote}\n${tex}\n\\end{quote}`).doc.blocks[0].cite, undefined, tex);
+  }
+});
+
+test('a quote holding a long run of lines or blank lines finds its last paragraph in linear time', () => {
+  for (const run of ['a\n'.repeat(100_000), ' \n'.repeat(100_000), '\n'.repeat(200_000), `${' '.repeat(100_000)}\n`]) {
+    const { doc } = underBudget(1000, () => fromLatex(`\\begin{quote}\n${run}x\n\n--- Ann\n\\end{quote}`));
+    assert.equal(doc.blocks[0].cite, 'Ann');
+    underBudget(1000, () => fromLatex(`\\begin{quote}\nx\n${run}\\end{quote}`));
+  }
+});

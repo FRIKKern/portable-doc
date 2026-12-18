@@ -601,8 +601,14 @@ function environment(s, i, name, base, c, depth, at$) {
   }
   const inner = read(body, from);
   if (name === 'quote' || name === 'quotation') {
+    // A last paragraph that starts "--- " as written is the cite toLatex puts there: its words
+    // after the dash. Text never writes a bare --- (toLatex breaks it -{}-{}-), so a — or
+    // -{}-{}- the quote holds stays in its text.
+    const last = inner.at(-1);
+    const cite = last?.type === 'paragraph' && /^---[ \t]+\S/.test(lastParagraph(body)) ? inlineText(last.content).replace(/^—\s*/, '').trim() : '';
+    if (cite) inner.pop();
     const words = inner.filter((b) => b.type === 'paragraph').map((b) => b.content);
-    const quote = words.length ? { type: 'blockquote', content: merge(words.flatMap((w, k) => (k ? [text(' '), ...w] : w))) } : null;
+    const quote = words.length || cite ? { type: 'blockquote', content: merge(words.flatMap((w, k) => (k ? [text(' '), ...w] : w))), ...(cite ? { cite } : {}) } : null;
     return blocks([quote, ...inner.filter((b) => b.type !== 'paragraph')]);
   }
   if (name === 'framed') {
@@ -611,6 +617,15 @@ function environment(s, i, name, base, c, depth, at$) {
   }
   if (!FLAT.has(name)) notice(c, 'markup_kept_as_text', base + i, `env ${name}`, `\\begin{${name}} has no doc block; its contents are kept`);
   return blocks(inner);
+}
+
+/** The source of the last paragraph of `s`: what follows its last blank line, each line looked at once from the end. */
+function lastParagraph(s) {
+  const t = s.trimEnd();
+  for (let end = t.length, k = t.lastIndexOf('\n'); k !== -1; end = k, k = k ? t.lastIndexOf('\n', k - 1) : -1) {
+    if (t.slice(k + 1, end).trim() === '') return t.slice(end).trimStart();
+  }
+  return t.trimStart();
 }
 
 function list(body, base, name, c, depth) {
