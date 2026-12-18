@@ -123,3 +123,27 @@ test('a title, alt, caption and header join their lines as before, and a long ru
   // The run is kept, not joined: the image's alt is cut at Slack's 2000 characters inside it.
   assert.equal(out.messages[0].blocks.find((b) => b.type === 'image').alt_text, `a${' '.repeat(SLACK_BLOCK_LIMITS.alt - 1)}`);
 });
+
+test('code keeps a long run of line breaks inside it and drops only its last ones, read once, not once per break', () => {
+  assert.deepEqual(blocksOf([{ type: 'code', value: 'a\n\n\nb\n\n' }]), [section('```\na\n\n\nb\n```')]);
+  assert.deepEqual(blocksOf([{ type: 'code', value: '\n\n' }]), []);
+  // 100,000 breaks between two lines: /\n+$/ retried from each break of the run, seconds per block.
+  const value = `a${'\n'.repeat(100_000)}b${'\n'.repeat(5)}`;
+  const out = underBudget(250, () => blocksOf([{ type: 'code', value }]));
+  assert.ok(out.length > 1 && out.every((b) => b.type === 'section' && b.text.text.length <= SLACK_BLOCK_LIMITS.section));
+  assert.ok(out.every((b) => b.text.text.startsWith('```\n') && b.text.text.endsWith('\n```')));
+  assert.equal(out.map((b) => b.text.text.slice(4, -4)).join('\n'), `a${'\n'.repeat(100_000)}b`);
+});
+
+test('a text node\'s marks wrap its words, not the spaces round them, innermost last-listed first, and many marks are read once', () => {
+  assert.deepEqual(blocksOf([p(t('x'), t(' a b ', ['bold', 'italic', { type: 'strike' }, 'bold']), t('y'))]), [section('x *_~*a b*~_* y')]);
+  assert.deepEqual(blocksOf([p(t('x'), t(' \t ', ['bold', 'em']), t('y'))]), [section('x \t y')]);
+  assert.deepEqual(blocksOf([p(t('a < b', ['code', 'strong']))]), [section('*`a &lt; b`*')]);
+  // 200,000 marks on one word: each mark trimmed the whole text so far, seconds per node.
+  const W = { bold: (s) => `*${s}*`, italic: (s) => `_${s}_`, strike: (s) => `~${s}~` };
+  const marks = Array.from({ length: 200_000 }, (_, i) => ['bold', 'italic', 'strike'][i % 3]);
+  let expected = 'a';
+  for (let i = marks.length - 1; i >= 0; i--) expected = W[marks[i]](expected);
+  const out = underBudget(250, () => blocksOf([p(t('a', marks))]));
+  assert.equal(out.map((b) => b.text.text).join(''), expected);
+});

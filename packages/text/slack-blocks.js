@@ -91,7 +91,11 @@ function leaf(f, n, linked) {
     }
   }
   let out = code ? f.code(text) : f.esc(text);
-  for (const w of wraps) out = f[w](out);
+  // Every mark round the words at once: each of * _ ~ ends its words in no space, so a later mark's
+  // trim takes nothing off, and around read once is what around read per mark wrote. Per mark, each
+  // trim read the whole of a text n marks long, a square on a long list of marks.
+  if (f === MRKDWN) out = around(out, (core) => wraps.reduce((s, w) => SLACK[w](s), core));
+  else for (const w of wraps) out = f[w](out);
   return url === undefined ? out : href(f, url, out);
 }
 
@@ -152,8 +156,18 @@ function quote(b, cite) {
   return t === '' ? '' : t.replace(/^/gm, '> ');
 }
 
+/**
+ * `s` without its trailing line breaks, as `s.replace(/\n+$/, '')` gives it, by a walk back from the end:
+ * that regex retries from each break of a long run in the middle of a source, a square on a hostile one.
+ */
+function dropTrailingBreaks(s) {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end--;
+  return s.slice(0, end);
+}
+
 function code(b) {
-  const source = codeSource(b).replace(/\n+$/, '');
+  const source = dropTrailingBreaks(codeSource(b));
   return source.trim() === '' ? '' : fenced(source.split('\n'));
 }
 
