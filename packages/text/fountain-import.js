@@ -199,8 +199,12 @@ export function fromFountain(fountain, limits) {
       // One blank line, then "— name" alone before a blank line or the end: the dialogue's cite, read once.
       const by = k + 1 < all.length && BLANK.test(all[k]) && (all[k + 2] === undefined || BLANK.test(all[k + 2])) ? CITE.exec(all[k + 1].trim()) : null;
       if (by && pay(k + 1)) {
-        quote.cite = plain(inline(by[1])).trim() || by[1];
-        k += 2;
+        const cite = plain(inline(by[1])).trim() || by[1];
+        // Past the budget the line is no cite: the loop's next pay cuts there, its words kept, with the notice.
+        if (!meter.over) {
+          quote.cite = cite;
+          k += 2;
+        }
       }
     } else {
       // Each line's one leading ! is its force, as toFountain writes it before any line that reads as syntax.
