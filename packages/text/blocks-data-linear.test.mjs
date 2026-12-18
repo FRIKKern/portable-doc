@@ -166,3 +166,20 @@ test('spans are applied in order while their cells fit the table, an origin cove
   // The first two (2 and 2 cells) fit the 9; the third (6) would pass the 5 left, so it and all after are dropped.
   assert.equal(toPlainText({ blocks: [{ type: 'table', rows, spans }] }), 'a     c\nd     f\ng  h  i\n');
 });
+
+test('a span over a keyed table hiding each row object\'s one far value is written in linear time', () => {
+  const M = 3000;
+  const columns = Array.from({ length: M }, (_, j) => ({ text: 'h', key: `k${j}` }));
+  const rows = Array.from({ length: M }, () => ({ [`k${M - 1}`]: 'v' }));
+  const tbl = { type: 'table', columns, rows, spans: [{ row: 0, col: 0, rowspan: M, colspan: M }] };
+  const out = underBudget(250, () => toPlainText({ blocks: [tbl] }));
+  assert.equal(out, `h${'  h'.repeat(M - 1)}\n-${'  -'.repeat(M - 1)}\n`);
+});
+
+test('a keyed row is written to its last value a span leaves shown', () => {
+  const columns = [{ text: 'A', key: 'a' }, { text: 'B', key: 'b' }, { text: 'C', key: 'c' }];
+  const rows = [{ a: 'x', b: 'y', c: 'z' }, { a: 'p', c: 'q' }, { b: 'r' }];
+  const spans = [{ row: 1, col: 1, colspan: 2, rowspan: 2 }];
+  assert.equal(toPlainText({ blocks: [{ type: 'table', columns, rows, spans }] }), 'A  B  C\n-  -  -\nx  y  z\np\n');
+  assert.equal(toMarkdown({ blocks: [{ type: 'table', columns, rows, spans }] }), '| A | B | C |\n| --- | --- | --- |\n| x | y | z |\n| p | | |\n| | | |\n');
+});

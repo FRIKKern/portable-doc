@@ -417,8 +417,8 @@ function fenwick(n) {
 }
 
 /**
- * The cells a span covers (all but its origin), as "r,c" keys, of the cells a row has: `has[r]` of
- * them. Spans are applied in order until the cells they cover would exceed the table's own, each
+ * The cells a span covers (all but its origin), as "r,c" keys, of the cells a row has: `has[r]`, a
+ * count of them from the first, or a list of the columns it has a value in (a keyed row). Spans are applied in order until the cells they cover would exceed the table's own, each
  * row `lens[r]` cells wide, which may be more than it has (a keyed row's blanks past its last value).
  *
  * In time near linear in the rows, spans and cells had, not in the cells the spans cover: a span's
@@ -464,7 +464,8 @@ function coveredCells(spans, lens, has = lens) {
   const covered = new Set();
   if (!applied.length) return covered;
   // Down the rows: how many applied spans hold each column, against how many start at a cell.
-  const wide = has.reduce((m, l) => Math.max(m, l), 0);
+  const widthOf = (h) => (typeof h === 'number' ? h : h.length ? h[h.length - 1] + 1 : 0);
+  const wide = has.reduce((m, h) => Math.max(m, widthOf(h)), 0);
   const holds = fenwick(wide);
   const starts = Array.from({ length: rows + 1 }, () => []);
   const ends = Array.from({ length: rows + 1 }, () => []);
@@ -483,10 +484,12 @@ function coveredCells(spans, lens, has = lens) {
   for (let r = 0; r < rows; r++) {
     for (const sp of ends[r]) mark(sp, -1);
     for (const sp of starts[r]) mark(sp, 1);
-    for (let c = 0; c < has[r]; c++) {
+    const check = (c) => {
       const n = holds.sum(c + 1);
       if (n > 0 && n > (origins.get(`${r},${c}`) ?? 0)) covered.add(`${r},${c}`);
-    }
+    };
+    if (typeof has[r] === 'number') for (let c = 0; c < has[r]; c++) check(c);
+    else for (const c of has[r]) check(c);
   }
   return covered;
 }
@@ -530,19 +533,22 @@ function keyPlaces(keys) {
 }
 
 /**
- * A row object's cells by the column keys, `r[k] ?? ''` each, to the last column whose key gives it a
- * value: the keys it has, its own and its prototypes', are looked up among the columns, not each column
- * in it. The blank cells past that are left out.
+ * A row object's cells by the column keys, as [column, value] in column order: only the columns whose
+ * key gives it a value, `r[k] ?? ''` being blank in every other. The keys it has, its own and its
+ * prototypes', are looked up among the columns, not each column in it.
  */
-function keyedRow(r, keys, at) {
-  let last = -1;
+function keyedRow(r, at) {
+  const cells = [];
+  const seen = new Set();
   for (let o = r; o !== null; o = Object.getPrototypeOf(o)) {
     for (const k of Object.getOwnPropertyNames(o)) {
       const places = at.get(k);
-      if (places && r[k] != null) last = Math.max(last, places[places.length - 1]);
+      if (!places || seen.has(k)) continue;
+      seen.add(k);
+      if (r[k] != null) for (const j of places) cells.push([j, r[k]]);
     }
   }
-  return Array.from({ length: last + 1 }, (_, j) => r[keys[j]] ?? '');
+  return cells.sort((x, y) => x[0] - y[0]);
 }
 
 const realColumns = (b) => {
@@ -586,6 +592,8 @@ function table(b, ctx) {
   let head = asList(fieldOf(b, 'head'));
   let rows = asList(b.rows);
   let keyedLens = [];
+  // A keyed row object's cells, as [column, value] where it has one (keyedRow); null for any other row.
+  let sparse = [];
   // A real `columns` builds the head; `cols`, read in its place, gives only each column's type.
   const columns = realColumns(b);
   const cols = asList(b.cols);
@@ -598,9 +606,9 @@ function table(b, ctx) {
     const keys = rowKeys([], columns);
     if (keys) {
       const at = keyPlaces(keys);
-      // A row object is as wide as the columns, though its blank cells past its last value are left out.
+      // A row object is as wide as the columns, though only the cells it has a value in are kept.
       keyedLens = rows.map((r) => (isMap(r) ? keys.length : null));
-      rows = rows.map((r) => (isMap(r) ? keyedRow(r, keys, at) : r));
+      sparse = rows.map((r) => (isMap(r) ? keyedRow(r, at) : null));
     }
   } else if (!head.length && rows.length && isMap(rows[0]) && (rows[0].header || rowCells(rows[0]).every((c) => isMap(c) && !!c.header))) {
     head = rowCells(rows[0]);
@@ -616,7 +624,7 @@ function table(b, ctx) {
     if (type === 'spark' && Array.isArray(c)) return numbers(c).map(fmtNum).join(' ');
     return cell(c);
   };
-  const cells = rows.map(rowCells);
+  const cells = rows.map((r, i) => (sparse[i] ? null : rowCells(r)));
   const lens = cells.map((r, i) => keyedLens[i] ?? r.length);
   const spans = asList(b.spans)
     .filter(isMap)
@@ -627,8 +635,16 @@ function table(b, ctx) {
       // A 1x1 span merges nothing; React's tableSpans drops it too, so it uses none of the budget.
       return clipped[2] > 1 || clipped[3] > 1 ? [clipped] : [];
     });
-  const covered = coveredCells(spans, lens, cells.map((r) => r.length));
-  const body = cells.map((r, i) => r.map((c, j) => (covered.has(`${i},${j}`) ? '' : typed(c, types[j] ?? ''))));
+  const covered = coveredCells(spans, lens, cells.map((r, i) => (sparse[i] ? sparse[i].map(([j]) => j) : r.length)));
+  const written = (c, i, j) => (covered.has(`${i},${j}`) ? '' : typed(c, types[j] ?? ''));
+  // A keyed row is written to its last cell shown: its blanks, and the values spans cover, past that are left out.
+  const keyedBody = (cs, i) => {
+    const done = cs.map(([j, c]) => [j, written(c, i, j)]).filter(([, t]) => t !== '');
+    const out = Array.from({ length: done.length ? done[done.length - 1][0] + 1 : 0 }, () => '');
+    for (const [j, t] of done) out[j] = t;
+    return out;
+  };
+  const body = cells.map((r, i) => (sparse[i] ? keyedBody(sparse[i], i) : r.map((c, j) => written(c, i, j))));
   if (!head.length && !body.length) return '';
   // num and delta columns are right-aligned, as the renderer's --num modifier does.
   const right = types.flatMap((t, j) => (t === 'num' || t === 'delta' ? [j] : []));
