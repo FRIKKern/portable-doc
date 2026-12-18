@@ -111,12 +111,20 @@ export function fromMoinMoin(moin, limits) {
   function inline(s, linked = false, depth = 0) {
     if (!meter.spend(s.length + 1) || depth >= MAX_VALUE_DEPTH) return [text(s)];
     const found = new Map();
-    // The first place from `from` on where `m` closes; `quotes` a run of exactly that many '. `from` only grows.
+    // A run of ' at `at` that closes `m`: exactly that many ', or twice that many, which closes the mark and
+    // opens it again (toMoinMoin writes two runs side by side so, '''a''''''b''', and MoinMoin reads it so).
+    const closes = (m, at) => {
+      if (s[at - 1] === "'") return false;
+      let end = at + m.length;
+      while (s[end] === "'" && end - at <= 2 * m.length) end++;
+      return end - at === m.length || end - at === 2 * m.length;
+    };
+    // The first place from `from` on where `m` closes; quotes as `closes` says. `from` only grows.
     const closer = (m, from) => {
       let at = found.get(m);
       if (at === undefined || (at !== -1 && at < from)) {
         at = s.indexOf(m, from);
-        if (m[0] === "'") while (at !== -1 && (s[at - 1] === "'" || s[at + m.length] === "'")) at = s.indexOf(m, at + m.length);
+        if (m[0] === "'") while (at !== -1 && !closes(m, at)) at = s.indexOf(m, at + m.length);
         found.set(m, at);
       }
       return at;
@@ -143,7 +151,8 @@ export function fromMoinMoin(moin, limits) {
       } else if (c === '`') {
         const end = closer('`', i + 1);
         if (end > i + 1) i = put(i, end + 1, [{ type: 'code', value: s.slice(i + 1, end) }]);
-      } else if (c === "'" && s[i + 1] === "'" && s[i - 1] !== "'") {
+      } else if (c === "'" && s[i + 1] === "'" && (s[i - 1] !== "'" || i === from)) {
+        // Right where a mark closed, the rest of a doubled run opens the mark again.
         let run = 2;
         while (s[i + run] === "'") run++;
         const n = run >= 5 ? 5 : run >= 3 ? 3 : 2;
