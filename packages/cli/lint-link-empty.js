@@ -26,11 +26,24 @@ const data = (o, key) => {
   const d = Object.getOwnPropertyDescriptor(o, key);
   return d ? 'value' in d : !(key in o);
 };
+// Is the array `a` a stock one: Array.prototype its prototype, and nothing of its own but its length and its items
+// (and, when `dense`, no holes). The array methods called on it (slice, splice, find, findIndex) then read no
+// constructor, method or getter of its own, so they run nothing of the doc's. O(a.length).
+function stockArray(a, dense = false) {
+  if (Object.getPrototypeOf(a) !== Array.prototype) return false;
+  const keys = Reflect.ownKeys(a);
+  if (dense && keys.length !== a.length + 1) return false;
+  return keys.every((k) => k === 'length' || (typeof k === 'string' && /^(0|[1-9]\d*)$/.test(k) && Number(k) < a.length));
+}
+// The same in O(1) for a list walked run by run, where checking every key at each run would cost its length each
+// time: Array.prototype its prototype, and none of its own of what slice reads or is.
+const bare = (a) => Object.getPrototypeOf(a) === Array.prototype && !['constructor', 'slice', 'splice', 'find', 'findIndex'].some((name) => Object.hasOwn(a, name));
 // Do marked and markHref read only plain values on leaf `n`: its type, its marks up to the link one, that mark's
 // type, attrs and href. Then reading them runs nothing and gives the same each time.
 function steady(n) {
   if (!data(n, 'type') || !data(n, 'marks')) return false;
   if (!Array.isArray(n.marks)) return true;
+  if (!stockArray(n.marks)) return false;
   for (let i = 0; i < n.marks.length; i++) {
     if (!data(n.marks, i)) return false;
     const m = n.marks[i];
@@ -67,7 +80,7 @@ function eachLink(blocks, visit) {
           else if (marked(x)) {
             // The run's address once, not again for each neighbour, as a leaf may carry any number of marks before
             // its link: while every place read is a plain value, none a getter, so reading it again gives the same.
-            let same = data(v, i) && steady(x);
+            let same = bare(v) && data(v, i) && steady(x);
             const href = same ? markHref(x) : null;
             let to = i;
             for (;;) {
@@ -120,7 +133,7 @@ function onePass(found, lists) {
   const kids = new Set();
   for (const l of found)
     if (l.node) {
-      if (!plain(l.node, 'children') || !items(l.node.children, false)) return false;
+      if (!plain(l.node, 'children') || !items(l.node.children, false) || !stockArray(l.node.children, true)) return false;
       kids.add(l.node.children);
     }
   for (const [list, links] of lists) {
@@ -128,7 +141,7 @@ function onePass(found, lists) {
     for (let i = 1; i < links.length; i++) if (links[i - 1].to >= links[i].from) return false;
     // Every list first, before any leaf in it is read: a getter there runs when it is read.
     const unwrapped = links.some((l) => l.node);
-    if (!items(list, unwrapped) || !stockArray(list)) return false;
+    if (!items(list, unwrapped) || !stockArray(list, unwrapped)) return false;
     if (unwrapped) for (let i = 0; i < list.length; i++) if (!(i in list)) return false;
   }
   const leaves = new Set();
@@ -153,9 +166,6 @@ const plain = (o, key) => {
   return d !== undefined && 'value' in d && d.writable && d.configurable;
 };
 
-// Does the array `a` take slice, splice and findIndex from Array.prototype, none of its own: one of its own could
-// see the doc part way.
-const stockArray = (a) => Object.getPrototypeOf(a) === Array.prototype && !['slice', 'splice', 'findIndex'].some((name) => Object.hasOwn(a, name));
 
 // Is each item of the array `a` a plain value, no getter; and, when `changed`, `a` open to growth and its length and
 // every item open to change: so a splice, a mark taken off or a rebuild does what it does on an array from JSON.

@@ -284,6 +284,53 @@ test('the fix calls a list\'s own slice with the later links already unwrapped',
   assert.deepEqual(other, [text('y')]);
 });
 
+test('the fix reads a link\'s children through a prototype of their own when one splice at a time does', () => {
+  // A hole in the children, filled from their own prototype: each read sees the list as it is then.
+  const seen = [];
+  const list = [];
+  const proto = Object.create(Array.prototype);
+  Object.defineProperty(proto, 0, {
+    get() {
+      seen.push(list.map((x) => x.type).join(','));
+      return text('h');
+    },
+  });
+  const kids = [, text('x')];
+  Object.setPrototypeOf(kids, proto);
+  list.push({ type: 'link', href: '#', children: kids }, link('#', 'y'));
+  assert.equal(fixOne(list).length, 2);
+  assert.deepEqual(list, [text('h'), text('x'), text('y')]);
+  assert.deepEqual(seen, ['link,link', 'link,link', 'text,text']);
+});
+
+test('the fix takes a mark off a marks array with a constructor of its own after the later link is unwrapped', () => {
+  const seen = [];
+  const list = [];
+  const marks = ['link'];
+  Object.defineProperty(marks, 'constructor', {
+    get() {
+      seen.push(list[1]?.type);
+      return Array;
+    },
+    configurable: true,
+  });
+  list.push(text('a', marks), link('#', 'x'));
+  assert.equal(fixOne(list).length, 2);
+  assert.deepEqual(list, [text('a'), text('x')]);
+  assert.deepEqual(seen, ['text']);
+});
+
+test('lint reads a run\'s address after a list\'s own slice, which may change it', () => {
+  const mark = { type: 'link', href: '#' };
+  const list = [text('a', [mark]), text('b')];
+  list.slice = function (...args) {
+    mark.href = 'ok';
+    return Array.prototype.slice.apply(this, args);
+  };
+  assert.deepEqual(linkEmptyProblems([{ type: 'paragraph', content: list }]), []);
+  assert.equal(mark.href, 'ok');
+});
+
 test('a run of marked leaves after one leaf of many marks is read in time linear in its marks', () => {
   const n = 40_000;
   const build = () => {
