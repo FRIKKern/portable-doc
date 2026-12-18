@@ -310,3 +310,31 @@ test('300 kB of marks round {{{ }}} and pairs holding their run reads in under 1
     assert.equal(validate(doc).ok, true, unit);
   }
 });
+
+test('a checklist toCreole writes with ☐ and ☒ reads back as that checklist, nested and ordered too', () => {
+  const docs = [
+    [{ type: 'list', ordered: false, task: true, items: [{ content: [t('pack')], checked: true }, { content: [t('go')], checked: false }] }],
+    [{ type: 'list', ordered: true, task: true, items: [{ content: [t('first')], checked: false }, { content: [], checked: true }] }],
+    [{ type: 'list', ordered: false, task: true, items: [{ content: [t('pack')], checked: true, children: [{ type: 'list', ordered: false, task: true, items: [{ content: [t('water')], checked: false }] }] }] }],
+    [{ type: 'list', ordered: false, task: true, items: [{ content: [t('tent')], checked: false, children: [{ type: 'list', ordered: true, items: [[t('poles')], [t('pegs')]] }] }] }],
+  ];
+  for (const blocks of docs) {
+    const creole = toCreole({ blocks });
+    const { doc } = fromCreole(creole);
+    assert.equal(validate(doc).ok, true, creole);
+    assert.deepEqual(doc.blocks, blocks, creole);
+  }
+  // A list with an item that opens with no box is no checklist, and ~☐ is the words ☐.
+  assert.deepEqual(fromCreole('* ☐ a\n* b\n\n* ~☐ c\n').doc.blocks, [
+    { type: 'list', ordered: false, items: [[t('☐ a')], [t('b')]] },
+    { type: 'list', ordered: false, items: [[t('☐ c')]] },
+  ]);
+  assert.deepEqual(fromCreole('* ☐x\n').doc.blocks, [{ type: 'list', ordered: false, items: [[t('☐x')]] }]);
+});
+
+test('300 kB of checklist items, boxed and not, reads in under 1 s', () => {
+  for (const unit of ['* ☐ a\n', '* ☒ a\n** ☐ b\n', '* ☐ a\n* b\n', '# ☒\n', '* ☐ **a\n']) {
+    const { doc } = underBudget(1000, () => fromCreole(unit.repeat(Math.ceil(300_000 / unit.length))));
+    assert.equal(validate(doc).ok, true, unit);
+  }
+});

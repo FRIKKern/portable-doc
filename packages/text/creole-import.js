@@ -11,7 +11,9 @@
 //                                         run that inline reads as a mark (http://x.io//em//), and keeps one
 //                                         that closes nowhere (http://x.io/a//b)
 //   {{src|alt}}                           images, never read; a path out of the page's folder is its words
-//   * # ** #*                             lists, nested by the length of the marker run
+//   * # ** #*                             lists, nested by the length of the marker run; a list each of whose
+//                                         items opens with ☐ or ☒, as toCreole writes a checklist, is that
+//                                         checklist, ☒ checked (~☐ is the words ☐)
 //   |= head | cell                        table rows, a first row of |= cells the head
 //   {{{ and }}} on lines of their own     a code block, as written
 //   \\ ---- ~                             a line break, a divider, the escape of the next character
@@ -45,6 +47,8 @@ const MARK_SCAN = Object.fromEntries(Object.keys(MARKS).map((m) => [m, new RegEx
 const OUTSIDE = /^[/\\]|(?:^|[/\\])\.\.(?:[/\\]|$)/;
 // The most list levels built; a deeper item is an item of the last one.
 const MOST_MARKS = 8;
+// A checklist item's box, as toCreole writes it: ☐ or ☒ and a space, or the box alone for an empty item.
+const BOX = /^([☐☒])(?:[ \t]+|$)/;
 // Whether the ~ run that ends at `at` (from `from` on) escapes it: an odd run does, an even one is only
 // escaped ~ (so //a~~// is a~ in italics). Each run is looked back over once for the place it ends at.
 function escaped(s, at, from = 0) {
@@ -365,10 +369,22 @@ export function fromCreole(creole, limits) {
         }
         const item = [];
         top.list.items.push(item);
-        items.push({ item, words: all[k].slice(m[0].length) });
+        items.push({ item, words: all[k].slice(m[0].length), list: top.list, at: top.list.items.length - 1 });
       }
-      // Each item read once its lines are all in: an item holding a list keeps its words in `content`.
-      for (const { item, words } of items) for (const n of flat(inline(words))) item.push(n);
+      // A list with an item that opens with no box is no checklist: its items keep their words as written.
+      const unboxed = new Set();
+      for (const e of items) if (!BOX.test(e.words)) unboxed.add(e.list);
+      // Each item read once its lines are all in: an item holding a list keeps its words in `content`. A
+      // checklist's item loses its box and is checked when it is ☒.
+      for (const { item, words, list, at } of items) {
+        const box = unboxed.has(list) ? null : BOX.exec(words);
+        for (const n of flat(inline(box ? words.slice(box[0].length) : words))) item.push(n);
+        if (box) {
+          list.task = true;
+          const it = list.items[at];
+          list.items[at] = { ...(Array.isArray(it) ? { content: it } : it), checked: box[1] === '☒' };
+        }
+      }
       for (const list of lists) own(list);
     } else if (ROW.test(l)) {
       const rows = [];
