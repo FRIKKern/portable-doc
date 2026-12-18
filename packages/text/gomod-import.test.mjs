@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { formatOf } from '../cli/import-formats.js';
-import { HIDDEN, fromGoMod } from './gomod-import.js';
+import { HIDDEN, fromGoMod, hide } from './gomod-import.js';
 
 const FILE = `// Deprecated: use example.com/app/v2 instead.
 module example.com/app
@@ -153,4 +153,23 @@ test('100,000 require lines, an unclosed ( block of 1 MB and a 5 MB comment end 
   assert.ok(fromGoMod(CASES.requires, { budget: 100_000 }).doc.blocks.find((b) => b.type === 'table' && b.head.length === 3).rows.length > 100);
   // Under the default budget they still end in time.
   for (const name of Object.keys(CASES)) assert.ok(validate(underBudget(1000, () => fromGoMod(CASES[name])).doc).ok, name);
+});
+
+test('trailing = padding is read once from the end: a long run of = keeps its words, a secret before it is still hidden, in linear time', () => {
+  assert.equal(hide('x_token=c2VjcmV0=='), `x_token=${HIDDEN}`);
+  assert.equal(hide('a=1;api_key=c2VjcmV0==='), `a=1;api_key=${HIDDEN}`);
+  assert.equal(hide('a=b&secret=v=='), `a=b&secret=${HIDDEN}`);
+  assert.equal(hide('pass=word='), `pass=${HIDDEN}`);
+  assert.equal(hide('=token=abc'), `=token=${HIDDEN}`);
+  assert.equal(hide('TOKEN======'), `TOKEN=${HIDDEN}`);
+  assert.equal(hide('===='), '====');
+  assert.equal(hide('a====x'), 'a====x');
+  const run = '='.repeat(100_000);
+  // /=+$/ tried again from every = of the run: on main each of these took seconds.
+  assert.equal(underBudget(250, () => hide(`${run}x`)), `${run}x`);
+  assert.equal(underBudget(250, () => hide(`token=${run}y==`)), `token=${HIDDEN}`);
+  assert.equal(underBudget(250, () => hide(`a${run}b;c${run}d`)), `a${run}b;c${run}d`);
+  const { doc } = underBudget(250, () => fromGoMod(`module m\nrequire a v1 // ${run}x API_KEY=${run}k1-s3cret==\n`, { budget: 64 << 20 }));
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(doc.blocks.at(-1).rows, [[[{ type: 'code', value: 'a' }], [{ type: 'text', value: 'v1' }], [{ type: 'text', value: `${run}x API_KEY=${HIDDEN}` }]]]);
 });

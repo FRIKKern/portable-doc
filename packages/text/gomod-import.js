@@ -53,8 +53,11 @@ const named = (text, depth) =>
 /** Each word's NAME=value parts split at ; , & and ? (x=1;token=X, a=b&api_key=X) with a secret one's value hidden. */
 const innerPairs = (text) =>
   text.replace(/[^\s;,&?]+/g, (part) => {
-    // Trailing = are a value's base64 padding, not a pair's =.
-    const last = part.replace(/=+$/, '').lastIndexOf('=');
+    // Trailing = are a value's base64 padding, not a pair's =. They are read back once from the end: /=+$/ tries
+    // again from every = of a run, a square.
+    let end = part.length;
+    while (end > 0 && part[end - 1] === '=') end--;
+    const last = end === 0 ? -1 : part.lastIndexOf('=', end - 1);
     // A quoted value (NAME="a b") is left whole to NAMED_VALUE, which reads it to its closing quote.
     if (last <= 0 || last === part.length - 1 || part[last + 1] === '"' || part[last + 1] === "'") return part;
     const name = part.slice(part.lastIndexOf('=', last - 1) + 1, last);
