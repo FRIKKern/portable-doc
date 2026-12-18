@@ -210,6 +210,8 @@ test('a quote\'s last paragraph "— name", which toMuse writes for its cite, re
   assert.deepEqual(center('<quote>\nA\n\nB <center>x</center>\n</quote>\n'), [2]);
   assert.deepEqual(center('<quote>\nA\n\n— *B* <center>x</center>\n</quote>\n'), [2]);
   assert.deepEqual(center('<quote>\nA\n\n— B <center>x</center>\n</quote>\n'), [2]);
+  // A trial read that runs out of budget is undone: its words, unread, are no cite.
+  assert.deepEqual(fromMuse('<quote>\nA\n\n— *B*\n</quote>\n', { budget: 62 }), { doc: { blocks: [{ type: 'blockquote', content: [t('A — *B*')] }] }, notices: [] });
   // Many paragraphs, many spaces: read in linear time.
   const n = 60_000;
   const read = underBudget(1000, () => fromMuse(`<quote>\n${'a\n \t\n'.repeat(n)}${' '.repeat(n)}\n\n— Ada\n</quote>\n`));

@@ -310,7 +310,8 @@ export function fromMuse(muse, limits) {
           const before = meter.mark();
           trial = [];
           const said = flat(inline(paras.at(-1).replace(/\s+/g, ' ')));
-          if (said.length === 1 && said[0].type === 'text' && said[0].value.startsWith('\u2014 ')) cite = said[0].value.slice(2).trim();
+          // Past the budget inline gives its words unread, so they are no cite.
+          if (!meter.over && said.length === 1 && said[0].type === 'text' && said[0].value.startsWith('\u2014 ')) cite = said[0].value.slice(2).trim();
           if (cite) paras.pop();
           else {
             meter.undo(before);
