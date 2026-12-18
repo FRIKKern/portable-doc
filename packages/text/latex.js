@@ -29,8 +29,11 @@ const esc = (s) => str(s).replace(/[\\#$%&_{}~^]/g, (c) => SPECIAL[c]).replace(L
 const seam = (parts) => parts.filter((p) => p !== '').map((p, i, kept) => (i && PAIR.test(kept[i - 1].slice(-1) + p[0]) ? `{}${p}` : p)).join('');
 // An address inside \href or \includegraphics: what would break the argument is percent-encoded.
 const addr = (u) => u.replace(/[\\{}^\s]/g, (c) => encodeURIComponent(c)).replace(/[#%&]/g, (c) => `\\${c}`);
-// TeX ends a line at CR as well as LF, so both fold (an image's alt sits after a % comment).
-const oneLine = (s) => s.replace(/\s*[\n\r\f\v\u0085\u2028\u2029]\s*/g, ' ').trim();
+// TeX ends a line at CR as well as LF, so both fold (an image's alt sits after a % comment): each
+// run of space that holds a line end is one space. The run is found whole, once, so a long run of
+// spaces with no line end in it costs its length, not its length squared.
+const LINE_END = /[\n\r\f\v\u0085\u2028\u2029]/;
+const oneLine = (s) => s.replace(/[\s\u0085]+/g, (run) => (LINE_END.test(run) ? ' ' : run)).trim();
 // Lines of a paragraph as LaTeX: a blank line parts paragraphs, a single break is \newline.
 const lines = (s) => s.split(/\n[ \t]*\n\s*/).map((p) => p.split('\n').map((l) => l.trim()).filter(Boolean).join('\\newline\n')).filter(Boolean).join('\n\n');
 const parasOf = (parts) => parts.filter((p) => p !== '').join('\n\n');
