@@ -9,7 +9,8 @@ import { anchorsOf } from '../cli/doc-anchors.js';
 import { addresses, links } from '../cli/link-list.js';
 import { unique } from '../cli/links-fix.js';
 import { closest } from '../cli/shared.js';
-import { missingWikilinks, wikiPages } from '../cli/wikilinks.js';
+import { slug } from '../cli/anchors.js';
+import { wikilinks, wikiPages } from '../cli/wikilinks.js';
 import { clip } from '../cli/doc-section.js';
 import { bad, isMap } from './tool-kit.js';
 
@@ -17,6 +18,10 @@ export const MAX_LINK_DOCS = 50;
 
 const posix = path.posix;
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : doc.blocks);
+// A doc's blocks as wikilinks.js reads them: none when the doc holds no array of blocks.
+const wikiBlocks = (doc) => (Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : []);
+// The value `make()` gives for `key` in `map`, made the first time it is asked for.
+const once = (map, key, make) => (map.has(key) ? map.get(key) : map.set(key, make()).get(key));
 const quoted = (s) => JSON.stringify(clip(s));
 const inner = (wiki) => wiki.slice(2, -2);
 // A relative .json path in its plain form, as graph takes names: guide/setup.json, not ./a.json or ../a.json.
@@ -62,15 +67,57 @@ export function linkCheck(entries, fix = false) {
   const pages = wikiPages(entries.map((e) => ({ file: e.name ?? '-', doc: e.doc })));
   const cache = new Map();
   const anchorsAt = (name) => (cache.has(name) ? cache.get(name) : cache.set(name, anchorsOf(byName.get(name))).get(name));
-  const at = (name, href) => posix.normalize(posix.join(posix.dirname(name), target(href)));
+  // The path a relative address of doc `name` names, worked out once per doc and address target: a long
+  // folder in a doc's name is not walked again for each of its links.
+  const paths = new Map();
+  const at = (name, href) => {
+    const own = once(paths, name, () => new Map());
+    const to = target(href);
+    return once(own, to, () => posix.normalize(posix.join(posix.dirname(name), to)));
+  };
   // The doc a relative .json address names is sent and, when it has a #name, holds it.
   const there = (name, href) => byName.has(at(name, href)) && (fragment(href) === '' || anchorsAt(at(name, href)).has(fragment(href)));
-  // The names sent in a folder, as base names in the order sent: one walk of the names per folder asked.
+  // The names sent, by folder, as base names in the order sent: built with one walk of the names.
   const folders = new Map();
-  const basenamesIn = (dir) => {
-    if (!folders.has(dir)) folders.set(dir, [...byName.keys()].filter((n) => posix.dirname(n) === dir).map((n) => posix.basename(n)));
-    return folders.get(dir);
+  for (const n of byName.keys()) once(folders, posix.dirname(n), () => []).push(posix.basename(n));
+  const basenamesIn = (dir) => folders.get(dir) ?? [];
+  // Each page's anchors in lower case, as a set built once, and every page's names for a [[page]] with no match.
+  const lowerAnchors = new Map();
+  const lowerOf = (page) => once(lowerAnchors, page, () => new Set(page.anchors.map((a) => a.toLowerCase())));
+  const pageNames = pages.flatMap((p) => p.names);
+
+  // Where wikilink [[target]] of doc `file` goes, as missingWikilinks in wikilinks.js resolves it against
+  // `pages` (no folder to look in): { page, heading, cut, hit, dead }, `dead` when it resolves to nothing.
+  const resolve = (file, target) => {
+    const cut = target.indexOf('#');
+    const page = (cut < 0 ? target : target.slice(0, cut)).trim();
+    const heading = cut < 0 ? '' : target.slice(cut + 1).trim();
+    const key = page.toLowerCase();
+    const hit = page === '' ? pages.find((p) => p.file === file) : pages.find((p) => p.keys.has(key));
+    const dead = hit === undefined || (heading !== '' && !(lowerOf(hit).has(heading.toLowerCase()) || lowerOf(hit).has(slug(heading))));
+    return { page, heading, cut, hit, dead };
   };
+  // One doc's wikilinks that resolve to nothing, as missingWikilinks finds them: { missing, checked }. A near
+  // match hangs on the page or the page and heading alone, so `pick` is asked once for each.
+  function missingWiki(file, doc, pick) {
+    const list = wikilinks(wikiBlocks(doc));
+    const [byPage, byHeading] = [new Map(), new Map()];
+    const missing = [];
+    for (const l of list) {
+      const { page, heading, cut, hit, dead } = resolve(file, l.target);
+      if (!dead) continue;
+      let near;
+      if (hit === undefined) {
+        const found = page === '' ? undefined : once(byPage, page, () => pick(page, pageNames));
+        near = found === undefined ? undefined : `[[${found}${cut < 0 ? '' : `#${heading}`}]]`;
+      } else {
+        const found = once(once(byHeading, hit, () => new Map()), heading, () => pick(heading, hit.anchors));
+        near = found === undefined ? undefined : `[[${page}#${found}]]`;
+      }
+      missing.push({ href: l.href, path: l.path, near });
+    }
+    return { missing, checked: list.length };
+  }
 
   // One doc's #name and relative .json links that resolve to nothing, as missingLinks in links.js finds them.
   function missingOwn(name, doc, pick) {
@@ -89,7 +136,7 @@ export function linkCheck(entries, fix = false) {
     };
     // A link's near match hangs on its href alone, so a href many links share is matched once.
     const nears = new Map();
-    const near = (l) => (nears.has(l.href) ? nears.get(l.href) : nears.set(l.href, nearOf(l.href)).get(l.href));
+    const near = (l) => once(nears, l.href, () => nearOf(l.href));
     // A set, not the two arrays, so asking whether a link is checked is no scan of every link.
     const checks = new Set([...own, ...rel]);
     const missing = all.filter((l) => checks.has(l) && !ok(l)).map((l) => ({ href: l.href, path: l.path, near: near(l) }));
@@ -101,15 +148,15 @@ export function linkCheck(entries, fix = false) {
   for (const { name, doc } of entries) {
     const file = name ?? '-';
     const own = missingOwn(name, doc, closest);
-    const wiki = missingWikilinks(file, doc, pages, undefined, closest);
+    const wiki = missingWiki(file, doc, closest);
     if (!fix) {
       [checked, skipped] = [checked + own.checked + wiki.checked, skipped + own.skipped];
       for (const l of [...own.missing, ...wiki.missing]) missing.push(row(name, { href: l.href, path: l.path, near: l.near ?? null }));
       continue;
     }
-    const sure = [missingOwn(name, doc, unique).missing, missingWikilinks(file, doc, pages, undefined, unique).missing];
+    const sure = [missingOwn(name, doc, unique).missing, missingWiki(file, doc, unique).missing];
     // A wikilink fix must be there too: its kept #heading may not be in the doc it now names.
-    const wikiThere = (to) => !missingWikilinks(file, [{ type: 'paragraph', content: [{ type: 'wikilink', target: inner(to), children: [] }] }], pages).missing.length;
+    const wikiThere = (to) => !resolve(file, inner(to)).dead;
     const hrefThere = (to) => to.startsWith('#') || (name !== undefined && isDocLink(to) && there(name, to));
     const [hrefs, targets, mine] = [new Map(), new Map(), []];
     for (const [list, clear, isThere, moves, key] of [[own.missing, sure[0], hrefThere, hrefs, (h) => h], [wiki.missing, sure[1], wikiThere, targets, inner]]) {

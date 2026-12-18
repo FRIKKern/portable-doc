@@ -183,3 +183,32 @@ test('fix over thousands of links to one dead #name among thousands of headings 
   const got = underBudget(250, () => linkCheck(entries, true));
   assert.deepEqual(got, { docs: [], fixed: [], left: deadRows(n) });
 });
+
+test('thousands of links from a doc in a long folder are resolved without walking the folder per link', () => {
+  const dir = 'x'.repeat(20_000);
+  const n = 20_000;
+  const entries = [
+    { name: `${dir}/a.json`, doc: { blocks: Array.from({ length: n }, () => linked('b.json')) } },
+    { name: `${dir}/b.json`, doc: { blocks: [heading('Top')] } },
+  ];
+  const got = underBudget(250, () => linkCheck(entries));
+  assert.deepEqual(got, { missing: [], checked: n, skipped: 0 });
+});
+
+test('dead links into thousands of folders are matched without walking every long doc name per folder', () => {
+  const n = 10_000;
+  const entries = [
+    { name: 'a.json', doc: { blocks: Array.from({ length: n }, (_, i) => linked(`d${i}/b.json`)) } },
+    { name: `${'x'.repeat(100_000)}.json`, doc: { blocks: [] } },
+  ];
+  const got = underBudget(250, () => linkCheck(entries));
+  assert.deepEqual(got, { missing: Array.from({ length: n }, (_, i) => ({ name: 'a.json', href: `d${i}/b.json`, path: `/blocks/${i}`, near: null })), checked: n, skipped: 0 });
+});
+
+test('thousands of [[#heading]] links among thousands of headings are looked up without a pass over the anchors each', () => {
+  const n = 3000;
+  const name = `part-${'x'.repeat(1000)}`;
+  const entries = [{ name: 'a.json', doc: { blocks: [...Array.from({ length: n }, () => heading(name)), ...Array.from({ length: n }, () => wiki(`#${name}`))] } }];
+  assert.deepEqual(underBudget(250, () => linkCheck(entries)), { missing: [], checked: n, skipped: 0 });
+  assert.deepEqual(underBudget(250, () => linkCheck(entries, true)), { docs: [], fixed: [], left: [] });
+});
