@@ -2,7 +2,8 @@
 // fromRdoc: Ruby RDoc markup (a .rdoc README or guide) as a doc. Read block by block:
 //   = to ====== Words                          headings
 //   *bold* _italic_ +code+ (one word each)       marks; <b> <i> <em> <tt> <code> tags for more words
-//   * and - items, 1. and a. items               lists, nested by indent
+//   * and - items, 1. and a. items               lists, nested by indent; a list's first number other than 1
+//                                                its start, as toRdoc writes one
 //   [label] words, label:: words                 a list of a bold label and its words
 //   lines indented past the margin               a code block as written, less its indent; no language guessed
 //   ---                                          a divider
@@ -43,6 +44,7 @@ const CODE_ESCAPE = /\\(link(?=\\?:)|[^\s\p{L}\p{N}])/gu;
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 const IMAGE = /\.(?:png|jpe?g|gif|svg|webp)$/i;
 const WORD = /[\p{L}\p{N}]/u;
+const DIGITS = /^\d+$/;
 // A path that leaves the file's folder: a .. step, or led by / or \.
 const OUTSIDE = /^[/\\]|(?:^|[/\\])\.\.(?:[/\\]|$)/;
 // The most lists built one in another; a deeper item is an item of the last one.
@@ -225,7 +227,9 @@ export function fromRdoc(rdoc, limits) {
         if (stack.length >= MOST_LISTS && stack.at(-1).indent < indent) indent = stack.at(-1).indent;
         let last = stack.at(-1);
         if (!last || last.indent < indent || last.kind !== kind) {
-          const list = { type: 'list', ordered: kind === 'number', items: [] };
+          // A first number other than 1 is the list's start; a letter, or a number past a safe integer, is none.
+          const start = m[3] !== undefined && DIGITS.test(m[3]) ? Number(m[3]) : 1;
+          const list = { type: 'list', ordered: kind === 'number', ...(Number.isSafeInteger(start) && start !== 1 ? { start } : {}), items: [] };
           if (last && last.indent === indent) stack.pop();
           const parent = stack.at(-1)?.list.items;
           if (!parent) lists.push(list);
