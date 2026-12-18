@@ -331,6 +331,27 @@ test('lint reads a run\'s address after a list\'s own slice, which may change it
   assert.equal(mark.href, 'ok');
 });
 
+test('the fix splices where the link was found when a list\'s own slice empties another list first', () => {
+  const a = [text('a'), link('#', 'b')];
+  const b = [text('c', [{ type: 'link', href: 'ok' }])];
+  b.slice = function (...args) {
+    a.length = 0;
+    return Array.prototype.slice.apply(this, args);
+  };
+  assert.deepEqual(fixEmptyLinks([{ type: 'paragraph', content: a }, { type: 'paragraph', content: b }]), [{ rule: 'link-empty', path: '/blocks/0', message: 'link to # -> plain text' }]);
+  assert.equal(a.length, 1);
+  assert.deepEqual(Object.keys(a), ['0']);
+  assert.deepEqual(a[0], text('b'));
+});
+
+test('the fix leaves an unwrapped link\'s place enumerable, as a splice does, when it was not', () => {
+  const a = [link('#', 'x')];
+  Object.defineProperty(a, '0', { enumerable: false });
+  assert.equal(fixOne(a).length, 1);
+  assert.deepEqual(Object.keys(a), ['0']);
+  assert.deepEqual(Object.getOwnPropertyDescriptor(a, 0), { value: text('x'), writable: true, enumerable: true, configurable: true });
+});
+
 test('a run of marked leaves after one leaf of many marks is read in time linear in its marks', () => {
   const n = 40_000;
   const build = () => {

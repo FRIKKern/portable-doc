@@ -128,12 +128,15 @@ export function linkEmptyProblems(blocks, show = String) {
 // no leaf's marks the same array as a list or a link's children, nor a link's children a list, and every list,
 // leaf's marks and link's children a plain array, nothing frozen, sealed or read through a getter. Only property
 // descriptors are read before a value, so asking runs no getter. Then no unwrap or mark taken off sees another, and
-// nothing can throw part way. A doc read from JSON always passes.
+// nothing can throw part way. Each link must still be where the walk found it, as a getter or method run since may
+// have moved it. A doc read from JSON always passes.
 function onePass(found, lists) {
   const kids = new Set();
   for (const l of found)
     if (l.node) {
-      if (!plain(l.node, 'children') || !items(l.node.children, false) || !stockArray(l.node.children, true)) return false;
+      const at = Object.getOwnPropertyDescriptor(l.list, l.from);
+      if (at === undefined || !('value' in at) || at.value !== l.node) return false;
+      if (!plain(l.node, 'children') || !Array.isArray(l.node.children) || !items(l.node.children, false) || !stockArray(l.node.children, true)) return false;
       kids.add(l.node.children);
     }
   for (const [list, links] of lists) {
@@ -149,10 +152,11 @@ function onePass(found, lists) {
   for (const l of found)
     if (!l.node)
       for (let k = l.from; k <= l.to; k++) {
+        if (k >= l.list.length) return false;
         const leaf = l.list[k];
         // steady: taking the mark off reads each mark's type up to the link one, and a getter there would see the list.
         // One marks array on two leaves is read past its link mark the second time, so it is not allowed either.
-        if (leaves.has(leaf) || !plain(leaf, 'marks') || !items(leaf.marks, true) || !stockArray(leaf.marks) || !steady(leaf)) return false;
+        if (!isMap(leaf) || leaves.has(leaf) || !plain(leaf, 'marks') || !Array.isArray(leaf.marks) || !items(leaf.marks, true) || !stockArray(leaf.marks) || !steady(leaf)) return false;
         if (markLists.has(leaf.marks) || lists.has(leaf.marks) || kids.has(leaf.marks)) return false;
         leaves.add(leaf);
         markLists.add(leaf.marks);
@@ -166,14 +170,14 @@ const plain = (o, key) => {
   return d !== undefined && 'value' in d && d.writable && d.configurable;
 };
 
-
 // Is each item of the array `a` a plain value, no getter; and, when `changed`, `a` open to growth and its length and
-// every item open to change: so a splice, a mark taken off or a rebuild does what it does on an array from JSON.
+// every item open to change and enumerable (a splice puts an item back enumerable; writing it by index keeps it as
+// it was): so a splice, a mark taken off or a rebuild does what it does on an array from JSON.
 function items(a, changed) {
   if (changed && (!Object.isExtensible(a) || !Object.getOwnPropertyDescriptor(a, 'length').writable)) return false;
   for (let i = 0; i < a.length; i++) {
     const d = Object.getOwnPropertyDescriptor(a, i);
-    if (d !== undefined && !('value' in d && (!changed || (d.writable && d.configurable)))) return false;
+    if (d !== undefined && !('value' in d && (!changed || (d.writable && d.configurable && d.enumerable)))) return false;
   }
   return true;
 }
