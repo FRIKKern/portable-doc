@@ -128,5 +128,32 @@ test('code, a displayed equation, a diff or a code tab holding a long run of lin
   assert.equal(toTextile(code('\n\n')), '');
   assert.equal(toTextile(code('x\n\n')), 'bc. x\n');
   assert.equal(toTextile(code('x\r\n')), 'bc. x\n');
-  assert.equal(toTextile(code(' x \n')), '<pre> x </pre>\n');
+  assert.equal(toTextile(code('\u2028x\u2029\n')), '<pre>\u2028x\u2029</pre>\n');
+});
+
+const para = (value) => [{ type: 'paragraph', content: [t(value)] }];
+const item = (value) => [{ type: 'list', items: [{ content: [t('item')], children: para(value) }] }];
+
+test('a paragraph opening with fn and a long run of digits is written in linear time', () => {
+  // SIGNATURE's fn\d+ handed the digits back and forth with the [^\s.]* after it when no dot followed: 50,000
+  // took over a second. A line that opens a block still opens with p.
+  const digits = '1'.repeat(50_000);
+  assert.equal(underBudget(250, () => toTextile(para(`fn${digits}`))), `fn${digits}\n`);
+  assert.equal(underBudget(250, () => toTextile(para(`fn${digits}\rx`))), `fn${digits}\rx\n`);
+  assert.equal(underBudget(250, () => toTextile(para(`fn${digits}. x`))), `p. fn${digits}. x\n`);
+  assert.equal(toTextile(para('fn1. x')), 'p. fn1. x\n');
+  assert.equal(toTextile(para('fn12x.. y')), 'p. fn12x.. y\n');
+  assert.equal(toTextile(para('fn. x')), 'fn. x\n');
+});
+
+test('a list item holding a long word is written in linear time', () => {
+  // BLOCKISH's [a-z]+\d* split a long word every way against the [^\s.]* after it when no dot followed: 50,000
+  // took over a second. A block that opens with a signature still goes under the list.
+  const word = 'a'.repeat(50_000);
+  const digits = '1'.repeat(50_000);
+  assert.equal(underBudget(250, () => toTextile(item(word))), `* item ${word}\n`);
+  assert.equal(underBudget(250, () => toTextile(item(`a${digits}x`))), `* item a${digits}x\n`);
+  assert.equal(underBudget(250, () => toTextile(item(`${word}. b`))), `* item\n\n${word}. b\n`);
+  assert.equal(toTextile(item('ab1. c')), '* item\n\nab1. c\n');
+  assert.equal(toTextile(item('ab1 c')), '* item ab1 c\n');
 });

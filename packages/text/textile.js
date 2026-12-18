@@ -41,8 +41,9 @@ const esc = (s) => {
 };
 const oneLine = (s) => s.replace(/\s+/g, ' ').trim();
 const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
-// A line that opens a block: a signature with its attributes and one or two dots.
-const SIGNATURE = /^(?:h[1-6]|p|bq|bc|pre|notextile|fn\d+|table|div|clear)[^\s.]*\.\.?(?:\s|$)/;
+// A line that opens a block: a signature with its attributes and one or two dots. fn takes one digit: the
+// attributes run takes the rest, where fn\d+ would hand each digit back and forth with it, a square on a long one.
+const SIGNATURE = /^(?:h[1-6]|p|bq|bc|pre|notextile|fn\d|table|div|clear)[^\s.]*\.\.?(?:\s|$)/;
 // Inline content as one paragraph: its lines kept, a blank one dropped, p. first when it would open a block.
 function para(s) {
   const out = s.split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
@@ -175,8 +176,9 @@ function heading(b) {
   return t === '' ? '' : `h${levelOf(b)}${/^[A-Za-z][\w-]*$/.test(id) ? `(#${id})` : ''}. ${t}`;
 }
 
-// What cannot sit on a list item's line: more than one line, or a line that opens a block.
-const BLOCKISH = /\n|^(?:[a-z]+\d*[^\s.]*\.\.? |\||<pre|[*#]+ )/;
+// What cannot sit on a list item's line: more than one line, or a line that opens a block. One letter opens the
+// signature and [^\s.]* takes the rest: [a-z]+\d* before it would split a long word every way, a square.
+const BLOCKISH = /\n|^(?:[a-z][^\s.]*\.\.? |\||<pre|[*#]+ )/;
 // One line an item, * or # for each level; a checklist's box ☐ or ☒. An item's other blocks
 // continue its line when they are one line, else follow the list on their own.
 function list(b, c, ordered = b.ordered === true) {
