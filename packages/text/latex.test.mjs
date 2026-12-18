@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fromLatex, toLatex } from './index.js';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 
 const t = (value, marks) => ({ type: 'text', value, ...(marks ? { marks } : {}) });
 
@@ -264,4 +265,24 @@ test('-- --- `` \'\' << >> ,, and !` in text are written apart, so TeX sets them
   assert.deepEqual(fromLatex(toLatex(heading, { body: true })).doc.blocks, heading);
   // A single hyphen, quote or bracket stays as it is.
   assert.equal(toLatex(para(t("well-known - it's < > , ! ` '")), { body: true }), "well-known - it's < > , ! ` '\n");
+});
+
+test('a long run of spaces in a heading, cell, alt, caption, note or title is written in linear time, a run with a line end in it one space', () => {
+  const run = ' '.repeat(50_000);
+  // The heading is not the first block: toLatex reads a first heading's plain text (toPlainText) to see if it says the title.
+  const doc = {
+    title: `T${run}x`,
+    blocks: [
+      { type: 'paragraph', content: [t('a[1]')] },
+      { type: 'heading', level: 1, content: [t(`h${run}i`)] },
+      { type: 'table', rows: [[[t(`c${run}d`)]]] },
+      { type: 'figure', caption: `cap${run}tion`, child: { type: 'image', src: 'a.png', alt: `a${run}lt` } },
+      { type: 'footnote', notes: [{ text: `n${run}ote` }] },
+    ],
+  };
+  const tex = underBudget(200, () => toLatex(doc));
+  for (const words of [`T${run}x`, `h${run}i`, `c${run}d`, `cap${run}tion`, `a${run}lt`, `n${run}ote`]) assert.ok(tex.includes(words), words.slice(0, 2));
+  // A run that holds a line end (LF, CR, U+2028, U+0085) is one space, the spaces around the end with it.
+  const folded = toLatex([{ type: 'heading', level: 1, content: [t(`a  \r\n  b${run}\u2028${run}c \u0085 d\te`)] }], { body: true });
+  assert.equal(folded, '\\section{a b c d\te}\n');
 });
