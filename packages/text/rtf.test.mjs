@@ -122,3 +122,28 @@ test('a hostile doc of braces, backslashes, control words and wide text is escap
   assert.ok([...rtf.matchAll(/\{\\\*\\fldinst HYPERLINK "([^"]*)"\}/g)].every((m) => m[1].startsWith('https://x.test/')), 'each field the link\'s own address');
   assert.ok(rtfText(rtf).includes('}{\\rtf1 \\par {\\field'), 'the words are there as text');
 });
+
+test('a title, author, alt, caption, cite, step, note or code holding 100,000 spaces or line ends is written in linear time', () => {
+  // Each run of white space is matched once: a one-line field read a run of spaces again from each of its characters,
+  // and code its line ends again from each one, which took seconds here.
+  const n = 100_000;
+  const spaces = ' '.repeat(n);
+  const doc = {
+    title: `T${spaces}itle`,
+    meta: { author: `A${spaces}da` },
+    blocks: [
+      { type: 'figure', caption: `ca${spaces}p`, child: { type: 'image', src: 'https://x.test/a.png', alt: `a${spaces}lt` } },
+      { type: 'quote', content: [t('q')], cite: `c${spaces}ite` },
+      { type: 'steps', steps: [{ title: `st${spaces}ep`, blocks: [p(t('s'))] }] },
+      p(t('see[1]')),
+      { type: 'code', code: `co${'\n'.repeat(n)}de${'\n'.repeat(n)}` },
+      { type: 'footnote', notes: [{ text: `no${spaces}te` }] },
+    ],
+  };
+  const rtf = underBudget(150, () => toRtf(doc));
+  wellFormed(rtf);
+  // A run of spaces with no line end is kept as written, a run holding one is one space, and the code keeps its inner line ends.
+  for (const words of [`T${spaces}itle`, `A${spaces}da`, `a${spaces}lt`, `ca${spaces}p`, `c${spaces}ite`, `st${spaces}ep`, `no${spaces}te`]) assert.ok(rtf.includes(words), words.replace(/ +/, ' … '));
+  assert.ok(rtf.includes(`co${'\\line '.repeat(n)}de\\par`));
+  assert.equal(toRtf({ title: ` a \n\t b  \n `, blocks: [] }).match(/\{\\title ([^}]*)\}/)[1], 'a b');
+});
