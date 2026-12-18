@@ -64,8 +64,39 @@ export function wikiLink(md, name, anchor = '', inTable = false) {
   return `[${md}](${href(name, anchor)})`;
 }
 
-const regex = (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 const LINE_END = /[\n\r\u2028\u2029]/;
+
+/** Each index of `text` where `word` starts, marked 1 (every index for ''): Knuth–Morris–Pratt, so a long word that nearly matches at many places is not compared again from its start at each. */
+function startsOf(text, word) {
+  const starts = new Uint8Array(text.length + 1);
+  if (word === '') return starts.fill(1);
+  const back = new Int32Array(word.length);
+  for (let i = 1, k = 0; i < word.length; i++) {
+    while (k > 0 && word[i] !== word[k]) k = back[k - 1];
+    if (word[i] === word[k]) k++;
+    back[i] = k;
+  }
+  for (let i = 0, k = 0; i < text.length; i++) {
+    while (k > 0 && text[i] !== word[k]) k = back[k - 1];
+    if (text[i] === word[k]) k++;
+    if (k === word.length) {
+      starts[i - k + 1] = 1;
+      k = back[k - 1];
+    }
+  }
+  return starts;
+}
+
+/** For each index of `text`, where the run of digits 0-9 from it ends (the index itself when there is none). */
+function digitsFrom(text) {
+  const end = new Int32Array(text.length + 1);
+  end[text.length] = text.length;
+  for (let i = text.length - 1; i >= 0; i--) {
+    const c = text.charCodeAt(i);
+    end[i] = c >= 48 && c <= 57 ? end[i + 1] : i;
+  }
+  return end;
+}
 
 /**
  * Markdown `md` with each [words](<sentinel><n>) as its wiki link to targets[n], { name, anchor }, and
@@ -73,11 +104,10 @@ const LINE_END = /[\n\r\u2028\u2029]/;
  *
  * The [words] are found by one scan back over `md`, not by a regex from each [ (a run of \[ read to its
  * end once per [ is a square): stop[i] is where words from i end, at a [ ] or line end, or a \ escaping
- * a line end or nothing. A [ links when stop[i + 1] is a ] and `](<sentinel>n)` follows it there.
+ * a line end or nothing. A [ links when stop[i + 1] is a ] and `](<sentinel>n)` follows it there. Where
+ * the sentinel stands is found once for the whole page (startsOf), not compared again at each ](.
  */
 export function wikiLinks(md, sentinel, targets) {
-  const at = regex(sentinel);
-  const tail = new RegExp(`\\]\\(<?${at}(\\d+)>?\\)`, 'y');
   const len = md.length;
   const stop = new Int32Array(len + 1);
   stop[len] = len;
@@ -87,15 +117,16 @@ export function wikiLinks(md, sentinel, targets) {
     else if (c !== '\\') stop[i] = stop[i + 1];
     else stop[i] = i + 1 < len && !LINE_END.test(md[i + 1]) ? stop[i + 2] : i;
   }
-  // Each ] tried once: many [ can end their words at the same ].
-  const tails = new Map();
-  const tailAt = (j) => {
-    if (!tails.has(j)) {
-      tail.lastIndex = j;
-      const m = tail.exec(md);
-      tails.set(j, m && { end: j + m[0].length, n: m[1] });
-    }
-    return tails.get(j);
+  const starts = startsOf(md, sentinel);
+  const digits = digitsFrom(md);
+  // <sentinel>n>) or <sentinel>n) from q: its end and n, or null.
+  const numberAt = (q) => {
+    if (!starts[q]) return null;
+    const from = q + sentinel.length;
+    const to = digits[from];
+    if (to === from) return null;
+    if (md[to] === '>' && md[to + 1] === ')') return { end: to + 2, n: md.slice(from, to) };
+    return md[to] === ')' ? { end: to + 1, n: md.slice(from, to) } : null;
   };
   let out = '';
   let done = 0;
@@ -104,7 +135,8 @@ export function wikiLinks(md, sentinel, targets) {
   let nextBreak = -1;
   for (let i = md.indexOf('['); i !== -1; i = md.indexOf('[', Math.max(i + 1, done))) {
     const j = stop[i + 1];
-    const t = md[j] === ']' ? tailAt(j) : null;
+    if (md[j] !== ']' || md[j + 1] !== '(') continue;
+    const t = (md[j + 2] === '<' ? numberAt(j + 3) : null) ?? numberAt(j + 2);
     if (!t) continue;
     while (nextBreak < i) {
       if (nextBreak >= 0) lineStart = nextBreak + 1;
@@ -115,7 +147,22 @@ export function wikiLinks(md, sentinel, targets) {
     out += md.slice(done, i) + wikiLink(md.slice(i + 1, j), target.name, target.anchor, md[lineStart] === '|');
     done = t.end;
   }
-  return (out + md.slice(done)).replace(new RegExp(`${at}(\\d+)`, 'g'), (m, n) => href(targets[Number(n)].name, targets[Number(n)].anchor));
+  // Each other <sentinel>n, left to right, as the page's address.
+  const linked = out + md.slice(done);
+  const linkedStarts = startsOf(linked, sentinel);
+  const linkedDigits = digitsFrom(linked);
+  let page = '';
+  done = 0;
+  for (let q = 0; q <= linked.length; q++) {
+    if (q < done || !linkedStarts[q]) continue;
+    const from = q + sentinel.length;
+    const to = linkedDigits[from];
+    if (to === from) continue;
+    const n = linked.slice(from, to);
+    page += linked.slice(done, q) + href(targets[Number(n)].name, targets[Number(n)].anchor);
+    done = to;
+  }
+  return page + linked.slice(done);
 }
 
 const mdWords = (s) => s.replace(/\s+/g, ' ').trim().replace(/[\\`*_[\]<>|~]/g, '\\$&');

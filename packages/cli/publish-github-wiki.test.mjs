@@ -155,6 +155,15 @@ test('github-wiki links: link words holding a long run of \\[, and many links on
   assert.equal(underBudget(250, () => wikiLinks(line, SENTINEL, TARGETS)), `x${'[[w|Tides]] '.repeat(k)}\n|${'[w](./Tides) '.repeat(k)}`);
 });
 
+test('github-wiki links: a long sentinel that nearly matches at each ]( is found in linear time', () => {
+  const n = 20_000;
+  const sentinel = `${'[]('.repeat(n)}z`;
+  const md = '[]('.repeat(2 * n);
+  assert.equal(underBudget(250, () => wikiLinks(md, sentinel, TARGETS)), md);
+  const linked = `[w](${sentinel}0) ${md} ${sentinel}1`;
+  assert.equal(underBudget(250, () => wikiLinks(linked, sentinel, TARGETS)), `[[w|Tides]] ${md} ./High-water#x`);
+});
+
 test('a deep github-wiki _Sidebar.md is written in linear time, and deeper than the stack would let a call per folder go', () => {
   const names = new Map([['page', 'Page'], ['leaf', 'Leaf']]);
   const outline = (depth, width) => {
