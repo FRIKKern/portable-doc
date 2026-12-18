@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { main } from './index.js';
 import { readNotebook } from './notebook-import.js';
 import { toNotebook } from './notebook-export.js';
@@ -107,4 +108,34 @@ test('a notebook imported and exported again gives the same cells, outputs aside
   assert.deepEqual(shape(nb.cells), shape(cells));
   assert.equal(nb.metadata.title, 'Sales report');
   assert.deepEqual(readNotebook(JSON.stringify(nb)).doc, read.doc);
+});
+
+test('code holding a long run of line ends before more text is cut in linear time', () => {
+  const run = '\n'.repeat(100_000);
+  const nb = underBudget(250, () => toNotebook({ blocks: [{ type: 'code', lang: 'python', value: `a${run}x${run}` }] }));
+  assert.deepEqual(nb.cells[0].source, ['a\n', ...Array(99_999).fill('\n'), 'x']);
+  assert.deepEqual(toNotebook({ blocks: [{ type: 'code', lang: 'python', value: '\n\n' }] }).cells[0].source, []);
+  assert.deepEqual(toNotebook({ blocks: [{ type: 'code', lang: 'python', value: 'a\r\n\n' }] }).cells[0].source, ['a\r']);
+});
+
+test('a block id holding a long run of - or of other signs makes its cell id in linear time', () => {
+  const nb = underBudget(250, () =>
+    toNotebook({
+      blocks: [
+        { type: 'code', id: `a${'-'.repeat(100_000)}b`, lang: 'python', value: '1' },
+        { type: 'code', id: ` ${' -'.repeat(100_000)}z${'- '.repeat(100_000)}`, lang: 'python', value: '2' },
+        { type: 'code', id: '-'.repeat(100_000), lang: 'python', value: '3' },
+      ],
+    }),
+  );
+  assert.deepEqual(nb.cells.map((c) => c.id), [`a${'-'.repeat(55)}`, 'z', 'cell-2']);
+});
+
+test('many blocks sharing an id are numbered in linear time, each taken id skipped', () => {
+  const blocks = Array.from({ length: 20_000 }, () => ({ type: 'code', id: 'same', lang: 'python', value: 'x' }));
+  const nb = underBudget(250, () => toNotebook({ blocks }));
+  assert.deepEqual(nb.cells.map((c) => c.id), ['same', ...Array.from({ length: 19_999 }, (_, k) => `same-${k + 2}`)]);
+  const ids = (list) => toNotebook({ blocks: list.map((id) => ({ type: 'code', id, lang: 'python', value: 'x' })) }).cells.map((c) => c.id);
+  assert.deepEqual(ids(['a', 'a-2', 'a', 'a']), ['a', 'a-2', 'a-3', 'a-4']);
+  assert.deepEqual(ids(['a', 'a', 'a-2', 'a', 'a-3', 'a']), ['a', 'a-2', 'a-2-2', 'a-3', 'a-3-2', 'a-4']);
 });
