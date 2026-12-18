@@ -115,3 +115,12 @@ test('a 2 MB doc of tags as words, headings, lists, code and footnote markers is
   assert.equal(read.match(/w\d+\[1\]/g).length, n, 'each footnote marker kept as typed');
   assert.ok(!/\[(?:url|img|quote|\/list)/.test(read.replace(/^\[\/list\]$/gm, '')), 'no tag the words made');
 });
+
+test('code, a diff or a displayed equation holding a long run of blank lines is written in linear time, each line kept', () => {
+  // 100,000 newlines between two lines. Cutting the last newlines with /\n+$/ tried each one as a start.
+  const run = '\n'.repeat(100_000);
+  const value = `first${run}last\n\n`;
+  const blocks = [{ type: 'code', lang: 'text', value }, { type: 'diff', file: 'a.txt', diff: value }, { type: 'equation', display: true, tex: `x${run}y` }];
+  const out = underBudget(250, () => toBBCode(blocks));
+  assert.equal(out, `[code]first${run}last[/code]\n\na.txt\n\n[code]first${run}last[/code]\n\n[code]x${run}y[/code]\n`);
+});
