@@ -31,6 +31,20 @@ const esc = (s, whole = true) => {
 };
 const oneLine = (s) => str(s).replace(/\s+/g, ' ').trim();
 const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
+// The text with its line ends at the close cut off, in one walk back from the end: /\n+$/ tries again
+// from every newline of a long run that something follows, a square in the run's length.
+const trimEndNewlines = (s) => {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end--;
+  return s.slice(0, end);
+};
+// The text with its line ends at the start and its white space at the close cut off, in one walk from each
+// end: /^\n+|\s+$/g tries \s+$ again from every space of a long run that something follows, a square in its length.
+const trimBlock = (s) => {
+  let start = 0;
+  while (start < s.length && s.charCodeAt(start) === 10) start++;
+  return s.slice(start).trimEnd();
+};
 // Inline content as one paragraph: its lines trimmed (a line opening with a space is a list or a centred line), a blank one dropped.
 const para = (s) => starts(s.split('\n').map((l) => l.trim()).filter(Boolean).join('\n'));
 const lines = (s) => join(s.split(/\n[ \t]*\n\s*/).map(para));
@@ -189,7 +203,7 @@ const callout = (b, c) => quotation([bold(calloutLabel(b)), para(inline(body(b))
 
 // <src lang="x"> with a language, <example> without; a closing tag in the source gets a space, so it stays the source's.
 function code(source, lang = '') {
-  const src = str(source).replace(/\n+$/, '');
+  const src = trimEndNewlines(str(source));
   if (src.trim() === '') return '';
   const l = str(lang).trim();
   const tag = /^[\w+#.-]{1,40}$/.test(l) ? 'src' : 'example';
@@ -265,7 +279,7 @@ function block(b, c) {
   if (c.depth >= MAX_DEPTH) return esc(TOO_DEEP);
   const type = str(b.type);
   try {
-    return (Object.hasOwn(HANDLERS, type) ? HANDLERS[type] : fallback)(b, c).replace(/^\n+|\s+$/g, '');
+    return trimBlock((Object.hasOwn(HANDLERS, type) ? HANDLERS[type] : fallback)(b, c));
   } catch {
     return '';
   }
