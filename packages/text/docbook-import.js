@@ -289,10 +289,13 @@ export function fromDocBook(text, limits) {
     if (n.name === 'table' || n.name === 'informaltable') {
       const head = [];
       const body = [];
+      // Every | in a cell is escaped, one already escaped too: a GFM row takes one \ off each \| before
+      // the cell is read, so a code span's own \| (grep a\|b) keeps its \, and escaped text reads as it did.
+      const cell = (c) => squash(inline(c)).replace(/\|/g, '\\|');
       const rows = (e, into) => {
         for (const k of e.kids) {
           if (typeof k === 'string') continue;
-          if (k.name === 'row' || k.name === 'tr') into.push(k.kids.filter((c) => typeof c !== 'string' && ['entry', 'td', 'th'].includes(c.name)).map((c) => squash(inline(c)).replace(/(?<!\\)\|/g, '\\|')));
+          if (k.name === 'row' || k.name === 'tr') into.push(k.kids.filter((c) => typeof c !== 'string' && ['entry', 'td', 'th'].includes(c.name)).map(cell));
           else if (k.name === 'thead') rows(k, head);
           else if (['tgroup', 'tbody', 'tfoot'].includes(k.name)) rows(k, body);
         }

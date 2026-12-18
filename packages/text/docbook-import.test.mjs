@@ -160,3 +160,26 @@ test('a note marked twice keeps both markers: the footnoteref toDocBook writes r
     { type: 'footnote', notes: [{ text: 'Note.' }, { text: 'Two.' }] },
   ]);
 });
+
+test('a table cell keeps each \\ before a |: code toDocBook writes as grep a\\|b reads back with its \\, text as written', () => {
+  const t = (value) => ({ type: 'text', value });
+  const code = (value) => ({ type: 'code', value });
+  const doc = {
+    blocks: [
+      {
+        type: 'table',
+        head: [[t('Pattern')], [t('Means')]],
+        rows: [
+          [[code('grep a\\|b')], [t('a or b')]],
+          [[code('a\\\\|b')], [t('x | y')]],
+          [[code('p|q')], [t('a\\|b and c\\ | d')]],
+        ],
+      },
+    ],
+  };
+  const xml = toDocBook(doc);
+  assert.match(xml, /<literal>grep a\\\|b<\/literal>/);
+  const back = fromDocBook(xml).doc;
+  assert.deepEqual(back.blocks, doc.blocks);
+  assert.ok(validate(back).ok, JSON.stringify(validate(back)));
+});
