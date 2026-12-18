@@ -6,6 +6,7 @@
 //   [url=x]words[/url], [url]x[/url]               a link, its address kept when safeUrl keeps it
 //   [list] [list=1] [olist] with [*] items         lists, nested
 //   [quote], [quote="name"], [quote=name;id]       a blockquote, the name its cite (a quote in a quote is read before it)
+//   a last line "— name" in a quote with no name   its cite, as toBBCode writes one
 //   [code] or [code=lang] on its own               a code block
 //   [table] [tr] [th] [td]                         a table, a first row of [th] its head
 //   [img]x[/img]                                   an image, its address kept when safeImageUrl keeps it, never fetched
@@ -42,6 +43,24 @@ function levelOf(size) {
 // A quote's name: "Ana", Ana;123 or Ana post_id=1 time=2 (phpBB 3.2) as Ana.
 const nameOf = (v) => (v.startsWith('"') ? v.slice(1).split('"')[0] : v.split(';')[0].replace(/\s+\w+=.*$/, '')).trim();
 const same = (a, b) => !a.code && !b.code && a.href === b.href && a.sup === b.sup && a.sub === b.sub && WRAPS.every(([k]) => a[k] === b[k]);
+
+// A quote's last line "— name", in plain text at a line's start, which toBBCode writes for a cite: taken
+// off the quote's words as its cite.
+function citeLine(quote) {
+  const nodes = quote.content;
+  const last = nodes.at(-1);
+  if (last?.type !== 'text' || last.marks) return;
+  const k = last.value.lastIndexOf('\n');
+  const tail = last.value.slice(k + 1);
+  const before = nodes.at(-2);
+  const lineStart = k >= 0 || nodes.length === 1 || (before?.type === 'text' && !before.marks && before.value.endsWith('\n'));
+  if (!lineStart || !tail.startsWith('— ') || !tail.slice(2).trim()) return;
+  quote.cite = tail.slice(2).trim();
+  last.value = last.value.slice(0, Math.max(k, 0));
+  // What the line leaves: no empty text, nor a line end at the quote's end.
+  while (nodes.at(-1)?.type === 'text' && !nodes.at(-1).marks && !nodes.at(-1).value.trim()) nodes.pop();
+  if (nodes.at(-1)?.type === 'text') nodes.at(-1).value = nodes.at(-1).value.trimEnd();
+}
 
 // Pieces of text as inline nodes: neighbours with the same marks joined, marks around the text, links
 // around them; with `heading`, bold is left off (the heading is the bold).
@@ -193,6 +212,7 @@ export function fromBBCode(text, limits) {
     } else endPara();
     boxes.pop();
     if (entry.name === 'tr' && entry.cells.length) box().rows.push(entry);
+    if (entry.name === 'quote' && entry.last && !entry.last.cite && sink().at(-1) === entry.last) citeLine(entry.last);
     if (entry.name === 'quote' && entry.cite) sink().push({ type: 'blockquote', content: [], cite: entry.cite });
     if (entry.name === 'table' && entry.rows.length) {
       const width = entry.rows.reduce((n, r) => Math.max(n, r.cells.length), 0);

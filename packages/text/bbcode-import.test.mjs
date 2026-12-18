@@ -207,3 +207,25 @@ test('a heading holding a link or inline code, which toBBCode writes in [size=][
     { type: 'paragraph', content: [{ type: 'strong', children: [{ type: 'code', value: 'x' }] }] },
   ]);
 });
+
+test('a quote with a cite, which toBBCode writes as a last line "— name", reads back with that cite, not the line as its words', () => {
+  const cases = [
+    [{ type: 'blockquote', content: t('Hello'), cite: 'Ann' }],
+    [{ type: 'blockquote', content: [{ type: 'strong', children: t('Ship it') }, ...t('\nthen rest')], cite: 'Ann Lee' }],
+    [{ type: 'blockquote', content: [], cite: 'Bo [ed.]' }],
+    [{ type: 'list', ordered: false, items: [{ content: t('a'), children: [{ type: 'blockquote', content: t('Hi'), cite: 'Cy' }] }] }],
+  ];
+  for (const blocks of cases) {
+    for (const flavor of ['phpbb', 'steam']) assert.deepEqual(fromBBCode(toBBCode({ blocks }, { flavor })).doc.blocks, blocks, flavor);
+  }
+  assert.equal(toBBCode({ blocks: cases[0] }), '[quote]\nHello\n— Ann\n[/quote]\n');
+  // Only a plain line of its own in a quote with no name: a named quote's last line, a dash inside a line,
+  // a marked line and a dash with no name after it stay words.
+  assert.deepEqual(fromBBCode('[quote="Bo"]Hi\n— Ann[/quote]').doc.blocks, [{ type: 'blockquote', content: t('Hi\n— Ann'), cite: 'Bo' }]);
+  assert.deepEqual(fromBBCode('[quote]a — Ann[/quote]').doc.blocks, [{ type: 'blockquote', content: t('a — Ann') }]);
+  assert.deepEqual(fromBBCode('[quote][b]Hi[/b]— Ann[/quote]').doc.blocks, [{ type: 'blockquote', content: [{ type: 'strong', children: t('Hi') }, ...t('— Ann')] }]);
+  assert.deepEqual(fromBBCode('[quote]Hi\n[b]— Ann[/b][/quote]').doc.blocks, [{ type: 'blockquote', content: [...t('Hi\n'), { type: 'strong', children: t('— Ann') }] }]);
+  assert.deepEqual(fromBBCode('[quote]Hi\n— [/quote]').doc.blocks, [{ type: 'blockquote', content: t('Hi\n—') }]);
+  // A post's own "— name" line, after a blank line too, is its quote's cite.
+  assert.deepEqual(fromBBCode('[quote]Hi\n\n— Ann[/quote]').doc.blocks, [{ type: 'blockquote', content: t('Hi'), cite: 'Ann' }]);
+});
