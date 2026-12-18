@@ -5,6 +5,7 @@
 // text goes through one escape, so VimWiki markup in it (and { } < >) stays text.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { keeps, toVimwiki, writer } from './writers/vimwiki.js';
 
 const t = (value, marks) => (marks ? { type: 'text', value, marks } : { type: 'text', value });
@@ -118,4 +119,13 @@ test('the registry row writes the body alone; keeps hold this one writer; empty 
   // Levels past six stay at ======; a heading inside an item is its words in bold.
   assert.equal(toVimwiki([h(7, 'Deep')]), '====== Deep ======\n');
   assert.equal(toVimwiki([{ type: 'list', items: [{ content: [t('One')], children: [h(2, 'Inner')] }] }]), '- One\n  *Inner*\n');
+});
+
+test('code holding a long run of blank lines, and a tag holding a long run of hyphens, are written in linear time', () => {
+  // 100,000 newlines between two lines of code: cutting the last newlines with /\n+$/ tried each one as a start.
+  const value = `first${'\n'.repeat(100_000)}last\n\n`;
+  assert.equal(underBudget(250, () => toVimwiki([{ type: 'code', value }])), `{{{\nfirst${'\n'.repeat(100_000)}last\n}}}\n`);
+  // 100,000 hyphens inside a tag: cutting its first and last hyphens with /^-+|-+$/g tried each one as a start.
+  const tag = `--a${'-'.repeat(100_000)}b--`;
+  assert.equal(underBudget(250, () => toVimwiki({ title: 'Tags', meta: { tags: [tag, 'x'] }, blocks: [] })), `%title Tags\n:a${'-'.repeat(100_000)}b:x:\n`);
 });
