@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { toMan } from './index.js';
 
 const t = (value, marks) => ({ type: 'text', value, ...(marks ? { marks } : {}) });
@@ -84,4 +85,39 @@ my\-tool \- x
 test('toMan writes a mark inside another in both fonts, then goes back to the outer one', () => {
   const nested = [{ type: 'paragraph', content: [{ type: 'strong', children: [t('bold '), { type: 'em', children: [t('both')] }, t(' tail '), { type: 'strong', children: [t('still')] }] }, t(' and '), t('x', ['strong', 'em'])] }];
   assert.ok(toMan(nested).endsWith('.PP\n\\f[B]bold \\f[BI]both\\f[B] tail still\\f[R] and \\f[BI]x\\f[R]\n'), toMan(nested));
+});
+
+test('toMan writes code, a diff or an equation holding a long run of blank lines in linear time, every line kept', () => {
+  const n = 100_000;
+  const run = '\n'.repeat(n);
+  const doc = {
+    blocks: [
+      { type: 'code', value: `a${run}b${run}` },
+      { type: 'diff', file: 'f.js', diff: `-x${run}+y\n` },
+      { type: 'equation', tex: `x${run}y` },
+    ],
+  };
+  const out = underBudget(250, () => toMan(doc));
+  assert.equal(out, `.TH "UNTITLED" "1" "" ""
+.PP
+.EX
+.nf
+a${run}b
+.fi
+.EE
+.PP
+f.js
+.PP
+.EX
+.nf
+\\-x${run}+y
+.fi
+.EE
+.PP
+.EX
+.nf
+x${run}y
+.fi
+.EE
+`);
 });
