@@ -153,3 +153,19 @@ test('marks on one run nest as written: the first outermost, the white space rou
   assert.equal(toDjot([p(t('a'), t(' \n ', 'strong', 'em'), t('b'))]), 'a\nb\n');
   assert.equal(toDjot([p(t('x'), t('😀\ud83d', 'strong', 'sub'), t('y'))]), 'x*~😀\ud83d~*y\n');
 });
+
+// A keyed table's columns may share a key, so a row holds one value in each of them. Each cell value is
+// written once: writing it again per column took the value's length times the column count.
+const COLUMNS = 30_000;
+test('a keyed table of many columns sharing a key and one long value is written in linear time', () => {
+  const columns = Array.from({ length: COLUMNS }, () => ({ key: 'x', text: 'X' }));
+  const rows = [{ x: ' '.repeat(COLUMNS) }, { x: `a${' '.repeat(COLUMNS)}b` }];
+  const expected = ['| X |'.repeat(COLUMNS).replaceAll('||', '|'), `|${'---|'.repeat(COLUMNS)}`, `|${'  |'.repeat(COLUMNS)}`, `|${' a b |'.repeat(COLUMNS)}`].join('\n');
+  assert.equal(underBudget(250, () => toDjot([{ type: 'table', columns, rows }])), `${expected}\n`);
+});
+
+test('a table cell value shared by many cells writes the same in each, its note marker too', () => {
+  const shared = [t('a'), t('b[1]', 'strong')];
+  const doc = [{ type: 'table', head: [shared, shared], rows: [[shared, 'x', shared], { cells: [shared] }] }, { type: 'footnote', notes: [{ text: 'Seen.' }] }];
+  assert.equal(toDjot(doc), '| a*b[^1]* | a*b[^1]* |  |\n|---|---|---|\n| a*b[^1]* | x | a*b[^1]* |\n| a*b[^1]* |  |  |\n\n[^1]: Seen.\n');
+});

@@ -178,7 +178,14 @@ function table(b, c, cap = '') {
   if (parts === null) return fallback(b);
   const { head, cells, n } = parts;
   if (n === 0) return '';
-  const row = (r) => `|${Array.from({ length: n }, (_, j) => ` ${oneLine(inline(cellContent(r[j] ?? '')))} |`).join('')}`;
+  // Each cell value written once: a keyed table's columns may share a key, so every row holds one value
+  // in each of them, and writing it again per column took the value's length times the column count.
+  const written = new Map();
+  const cell = (v) => {
+    if (!written.has(v)) written.set(v, ` ${oneLine(inline(cellContent(v)))} |`);
+    return written.get(v);
+  };
+  const row = (r) => `|${Array.from({ length: n }, (_, j) => cell(r[j] ?? '')).join('')}`;
   const rows = (head.length ? [row(head), `|${'---|'.repeat(n)}`] : []).concat(cells.map(row));
   return join([rows.join('\n'), nonblank(cap) && `^ ${esc(oneLine(cap))}`]);
 }
