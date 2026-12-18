@@ -33,6 +33,12 @@ function markHref(n) {
   return mark ? hrefOf(mark.attrs?.href ?? mark.href) : null;
 }
 const atom = (words, url) => (words.trim() === '' || words === url ? url : `${words} (${url})`);
+/** `s` without the line ends it closes on, walked back once from its end: /\n+$/ tried again from each line end of a long run inside the text, a square. */
+function dropLineEnds(s) {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end--;
+  return end === s.length ? s : s.slice(0, end);
+}
 
 /** Each link in `x` as the plain-text writer writes it, "words (address)": a link node, or a run of leaves sharing one link mark. */
 function linksOf(x, out = new Set(), depth = 0) {
@@ -85,7 +91,7 @@ function blockLines(b) {
   }
   const table = type === 'table' ? tableLines(b) : null;
   if (table) return { lines: table };
-  let text = toPlainText([b]).replace(/\n+$/, '');
+  let text = dropLineEnds(toPlainText([b]));
   if (text.trim() === '') return null;
   if (type === 'code') return { lines: text.split('\n'), code: true };
   // At most 500 links a block are kept whole, so a hostile block cannot make the cut slow.
