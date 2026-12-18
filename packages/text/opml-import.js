@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // fromOpml: an outline exported as OPML (Workflowy, Dynalist, OmniOutliner) as a doc.
 //   <head><title>, <dateCreated>     the doc's title and meta.date
-//   <outline> at the first two levels  an h2 or h3 when it has children or a _note, else a list item
+//   <outline> at the first two levels  an h2 or h3 when it has children or _heading="true" (toOpml's
+//                                     mark on a heading with no children), else a list item
 //   deeper <outline>                  a nested list item
 //   _note="…"                         a paragraph under its outline
 //   type="link" url="…"               a link, the address kept as text (never fetched)
@@ -205,10 +206,9 @@ export function fromOpml(text, limits) {
       leaves = [];
     };
     for (const n of nodes) {
-      // A note is a paragraph under a heading (toOpml writes a heading's paragraph so): as a list item's,
-      // it would run into the item's words, "Summary" and "All done." read as "Summary All done.".
-      const paras = notes(n);
-      if ((!n.kids.length && !paras.length) || task(n)) {
+      // A leaf with a _note is a list item, as outliners write one; only toOpml's mark makes it a heading,
+      // so a heading with only paragraphs under it reads back as both, not "Summary All done." in one item.
+      if ((!n.kids.length && (n.attrs.get('_heading') ?? '').trim().toLowerCase() !== 'true') || task(n)) {
         leaves.push(n);
         continue;
       }
@@ -216,7 +216,7 @@ export function fromOpml(text, limits) {
       gap(n.line);
       const said = words(n);
       if (said) push(`${'#'.repeat(level + 1)} ${said}`, n.line);
-      for (const p of paras) {
+      for (const p of notes(n)) {
         gap(n.line);
         push(p, n.line);
       }

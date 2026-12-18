@@ -4,7 +4,9 @@
 // Each heading is an <outline> holding the outlines of the blocks under it, sections nesting by
 // level; each list item is an outline, its nested lists inside it; a checklist item carries
 // _status="checked" or "unchecked". A paragraph right under a heading is that heading's _note,
-// paragraphs parted by a blank line; anywhere else it is its own outline. An outline whose words
+// paragraphs parted by a blank line; anywhere else it is its own outline. A heading with nothing under
+// it but notes, or nothing at all, carries _heading="true", as an outline with no children otherwise
+// reads as a list item, its note run into its words. An outline whose words
 // hold one link has them in text and the address in url, with type="link"; with more, each
 // address stays in text, as plain text writes it. Code, tables and any other block are an outline
 // of their plain text (toPlainText), with an equation kept as its TeX, so the word test
@@ -109,7 +111,7 @@ function sections(all) {
     if (head && head.text !== '') {
       const level = levelOf(b);
       while (open.at(-1).level >= level) open.pop();
-      const node = outline(head);
+      const node = outline(head, { heading: true });
       open.at(-1).node.kids.push(node);
       open.at(-1).fresh = false;
       open.push({ level, node, fresh: true });
@@ -134,6 +136,7 @@ function write(o, depth, out) {
   const attrs = [`text="${esc(asHtml(o.text))}"`];
   if (o.url) attrs.push('type="link"', `url="${esc(o.url)}"`);
   if (o.status) attrs.push(`_status="${o.status}"`);
+  if (o.heading && !o.kids.length) attrs.push('_heading="true"');
   if (o.note) attrs.push(`_note="${esc(o.note)}"`);
   const pad = '  '.repeat(depth);
   if (!o.kids.length) return void out.push(`${pad}<outline ${attrs.join(' ')}/>`);

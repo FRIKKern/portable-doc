@@ -126,17 +126,27 @@ test('a heading whose only block is a paragraph reads back as that heading and p
     ],
   };
   const out = toOpml(sent);
-  assert.ok(out.includes('<outline text="Summary" _note="All done.&#10;&#10;See you."/>'), out);
+  assert.ok(out.includes('<outline text="Summary" _heading="true" _note="All done.&#10;&#10;See you."/>'), out);
   const { doc, notices } = fromOpml(out);
   assert.ok(validate(doc).ok, JSON.stringify(validate(doc)));
   assert.deepEqual(notices, []);
   assert.deepEqual(doc.blocks, sent.blocks);
-  // An outliner's leaf with a note, and one with a note but no words: the note is its own paragraph.
-  const read = fromOpml('<opml><body><outline text="Ideas" _note="Plant beans."/><outline text="" _note="Loose words."/><outline text="Rake"/></body></opml>');
-  assert.deepEqual(read.doc.blocks, [
-    { type: 'heading', level: 2, content: [t('Ideas')] },
-    { type: 'paragraph', content: [t('Plant beans.')] },
-    { type: 'paragraph', content: [t('Loose words.')] },
-    { type: 'list', ordered: false, items: [[t('Rake')]] },
+});
+
+test('an outliner\'s leaf with a _note and no _heading mark stays an item of its list, at the top level and one down', () => {
+  const items = '<outline text="A"/><outline text="B" _note="Detail"/><outline text="C"/>';
+  const list = { type: 'list', ordered: false, items: [[t('A')], [t('B Detail')], [t('C')]] };
+  const top = fromOpml(`<opml><body>${items}</body></opml>`);
+  assert.ok(validate(top.doc).ok, JSON.stringify(validate(top.doc)));
+  assert.deepEqual(top.doc.blocks, [list]);
+  const under = fromOpml(`<opml><body><outline text="H">${items}</outline></body></opml>`);
+  assert.ok(validate(under.doc).ok, JSON.stringify(validate(under.doc)));
+  assert.deepEqual(under.doc.blocks, [{ type: 'heading', level: 2, content: [t('H')] }, list]);
+  // The mark is what makes a heading of a leaf: with it, B is an h3 and its note a paragraph.
+  const marked = fromOpml('<opml><body><outline text="H"><outline text="B" _heading="true" _note="Detail"/></outline></body></opml>');
+  assert.deepEqual(marked.doc.blocks, [
+    { type: 'heading', level: 2, content: [t('H')] },
+    { type: 'heading', level: 3, content: [t('B')] },
+    { type: 'paragraph', content: [t('Detail')] },
   ]);
 });
