@@ -28,7 +28,7 @@ export function* tagsOf(doc) {
     const frame = stack[stack.length - 1];
     const v = frame.list;
     if (v !== null) {
-      if (frame.i >= v.length) {
+      if (!(frame.i < v.length)) {
         stack.pop();
         continue;
       }
@@ -79,8 +79,9 @@ const under = (tag, old) => tag === old || tag.startsWith(`${old}/`);
 export function retag(doc, from, to) {
   const found = [...tagsOf(doc)].filter((t) => under(t.tag, from));
   const inBlocks = found.filter((t) => !t.meta);
+  const plan = to === null ? removalPlan(inBlocks) : null;
   let changes;
-  if (to === null && removable(inBlocks)) changes = removeAll(inBlocks);
+  if (plan !== null) changes = removeAll(inBlocks, plan);
   else {
     changes = [];
     // Back to front, so a node taken out of a list leaves the earlier indexes as they were.
@@ -108,51 +109,73 @@ export function retag(doc, from, to) {
   return [...metaChanges, ...changes];
 }
 
+const isIndex = (key) => typeof key === 'string' && key !== '4294967295' && String(key >>> 0) === key;
+
 /**
- * Whether the tags in `found` can be taken out of their lists in one pass each, with the same lists left as one splice
- * per tag, back to front, would leave them: each list is a plain array whose elements and length can be written and
- * deleted, and is reached once (a list shared or holding itself is reached more than once, and keeps the splices).
+ * Whether a splice on `list` runs no code of the doc's and cannot throw, so taking its tags out in one pass leaves it as
+ * the splices would and nothing can see the difference: a plain array (Array.prototype, extensible) whose length is
+ * writable and whose every index is a plain value that can be written, listed and deleted (no getter, setter or lock).
  */
-function removable(found) {
-  const last = new Map(); // list → the index of its tag seen last
-  for (const t of found) {
-    const seen = last.get(t.list);
-    if (seen !== undefined && seen >= t.index) return false;
-    last.set(t.list, t.index);
-  }
-  for (const list of last.keys()) {
-    if (Object.getPrototypeOf(list) !== Array.prototype || !Object.isExtensible(list)) return false;
-    if (!Object.getOwnPropertyDescriptor(list, 'length').writable) return false;
-    for (const key of Object.keys(list)) {
-      const d = Object.getOwnPropertyDescriptor(list, key);
-      if (!d.writable || !d.configurable) return false;
-    }
+function ordinary(list) {
+  if (Object.getPrototypeOf(list) !== Array.prototype || !Object.isExtensible(list)) return false;
+  for (const key of Reflect.ownKeys(list)) {
+    const d = Reflect.getOwnPropertyDescriptor(list, key);
+    if (key === 'length') {
+      if (!d.writable) return false;
+    } else if (isIndex(key) && !(Object.hasOwn(d, 'value') && d.writable && d.enumerable && d.configurable)) return false;
   }
   return true;
 }
 
-/** Take each tag in `found` out of its list, every list in one pass: the changes, in document order. */
-function removeAll(found) {
-  const byList = new Map(); // list → the indexes to take out, ascending
+/**
+ * How to take the tags in `found` out of their lists, list by list: list → its indexes, ascending, when one pass does
+ * what one splice per tag, back to front, does (the list is reached once and each index is inside it), else list →
+ * null, one splice per tag. null for all of `found` when any list is not ordinary: a splice there may throw or run the
+ * doc's code, so every list keeps the splices, in their order.
+ */
+function removalPlan(found) {
+  const plan = new Map();
   for (const t of found) {
-    const indexes = byList.get(t.list);
-    if (indexes) indexes.push(t.index);
-    else byList.set(t.list, [t.index]);
-  }
-  for (const [list, indexes] of byList) {
-    let w = indexes[0];
-    let n = 0;
-    const length = list.length;
-    for (let r = w; r < length; r++) {
-      if (n < indexes.length && indexes[n] === r) {
-        n++;
-        continue;
-      }
-      if (r in list) list[w] = list[r];
-      else delete list[w];
-      w++;
+    if (!plan.has(t.list)) {
+      if (!ordinary(t.list)) return null;
+      plan.set(t.list, []);
     }
-    list.length = w;
+    const indexes = plan.get(t.list);
+    if (indexes === null) continue;
+    // A list reached twice (shared, or holding itself) gives its indexes again; one a getter left past the end is a no-op splice.
+    if ((indexes.length && indexes[indexes.length - 1] >= t.index) || !(t.index < t.list.length)) plan.set(t.list, null);
+    else indexes.push(t.index);
+  }
+  return plan;
+}
+
+/** `list` with the items at `indexes` (ascending, inside it) taken out in one pass, holes kept as holes, as splices would. */
+function compact(list, indexes) {
+  let w = indexes[0];
+  let n = 0;
+  const length = list.length;
+  for (let r = w; r < length; r++) {
+    if (n < indexes.length && indexes[n] === r) {
+      n++;
+      continue;
+    }
+    if (r in list) list[w] = list[r];
+    else delete list[w];
+    w++;
+  }
+  list.length = w;
+}
+
+/**
+ * Take each tag in `found` out of its list by `plan`, back to front as the splices go: a list taken in one pass is
+ * taken when its first tag comes up, the last point its splices would touch it. The changes, in document order.
+ */
+function removeAll(found, plan) {
+  for (let n = found.length - 1; n >= 0; n--) {
+    const t = found[n];
+    const indexes = plan.get(t.list);
+    if (indexes === null) t.list.splice(t.index, 1);
+    else if (indexes[0] === t.index) compact(t.list, indexes);
   }
   return found.map((t) => ({ at: t.at, before: `#${t.tag}`, after: null }));
 }

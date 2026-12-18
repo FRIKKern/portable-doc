@@ -76,3 +76,54 @@ test('removing keeps a list as one splice per tag would leave it: holes, shared 
   retag(meta, 'x', 'y');
   assert.deepEqual(meta.meta.tags, ['y/a', 'y', NaN, 3]);
 });
+
+test('a list shared in the doc keeps its splices without slowing the other lists', () => {
+  const shared = [tag('old'), text('s'), tag('old')];
+  const children = [];
+  for (let i = 0; i < 60_000; i++) children.push(text('a'), tag('old'), tag('keep'));
+  const doc = { blocks: [shared, { type: 'paragraph', children }, shared] };
+  const changes = underBudget(250, () => retag(doc, 'old', null));
+  assert.equal(changes.length, 60_004);
+  assert.deepEqual(changes.slice(0, 2).map((c) => c.at), ['/blocks/0/0', '/blocks/0/2']);
+  assert.deepEqual(changes.slice(-2).map((c) => c.at), ['/blocks/2/0', '/blocks/2/2']);
+  // Spliced four times back to front (2, 0, 2, 0): the second pass takes what the first moved down.
+  assert.deepEqual(shared, []);
+  assert.equal(children.length, 120_000);
+  assert.ok(children.every((c, i) => (i % 2 ? c.name === 'keep' : c.type === 'text')));
+});
+
+test('a list a splice throws on: the lists after it in the doc are already spliced, the ones before are not', () => {
+  // A read-only index the list does not list (not enumerable) still stops a splice that has to move it.
+  const locked = [tag('x'), 'a', 'b'];
+  Object.defineProperty(locked, 1, { value: 'locked', enumerable: false, writable: false, configurable: true });
+  const before = [tag('x'), 'c'];
+  const after = [tag('x'), 'd'];
+  assert.throws(() => retag({ blocks: [before, locked, after] }, 'x', null), TypeError);
+  assert.deepEqual(after, ['d'], 'spliced back to front: the last list first');
+  assert.deepEqual([...locked], ['locked', 'locked', 'b'], 'the splice stopped at the read-only index');
+  assert.deepEqual(before, [tag('x'), 'c'], 'never reached');
+});
+
+test('a tag whose name getter empties its own list: the splice past the end does nothing', () => {
+  const blocks = ['keep', {
+    type: 'tag',
+    get name() {
+      blocks.length = 0;
+      return 'x';
+    },
+  }];
+  assert.deepEqual(retag({ blocks }, 'x', null), [{ at: '/blocks/1', before: '#x', after: null }]);
+  assert.equal(blocks.length, 0);
+});
+
+test('a list whose length is not a number is read as empty', () => {
+  let reads = 0;
+  const list = new Proxy([tag('x')], {
+    get(target, key) {
+      if (key === 'length') return NaN;
+      if (++reads > 100) throw new Error('read past the end');
+      return target[key];
+    },
+  });
+  assert.deepEqual([...tagsOf({ blocks: list })], []);
+});
