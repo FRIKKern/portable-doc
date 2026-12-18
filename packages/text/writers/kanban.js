@@ -28,6 +28,13 @@ const OWN = /[\uE000-\uE004]/g;
 const DATE = /(?<![\p{N}{-])(\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]))(?![\p{N}-])/gu;
 const TAG = /(^|\s)#([\p{L}\p{N}_-][\p{L}\p{N}_\-/]*)/gu;
 
+/** A tag's name without the / it ends in: a walk back from the end, since /\/+$/ on a long run of / not at the end is quadratic. */
+function trimSlashes(name) {
+  let end = name.length;
+  while (end > 0 && name.charCodeAt(end - 1) === 0x2f) end--;
+  return name.slice(0, end);
+}
+
 /** A text value split into text and tag nodes, a date and each { } > marked for after the inline writer. */
 function textNodes(n, value) {
   const marked = value
@@ -37,7 +44,7 @@ function textNodes(n, value) {
   const out = [];
   let at = 0;
   for (const m of marked.matchAll(TAG)) {
-    const name = m[2].replace(/\/+$/, '');
+    const name = trimSlashes(m[2]);
     if (!isTagName(name)) continue;
     const start = m.index + m[1].length;
     out.push({ ...n, value: marked.slice(at, start) }, { type: 'tag', name });
@@ -59,10 +66,28 @@ function marked(nodes, depth = 0) {
   });
 }
 
+/**
+ * Each date mark pair as @{…}: a DATE_OPEN up to the first DATE_CLOSE after it, as
+ * /\uE000([^\uE001]*)\uE001/g reads them, in one walk. That regex starts again from each DATE_OPEN a
+ * code span or an address holds with no DATE_CLOSE after it, quadratic in a long run of them.
+ */
+function dates(s) {
+  let out = '';
+  let at = 0;
+  for (;;) {
+    const open = s.indexOf(DATE_OPEN, at);
+    if (open === -1) break;
+    const close = s.indexOf(DATE_CLOSE, open + 1);
+    if (close === -1) break;
+    out += `${s.slice(at, open)}@{${s.slice(open + 1, close)}}`;
+    at = close + 1;
+  }
+  return out + s.slice(at);
+}
+
 /** Inline content as one line of card Markdown: the inline writer's escapes, then dates, { } and >. */
 const cardText = (content) =>
-  renderInline(marked(content), true, { oneLine: true, lineStart: true })
-    .replace(/\uE000([^\uE001]*)\uE001/g, '@{$1}')
+  dates(renderInline(marked(content), true, { oneLine: true, lineStart: true }))
     .replace(/\uE002/g, '\\{')
     .replace(/\uE003/g, '\\}')
     .replace(/\uE004/g, '\\>');
