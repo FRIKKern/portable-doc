@@ -33,8 +33,11 @@ const NOT_XML = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|[\ud800-\u
 const esc = (s) => str(s).replace(NOT_XML, '').replace(/[&<>"']/g, (c) => ENT[c]);
 const oneLine = (s) => s.replace(/\s+/g, ' ').trim();
 const join = (parts, sep = '\n') => parts.filter((p) => p !== '').join(sep);
+// A line break with the spaces and tabs before it and the white space after it. A try starts only at the first
+// space or tab of a run: /[ \t]*\n\s*/ tried again from each one of a long run with no line end after it, a square.
+const BREAK = /(?<![ \t])[ \t]*\n\s*/g;
 /** Words as an HTML paragraph, each line break a <br/>. */
-const para = (s) => (s.trim() === '' ? '' : `<p style="margin:0 0 12px">${s.trim().replace(/[ \t]*\n\s*/g, '<br/>\n')}</p>`);
+const para = (s) => (s.trim() === '' ? '' : `<p style="margin:0 0 12px">${s.trim().replace(BREAK, '<br/>\n')}</p>`);
 /** Markup round words, the spaces round them kept outside. */
 function wrap(s, open, close) {
   const core = s.trim();
@@ -158,8 +161,14 @@ function callout(b, c) {
   return `<div style="border-left:4px solid ${TONES[calloutTone(b.tone)]};padding:8px 14px;margin:0 0 12px">\n${inner}\n</div>`;
 }
 
+/** `s` without its last line ends, cut in one walk back from the end: /\n+$/ tried each line end of a run as a start. */
+function trimBreaks(s) {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end--;
+  return s.slice(0, end);
+}
 function code(source) {
-  const src = str(source).replace(/\n+$/, '');
+  const src = trimBreaks(str(source));
   return src.trim() === '' ? '' : `<pre style="margin:0 0 12px;font-family:${MONO};white-space:pre-wrap">${esc(src)}</pre>`;
 }
 // MJML has no maths: an equation is its TeX as code, a displayed one a block of its own.

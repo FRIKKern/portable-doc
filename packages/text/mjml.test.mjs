@@ -96,3 +96,26 @@ test('a 2 MB doc of markup as words, headings, lists, code, actions and footnote
   assert.ok(!/(?:href|src)="javascript/i.test(out), 'no unsafe address in an attribute');
   assert.equal(out.match(/w\d+\[1\]/g).length, n, 'each footnote marker kept as typed');
 });
+
+// A paragraph's words between <p> and </p>, and a code block's between <pre> and </pre>, as toMjml writes them.
+const paraOf = (out) => out.match(/<p style="margin:0 0 12px">([\s\S]*?)<\/p>/)?.[1];
+const preOf = (out) => out.match(/<pre style="[^"]*">([\s\S]*?)<\/pre>/)?.[1];
+
+test('a line break in a paragraph is one <br/>: the spaces and tabs before it and the white space after it go, a run with no break stays', () => {
+  assert.equal(paraOf(toMjml([p(t('a \t \n \u2028\n\tb'))])), 'a<br/>\nb');
+  assert.equal(paraOf(toMjml([p(t('a\t \tb  \t'))])), 'a\t \tb');
+  assert.equal(paraOf(toMjml([p(t('a \n b \t\n\n c'))])), 'a<br/>\nb<br/>\nc');
+  assert.equal(preOf(toMjml([{ type: 'code', value: '\n x \n\n\n' }])), '\n x ');
+  assert.equal(toMjml([{ type: 'code', value: '\n\n\n' }]), toMjml([]));
+});
+
+test('a paragraph holding a long run of spaces and tabs, with or without a line end after it, is written in linear time', () => {
+  const run = ' \t'.repeat(60000);
+  assert.equal(paraOf(underBudget(250, () => toMjml([p(t(`x${run}x`))]))), `x${run}x`);
+  assert.equal(paraOf(underBudget(250, () => toMjml([p(t(`x${run}\n${run}y`))]))), 'x<br/>\ny');
+});
+
+test('code holding a long run of line ends is written in linear time, the ones at its end cut', () => {
+  const run = '\n'.repeat(120000);
+  assert.equal(preOf(underBudget(250, () => toMjml([{ type: 'code', value: `x${run}x${run}` }]))), `x${run}x`);
+});
