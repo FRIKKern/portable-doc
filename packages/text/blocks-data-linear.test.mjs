@@ -183,3 +183,41 @@ test('a keyed row is written to its last value a span leaves shown', () => {
   assert.equal(toPlainText({ blocks: [{ type: 'table', columns, rows, spans }] }), 'A  B  C\n-  -  -\nx  y  z\np\n');
   assert.equal(toMarkdown({ blocks: [{ type: 'table', columns, rows, spans }] }), '| A | B | C |\n| --- | --- | --- |\n| x | y | z |\n| p | | |\n| | | |\n');
 });
+
+test('a key many columns share, under a span hiding them all, is read once a row, in linear time', () => {
+  const M = 3000;
+  const columns = Array.from({ length: M }, () => ({ text: 'h', key: 'k' }));
+  const rows = Array.from({ length: M }, () => ({ k: 'v' }));
+  const tbl = { type: 'table', columns, rows, spans: [{ row: 0, col: 0, rowspan: M, colspan: M }] };
+  const out = underBudget(250, () => toPlainText({ blocks: [tbl] }));
+  assert.equal(out, `h${'  h'.repeat(M - 1)}\n-${'  -'.repeat(M - 1)}\nv\n`);
+});
+
+test('a blank value under a key many columns share is written once a row, in linear time', () => {
+  const M = 4000;
+  const columns = Array.from({ length: M }, () => ({ text: 'h', key: 'k' }));
+  const rows = Array.from({ length: M }, () => ({ k: '' }));
+  const out = underBudget(250, () => toPlainText({ blocks: [{ type: 'table', columns, rows }] }));
+  assert.equal(out, `h${'  h'.repeat(M - 1)}\n-${'  -'.repeat(M - 1)}\n`);
+});
+
+test('a key shared by columns of each type is written each one\'s way', () => {
+  const columns = [{ text: 'D', key: 'k', type: 'delta' }, { text: 'P', key: 'k' }, { text: 'S', key: 'k', type: 'spark' }, { text: 'Q', key: 'q' }];
+  const rows = [{ k: 5 }, { k: [1, 2] }, { k: '', q: 'z' }];
+  assert.equal(toPlainText({ blocks: [{ type: 'table', columns, rows }] }), '  D  P   S    Q\n---  --  ---  -\n▲ 5  5   5\n 12  12  1 2\n              z\n');
+});
+
+test('keyed values are numbered as reference links in the order the row shows them', () => {
+  const link = (href) => [{ type: 'text', text: 'go', marks: [{ type: 'link', href }] }];
+  const columns = [{ text: 'A', key: 'b' }, { text: 'B', key: 'a' }, { text: 'C', key: 'b' }];
+  const tbl = { type: 'table', columns, rows: [{ a: link('https://x.example/1'), b: link('https://x.example/2') }] };
+  const out = toMarkdown({ blocks: [tbl] }, { links: 'reference' });
+  assert.equal(out, '| A | B | C |\n| --- | --- | --- |\n| [go][1] | [go][2] | [go][1] |\n\n[1]: https://x.example/2\n[2]: https://x.example/1\n');
+});
+
+test('a shared key is looked up anew on each row a span starts or ends in', () => {
+  const columns = [{ text: 'A', key: 'k' }, { text: 'B', key: 'q' }, { text: 'C', key: 'k' }, { text: 'D', key: 'k' }];
+  const rows = Array.from({ length: 5 }, () => ({ k: 'v' }));
+  const spans = [{ row: 1, col: 0, colspan: 3, rowspan: 2 }, { row: 3, col: 2, colspan: 2 }];
+  assert.equal(toPlainText({ blocks: [{ type: 'table', columns, rows, spans }] }), 'A  B  C  D\n-  -  -  -\nv     v  v\nv        v\n         v\nv     v\nv     v  v\n');
+});
