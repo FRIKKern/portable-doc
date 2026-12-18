@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { RENDER_TIMEOUT_MS, configFromEnv } from './index.js';
 import { configWarnings } from './warnings.js';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { readerUrl } from './render.js';
 
 test('BARKPARK_TIMEOUT_MS takes a whole number of ms from 1 to 60000; anything else is the default', () => {
@@ -32,6 +33,19 @@ test('BARKPARK_URL: missing, not a URL, not http, with a user or password (never
   assert.equal(readerUrl('https://h.example').url, 'https://h.example/v1/plugins/bulldocs/render');
   assert.equal(readerUrl('https://h.example/w/a/p/b//').url, 'https://h.example/w/a/p/b/v1/plugins/bulldocs/render');
   assert.equal(readerUrl('http://h.example:4000/?x=1#y').url, 'http://h.example:4000/v1/plugins/bulldocs/render');
+});
+
+test('BARKPARK_URL: a path holding a long run of / is read in linear time, its trailing slashes still dropped', () => {
+  const run = '/'.repeat(100_000);
+  const render = '/v1/plugins/bulldocs/render';
+  assert.equal(underBudget(250, () => readerUrl(`https://h.example/a${run}b`)).url, `https://h.example/a${run}b${render}`);
+  assert.equal(underBudget(250, () => readerUrl(`https://h.example/a${run}b${run}`)).url, `https://h.example/a${run}b${render}`);
+  assert.equal(underBudget(250, () => readerUrl(`https://h.example${run}`)).url, `https://h.example${render}`);
+  assert.equal(underBudget(250, () => readerUrl(`https://h.example/a${run}?x=1#y`)).url, `https://h.example/a${render}`);
+  assert.equal(readerUrl('https://h.example/').url, `https://h.example${render}`);
+  assert.equal(readerUrl('https://h.example//').url, `https://h.example${render}`);
+  assert.equal(readerUrl('https://h.example/a/b').url, `https://h.example/a/b${render}`);
+  assert.equal(readerUrl('https://h.example/a/%2F/').url, `https://h.example/a/%2F${render}`);
 });
 
 test('configWarnings names each ignored timeout and refused URL, one line each, never echoing the URL', () => {
