@@ -35,6 +35,8 @@ const TAG = /<(b|i|em|tt|code)>/y;
 const RUN = { '*': /\*([^\s*]+)\*(?![\p{L}\p{N}])/uy, _: /_([^\s_]+)_(?![\p{L}\p{N}])/uy, '+': /\+([^\s+]+)\+(?![\p{L}\p{N}])/uy };
 const BRACKET = /\[([^\]\s[]+)\]/y;
 const WORD_LINK = /([\p{L}\p{N}_][\p{L}\p{N}_.-]*)\[([^\]\s[]+)\]/uy;
+// WORD_LINK's words: a word that starts inside them ends where they end, so it has the same [address] after it.
+const WORD_RUN = /[\p{L}\p{N}_.-]*/uy;
 const WEB = /https?:\/\/[^\s<>"'[\]{}|]+/y;
 const LINK_TO = /link:[^\s<>"'[\]{}|]+/y;
 const ESCAPE = /\\(?:([\p{L}\p{N}_]+(?::\S*)?)|([^\s\p{L}\p{N}]))/uy;
@@ -110,6 +112,9 @@ export function fromRdoc(rdoc, limits) {
     };
     const out = [];
     let from = 0;
+    // Before `plain`, a word starts inside a run of words with no word[address] after it: a_b_c tried once, not
+    // once a word, which read the run to its end from each and took a square in its length.
+    let plain = 0;
     const put = (i, end, nodes) => {
       out.push(text(s.slice(from, i)));
       for (const n of nodes) out.push(n);
@@ -143,7 +148,11 @@ export function fromRdoc(rdoc, limits) {
         const href = img ? null : address(url);
         if (img) i = put(i, i + url.length, [{ type: 'file', block: img }]);
         else if (href !== null) i = put(i, i + url.length, [{ type: 'link', href, children: [text(c === 'l' ? url.slice(5) : url)] }]);
-      } else if (start && WORD.test(c) && (m = at(WORD_LINK, i)) && SCHEME.test(m[2])) {
+      } else if (start && i >= plain && WORD.test(c)) {
+        if (!(m = at(WORD_LINK, i)) || !SCHEME.test(m[2])) {
+          plain = i + at(WORD_RUN, i)[0].length;
+          continue;
+        }
         const href = linked ? null : address(m[2]);
         i = put(i, i + m[0].length, href === null ? [text(m[1])] : [{ type: 'link', href, children: [text(m[1])] }]);
       }
