@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { fromHaddock } from './haddock-import.js';
 import { keeps, toHaddock, writer } from './writers/haddock.js';
 
@@ -149,4 +150,11 @@ test('keeps hold this one writer; empty blocks write nothing; deep levels and he
   assert.equal(toHaddock([{ type: 'list', items: [{ content: [t('One')], children: [h(2, 'Inner')] }] }]), '* One\n    __Inner__\n');
   // A refused address is its words alone; an anchor link with its own words keeps them before it.
   assert.equal(toHaddock([p(t('bad', a('javascript:alert(1)')), t(' and '), t('the top', a('#top')))]), 'bad and the top "#top"\n');
+});
+
+test('code holding a long run of blank lines is written in linear time, each line kept', () => {
+  // 100,000 newlines between two lines of code. Cutting the last newlines with /\n+$/ tried each one as a start.
+  const value = `first${'\n'.repeat(100_000)}last\n\n`;
+  const out = underBudget(250, () => toHaddock([{ type: 'code', lang: 'text', value }]));
+  assert.equal(out, `> first${'\n>'.repeat(99_999)}\n> last\n`);
 });
