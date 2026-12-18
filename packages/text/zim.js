@@ -230,8 +230,13 @@ const callout = (b, c) => join([bold(calloutLabel(b)), para(inline(body(b))), bl
 
 // ''' … ''' (or {{{code: lang="x" … }}} for a language), the source as written; the other form when it
 // holds this one's closing line, so it cannot close early; its escaped lines when it holds both.
+// Its line ends at the close dropped, walked back by hand: /\n+$/ tried each newline of a run as a start,
+// so a long run inside the code took time squared.
 function code(source, lang) {
-  const src = str(source).replace(/\n+$/, '').replace(/^\n+/, '');
+  const raw = str(source);
+  let end = raw.length;
+  while (end > 0 && raw.charCodeAt(end - 1) === 10) end--;
+  const src = raw.slice(0, end).replace(/^\n+/, '');
   if (src.trim() === '') return '';
   const l = str(lang).trim().toLowerCase();
   const holds = (close) => src.split('\n').some((x) => x.trim() === close);
