@@ -12,7 +12,7 @@ import { callTool } from '../mcp/tools.js';
 import { main } from './index.js';
 import { lint } from './lint-core.js';
 import { fixDoc } from './lint-fix-core.js';
-import { futureTenseProblems } from './lint-future-tense.js';
+import { fixFutureTense, futureTenseProblems } from './lint-future-tense.js';
 
 const text = (value) => ({ type: 'text', value });
 const para = (value) => ({ type: 'paragraph', content: [text(value)] });
@@ -111,6 +111,22 @@ test('off by default, and a value that is not true or false is a usage error', a
 test('a 1 MB sentence of hits and quotes is scanned in linear time', () => {
   const run = [para('the tool will go and you will see "x will y" '.repeat(22000))];
   assert.equal(underBudget(1500, () => futureTenseProblems(run, { on: true })).length, 44000);
+});
+
+test('a long run of ", “, ‘ or « with no closer is read in linear time', () => {
+  for (const open of ['\u201c', '\u2018', '\u00ab', '"']) {
+    const run = [para(`The tool will print ${open.repeat(100000)}`)];
+    assert.deepEqual(underBudget(250, () => futureTenseProblems(run, { on: true })), [{ rule: 'future-tense', path: '/blocks/0', message: '"will print" is the future tense; write "prints"' }], open);
+  }
+  assert.deepEqual(messages('\u2018The tool will print \u201cit will go\u201d'), ['"will print" is the future tense; write "prints"'], 'an opener with no closer leaves a later quote of another kind as it was');
+});
+
+test('--fix of 40,000 hits in one string is written in linear time', () => {
+  const run = [para('You will see it, '.repeat(40000))];
+  const fixes = underBudget(250, () => fixFutureTense(run, { on: true }));
+  assert.equal(fixes.length, 40000);
+  assert.deepEqual(fixes[0], { rule: 'future-tense', path: '/blocks/0', message: '"will see" -> "see"' });
+  assert.equal(run[0].content[0].value, 'You see it, '.repeat(40000));
 });
 
 test('MCP lint with lint.futureTense in its config gives what the CLI gives, and fix writes the same', async () => {
