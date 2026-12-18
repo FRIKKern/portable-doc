@@ -109,3 +109,10 @@ test('a hostile doc is escaped in every part, and is written in under a second',
     assert.doesNotMatch(xml, /<b x=/, `${name}: doc text read as markup`);
   }
 });
+
+test('code holding a long run of blank lines is written in linear time, its blank lines kept and its closing ones cut', () => {
+  const value = `tide${'\n'.repeat(80000)}moon\n\n\n`;
+  const { data } = underBudget(400, () => toPptx({ title: 'Long code', blocks: [{ type: 'code', value }] }, { files: false }));
+  const slide = text(parts(data).get('ppt/slides/slide1.xml'));
+  assert.match(slide, /<a:t>tide<\/a:t><\/a:r><\/a:p>(?:<a:p\/>){79999}<a:p><a:pPr marL="0" indent="0"><a:buNone\/><\/a:pPr><a:r><a:rPr><a:latin typeface="Consolas"\/><\/a:rPr><a:t>moon<\/a:t><\/a:r><\/a:p><\/p:txBody>/);
+});
