@@ -26,7 +26,7 @@ const BLANK = /^[ \t]*$/;
 const ITEM = /^[ \t]*(?:([*#]+)|-)[ \t]+(.*)$/;
 const OPEN = /^[ \t]*\{(code|noformat|quote|panel|info|tip|note|warning)(?::([^{}\n]*))?\}(.*)$/i;
 const TONES = { info: 'info', panel: 'info', tip: 'success', note: 'warning', warning: 'danger' };
-const TOKEN = /\\[^]|\{\{|\}\}|[*_\-+^~|[\]!]|\{[A-Za-z][\w-]*(?::[^{}\n]*)?\}|&(?:#\d{1,7}|#x[0-9a-f]{1,6}|amp|lt|gt|quot|apos);|(?:https?|ftp):\/\/[^\s<>()[\]{}|!"'\\*]+/gi;
+const TOKEN = /\\[^]|\{\{|\}\}|\{[*_\-+^~]\}|[*_\-+^~|[\]!]|\{[A-Za-z][\w-]*(?::[^{}\n]*)?\}|&(?:#\d{1,7}|#x[0-9a-f]{1,6}|amp|lt|gt|quot|apos);|(?:https?|ftp):\/\/[^\s<>()[\]{}|!"'\\*]+/gi;
 const SPECIAL = /[\\{}*_\-+^~|[\]!&:]/;
 const MARK = { '*': 'strong', _: 'em', '-': 'strike', '+': 'underline', '^': 'sup', '~': 'sub' };
 const ENTITY = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
@@ -78,8 +78,9 @@ export function fromJira(jira, limits) {
     if (!meter.spend(s.length + 1)) return [text(s)];
     if (!SPECIAL.test(s)) return [text(s)];
     const space = (i) => i < 0 || i >= s.length || /\s/.test(s[i]);
-    const opensAt = (k) => !space(k.end) && (k.v === '^' || k.v === '~' || k.at === 0 || !WORD.test(s[k.at - 1]));
-    const closesAt = (k) => !space(k.at - 1) && (k.v === '^' || k.v === '~' || !WORD.test(s[k.end] ?? ''));
+    // A braced marker ({*}) opens or closes beside a word too, as Jira reads it.
+    const opensAt = (k) => !space(k.end) && (k.braced || k.v === '^' || k.v === '~' || k.at === 0 || !WORD.test(s[k.at - 1]));
+    const closesAt = (k) => !space(k.at - 1) && (k.braced || k.v === '^' || k.v === '~' || !WORD.test(s[k.end] ?? ''));
     // A bare address takes _ - + ^ ~, so one ending a marked run (_see https://a.example/b_) would swallow
     // its closers: past any . , : ; ? at its end, the address gives back the last characters that close marks
     // still open, innermost first (_-see https://a.example/b-_.). Open marks are a stack: one closing closes
@@ -87,7 +88,7 @@ export function fromJira(jira, limits) {
     // and an address there keeps every character; a mark there closes only a mark opened in the same span
     // (`within`, read by `after`), so a closer inside never ends a mark opened outside. One pass; the stack
     // holds each mark once, so at most six characters of an address are tried.
-    const found = [...s.matchAll(TOKEN)].map((m) => ({ at: m.index, end: m.index + m[0].length, v: m[0] }));
+    const found = [...s.matchAll(TOKEN)].map((m) => (m[0].length === 3 && m[0][0] === '{' && MARK[m[0][1]] ? { at: m.index, end: m.index + 3, v: m[0][1], braced: true } : { at: m.index, end: m.index + m[0].length, v: m[0] }));
     // Each span opener's closer: the next }} ] or ! token after it, by one pass from the end.
     const PAIR = { '{{': '}}', '[': ']', '!': '!' };
     const ahead = { '}}': -1, ']': -1, '!': -1 };

@@ -100,3 +100,33 @@ test('a 2 MB doc of markup, headings, lists and footnote markers is written in u
   assert.equal(out.match(/^h[1-6]\. /gm).length, (blocks.length - 1) / 3);
   assert.ok(!/(?<!\\)[*{}|[\]_]/.test(out.replace(/^(?:h[1-6]\. |\* |# )/gm, '')), 'every markup character of the text is escaped');
 });
+
+test('a mark against a word is written with braced markers, {*}, and reads back as that mark', () => {
+  const para = (...content) => [{ type: 'paragraph', content }];
+  const back = (blocks) => fromJira(toJira(blocks)).doc.blocks[0].content;
+  const strong = (value) => ({ type: 'strong', children: [t(value)] });
+  assert.equal(toJira(para(t('a'), t('b', ['bold']), t('c'))), 'a{*}b{*}c\n');
+  assert.deepEqual(back(para(t('a'), t('b', ['bold']), t('c'))), [t('a'), strong('b'), t('c')]);
+  assert.deepEqual(back(para(t('a'), t('b', ['bold']))), [t('a'), strong('b')]);
+  assert.deepEqual(back(para(t('b', ['bold']), t('c'))), [strong('b'), t('c')]);
+  for (const [mark, type] of [['italic', 'em'], ['strike', 'strike'], ['underline', 'underline']]) {
+    assert.deepEqual(back(para(t('a'), t('b', [mark]), t('c'))), [t('a'), { type, children: [t('b')] }, t('c')], mark);
+  }
+  // Nested: only the outer marker touches the word, and a mark node braces as a marked text run does.
+  assert.equal(toJira(para(t('x'), t('y', ['bold', 'italic']), t('z'))), 'x{*}_y_{*}z\n');
+  assert.deepEqual(back(para(t('x'), t('y', ['bold', 'italic']), t('z'))), [t('x'), { type: 'strong', children: [{ type: 'em', children: [t('y')] }] }, t('z')]);
+  assert.deepEqual(back(para(t('x'), { type: 'strong', children: [t('y')] }, t('z'))), [t('x'), strong('y'), t('z')]);
+  // Beside a space or a stop the plain marker stays, and text holding {*} is escaped, so it reads as text.
+  assert.equal(toJira(para(t('see '), t('b', ['bold']), t('.'))), 'see *b*.\n');
+  assert.deepEqual(back(para(t('a{*}b{*}c'))), [t('a{*}b{*}c')]);
+});
+
+test('braced markers on a long line of marked words are written and read in linear time', () => {
+  const content = [];
+  for (let i = 0; i < 40_000; i++) content.push(t('w'), t('b', [i % 2 ? 'bold' : 'italic']));
+  content.push(t('w'));
+  const out = underBudget(1000, () => toJira([{ type: 'paragraph', content }]));
+  assert.equal(out.match(/\{\*\}/g).length, 40_000);
+  const back = underBudget(1000, () => fromJira(out, { budget: 1e9 }));
+  assert.equal(back.doc.blocks[0].content.filter((n) => n.type === 'strong').length, 20_000);
+});
