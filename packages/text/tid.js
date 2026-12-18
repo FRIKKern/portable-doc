@@ -188,10 +188,17 @@ function callout(b, c) {
   return `@@.tc-${tone}\n${join([bold(calloutLabel(b)), para(inline(body(b))), blocks(isMap(b.slots) ? asList(b.slots.body) : [], c)])}\n@@`;
 }
 
+/** s without its trailing line ends, walked back from the end: /\n+$/ retries at every \n of a long run. */
+function dropTrailingNewlines(s) {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end--;
+  return s.slice(0, end);
+}
+
 // The source as written in a ``` fence with its language; a line of only ``` would end it early, so it
 // gets a space before it.
 function code(source, lang = '') {
-  const src = str(source).replace(/\n+$/, '');
+  const src = dropTrailingNewlines(str(source));
   if (src.trim() === '') return '';
   const l = str(lang).trim();
   return `\`\`\`${/^[\w+#.-]{1,40}$/.test(l) ? l : ''}\n${src.replace(/^```$/gm, ' ```')}\n\`\`\``;
