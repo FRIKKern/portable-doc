@@ -8,7 +8,9 @@
 //   ---                                          a divider
 //   {words}[url] word[url] http(s):// link:path  links through safeUrl; link:path a relative one (out of the folder: words)
 //   an http(s) or link: address of an image      an image through safeImageUrl, never read
-//   \ before a mark or a word                    the mark or word as text
+//   \ before a mark or a word                    the mark or word as text; after a word's colon (\Foo::Bar,
+//                                                \link:path) the rest reads as written but for a \ toRdoc's esc
+//                                                put there, so key\_name:\<value\> is key_name:<value> again
 //   \ before a mark inside <tt> or <code>        the character as code: toRdoc's esc puts a \ before link: and
 //                                                each character no word's and no space, and here it goes again
 //   :include: :call-seq: :title: and the rest    directives, never followed and no file read: the line's words,
@@ -116,7 +118,7 @@ export function fromRdoc(rdoc, limits) {
       const c = s[i];
       const start = !WORD.test(s[i - 1] ?? '');
       let m;
-      if (c === '\\' && (m = at(ESCAPE, i))) i = put(i, i + m[0].length, [text(m[1] ?? m[2])]);
+      if (c === '\\' && (m = at(ESCAPE, i))) i = put(i, i + m[0].length, [text(m[2] ?? m[1].replace(CODE_ESCAPE, '$1'))]);
       else if (c === '<' && (m = at(TAG, i))) {
         const end = closer(`</${m[1]}>`, i + m[0].length);
         const inner = end === -1 ? '' : s.slice(i + m[0].length, end);
