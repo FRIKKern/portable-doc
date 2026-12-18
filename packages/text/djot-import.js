@@ -34,6 +34,9 @@ const ROW = /^\|.*\|$/;
 const SEP = /^\|(?:[ \t]*:?-+:?[ \t]*\|)+$/;
 const DEF = /^[ \t]*\[(\^?)([^\]\n]+)\]:[ \t]*(.*)$/;
 const ATTRS = /\{(?:[ \t]*(?:[#.][\w:-]+|[\w-]+=(?:"[^"\n]*"|[^\s{}"]+)|%[^%{}]*%)(?=[\s}]))+[ \t]*\}/y;
+// ATTRS with no { in a quoted value: every part of it ends before the next {, so a look from each { reads at
+// most up to the next one, and the looks from every { take time linear in the text all together.
+const ATTRS_NEAR = /\{(?:[ \t]*(?:[#.][\w:-]+|[\w-]+=(?:"[^"\n{]*"|[^\s{}"]+)|%[^%{}]*%)(?=[\s}]))+[ \t]*\}/y;
 const AUTO = /<([a-z][a-z0-9+.-]*:[^\s<>]+|[^\s<>@]+@[^\s<>@]+)>/iy;
 const TICKS = /`+/y;
 const PUNCT = /[!-/:-@[-`{-~]/;
@@ -208,9 +211,10 @@ export function fromDjot(djot, limits) {
             hidden.fill(1, j, stop);
             k = end === -1 ? s.length : end + (j - k) - 1;
           } else if (s[k] === '{' && !(MARKS[s[k + 1]] && s[k + 2] !== '}')) {
-            // Attributes are skipped whole, as the loop skips them: a ` in {title="`"} opens no code span.
-            ATTRS.lastIndex = k;
-            if (ATTRS.exec(s)) k = ATTRS.lastIndex - 1;
+            // Attributes are skipped whole, as the loop skips them: a ` in {title="`"} opens no code span. A
+            // quoted value holding a { is not looked for here, so this pass stays linear.
+            ATTRS_NEAR.lastIndex = k;
+            if (ATTRS_NEAR.exec(s)) k = ATTRS_NEAR.lastIndex - 1;
           } else if (s[k] === '[' && s[k + 1] !== '^') opens++;
           else if (s[k] === ']' && opens > 0) {
             opens--;
