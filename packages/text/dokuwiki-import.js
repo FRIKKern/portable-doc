@@ -369,14 +369,28 @@ export function fromDokuWiki(dokuwiki, limits, { page } = {}) {
     }
   }
 
-  /** A table row's cells, split at each ^ and | outside [[ ]] and {{ }}; a cell after a ^ is a head cell. */
+  /**
+   * A table row's cells, split at each ^ and | outside [[ ]], {{ }}, %% %% and <nowiki></nowiki> (toDokuWiki
+   * wraps a cell's ^ and | in %% %%); a cell after a ^ is a head cell. A %%'s or <nowiki>'s closer is searched
+   * once a row: one missing from a point is missing from every later one, so a row is read in O(n).
+   */
   function cells(row) {
     const out = [];
     let depth = 0;
     let from = 1;
+    let pct = true;
+    let nowiki = true;
     for (let i = 1; i <= row.length; i++) {
       const two = row.slice(i, i + 2);
-      if (two === '[[' || two === '{{') (depth++, i++);
+      if (depth === 0 && pct && two === '%%') {
+        const end = row.indexOf('%%', i + 2);
+        if (end < 0) pct = false;
+        else i = end + 1;
+      } else if (depth === 0 && nowiki && row.startsWith('<nowiki>', i)) {
+        const end = row.indexOf('</nowiki>', i + 8);
+        if (end < 0) nowiki = false;
+        else i = end + 8;
+      } else if (two === '[[' || two === '{{') (depth++, i++);
       else if ((two === ']]' || two === '}}') && depth > 0) (depth--, i++);
       else if (i === row.length || (depth === 0 && (row[i] === '^' || row[i] === '|'))) {
         if (i < row.length || row.slice(from).trim()) out.push({ head: row[from - 1] === '^', words: row.slice(from, i) });

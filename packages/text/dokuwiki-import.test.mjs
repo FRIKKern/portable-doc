@@ -256,3 +256,35 @@ test('200 kB of empty %%%% and <nowiki></nowiki> runs inside open marks and code
     assert.equal(validate(r.doc).ok, true, unit);
   }
 });
+
+test('a ^ or | toDokuWiki wraps in %% %% in a table cell, and a %% in <nowiki>, stays in its cell and reads back as the table', () => {
+  const code = (value) => ({ type: 'code', value });
+  const table = {
+    type: 'table',
+    head: [[t('A')], [t('B|C')], [t('x^y')], [t('p%%q')]],
+    rows: [
+      [[t('r|1')], [t('r^2')], [code('c|d')], [t(':::')]],
+      [[t('e%%|%%f')], [t('[[no]]')], [t('|')], [t('^')]],
+    ],
+  };
+  const written = toDokuWiki({ blocks: [table] });
+  assert.equal(
+    written,
+    "^ A ^ B%%|%%C ^ x%%^%%y ^ p<nowiki>%%</nowiki>q ^\n| r%%|%%1 | r%%^%%2 | ''%%c|d%%'' | %%:::%% |\n| e<nowiki>%%</nowiki>%%|%%<nowiki>%%</nowiki>f | %%[[%%no%%]]%% | %%|%% | %%^%% |\n",
+  );
+  const { doc } = fromDokuWiki(written);
+  assert.equal(validate(doc).ok, true, written);
+  assert.deepEqual(doc.blocks, [table]);
+});
+
+test('a %% or <nowiki> with no closer in a table row is its words, and the row still splits at each | after it', () => {
+  const { doc } = fromDokuWiki('| a %% b | c <nowiki> d | e |\n');
+  assert.deepEqual(doc.blocks, [{ type: 'table', rows: [[[t('a %% b')], [t('c <nowiki> d')], [t('e')]]] }]);
+});
+
+test('a 200 kB table row of unclosed %% and <nowiki> reads in under 1 s', () => {
+  for (const unit of ['| %% ', '| <nowiki> ', '%%|']) {
+    const r = underBudget(1000, () => fromDokuWiki(unit.repeat(Math.ceil(200_000 / unit.length))));
+    assert.equal(validate(r.doc).ok, true, unit);
+  }
+});
