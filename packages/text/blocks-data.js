@@ -38,12 +38,18 @@ const one = (ctx, s) => ctx.text(s, { oneLine: true });
 
 /**
  * util's tableOut, written in time linear in the table it writes. A row may stop short: the cells it
- * lacks are blank, as tableOut fills them. A plain-text line ends trimmed, so the blanks past a row's
- * last cell are never padded; `right` is looked up in a set, not searched once a cell. tableOut pads
- * every row to the widest and searches `right` at each cell: a square on a chart, heatmap or table
- * with one long row (or column) and many short ones.
+ * lacks are blank, as tableOut fills them. A plain-text line ends trimmed, so a line is written only to
+ * its last cell with more than blanks in it, and that cell, left-aligned, is not padded; `right` is
+ * looked up in a set, not searched once a cell. tableOut pads every row to the widest and searches
+ * `right` at each cell: a square on a chart, heatmap or table with one long row (or column) and many
+ * short ones.
+ *
+ * With `maxWidth`, plain text only: null as soon as a line is wider than it, the table unwritten. A
+ * line's padding and gaps are runs of spaces, each space a character of its own but the first of a
+ * run, which a character before it may take in; so a line with more such spaces than `maxWidth` and
+ * its runs is too wide unwritten, and a line written is no more than `maxWidth` spaces of padding.
  */
-function linearTable(head, rows, md, right = []) {
+function linearTable(head, rows, md, right = [], maxWidth = 0) {
   const n = maxOf(rows.map((r) => r.length), head?.length ?? 0);
   if (n === 0) return '';
   const toRight = new Set(right);
@@ -59,11 +65,35 @@ function linearTable(head, rows, md, right = []) {
   const all = h ? [h, ...body] : body;
   const widths = new Array(n).fill(0);
   for (const r of all) for (let i = 0; i < r.length; i++) widths[i] = Math.max(widths[i], cellWidth(r[i]));
-  const pad = (c, i) => ' '.repeat(widths[i] - cellWidth(c));
-  const line = (r) => r.map((c, i) => (toRight.has(i) ? pad(c, i) + c : c + pad(c, i))).join('  ').trimEnd();
-  const lines = body.map(line);
-  if (h) lines.unshift(line(h), widths.map((w) => '-'.repeat(Math.max(w, 1))).join('  '));
-  return lines.join('\n');
+  const gap = (c, i) => widths[i] - cellWidth(c);
+  const pad = (c, i) => ' '.repeat(gap(c, i));
+  const line = (r) => {
+    let k = r.length - 1;
+    while (k >= 0 && r[k].trimEnd() === '') k--;
+    if (maxWidth) {
+      let spaces = toRight.has(k) ? gap(r[k], k) : 0;
+      for (let i = 0; i < k; i++) spaces += gap(r[i], i) + 2;
+      if (spaces - (k + 1) > maxWidth) return null;
+    }
+    const out = r
+      .slice(0, k + 1)
+      .map((c, i) => (toRight.has(i) ? pad(c, i) + c : i < k ? c + pad(c, i) : c))
+      .join('  ')
+      .trimEnd();
+    return maxWidth && cellWidth(out) > maxWidth ? null : out;
+  };
+  const out = [];
+  for (const r of all) {
+    const l = line(r);
+    if (l === null) return null;
+    out.push(l);
+    if (r === h) {
+      // The rule is dashes and spaces, each one cell wide.
+      if (maxWidth && widths.reduce((a, w) => a + Math.max(w, 1) + 2, -2) > maxWidth) return null;
+      out.push(widths.map((w) => '-'.repeat(Math.max(w, 1))).join('  '));
+    }
+  }
+  return out.join('\n');
 }
 
 /* ── provenance: a figure's `source` ref (commit:, paper:, task:, https://) ── */
@@ -89,9 +119,13 @@ function sourceRef(ref) {
 /** One "Source: …" line for the datum-bearing items, deduped in first-use order. */
 function sources(ctx, items, dflt, isDatum) {
   const seen = new Map();
+  // Each ref is read once: many items falling back to one long default read it once, not once each.
+  const read = new Map();
   for (const it of items) {
     if (!isDatum(it)) continue;
-    const ref = sourceRef(shown(get(it, 'source')) || dflt);
+    const s = shown(get(it, 'source')) || dflt;
+    if (!read.has(s)) read.set(s, sourceRef(s));
+    const ref = read.get(s);
     if (ref && !seen.has(ref.raw)) seen.set(ref.raw, ref);
   }
   if (!seen.size) return '';
@@ -261,9 +295,10 @@ function heatmap(b, ctx) {
   if (!t) return noData('heatmap');
   const head = t.head.map((s) => one(ctx, s));
   const body = t.body.map((r) => r.map((s) => one(ctx, s)));
-  let table = linearTable(head, body, ctx.md);
   // Plain text with a width: a grid wider than it is cut into bands of columns, each with the row labels.
-  if (!ctx.md && ctx.width && maxOf(table.split('\n').map(cellWidth)) > ctx.width) {
+  // The whole grid is not written to learn that: it is null as soon as a line is too wide.
+  let table = linearTable(head, body, ctx.md, [], !ctx.md && ctx.width ? ctx.width : 0);
+  if (table === null) {
     // A band is the label column, if any, then a run of columns; a row gives the part of the run it reaches.
     const pick = (r, cols) => [...(t.gutter ? [r[0]] : []), ...r.slice(cols[t.gutter ? 1 : 0], cols[cols.length - 1] + 1)];
     table = parasOf(heatBands([head, ...body], t.gutter, ctx.width).map((cols) => linearTable(pick(head, cols), body.map((r) => pick(r, cols)), false)));
@@ -415,6 +450,29 @@ function cellContent(cell) {
 function rowKeys(head, columns) {
   return !head.length && columns.length && columns.every((c) => isMap(c) && typeof c.key === 'string' && c.key !== '') ? columns.map((c) => c.key) : null;
 }
+/** Each column key's places among `keys`, in order. */
+function keyPlaces(keys) {
+  const at = new Map();
+  keys.forEach((k, j) => (at.has(k) ? at.get(k).push(j) : at.set(k, [j])));
+  return at;
+}
+
+/**
+ * A row object's cells by the column keys, `r[k] ?? ''` each, to the last column whose key gives it a
+ * value: the keys it has, its own and its prototypes', are looked up among the columns, not each column
+ * in it. The blank cells past that are left out.
+ */
+function keyedRow(r, keys, at) {
+  let last = -1;
+  for (let o = r; o !== null; o = Object.getPrototypeOf(o)) {
+    for (const k of Object.getOwnPropertyNames(o)) {
+      const places = at.get(k);
+      if (places && r[k] != null) last = Math.max(last, places[places.length - 1]);
+    }
+  }
+  return Array.from({ length: last + 1 }, (_, j) => r[keys[j]] ?? '');
+}
+
 const realColumns = (b) => {
   const read = readField(b, 'columns');
   return read.name === 'columns' ? asList(read.value) : [];
@@ -439,7 +497,10 @@ export function mapTableCells(b, f) {
     });
   }
   const keys = rowKeys(heads, columns);
-  const row = (r, i) => (keys && isMap(r) ? { ...r, ...Object.fromEntries(keys.filter((k) => Object.hasOwn(r, k)).map((k) => [k, f(r[k], `/rows/${i}/${k}`)])) } : mapRowCells(r, (c, p) => f(c, `/rows/${i}${p}`)));
+  const at = keys && keyPlaces(keys);
+  // A row object's own keys that are column keys, in column order: found from the row's keys, not by asking the row for every column's.
+  const own = (r) => Object.getOwnPropertyNames(r).flatMap((k) => at.get(k) ?? []).sort((x, y) => x - y).map((j) => keys[j]);
+  const row = (r, i) => (keys && isMap(r) ? { ...r, ...Object.fromEntries(own(r).map((k) => [k, f(r[k], `/rows/${i}/${k}`)])) } : mapRowCells(r, (c, p) => f(c, `/rows/${i}${p}`)));
   if (Array.isArray(b.rows)) out.rows = b.rows.map(row);
   return out;
 }
@@ -452,6 +513,7 @@ const int = (v, min) => {
 function table(b, ctx) {
   let head = asList(fieldOf(b, 'head'));
   let rows = asList(b.rows);
+  let keyedLens = [];
   // A real `columns` builds the head; `cols`, read in its place, gives only each column's type.
   const columns = realColumns(b);
   const cols = asList(b.cols);
@@ -462,7 +524,12 @@ function table(b, ctx) {
   if (!head.length && maps) {
     head = columns.map((c) => itemOf(c, 'table.columns[]', 'text') ?? (typeof c.key === 'string' ? c.key : ''));
     const keys = rowKeys([], columns);
-    if (keys) rows = rows.map((r) => (isMap(r) ? keys.map((k) => r[k] ?? '') : r));
+    if (keys) {
+      const at = keyPlaces(keys);
+      // A row object is as wide as the columns, though its blank cells past its last value are left out.
+      keyedLens = rows.map((r) => (isMap(r) ? keys.length : null));
+      rows = rows.map((r) => (isMap(r) ? keyedRow(r, keys, at) : r));
+    }
   } else if (!head.length && rows.length && isMap(rows[0]) && (rows[0].header || rowCells(rows[0]).every((c) => isMap(c) && !!c.header))) {
     head = rowCells(rows[0]);
     rows = rows.slice(1);
@@ -478,16 +545,17 @@ function table(b, ctx) {
     return cell(c);
   };
   const cells = rows.map(rowCells);
+  const lens = cells.map((r, i) => keyedLens[i] ?? r.length);
   const spans = asList(b.spans)
     .filter(isMap)
     .flatMap((s) => {
       const [r, c, cs, rs] = [int(s.row, 0), int(s.col, 0), int(s.colspan, 1) ?? 1, int(s.rowspan, 1) ?? 1];
-      if (r === null || c === null || r >= cells.length || c >= (cells[0]?.length ?? 0)) return [];
-      const clipped = [r, c, Math.min(rs, cells.length - r), Math.min(cs, (cells[0]?.length ?? 0) - c)];
+      if (r === null || c === null || r >= cells.length || c >= (lens[0] ?? 0)) return [];
+      const clipped = [r, c, Math.min(rs, cells.length - r), Math.min(cs, (lens[0] ?? 0) - c)];
       // A 1x1 span merges nothing; React's tableSpans drops it too, so it uses none of the budget.
       return clipped[2] > 1 || clipped[3] > 1 ? [clipped] : [];
     });
-  const covered = coveredCells(spans, cells.map((r) => r.length));
+  const covered = coveredCells(spans, lens);
   const body = cells.map((r, i) => r.map((c, j) => (covered.has(`${i},${j}`) ? '' : typed(c, types[j] ?? ''))));
   if (!head.length && !body.length) return '';
   // num and delta columns are right-aligned, as the renderer's --num modifier does.

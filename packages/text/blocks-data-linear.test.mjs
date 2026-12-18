@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { mapTableCells } from './blocks-data.js';
 import { toMarkdown, toPlainText } from './index.js';
 
 const RUN = 100_000;
@@ -98,4 +99,54 @@ test('a table or sheet with one long row and many short ones is written in linea
   const want = `v${'  v'.repeat(N - 1)}\n${Array(N).fill('w').join('\n')}\n`;
   assert.equal(underBudget(250, () => toPlainText({ blocks: [{ type: 'table', rows }] })), want);
   assert.equal(underBudget(250, () => toPlainText({ blocks: [{ type: 'sheet', snapshot: { rows } }] })), want);
+});
+
+test('a table with one long cell over many short rows does not pad each short row to it', () => {
+  const [L, M] = [300_000, 20_000];
+  const rows = [['x'.repeat(L)], ...Array.from({ length: M }, () => ['y'])];
+  const out = underBudget(250, () => toPlainText({ blocks: [{ type: 'table', rows }] }));
+  assert.equal(out, `${'x'.repeat(L)}\n${Array(M).fill('y').join('\n')}\n`);
+});
+
+test('a heatmap too wide for its width is cut into bands without writing the whole grid first', () => {
+  const M = 5000;
+  const cells = Array.from({ length: M }, () => [1, 1]);
+  const heat = { type: 'heatmap', cells, colLabels: ['h'.repeat(M), 'c'] };
+  const out = underBudget(250, () => toPlainText({ blocks: [heat] }, { width: 20 }));
+  const ones = Array(M).fill('1').join('\n');
+  assert.equal(out, `${'h'.repeat(M)}\n${'-'.repeat(M)}\n${ones}\n\nc\n-\n${ones}\n`);
+});
+
+test('many figures falling back to one long default source read it once', () => {
+  const M = 60_000;
+  const ref = `https://e.com${'/'.repeat(M)}`;
+  const stats = { type: 'stats', sourceDefault: ref, items: Array.from({ length: M }, () => ({ value: 1 })) };
+  const out = underBudget(250, () => toMarkdown({ blocks: [stats] }));
+  assert.equal(out, `${'- **1**\n'.repeat(M)}\nSource: [e.com](${ref})\n`);
+});
+
+test('a keyed table of many columns and sparse row objects is written in linear time', () => {
+  const M = 1500;
+  const columns = Array.from({ length: M }, (_, j) => ({ text: 'h', key: `k${j}` }));
+  const rows = Array.from({ length: M }, () => ({ k0: 'v' }));
+  const out = underBudget(250, () => toPlainText({ blocks: [{ type: 'table', columns, rows }] }));
+  assert.equal(out, `h${'  h'.repeat(M - 1)}\n-${'  -'.repeat(M - 1)}\n${Array(M).fill('v').join('\n')}\n`);
+});
+
+test('a keyed table row stops at its last value, blanks kept between', () => {
+  const columns = [{ text: 'A', key: 'a' }, { text: 'B', key: 'b' }, { text: 'C', key: 'c' }];
+  const rows = [{ c: 'z', a: 'x' }, { a: 'y' }, { b: null }];
+  assert.equal(toPlainText({ blocks: [{ type: 'table', columns, rows }] }), 'A  B  C\n-  -  -\nx     z\ny\n');
+  assert.equal(toMarkdown({ blocks: [{ type: 'table', columns, rows }] }), '| A | B | C |\n| --- | --- | --- |\n| x | | z |\n| y | | |\n| | | |\n');
+});
+
+test('the cells of sparse row objects under many keyed columns are mapped in linear time, in column order', () => {
+  const M = 12_000;
+  const b = { type: 'table', columns: Array.from({ length: M }, (_, j) => ({ key: `k${j}` })), rows: Array.from({ length: M }, () => ({ k3: 1, k1: 2, other: 3 })) };
+  const seen = [];
+  const out = underBudget(250, () => mapTableCells(b, (x, path) => (seen.push(path), x * 10)));
+  assert.equal(seen.length, 2 * M);
+  assert.deepEqual(seen.slice(0, 4), ['/rows/0/k1', '/rows/0/k3', '/rows/1/k1', '/rows/1/k3']);
+  assert.deepEqual(out.rows[0], { k3: 10, k1: 20, other: 3 });
+  assert.deepEqual(Object.keys(out.rows[M - 1]), ['k3', 'k1', 'other']);
 });
