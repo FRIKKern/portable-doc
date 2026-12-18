@@ -214,9 +214,19 @@ function levelOf(b) {
 }
 const isHeading = (b) => isMap(b) && (b.type === 'heading' || Object.hasOwn(LEVELS, b.type));
 
-// = to ======; a = that opens or ends the words, which Creole would take as a heading's mark, is escaped.
+// A = that opens the words, and each of the run that ends them, which Creole would take as a heading's
+// mark, gets its ~. A walk back from the end finds the run: /=+$/ retries from each = of a long run
+// that more words follow, a square.
+function headingEnds(t) {
+  let k = t.length;
+  while (k > 0 && t.charCodeAt(k - 1) === 61) k--;
+  const head = k > 0 && t[0] === '=' ? `~${t.slice(0, k)}` : t.slice(0, k);
+  return head + '~='.repeat(t.length - k);
+}
+
+// = to ======; a = that opens or ends the words is escaped.
 function heading(b) {
-  const t = oneLine(inline(body(b))).replace(/^=|=+$/g, (m) => m.replace(/=/g, '~='));
+  const t = headingEnds(oneLine(inline(body(b))));
   return t === '' ? '' : `${'='.repeat(levelOf(b))} ${t}`;
 }
 
@@ -254,8 +264,13 @@ const callout = (b, c) => join([bold(calloutLabel(b)), para(inline(body(b))), bl
 
 // The source as written between {{{ and }}} on lines of their own. A line opening with }}} would close
 // it early: it gets one more space before it, which Creole takes away again.
+// The line ends after it go by a walk back from its end: /\n+$/ retries from each break of a long run
+// inside the source, a square.
 function code(source) {
-  const src = str(source).replace(/\n+$/, '');
+  const s = str(source);
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end--;
+  const src = s.slice(0, end);
   return src.trim() === '' ? '' : `{{{\n${src.replace(/^(?=[ \t]*\}\}\})/gm, ' ')}\n}}}`;
 }
 

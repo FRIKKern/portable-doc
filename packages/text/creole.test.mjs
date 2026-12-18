@@ -183,3 +183,33 @@ test('a 1 MB doc of Creole markup as words, headings, lists and code is written 
   assert.equal(read.match(/^[*#]+ /gm).length, n + 1, 'one line an item and the note');
   assert.equal(read.match(/w\d+\[1\]/g).length, n, 'each footnote marker kept as typed');
 });
+
+// The line ends after code and the = run ending a heading are found by a walk back from the end, not by
+// /\n+$/ and /=+$/, which retry from each break or = of a long run that more text follows: a square.
+const RUN = 100_000;
+const inside = `a${'\n'.repeat(RUN)}b`;
+
+test('code, a displayed equation, a diff or a code tab holding a long run of line ends is written in linear time', () => {
+  assert.equal(underBudget(250, () => toCreole([{ type: 'code', value: `${inside}\n\n\n` }])), `{{{\n${inside}\n}}}\n`);
+  assert.equal(underBudget(250, () => toCreole([{ type: 'equation', display: true, tex: inside }])), `{{{\n${inside}\n}}}\n`);
+  assert.equal(underBudget(250, () => toCreole([{ type: 'diff', diff: `${inside}\n\n` }])), `{{{\n${inside}\n}}}\n`);
+  assert.equal(underBudget(250, () => toCreole([{ type: 'code-tabs', tabs: [{ label: 'sh', value: `${inside}\n` }] }])), `**sh**\n\n{{{\n${inside}\n}}}\n`);
+});
+
+test('a heading holding a long run of = that more words follow is written in linear time', () => {
+  const run = '='.repeat(RUN);
+  assert.equal(underBudget(250, () => toCreole([h(2, `a${run}b`)])), `== a${run}b\n`);
+  assert.equal(underBudget(250, () => toCreole([h(2, `${run}b`)])), `== ~${run}b\n`);
+  assert.equal(underBudget(250, () => toCreole([h(2, `a ${run}`)])), `== a ${'~='.repeat(RUN)}\n`);
+});
+
+test('only the line ends after code go, and only a = opening or ending a heading gets its ~', () => {
+  assert.equal(toCreole([{ type: 'code', value: '\n  x  \n\n' }]), '{{{\n\n  x  \n}}}\n');
+  assert.equal(toCreole([{ type: 'code', value: 'x\r\n' }]), '{{{\nx\r\n}}}\n');
+  assert.equal(toCreole([{ type: 'code', value: 'x \n' }]), '{{{\nx \n}}}\n');
+  assert.equal(toCreole([{ type: 'code', value: '\n\n\n' }]), '');
+  assert.equal(toCreole([h(2, '=a==b==')]), '== ~=a==b~=~=\n');
+  assert.equal(toCreole([h(2, '=')]), '== ~=\n');
+  assert.equal(toCreole([h(2, '===')]), '== ~=~=~=\n');
+  assert.equal(toCreole([h(2, 'a=b')]), '== a=b\n');
+});
