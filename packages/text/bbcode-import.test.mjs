@@ -179,3 +179,31 @@ test('a code block whose source starts with blank lines, which fromBBCode would 
   // A [code] a forum post opens with a line end still reads without it.
   assert.deepEqual(fromBBCode('[code]\nnpm ci\n[/code]').doc.blocks, [{ type: 'code', value: 'npm ci' }]);
 });
+
+test('a heading holding a link or inline code, which toBBCode writes in [size=][b], reads back as that heading', () => {
+  const link = { type: 'link', href: 'https://example.com/notes', children: t('the notes') };
+  const blocks = [
+    { type: 'heading', level: 1, content: [...t('Read '), link] },
+    { type: 'heading', level: 2, content: [...t('The '), { type: 'code', value: 'init' }, ...t(' call')] },
+    { type: 'heading', level: 3, content: [link] },
+  ];
+  const out = toBBCode({ blocks });
+  assert.equal(
+    out,
+    '[size=200][b]Read [url=https://example.com/notes]the notes[/url][/b][/size]\n\n' +
+      '[size=150][b]The [code]init[/code] call[/b][/size]\n\n' +
+      '[size=120][b][url=https://example.com/notes]the notes[/url][/b][/size]\n',
+  );
+  assert.deepEqual(fromBBCode(out).doc.blocks, blocks);
+  // A bold line with no [size=] that holds a link or code is still a paragraph, not a heading.
+  assert.deepEqual(fromBBCode('[b]See [url=https://example.com/]this[/url][/b]').doc.blocks, [
+    { type: 'paragraph', content: [{ type: 'strong', children: t('See ') }, { type: 'link', href: 'https://example.com/', children: [{ type: 'strong', children: t('this') }] }] },
+  ]);
+  // So is one in a [size=] smaller than a level 3 heading's, which toBBCode never writes for a heading.
+  assert.deepEqual(fromBBCode('[size=100][b][url=https://example.com/]x[/url][/b][/size]').doc.blocks, [
+    { type: 'paragraph', content: [{ type: 'link', href: 'https://example.com/', children: [{ type: 'strong', children: t('x') }] }] },
+  ]);
+  assert.deepEqual(fromBBCode('[size=100][b][code]x[/code][/b][/size]').doc.blocks, [
+    { type: 'paragraph', content: [{ type: 'strong', children: [{ type: 'code', value: 'x' }] }] },
+  ]);
+});
