@@ -34,9 +34,62 @@ const ROW = /^\|.*\|$/;
 const SEP = /^\|(?:[ \t]*:?-+:?[ \t]*\|)+$/;
 const DEF = /^[ \t]*\[(\^?)([^\]\n]+)\]:[ \t]*(.*)$/;
 const ATTRS = /\{(?:[ \t]*(?:[#.][\w:-]+|[\w-]+=(?:"[^"\n]*"|[^\s{}"]+)|%[^%{}]*%)(?=[\s}]))+[ \t]*\}/y;
-// ATTRS with no { in a quoted value: every part of it ends before the next {, so a look from each { reads at
-// most up to the next one, and the looks from every { take time linear in the text all together.
-const ATTRS_NEAR = /\{(?:[ \t]*(?:[#.][\w:-]+|[\w-]+=(?:"[^"\n{]*"|[^\s{}"]+)|%[^%{}]*%)(?=[\s}]))+[ \t]*\}/y;
+// Where the { } attributes ATTRS reads from the { at k end (just past the }), or -1, for every k in s: one
+// scanner for the inline loop and for the pass that finds where marks end, so both read the same attributes.
+// Past a part and its spaces, what follows reads the same whichever { the look came from, so each such place's
+// answer is kept and read once. Each part starts at a place only it can start at, so all the looks together
+// read each character a few times at most: time linear in s.
+const W = /[\w-]/;
+function attrEnds(s) {
+  const kept = new Int32Array(s.length + 1); // 0 not looked at, 1 no end, else the end + 2
+  const word = (i, more) => {
+    while (i < s.length && (W.test(s[i]) || (more && s[i] === ':'))) i++;
+    return i;
+  };
+  // Where the part at i ends, or -1: #id or .class, key=value or key="value", %comment%.
+  const part = (i) => {
+    let j;
+    if (s[i] === '#' || s[i] === '.') j = (j = word(i + 1, true)) > i + 1 ? j : -1;
+    else if (s[i] === '%') {
+      j = i + 1;
+      while (j < s.length && s[j] !== '%' && s[j] !== '{' && s[j] !== '}') j++;
+      j = s[j] === '%' ? j + 1 : -1;
+    } else if (W.test(s[i] ?? '')) {
+      j = word(i, false);
+      if (s[j] !== '=') return -1;
+      if (s[++j] === '"') {
+        j++;
+        while (j < s.length && s[j] !== '"' && s[j] !== '\n') j++;
+        j = s[j] === '"' ? j + 1 : -1;
+      } else {
+        const v = j;
+        while (j < s.length && !/[\s{}"]/.test(s[j])) j++;
+        if (j === v) return -1;
+      }
+    } else return -1;
+    return j !== -1 && j < s.length && /[\s}]/.test(s[j]) ? j : -1;
+  };
+  const skip = (i) => {
+    while (s[i] === ' ' || s[i] === '\t') i++;
+    return i;
+  };
+  return (k) => {
+    let t = skip(k + 1);
+    if (s[t] === '}') return -1; // { } holds at least one part
+    const seen = [];
+    let end;
+    for (;;) {
+      if (s[t] === '}') { end = t + 1; break; }
+      if (kept[t]) { end = kept[t] - 2; break; }
+      seen.push(t);
+      const j = part(t);
+      if (j === -1) { end = -1; break; }
+      t = skip(j);
+    }
+    for (const at of seen) kept[at] = end + 2;
+    return end;
+  };
+}
 const AUTO = /<([a-z][a-z0-9+.-]*:[^\s<>]+|[^\s<>@]+@[^\s<>@]+)>/iy;
 const TICKS = /`+/y;
 const PUNCT = /[!-/:-@[-`{-~]/;
@@ -194,6 +247,7 @@ export function fromDjot(djot, limits) {
     // so *[l](https://w.org/a*b)* is a strong link, not strong "[l](https://w.org/a". Found in one pass, on the
     // first look, the way the loop below reads code spans and addresses: a ( ) is one only after a [ ], and a
     // note's [^ ] opens no link.
+    const attrs = attrEnds(s);
     let hidden = null;
     const shown = (at) => {
       if (!hidden) {
@@ -211,10 +265,9 @@ export function fromDjot(djot, limits) {
             hidden.fill(1, j, stop);
             k = end === -1 ? s.length : end + (j - k) - 1;
           } else if (s[k] === '{' && !(MARKS[s[k + 1]] && s[k + 2] !== '}')) {
-            // Attributes are skipped whole, as the loop skips them: a ` in {title="`"} opens no code span. A
-            // quoted value holding a { is not looked for here, so this pass stays linear.
-            ATTRS_NEAR.lastIndex = k;
-            if (ATTRS_NEAR.exec(s)) k = ATTRS_NEAR.lastIndex - 1;
+            // Attributes are skipped whole, as the loop skips them: a ` in {title="`"} opens no code span.
+            const end = attrs(k);
+            if (end !== -1) k = end - 1;
           } else if (s[k] === '[' && s[k + 1] !== '^') opens++;
           else if (s[k] === ']' && opens > 0) {
             opens--;
@@ -260,10 +313,11 @@ export function fromDjot(djot, limits) {
         const end = closer(`${s[i + 1]}}`, i + 2, (at) => free(at) && shown(at));
         if (end !== -1) i = put(i, end + 2, mark(MARKS[s[i + 1]], s.slice(i + 2, end).trim()));
       } else if (c === '{') {
-        ATTRS.lastIndex = i;
-        if ((m = ATTRS.exec(s))) {
-          if (extra(m[0]) || m[0].includes('#')) drop();
-          i = put(i, ATTRS.lastIndex, []);
+        const end = attrs(i);
+        if (end !== -1) {
+          const got = s.slice(i, end);
+          if (extra(got) || got.includes('#')) drop();
+          i = put(i, end, []);
         }
       } else if ('_*^~'.includes(c) && s[i + 1] && !/\s/.test(s[i + 1]) && s[i + 1] !== c) {
         const end = closer(c, i + 2, (at) => free(at) && shown(at) && !/\s/.test(s[at - 1]) && s[at + 1] !== '}');
