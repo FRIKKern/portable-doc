@@ -73,6 +73,9 @@ const MACRO_NAME = /(link|mailto|xref):/y;
 const MACRO_LINK = /(link|mailto|xref):([^\s[\]]+)\[((?:\\[\s\S]|[^\]\\])*)\]/y;
 const BARE_URL = /(?:https?|ftp|irc):\/\/[^\s[\]<>]*[^\s[\]<>.,;:!?)'"]/y;
 const BRACKET = /\[((?:\\[\s\S]|[^\]\\])*)\]/y;
+// A numeric character reference, in the forms Asciidoctor passes to the page as one: &#43; (what
+// toAsciiDoc writes for a line's closing " +"), &#8212;, &#x2014;.
+const CHAR_REF = /&#(?:(\d{2,6})|x([\da-fA-F]{2,5}));/y;
 // A macro name or address a backslash keeps as text: \link:x[y], \https://x[y].
 const ESCAPED_MACRO = /\\((?:link|mailto|xref|image|icon|footnote|footnoteref|kbd|btn|menu|pass|stem|latexmath|asciimath|anchor|indexterm2?|https?|ftp|irc|file):)/y;
 
@@ -226,9 +229,24 @@ export function asciidocInline(s, meter = null, depth = 0) {
     for (const n of nodes) out.push(n);
   };
   const at = (re, i) => ((re.lastIndex = i), re.exec(s));
+  let slashEnd = -1;
   for (let i = 0; i < s.length;) {
     const c = s[i];
     const prev = i > 0 ? s[i - 1] : ' ';
+    // A character reference after a run of backslashes: the last one escapes it, so it stays as
+    // written, and the others are the text's own, as Asciidoctor reads them (toAsciiDoc writes one
+    // more before a doc's own &#43;). The run's end is found once, however many of its backslashes
+    // are read here.
+    if (c === '\\' && i >= slashEnd) {
+      slashEnd = i;
+      while (s[slashEnd] === '\\') slashEnd++;
+    }
+    const kept = c === '\\' ? at(CHAR_REF, slashEnd) : null;
+    if (kept) {
+      plain += '\\'.repeat(slashEnd - i - 1) + kept[0];
+      i = slashEnd + kept[0].length;
+      continue;
+    }
     if (c === '\\' && /[*_`<#+\\[\]~^&]/.test(s[i + 1] ?? '')) {
       plain += s[i + 1];
       i += 2;
@@ -290,6 +308,14 @@ export function asciidocInline(s, meter = null, depth = 0) {
         i = j + width;
         continue;
       }
+    }
+    // A character reference is its character; a control character (C0, DEL or C1) or a lone surrogate stays as written.
+    const ref = c === '&' ? at(CHAR_REF, i) : null;
+    const code = ref ? (ref[1] ? Number(ref[1]) : parseInt(ref[2], 16)) : 0;
+    if (code >= 0x20 && (code < 0x7f || code > 0x9f) && (code < 0xd800 || code > 0xdfff)) {
+      plain += String.fromCodePoint(code);
+      i += ref[0].length;
+      continue;
     }
     plain += c;
     i += 1;
