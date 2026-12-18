@@ -212,9 +212,14 @@ const inQuote = (c) => ({ ...c, depth: c.depth + 1, quote: (c.quote ?? 0) + 1 })
 const quote = (b, c, cite = nonblank(fieldOf(b, 'cite'))) => quotation([para(inline(body(b))), cite ? `— ${esc(oneLine(cite), 'piece')}` : ''], c);
 const callout = (b, c) => quotation([bold(calloutLabel(b)), para(inline(body(b))), ...asList(isMap(b.slots) ? b.slots.body : []).map((k) => block(k, inQuote(c)))], c);
 
-// @code lang … @end (or @math); a source line that would end the tag gets a \ before it.
+// @code lang … @end (or @math); a source line that would end the tag gets a \ before it. Its last
+// newlines are cut in one pass from the end: /\n+$/ tried each newline of a run as a start, so a long
+// run took quadratic time.
 function ranged(tag, source, lang = '') {
-  const src = str(source).replace(/\n+$/, '');
+  const all = str(source);
+  let end = all.length;
+  while (end > 0 && all[end - 1] === '\n') end--;
+  const src = all.slice(0, end);
   if (src.trim() === '') return '';
   const l = str(lang).trim();
   const kept = src.replace(/^([ \t]*)@end(?=\s|$)/gm, '$1\\@end');
