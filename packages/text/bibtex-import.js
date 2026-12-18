@@ -7,8 +7,8 @@
 // Each entry is one paragraph, its id the citation key (a key met again keeps its line, not the id), its
 // words "Authors (year). Title. Venue." with more than three authors shortened to the first and "et al.",
 // then its doi and url as links, kept as text and never fetched. The LaTeX in a value is decoded: accents
-// (\"{o} to ö), \ss and its kin, \& and other escapes, \\ and \ as spaces, -- and ---, and braces ({Title} to Title). The
-// paragraphs go by the first author's last name, then year, title and key. Every character the parse
+// (\"{o} to ö), \ss and its kin, text symbols ({\textquoteright} to ’, \ldots to …), \& and other escapes,
+// \\ and \ as spaces, -- and ---, and braces ({Title} to Title). The paragraphs go by the first author's last name, then year, title and key. Every character the parse
 // passes, every macro it expands and every entry it makes is charged to the import's work meter
 // (import-work.js); where it runs out the rest of the text is one paragraph, with the budget notice.
 // Nothing is fetched and nothing but the text is read.
@@ -26,6 +26,11 @@ export const ENTRY_WORK = 256;
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const ACCENT = { '"': '\u0308', "'": '\u0301', '`': '\u0300', '^': '\u0302', '~': '\u0303', '=': '\u0304', '.': '\u0307', u: '\u0306', v: '\u030c', H: '\u030b', c: '\u0327', k: '\u0328', r: '\u030a', d: '\u0323', b: '\u0331' };
 const LETTER = { LaTeXe: 'LaTeX2e', LaTeX: 'LaTeX', BibTeX: 'BibTeX', TeX: 'TeX', ss: 'ß', ae: 'æ', AE: 'Æ', oe: 'œ', OE: 'Œ', aa: 'å', AA: 'Å', o: 'ø', O: 'Ø', l: 'ł', L: 'Ł', i: 'ı', j: 'ȷ' };
+// Text symbols a control word sets, as Zotero and other exporters write them: {\textquoteright} is ’, \ldots is ….
+const SYMBOL = { textquoteleft: '‘', textquoteright: '’', textquotedblleft: '“', textquotedblright: '”', textendash: '–', textemdash: '—', textellipsis: '…', ldots: '…', dots: '…', textbullet: '•', textdegree: '°', copyright: '©', textregistered: '®', texttrademark: '™', pounds: '£', texteuro: '€', S: '§', P: '¶' };
+const WORDS = { ...LETTER, ...SYMBOL };
+// A control word for a letter or symbol, with the spaces after it and an empty {} that ends it.
+const NAMED = new RegExp(`\\\\(${Object.keys(WORDS).join('|')})(?![A-Za-z])\\s*(?:\\{\\})?`, 'g');
 const STOPS = new Set(' \t\n\r\f\v"#%\'(),={}@'.split(''));
 const AND = /\s+and\s+/iy;
 const isSpace = (c) => c === ' ' || c === '\n' || c === '\t' || c === '\r' || c === '\f' || c === '\v';
@@ -45,7 +50,7 @@ export function decodeLatex(raw) {
     .replace(SPACING, (_, c) => (c === '\\' || /[\s,;:]/.test(c) ? '~' : '{}'))
     .replace(/\\([uvHckrdb])(?:\s*\{\s*(\\[ij]|[A-Za-z])\s*\}|\s+([A-Za-z]))/g, (_, a, x, y) => (x ?? y).replace('\\', '') + ACCENT[a])
     .replace(/\\(["'`^~=.])\s*(?:\{\s*(\\[ij]|[A-Za-z])\s*\}|(\\[ij](?![A-Za-z])|[A-Za-z]))/g, (_, a, x, y) => (x ?? y).replace('\\', '') + ACCENT[a])
-    .replace(/\\(LaTeXe|LaTeX|BibTeX|TeX|ss|ae|AE|oe|OE|aa|AA|o|O|l|L|i|j)(?![A-Za-z])\s*(?:\{\})?/g, (_, w) => LETTER[w])
+    .replace(NAMED, (_, w) => WORDS[w])
     .replace(/\\[A-Za-z]+\*?\s*/g, '')
     .replace(/(?<!\\)[{}]/g, '')
     .replace(/\\([&%$#_{}])/g, '$1')
