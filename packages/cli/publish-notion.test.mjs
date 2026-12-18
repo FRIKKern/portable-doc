@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { toPlainText } from '@portable-doc/text';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { main } from './index.js';
 import { addresses, isRelative, target } from './link-list.js';
 import { notionPages, pageName } from './publish-notion.js';
@@ -132,6 +133,83 @@ test('titles become file names every platform takes, and a clash in one folder i
     [...pages].map(([id, p]) => [id, p.file]),
     [['a', 'Notes.md'], ['b', 'notes 2.md'], ['c', 'Plan Notes.md'], ['notes/index', 'Notes 3.md'], ['notes/x', 'Notes 3/Inside.md']],
   );
+});
+
+test('a clash is numbered from 2 by its lowercased name, a numbered title has its own run, and odd ids and names stay as they are', () => {
+  const { pages, claim } = notionPages([
+    { id: 'a1', title: 'a' },
+    { id: 'a2', title: 'a 2' },
+    { id: 'a3', title: 'a' },
+    { id: 'a4', title: 'A' },
+    { id: 'a5', title: 'a 2' },
+    { id: 's1', title: 'ΑΣ' },
+    { id: 's2', title: 'ας' },
+    { id: 's3', title: 'ΑΣ' },
+    { id: '__proto__', title: '' },
+    { id: 'constructor', title: '\r\n' },
+    { id: 'hasOwnProperty', title: '\u2028' },
+    { id: '/x', title: 'x' },
+    { id: 'x/index', title: 'x' },
+    { id: 'x/y', title: 'y' },
+    { id: '//index', title: 'Slash' },
+    { id: '//z', title: 'z' },
+  ]);
+  assert.deepEqual(
+    [...pages].map(([id, p]) => [id, p.file]),
+    [
+      ['a1', 'a.md'],
+      ['a2', 'a 2.md'],
+      ['a3', 'a 3.md'],
+      ['a4', 'A 4.md'],
+      ['a5', 'a 2 2.md'],
+      ['s1', 'ΑΣ.md'],
+      ['s2', 'ας 2.md'],
+      ['s3', 'ΑΣ 3.md'],
+      ['__proto__', '__proto__.md'],
+      ['constructor', 'constructor.md'],
+      ['hasOwnProperty', 'hasOwnProperty.md'],
+      ['/x', 'x.md'],
+      ['x/index', 'x 2.md'],
+      ['x/y', 'x 2/y.md'],
+      ['//index', 'Slash.md'],
+      ['//z', 'Slash/z.md'],
+    ],
+  );
+  // claim names in a folder the docs made (x 2 holds y), in one they did not, and in the top folder.
+  assert.deepEqual(
+    [claim('x 2', 'y'), claim('x 2', 'map', '.png'), claim('x 2', 'map', '.PNG'), claim('__proto__', 'a'), claim('__proto__', 'a'), claim('', 'A')],
+    ['y 2', 'map.png', 'map 2.PNG', 'a', 'a 2', 'A 5'],
+  );
+});
+
+test('many docs or images of one name, a deep folder and a long run of numbered names are named in linear time', () => {
+  const titles = Array.from({ length: 20_000 }, (_, i) => ({ id: `n${i}`, title: i % 2 ? 'Notes' : 'notes' }));
+  const deep = 'a/'.repeat(3000);
+  const words = 'abcdefghij';
+  const cases = Array.from({ length: 1024 }, (_, m) => [...words].map((c, j) => ((m >> j) & 1 ? c.toUpperCase() : c)).join(''));
+  const got = underBudget(250, () => {
+    const many = notionPages(titles);
+    const images = [];
+    for (let i = 0; i < 20_000; i++) images.push(many.claim('notes', 'map', i % 2 ? '.png' : '.PNG'));
+    const tall = notionPages([
+      { id: `${deep}x`, title: 'X' },
+      { id: `${deep}index`, title: 'Deep' },
+    ]);
+    const runs = notionPages([]);
+    for (let i = 2; i < 5002; i++) runs.claim('', `${words} ${i}`);
+    return { many: many.pages, images, tall: tall.pages, last: cases.map((b) => runs.claim('', b)) };
+  });
+  assert.equal(got.many.get('n0').file, 'notes.md');
+  assert.equal(got.many.get('n1').file, 'Notes 2.md');
+  assert.equal(got.many.get('n19999').file, 'Notes 20000.md');
+  assert.equal(got.images[0], 'map.PNG');
+  assert.equal(got.images[1], 'map 2.png');
+  assert.equal(got.images[19_999], 'map 20000.png');
+  assert.equal(got.tall.get(`${deep}x`).file, `${'a/'.repeat(2999)}Deep/X.md`);
+  assert.equal(got.tall.get(`${deep}index`).file, `${'a/'.repeat(2999)}Deep.md`);
+  assert.equal(got.last[0], 'abcdefghij');
+  assert.equal(got.last[1], 'Abcdefghij 5002');
+  assert.equal(got.last[1023], 'ABCDEFGHIJ 6024');
 });
 
 test('importing the unzipped tree with import --notion gives docs with the same words and working links', async () => {
