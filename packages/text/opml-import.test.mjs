@@ -150,3 +150,38 @@ test('an outliner\'s leaf with a _note and no _heading mark stays an item of its
     { type: 'paragraph', content: [t('Detail')] },
   ]);
 });
+
+test('an empty item over a nested list stays that item, at the top level and under a heading, not a heading of no words', () => {
+  // toOpml writes the empty item as an outline with text="" holding the nested list's outlines.
+  const inner = { type: 'list', ordered: false, items: [[t('b')]] };
+  const empty = { content: [], children: [inner] };
+  const sent = {
+    blocks: [
+      { type: 'list', ordered: false, items: [empty] },
+      { type: 'heading', level: 2, content: [t('H')] },
+      { type: 'list', ordered: false, items: [[t('a')], empty, [t('c')]] },
+    ],
+  };
+  const out = toOpml(sent);
+  assert.ok(out.includes('<outline text="">\n      <outline text="b"/>\n    </outline>'), out);
+  const { doc, notices } = fromOpml(out);
+  assert.ok(validate(doc).ok, JSON.stringify(validate(doc)));
+  assert.deepEqual(notices, []);
+  assert.deepEqual(doc.blocks, sent.blocks);
+  // A wordless outline with a note keeps every word: the note a paragraph, the children a list.
+  const noted = fromOpml('<opml><body><outline text="" _note="n"><outline text="k"/></outline></body></opml>');
+  assert.ok(validate(noted.doc).ok, JSON.stringify(validate(noted.doc)));
+  assert.deepEqual(noted.doc.blocks, [
+    { type: 'paragraph', content: [t('n')] },
+    { type: 'list', ordered: false, items: [[t('k')]] },
+  ]);
+});
+
+test('10,000 wordless outlines each over one item finish under 1 s, cut by the meter with every word kept', () => {
+  const opml = `<opml><body>${'<outline text=""><outline text="w"/></outline>'.repeat(10_000)}</body></opml>`;
+  const { doc, notices } = underBudget(1000, () => fromOpml(opml));
+  assert.ok(validate(doc).ok);
+  assert.ok(notices.some((n) => n.code === 'import_work_spent'), notices.map((n) => n.code).join());
+  assert.ok(doc.blocks[0].items[0].children, JSON.stringify(doc.blocks[0].items[0]));
+  assert.equal(JSON.stringify(doc).match(/\bw\b/g).length, 10_000);
+});
