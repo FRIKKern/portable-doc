@@ -160,7 +160,12 @@ function render(runs, c) {
       pieces.push({ out: r.raw, markup: true });
       continue;
     }
-    const [, lead, inner, trail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(r.t);
+    // A run's white space at each end, cut with trimStart and trimEnd (the same characters \s holds): a lazy
+    // regex for it tried each space inside the run against the rest of it, a square on a long run of spaces.
+    const rest = r.t.trimStart();
+    const inner = rest.trimEnd();
+    const lead = r.t.slice(0, r.t.length - rest.length);
+    const trail = rest.slice(inner.length);
     const literal = r.s === 'code' && inner !== '' && !inner.includes('``') && !/^`|[`\\]$/.test(inner);
     if (r.s === 'code' && inner !== '' && !literal) lose(c, 'code holding `` or opening or closing with ` is written as escaped text');
     if (lead) pieces.push({ out: esc(lead), markup: false });
