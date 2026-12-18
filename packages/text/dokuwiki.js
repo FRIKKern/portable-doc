@@ -96,9 +96,12 @@ const shown = (s, close) => oneLine(str(s)).split(close).join(close.split('').jo
 const urlEsc = (u) => u.replace(/[\s"<>[\]{}|]/g, (c) => encodeURIComponent(c));
 // A folder path as DokuWiki ids: parts lowercased, what an id cannot hold as _.
 const idPart = (p) => p.toLowerCase().replace(/[\s[\]{}|#:?%<>\\"']+/g, '_');
+// Every ../ is the first group's, as the regex without (?!\.\.\/) would give it on a match: the path parts could
+// take them too, so on a long run that does not match, it would try each split of the run, a square.
+const DOC_PATH = /^(?:\.\/)?((?:\.\.\/)*)(?!\.\.\/)((?:[^/?#:]+\/)*)([^/?#:]+)\.json(?:#(.*))?$/i;
 /** A doc link (./ns/page.json#part) as its page id from this page's namespace: .:ns:page#part; null for another. */
 function pageId(href) {
-  const m = /^(?:\.\/)?((?:\.\.\/)*)((?:[^/?#:]+\/)*)([^/?#:]+)\.json(?:#(.*))?$/i.exec(href);
+  const m = DOC_PATH.exec(href);
   if (!m || /^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('/')) return null;
   const up = m[1].length / 3;
   const parts = [...m[2].split('/').filter(Boolean), m[3]].map(idPart);
@@ -248,7 +251,13 @@ function callout(b, c) {
 // <code lang> (a terminal's <file lang>), the source as written; the other tag when it holds this one's
 // closer, so it cannot close early; its escaped lines when it holds both.
 function code(source, lang, file = false) {
-  const src = str(source).replace(/\n+$/, '').replace(/^\n+/, '');
+  // Its line ends at both ends dropped, walked by hand: /\n+$/ would try every run of them inside the code.
+  const text = str(source);
+  let end = text.length;
+  while (end > 0 && text.charCodeAt(end - 1) === 10) end--;
+  let start = 0;
+  while (start < end && text.charCodeAt(start) === 10) start++;
+  const src = text.slice(start, end);
   if (src.trim() === '') return '';
   const l = str(lang).trim().toLowerCase();
   const tags = file ? ['file', 'code'] : ['code', 'file'];

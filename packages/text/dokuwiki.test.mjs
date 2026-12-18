@@ -142,3 +142,44 @@ test('a web address the writer leaves as written reads back as a link, in a mark
   assert.deepEqual(back(t('see http://x.y/a%%b')), [t('see '), url('http://x.y/a'), t('%%b')]);
   assert.deepEqual(back(t('at http://x.y/.')), [t('at '), url('http://x.y/'), t('.')]);
 });
+
+test('code, a displayed equation, a diff or a code tab holding a long run of line ends is written in linear time', () => {
+  const blank = '\n'.repeat(100_000);
+  const ends = '\n'.repeat(50_000);
+  // /\n+$/ tried every line end of the run in the middle, a square: seconds for this, where a walk takes a millisecond.
+  const out = underBudget(250, () =>
+    toDokuWiki([
+      { type: 'code', lang: 'py', value: `a${blank}b` },
+      { type: 'code', value: `${ends}c${blank}d${ends}` },
+      { type: 'terminal', children: [{ type: 'code', lang: 'sh', value: `$ e${blank}f\n` }] },
+      { type: 'equation', display: true, tex: `x${blank}y` },
+      { type: 'diff', diff: `-g${blank}+h` },
+      { type: 'code-tabs', tabs: [{ label: 'One', code: `i${blank}j${ends}`, language: 'js' }] },
+    ]),
+  );
+  assert.equal(
+    out,
+    [
+      `<code py>\na${blank}b\n</code>`,
+      `<code>\nc${blank}d\n</code>`,
+      `<file sh>\n$ e${blank}f\n</file>`,
+      `<code>\nx${blank}y\n</code>`,
+      `<code diff>\n-g${blank}+h\n</code>`,
+      `**One**\n\n<code js>\ni${blank}j\n</code>\n`,
+    ].join('\n\n'),
+  );
+  // Line ends only, or none: as before, nothing, and the ends kept off a lone line.
+  assert.equal(toDokuWiki([{ type: 'code', value: '\n\n\n' }]), '');
+  assert.equal(toDokuWiki([{ type: 'code', value: '\r\n\r\n' }]), '');
+  assert.equal(toDokuWiki([{ type: 'code', value: '\na\r\n\n' }]), '<code>\na\r\n</code>\n');
+  assert.equal(toDokuWiki([{ type: 'code', value: ' a \n' }]), '<code>\n a \n</code>\n');
+});
+
+test('a link to a long run of ../ is read for its page id in linear time', () => {
+  const up = '../'.repeat(30_000);
+  // The path parts could take each ../ too, so a run that is no doc link was tried at every split of it, a square.
+  const out = underBudget(250, () => toDokuWiki([para(linked('lost', `${up}x`), t(' and '), linked('home', `${up}ns/page.json#top`))]));
+  assert.equal(out, `lost and [[${'..:'.repeat(30_000)}ns:page#top|home]]\n`);
+  assert.equal(toDokuWiki([para(linked('up', './../../a/b.json'))]), '[[..:..:a:b|up]]\n');
+  assert.equal(toDokuWiki([para(linked('dots', '.../a.json'))]), '[[.:...:a|dots]]\n');
+});
