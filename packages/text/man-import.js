@@ -6,7 +6,8 @@
 //   .PP .P .LP .HP (.Pp .Lp), blank  paragraph breaks
 //   .TP tag / .IP tag / .TQ         a run of tagged paragraphs is a two-column table of tag and meaning;
 //                                   an .IP tag that is a bullet or a number is a list item instead
-//   .RS .RE                         nesting: words inside an item stay the item's, else they are a quote
+//   .RS .RE                         nesting: words inside an item stay the item's, else they are a quote;
+//                                   a bullet or number inside an item's .RS is a list in that item
 //   .EX .EE .nf .fi (.Bd -literal .Ed .Dl)  code, its lines as written
 //   .B .I .BR .IR ... \fB \fI \fR .ft  strong and em
 //   \- \(em \[aq] \[u00E9] ...        named escapes as characters; strings and registers (\*x \nx) dropped
@@ -19,6 +20,7 @@
 // work meter (import-work.js), every item and tbl cell CELL_WORK; where the work passes the budget the
 // rest is one plain paragraph with the budget's notice. Every scan is linear: no loop outside the meter.
 
+import { MAX_DEPTH } from '@portable-doc/validate';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { safeUrl } from './util.js';
@@ -191,7 +193,7 @@ export function fromMan(src, limits, { beside } = {}) {
   let headNext = 0; // a heading's level, its words on the next line
   let tagNext = false; // .TP: the next line is a tag; 'more' after .TQ
   let fontNext = 0;
-  let group = null; // the open table or list: { kind, block, depth }
+  let group = null; // the open table or list: { kind, block, depth, up, lists }; up: the list it sits in
   let into = null; // the cell or item words go to
   let code = null; // { end, lines }
   let tbl = null;
@@ -249,17 +251,32 @@ export function fromMan(src, limits, { beside } = {}) {
     section = plain(nodes).trim().toUpperCase();
     if (nodes.length) blocks.push({ type: 'heading', level, content: nodes });
   }
-  // A tagged paragraph: a row of the open table, or an item of the open list.
+  // Back out of a nested list to the item it sits in: words go to that item again.
+  function rise() {
+    flush();
+    group = group.up;
+    const last = group.block.items.at(-1);
+    into = Array.isArray(last) ? last : last.content;
+  }
+  // A tagged paragraph: a row of the open table, or an item of the open list. A bullet or number
+  // inside an item's .RS opens a list in that item, as many lists deep as validate's MAX_DEPTH.
   function item(tag) {
     flush();
     const t = plain(tag).trim();
     const kind = /^[\u2022*o\u00B7-]$/.test(t) ? 'ul' : /^\d{1,9}[.)]$/.test(t) ? 'ol' : 'table';
-    if (group?.kind !== kind) {
-      endGroup();
+    while (group?.up && (depth < group.depth || (depth === group.depth && group.kind !== kind))) rise();
+    const nest = kind !== 'table' && group !== null && group.kind !== 'table' && depth > group.depth && group.lists < MAX_DEPTH;
+    if (nest || group?.kind !== kind) {
+      const up = nest ? group : null;
+      if (!nest) endGroup();
       const start = kind === 'ol' ? parseInt(t, 10) : 1;
       const block = kind === 'table' ? { type: 'table', rows: [] } : { type: 'list', ordered: kind === 'ol', ...(start !== 1 ? { start } : {}), items: [] };
-      group = { kind, block, depth };
-      blocks.push(block);
+      if (up) {
+        const items = up.block.items;
+        if (Array.isArray(items.at(-1))) items[items.length - 1] = { content: items.at(-1), children: [] };
+        items.at(-1).children.push(block);
+      } else blocks.push(block);
+      group = { kind, block, depth, up, lists: up ? up.lists + 1 : 1 };
     }
     meter.spend(2 * CELL_WORK);
     into = [];
@@ -358,6 +375,7 @@ export function fromMan(src, limits, { beside } = {}) {
       case 'RE':
         flush();
         depth = Math.max(0, depth - 1);
+        while (group?.up && depth < group.depth) rise();
         if (group && depth < group.depth) endGroup();
         return;
       case 'EX': return startCode('EE');
@@ -391,6 +409,7 @@ export function fromMan(src, limits, { beside } = {}) {
     }
     if (BREAKS.has(name)) {
       flush();
+      while (group?.up && depth <= group.depth) rise();
       if (group && depth <= group.depth) endGroup();
     } else if (FONTS.has(name)) {
       const f = name === 'I' ? 2 : name === 'SM' ? 0 : 1;

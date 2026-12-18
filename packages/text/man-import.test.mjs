@@ -3,7 +3,7 @@
 // that read or run are never acted on, and hostile inputs end in under 1 s.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { validate } from '@portable-doc/validate';
+import { MAX_DEPTH, validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
 import { toMan } from './man.js';
@@ -161,6 +161,37 @@ test('hostile inputs end in under 1 s, and past a small budget with its notice',
     assert.equal(small.notices.at(-1)?.code, 'import_work_spent', what);
     assert.equal(small.doc.blocks.at(-1).type, 'paragraph', what);
   }
+});
+
+test('a list toMan writes inside an item reads back nested in that item, not as lists beside it', () => {
+  const ol = (...words) => ({ type: 'list', ordered: true, items: words.map((w) => [t(w)]) });
+  const ul = (...items) => ({ type: 'list', ordered: false, items });
+  const blocks = [ul({ content: [t('fruit')], children: [ol('apple', 'pear')] }, { content: [t('bread')], children: [ul([t('rye')], [t('wheat')])] }, [t('milk')])];
+  const page = toMan({ blocks });
+  assert.match(page, /^\.RS$/m, 'toMan writes the inner lists inside .RS');
+  const { doc, notices } = fromMan(page);
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(notices, []);
+  assert.deepEqual(doc.blocks, blocks);
+  // Words after the inner list's .RE, or after a .PP that ends it inside the .RS, stay the outer item's.
+  const by = fromMan('.IP "\\[bu]" 4\nfruit\n.RS\n.IP "1." 4\napple\n.PP\nripe\n.RE\nsweet\n.IP "\\[bu]" 4\nmilk\n').doc;
+  assert.deepEqual(by.blocks, [ul({ content: [t('fruit ripe sweet')], children: [ol('apple')] }, [t('milk')])]);
+});
+
+test('lists inside items nest as deep as validate allows, then the deeper items join the deepest list, in linear time', () => {
+  const n = 60_000;
+  const input = `.TH X 1\n${'.IP "\\[bu]" 4\nw\n.RS\n'.repeat(n)}end\n${'.RE\n'.repeat(n)}.IP "\\[bu]" 4\nlast\n`;
+  const { doc, notices } = underBudget(1000, () => fromMan(input));
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(notices, []);
+  let lists = 0;
+  let at = doc.blocks[0];
+  for (; !Array.isArray(at.items[0]); at = at.items[0].children[0]) lists++;
+  assert.equal(lists + 1, MAX_DEPTH);
+  assert.equal(at.items.length, n - MAX_DEPTH + 1);
+  assert.deepEqual(at.items.at(-1), [t('w end')]);
+  assert.equal(doc.blocks.length, 1);
+  assert.deepEqual(doc.blocks[0].items.at(-1), [t('last')]);
 });
 
 test('a ragged tbl table is charged every padded cell, so a wide row beside many short ones is cut, not squared', () => {
