@@ -94,16 +94,18 @@ function leafMarks(node, inherited) {
   const raw = asList(node.marks);
   // Only the first link mark links, as the HTML renderer makes it the anchor; a refused address links nowhere.
   const firstLink = raw.findIndex((m) => markName(m) === 'link');
+  // Read from the last mark, so the first replacing mark's text stands. Each is pushed and the list
+  // turned once at the end, back to the marks' order: unshift moved the whole list, a square in their number.
   for (let i = raw.length - 1; i >= 0; i--) {
     const m = raw[i];
     switch (markName(m)) {
-      case 'bold': case 'strong': own.unshift(STRONG); break;
-      case 'italic': case 'em': own.unshift(EM); break;
-      case 'strike': case 's': case 'strikethrough': own.unshift(STRIKE); break;
+      case 'bold': case 'strong': own.push(STRONG); break;
+      case 'italic': case 'em': own.push(EM); break;
+      case 'strike': case 's': case 'strikethrough': own.push(STRIKE); break;
       case 'code': code = true; break;
       case 'link': {
         const l = i === firstLink ? link(markAttr(m, 'href')) : null;
-        if (l && !hasLink(inherited)) own.unshift(l);
+        if (l && !hasLink(inherited)) own.push(l);
         break;
       }
       case 'wikilink': text = markAttr(m, 'alias') || text; break;
@@ -113,6 +115,7 @@ function leafMarks(node, inherited) {
       default: break;
     }
   }
+  own.reverse();
   return { text, code, marks: [...inherited, ...own] };
 }
 

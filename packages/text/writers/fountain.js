@@ -170,20 +170,7 @@ function callout(b, c) {
 }
 
 // A block Fountain has no form for: its plain text as action, each equation in it as its TeX.
-const fallback = (b) => heldText(plainMarks(b), (t) => action(esc(t)), esc);
-
-// Plain text writes a text's links alone of its marks (inline.js emit), yet reads each bold, italic
-// or strike mark into a list first, each in front of the last: many on one text took time squared.
-// They are left out of a copy of the block, walked as heldText's hold walks it, before it is read.
-const PLAIN_DROPS = new Set(['bold', 'strong', 'italic', 'em', 'strike', 's', 'strikethrough']);
-function plainMarks(x, depth = 0) {
-  if (depth >= MAX_VALUE_DEPTH || !x || typeof x !== 'object') return x;
-  if (Array.isArray(x)) return x.map((y) => plainMarks(y, depth + 1));
-  const text = str(x.type) === 'text';
-  return Object.fromEntries(
-    Object.entries(x).map(([k, v]) => [k, plainMarks(text && k === 'marks' && Array.isArray(v) ? v.filter((m) => !PLAIN_DROPS.has(markName(m))) : v, depth + 1)]),
-  );
-}
+const fallback = (b) => heldText(b, (t) => action(esc(t)), esc);
 
 const HANDLERS = {
   heading,

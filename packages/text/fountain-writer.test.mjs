@@ -132,3 +132,9 @@ test('a block with no Fountain form, its text holding many marks, writes its pla
   assert.equal(underBudget(250, () => toFountain([{ type: 'list', items: [[t('x', many)]] }])), '- x\n');
   assert.equal(underBudget(250, () => toFountain([{ type: 'list', items: [[t('x', [...many, link, ...many])]] }])), '- x (https://a.b)\n');
 });
+
+test('a field holding a text node with marks is written whole, its marks named as written', () => {
+  // A field's value is data, not inline words: each of its keys stays, marks too.
+  const field = { type: 'arrayOf', label: 'L', value: [{ type: 'text', value: 'Hi', marks: ['bold'] }] };
+  assert.equal(toFountain([field]), '!L:\n1. marks: bold, type: text, value: Hi\n');
+});
