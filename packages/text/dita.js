@@ -169,9 +169,17 @@ function callout(b, c) {
   return `<note type="${type}">${inner || '<p/>'}</note>`;
 }
 
+/** `s` without the line ends that close it, walked back once from its end: /\n+$/ tried again from each
+ * line end of a run that something follows, so a long run inside the code took quadratic time. */
+function dropLineEnds(s) {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end--;
+  return end === s.length ? s : s.slice(0, end);
+}
+
 // <codeblock outputclass="language-x"> of the source as written; a carriage return as &#13;, which a parser keeps.
 function code(source, lang) {
-  const src = str(source).replace(/\n+$/, '');
+  const src = dropLineEnds(str(source));
   if (src.trim() === '') return '';
   const l = str(lang).trim().split(/\s+/)[0].replace(/[^\w+#.-]/g, '');
   return `<codeblock${l ? ` outputclass="language-${l}"` : ''}>${esc(src).replace(/\r/g, '&#13;')}</codeblock>`;
