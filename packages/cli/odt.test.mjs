@@ -154,7 +154,6 @@ test('code holding a long run of blank lines is written in linear time, its trai
   const { data } = underBudget(300, () => toOdt({ title: 'Gaps', blocks: [{ type: 'code', value: `a${run}b${run}` }] }, { files: false }));
   const xml = parts(data).get('content.xml');
   const code = xml.match(/<text:p text:style-name="Code">([\s\S]*?)<\/text:p>/)[1];
-  assert.equal(code.split('<text:line-break/>').length, 200_001, 'the inner run kept, the trailing one cut');
-  assert.match(code, /^<text:span[^>]*>a<text:line-break\/>/);
-  assert.match(code, /b<\/text:span>$/);
+  const kept = '<text:line-break/>'.repeat(200_000);
+  assert.equal(code, `<text:span text:style-name="Source_20_Text">a${kept}b</text:span>`, 'the inner run kept, the trailing one cut');
 });
