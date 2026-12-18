@@ -47,10 +47,14 @@ function untilPunct(url) {
 }
 // A heading's trailing <label>: { id, index }, index where the spaces before it start; null when it has none.
 // No character of a label is a <, so it opens at the line's last <, and no run of spaces is searched twice.
+// A < after an odd run of \ is escaped, the text toTypst writes for a heading's own <words>: no label.
 function labelOf(text) {
   const open = text.lastIndexOf('<');
   const label = open === -1 ? null : /^<([\p{L}\p{N}_:.-]+)>$/u.exec(text.slice(open));
   if (!label) return null;
+  let slashes = 0;
+  while (text[open - 1 - slashes] === '\\') slashes++;
+  if (slashes % 2) return null;
   let index = open;
   while (index > 0 && (text[index - 1] === ' ' || text[index - 1] === '\t')) index--;
   return { id: label[1], index };

@@ -194,3 +194,28 @@ test('inline code keeps the link and marks round it, and empty code parts no wor
     { type: 'paragraph', content: [mark('strong', t('d  e'))] },
   ]);
 });
+
+test('a heading whose words end in <word> reads back with them, as an escaped < opens no label', () => {
+  // toTypst writes a heading's own <b> as \<b>; the label was read from the line's last < with no look at
+  // the \ before it, so the words lost <b> and the heading took b as its id.
+  const doc = [
+    { type: 'heading', level: 2, content: [t('Use <b>')] },
+    { type: 'heading', level: 2, id: 'tags', content: [t('Tags <em> and <strong>')] },
+    { type: 'heading', level: 3, content: [t('a\\<b>')] },
+  ];
+  const typst = toTypst(doc);
+  assert.match(typst, /^== Use \\<b>$/m);
+  assert.deepEqual(fromTypst(typst).doc, { blocks: doc });
+  // An odd run of \ escapes the <; an even run is escaped \ and the < opens a label.
+  assert.deepEqual(fromTypst('= a \\<x>\n\n= b \\\\\\<y>\n\n= c \\\\ <z>\n').doc.blocks, [
+    { type: 'heading', level: 1, content: [t('a <x>')] },
+    { type: 'heading', level: 1, content: [t('b \\<y>')] },
+    { type: 'heading', level: 1, id: 'z', content: [t('c \\')] },
+  ]);
+  // The run of \ is walked once: a long one reads in linear time.
+  const n = 200_000;
+  const { doc: got, notices } = underBudget(200, () => fromTypst(`= a${'\\'.repeat(n)}<x>\n`));
+  assert.ok(validate(got).ok);
+  assert.deepEqual(notices, []);
+  assert.deepEqual(got.blocks[0], { type: 'heading', level: 1, id: 'x', content: [t(`a${'\\'.repeat(n / 2)}`)] });
+});
