@@ -198,7 +198,7 @@ test('a mark closes past the code or link it holds, so marked code with its own 
   assert.deepEqual(fromNorg(toNorg(nested, { body: true })), { doc: nested, notices: [] });
 });
 
-test('code holding a backtick, which toNorg writes in free form as `|a`b|`, reads back as written', () => {
+test('code holding a backtick, which toNorg writes in free form as `|a`b|`, reads back as written, and `|a|` stays code |a|', () => {
   const code = (value) => ({ type: 'code', value });
   const doc = {
     blocks: [
@@ -212,13 +212,26 @@ test('code holding a backtick, which toNorg writes in free form as `|a`b|`, read
   assert.equal(fromNorg(norg).doc.blocks[0].content[1].value, 'echo `date`');
   assert.deepEqual(fromNorg(norg), { doc, notices: [] });
   const read = (s) => fromNorg(s).doc.blocks[0].content;
-  // Free form runs to the first |`, past any ` in it; an empty `||` is code of its two bars, as before.
-  assert.deepEqual(read('`|a` b`|` c'), [code('a` b`'), t(' c')]);
+  // Free form runs to the first |`, past a ` in its words; words with no ` are plain code, bars and all.
   assert.deepEqual(read('`||` and `|a`b|`'), [code('||'), t(' and '), code('a`b')]);
+  assert.deepEqual(read('`|a|` and `|||`'), [code('|a|'), t(' and '), code('|||')]);
+  // A first ` that only opens (a space before it) closes nothing, so the words run on to |`.
+  assert.deepEqual(read('`|a `b` c|`'), [code('a `b` c')]);
+  // A ` with a space after it closes plain code first: these are two codes, or code then text, as before.
+  assert.deepEqual(read('`|foo` og `bar|`'), [code('|foo'), t(' og '), code('bar|')]);
+  assert.deepEqual(read('`|a` b`|` c'), [code('|a'), t(' b`|` c')]);
   // With no |` after it, `| is the plain code it always was.
   assert.deepEqual(read('`|a` b'), [code('|a'), t(' b')]);
+  // Code toNorg writes with bars at its ends and no ` reads back with its bars.
+  const bars = { blocks: [{ type: 'paragraph', content: [t('pipe '), code('|a|'), t(' and '), code('||')] }] };
+  assert.equal(toNorg(bars, { body: true }), 'pipe `|a|` and `||`\n');
+  assert.deepEqual(fromNorg(toNorg(bars, { body: true })), { doc: bars, notices: [] });
+  // Code whose ` has a space after it would close early in free form, so its words are written escaped.
+  const early = { blocks: [{ type: 'paragraph', content: [code('|foo` og `bar|')] }] };
+  assert.equal(toNorg(early, { body: true }), '\\|foo` og \\`bar\\|\n');
+  assert.deepEqual(fromNorg(toNorg(early, { body: true })).doc.blocks[0].content, [t('|foo` og `bar|')]);
   // Free forms that never close each search for |` once: 300 kB reads in under 1 s.
-  for (const unit of ['`|a ', '`|', '`|x`| ']) {
+  for (const unit of ['`|a ', '`|', '`|x`| ', '`|a` ', '`|a|` ']) {
     const { doc: big } = underBudget(1000, () => fromNorg(unit.repeat(Math.ceil(300_000 / unit.length))));
     assert.equal(validate(big).ok, true, unit);
   }

@@ -4,7 +4,8 @@
 //   * to ******                        headings by the run of *
 //   *b* /i/ _u_ -s- `c` ^sup^          strong, em, underline, strikethrough, code and sup marks
 //   *`x* y`* *{https://x/a*}*          a mark closes past the code or link it holds
-//   `|a`b|`                            code in free form: its words as written to the first |`, backticks and all
+//   `|a`b|`                            code in free form: its words, which hold a `, as written to the first |`;
+//                                      `|a|` is code |a|, and a first ` that closes before a space ends it there
 //   {https://x}[words] {:file:}[words] links: an address through safeUrl, a file its doc beside this one
 //   {:file:* h} {* heading}            (./slug.json), a heading an anchor (#slug); never fetched or read
 //   .image src                         an image through safeImageUrl; out of the folder, words
@@ -144,11 +145,13 @@ export function fromNorg(norg, limits) {
     const held = new Uint8Array(s.length + 1);
     // Each code's words, from and to, and where it stops.
     const codeEnd = new Map();
-    // Where a free-form `| |` closes: the first |` from `from` on, which no \ escapes; kept, so each place is looked at once.
-    let freeAt = -2;
-    const freeEnd = (from) => {
-      if (freeAt !== -1 && freeAt < from) freeAt = s.indexOf('|`', from);
-      return freeAt;
+    // The first `c` from `from` on as written, no \ escaping it (a free form's |` and the ` in its words);
+    // kept per `c`, so each place is looked at once.
+    const rawAt = new Map();
+    const raw = (c, from) => {
+      let at = rawAt.get(c);
+      if (at === undefined || (at !== -1 && at < from)) rawAt.set(c, (at = s.indexOf(c, from)));
+      return at;
     };
     const links = new Map();
     const ahead = search(null);
@@ -171,12 +174,15 @@ export function fromNorg(norg, limits) {
         const chain = s.slice(t, j);
         const lead = (t === 0 || BEFORE.test(s[t - 1])) && new Set(chain).size === chain.length;
         // `|a`b|` is code in free form, as toNorg writes code that holds a backtick: it runs to the first |`.
-        let free = opens(j, '`', 0, s.length, lead) && s[j + 1] === '|' ? freeEnd(j + 2) : -1;
-        // An empty `||` is no free form: it reads as code of its two bars.
-        if (free === j + 2) free = -1;
-        const end = free !== -1 ? free + 1 : opens(j, '`', 0, s.length, lead) ? ahead('`', j + 2) : -1;
+        // Only when its words hold a `, and that first ` is not the one that closes plain code before a space:
+        // `|a|` and `||` are plain code, bars and all, `|foo` og `bar|` two codes, `|a `b` c|` free form.
+        const plain = opens(j, '`', 0, s.length, lead) ? ahead('`', j + 2) : -1;
+        const free = plain !== -1 && s[j + 1] === '|' ? raw('|`', j + 2) : -1;
+        const tick = free === -1 ? -1 : raw('`', j + 2);
+        const freeForm = free !== -1 && tick < free && (tick !== plain || !SPACE.test(s[plain + 1] ?? ' '));
+        const end = freeForm ? free + 1 : plain;
         if (end !== -1 && [...chain].every((m) => past(m, end + 1) !== -1)) {
-          codeEnd.set(j, free !== -1 ? [j + 2, free, end + 1] : [j + 1, end, end + 1]);
+          codeEnd.set(j, freeForm ? [j + 2, free, end + 1] : [j + 1, end, end + 1]);
           stop = end + 1;
         }
       }
