@@ -25,11 +25,24 @@ const oneLine = (s) => s.replace(/\s+/g, ' ').trim();
 const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
 const linesOf = (s) => s.split('\n').map((l) => l.trim()).filter(Boolean);
 const action = (s) => linesOf(s).map(guard).join('\n');
-function effect(m, s) {
+
+// Inline output is built as runs [lead, core, trail]: the white space trim() cuts at each end, and the
+// words between (core '' when the run is white space alone, all of it in lead). A mark wraps the core
+// and leaves the white space outside it; each piece of text is cut once, where it is made, so a mark on
+// a mark, or many marks on one text, never cut the text again.
+function cut(s) {
   const core = s.trim();
-  if (core === '') return s;
+  if (core === '') return [s, '', ''];
   const lead = s.length - s.trimStart().length;
-  return `${s.slice(0, lead)}${m}${core}${m}${s.slice(lead + core.length)}`;
+  return [s.slice(0, lead), core, s.slice(lead + core.length)];
+}
+const wrap = (m, run) => (run[1] === '' ? run : [run[0], `${m}${run[1]}${m}`, run[2]]);
+// Run b after run a, into a (a fresh run of the caller's).
+function append(a, b) {
+  if (b[1] === '') a[a[1] === '' ? 0 : 2] += b[0];
+  else if (a[1] === '') [a[0], a[1], a[2]] = [a[0] + b[0], b[1], b[2]];
+  else [a[1], a[2]] = [a[1] + a[2] + b[0] + b[1], b[2]];
+  return a;
 }
 
 /* ── inline ── */
@@ -63,33 +76,48 @@ function leaf(n, linked) {
     else if (name === 'tag') text = `#${markAttr(m, 'name')}`;
     else if (name === 'valueref') text = markAttr(m, 'fallback');
   }
-  let out = url !== undefined ? link(url, text) : esc(text);
-  for (const w of wraps) out = effect(MARKS[w], out);
-  return out;
+  const run = cut(url !== undefined ? link(url, text) : esc(text));
+  if (run[1] === '' || !wraps.length) return run;
+  let open = '';
+  let close = '';
+  for (const w of wraps) {
+    open = MARKS[w] + open;
+    close += MARKS[w];
+  }
+  return [run[0], open + run[1] + close, run[2]];
 }
 
 /** Inline content as Fountain, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
 function inline(nodes, depth = 0, linked = false) {
-  if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
-  if (typeof nodes === 'string' || typeof nodes === 'number') return esc(str(nodes));
-  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, depth + 1, linked)).join('');
-  if (!isMap(nodes)) return '';
+  const [lead, core, trail] = runOf(nodes, depth, linked);
+  return lead + core + trail;
+}
+
+/** Inline content as one run (cut): what inline writes, with the white space at its ends apart. */
+function runOf(nodes, depth, linked) {
+  if (depth >= MAX_VALUE_DEPTH) return cut(esc(TOO_DEEP));
+  if (typeof nodes === 'string' || typeof nodes === 'number') return cut(esc(str(nodes)));
+  if (Array.isArray(nodes)) {
+    const runs = unwrap(nodes).map((n) => runOf(n, depth + 1, linked));
+    return runs.reduce(append, ['', '', '']);
+  }
+  if (!isMap(nodes)) return ['', '', ''];
   const n = nodes;
   const type = str(n.type);
-  if (Object.hasOwn(MARK_OF, type)) return effect(MARKS[MARK_OF[type]], inline(asList(n.children), depth + 1, linked));
+  if (Object.hasOwn(MARK_OF, type)) return wrap(MARKS[MARK_OF[type]], runOf(asList(n.children), depth + 1, linked));
   switch (type) {
     case 'text': return leaf(n, linked);
-    case 'code': return esc(codeValue(n));
-    case 'link': return linked ? inline(asList(n.children), depth + 1, linked) : link(str(n.href), inlineText(asList(n.children)));
-    case 'hardBreak': case 'break': return '\n';
-    case 'wikilink': return esc((str(n.alias) || inlineText(n.children) || str(n.target)).trim());
-    case 'blockref': return esc(`^${str(n.anchor)}`);
-    case 'tag': return esc(`#${str(n.name)}`);
-    case 'chip': return esc([str(n.text), str(n.note)].filter(Boolean).join(' — '));
-    case 'valueref': return esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback));
+    case 'code': return cut(esc(codeValue(n)));
+    case 'link': return linked ? runOf(asList(n.children), depth + 1, linked) : cut(link(str(n.href), inlineText(asList(n.children))));
+    case 'hardBreak': case 'break': return ['\n', '', ''];
+    case 'wikilink': return cut(esc((str(n.alias) || inlineText(n.children) || str(n.target)).trim()));
+    case 'blockref': return cut(esc(`^${str(n.anchor)}`));
+    case 'tag': return cut(esc(`#${str(n.name)}`));
+    case 'chip': return cut(esc([str(n.text), str(n.note)].filter(Boolean).join(' — ')));
+    case 'valueref': return cut(esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback)));
     default: {
       const run = unknownRun(n);
-      return run ? inline(run, depth + 1, linked) : esc(objectText(n));
+      return run ? runOf(run, depth + 1, linked) : cut(esc(objectText(n)));
     }
   }
 }

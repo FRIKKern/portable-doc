@@ -5,6 +5,7 @@
 // and line-start syntax in it stay text; the Fountain reader reads the script back.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { fromFountain } from './fountain-import.js';
 import { toFountain, writer } from './writers/fountain.js';
 
@@ -83,4 +84,32 @@ test('the registry writes the script alone, and an empty doc writes nothing', ()
   assert.equal(toFountain({ blocks: [] }), '');
   assert.equal(toFountain([{ type: 'heading', level: 2, content: [] }]), '');
   assert.equal(writer.format.write(SCRIPT), toFountain(SCRIPT));
+});
+
+test('a mark leaves the white space at its words\' ends outside it, at any depth of marks', () => {
+  const out = toFountain([
+    p(t('x'), t(' a ', ['bold']), t('y')),
+    p(t('x'), t(' \t ', ['bold', 'italic']), t('y')),
+    p(t('x'), { type: 'strong', children: [t(' '), { type: 'em', children: [t(' a ')] }, t('\u2028')] }, t('y')),
+    p(t('x'), t('\u00a0b\r', ['underline', 'bold']), { type: 'u', children: [] }, { type: 'em', children: [t('\ufeff')] }, t('y')),
+  ]);
+  assert.equal(out, 'x **a** y\n\nx \t y\n\nx  ***a*** \u2028y\n\nx\u00a0_**b**_\r\ufeffy\n');
+});
+
+test('many marks on one text, or marks nested deep around it, write in linear time', () => {
+  // Each mark cut the white space off its text again: many marks, or a mark in each of many levels,
+  // around words with a long run of white space at their ends took time squared.
+  const pad = ' '.repeat(100_000);
+  const many = Array.from({ length: 20_000 }, (_, i) => ['italic', 'bold', 'underline'][i % 3]);
+  const signs = many.map((m) => ({ italic: '*', bold: '**', underline: '_' })[m]);
+  const open = signs.toReversed().join('');
+  const close = signs.join('');
+  assert.equal(underBudget(250, () => toFountain([p(t(`${pad}x y${pad}`, many))])), `${open}x y${close}\n`);
+  assert.equal(underBudget(250, () => toFountain([p(t('a'), t(`${pad}x${pad}`, many), t('b'))])), `a${pad}${open}x${close}${pad}b\n`);
+  // Marks as nodes, each holding the last, around one text: the same words, once.
+  const wide = ' '.repeat(4_000_000);
+  let node = t(`${wide}y${wide}`);
+  for (let i = 0; i < 450; i++) node = { type: ['strong', 'em', 'u'][i % 3], children: [node] };
+  const levels = Array.from({ length: 450 }, (_, i) => ['**', '*', '_'][i % 3]);
+  assert.equal(underBudget(250, () => toFountain([p(t('a'), node, t('b'))])), `a${wide}${levels.toReversed().join('')}y${levels.join('')}${wide}b\n`);
 });
