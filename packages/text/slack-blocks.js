@@ -25,7 +25,9 @@ const URL_MAX = 3000;
 
 const TONES = { info: 'ℹ️', neutral: '📝', peace: '🕊️', success: '✅', warning: '⚠️', danger: '⛔', loss: '🔻' };
 
-const oneLine = (s) => s.replace(/\s*\n\s*/g, ' ').trim();
+// Each whitespace run holding a \n is one space, other runs kept: what /\s*\n\s*/g wrote, as its match
+// always spans one whole run, but each run is read once, not once per space, so a long one stays linear.
+const oneLine = (s) => s.replace(/\s+/g, (ws) => (ws.includes('\n') ? ' ' : ws)).trim();
 // No backtick run can close a code span or fence early: each becomes a fullwidth grave accent, no letter.
 const noTicks = (s) => s.replace(/`/g, '｀');
 /** Lines in a code fence: Slack reads &, < and > as control characters there too. */
