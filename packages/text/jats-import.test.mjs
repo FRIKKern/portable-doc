@@ -195,6 +195,11 @@ test('marked kids side by side read as one run, so <bold>ab</bold><bold>cd</bold
     ['<bold>a</bold><italic/><bold>b</bold>', [{ type: 'strong', children: words('ab') }]],
     ['<italic><monospace>a</monospace></italic><bold/><italic><monospace>b</monospace></italic>', [{ type: 'em', children: [{ type: 'code', value: 'ab' }] }]],
     ['<bold>a</bold><bold/><italic/><bold>b</bold>', [{ type: 'strong', children: words('ab') }]],
+    // A kid that has only empty kids of its own is empty too, at any depth.
+    ['<bold>a</bold><italic><bold/></italic><bold>b</bold>', [{ type: 'strong', children: words('ab') }]],
+    ['<bold>a</bold><italic><monospace/></italic><bold>b</bold>', [{ type: 'strong', children: words('ab') }]],
+    ['<italic><monospace>a</monospace></italic><bold><italic/></bold><italic><monospace>b</monospace></italic>', [{ type: 'em', children: [{ type: 'code', value: 'ab' }] }]],
+    ['<bold>a</bold><italic><bold><italic/></bold></italic><bold>b</bold>', [{ type: 'strong', children: words('ab') }]],
     // A different mark between: never merged.
     ['<bold>a</bold><italic>b</italic><bold>c</bold>', [{ type: 'strong', children: words('a') }, { type: 'em', children: words('b') }, { type: 'strong', children: words('c') }]],
   ];

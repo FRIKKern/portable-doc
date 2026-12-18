@@ -51,41 +51,17 @@ const href = (n) => (n.attrs.get('xlink:href') ?? n.attrs.get('href') ?? '').tri
 const plain = (nodes) => nodes.map((n) => (n.type === 'text' || n.type === 'code' ? n.value : plain(n.children ?? []))).join('');
 
 // Inline nodes with runs of white space as one space and touching plain words joined; trimmed at the ends
-// when `ends`. Marked kids of the one kind side by side, as <bold>a</bold><bold>b</bold> or with an empty
-// <italic></italic> between them, read as one kid of that kind: empty kids are dropped first, then a run's
-// kids are gathered and tidied in one pass (never once a kid at a time), so a run of n kids costs what its
-// kids do, O(n). Every pushed node is a fresh copy, so no input node is ever mutated.
+// when `ends`. Marked kids of the one kind side by side, as <bold>a</bold><bold>b</bold>, or with an empty
+// kid at any depth between them (<italic/>, <italic><bold/></italic>), read as one kid of that kind: kids
+// are cleaned bottom up first, so a kid whose own kids all drop is empty and goes too, then neighbours of
+// the one kind are joined at this level. Each node is visited once in the clean pass and at most once more
+// in a join at its parent's level, so a tree of n nodes costs O(n). No input node is ever mutated.
 const sameMarks = (a, b) => (!a && !b) || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, k) => x === b[k]));
-function tidy(nodes, ends = true) {
-  // Step 1: copy each node (text normalized, non-JOIN children tidied), and drop empty ones so an empty
-  // kid between two of the one kind never keeps them apart.
-  const pre = [];
-  for (const n of nodes) {
-    let m;
-    if (n.type === 'text') {
-      const value = n.value.replace(/\s+/g, ' ');
-      m = { ...n, value };
-      if (!value) continue;
-    } else if (JOIN.has(n.type)) {
-      if (!n.children.length) continue;
-      m = { ...n, children: n.children };
-    } else if (n.children) {
-      const children = tidy(n.children, false);
-      if (!children.length) continue;
-      m = { ...n, children };
-    } else if (n.type === 'code') {
-      if (!n.value) continue;
-      m = { ...n };
-    } else {
-      m = { ...n };
-    }
-    pre.push(m);
-  }
-  // Step 2: join runs of adjacent same-kind marked kids, then tidy their gathered kids once.
+function joinAtLevel(nodes) {
   const out = [];
   let i = 0;
-  while (i < pre.length) {
-    const m = pre[i];
+  while (i < nodes.length) {
+    const m = nodes[i];
     const prev = out.at(-1);
     if (m.type === 'text' && prev?.type === 'text' && sameMarks(prev.marks, m.marks)) {
       prev.value += m.value;
@@ -99,17 +75,42 @@ function tidy(nodes, ends = true) {
     }
     if (JOIN.has(m.type)) {
       let j = i + 1;
-      while (j < pre.length && pre[j].type === m.type) j++;
-      const all = [];
-      for (let k = i; k < j; k++) for (const c of pre[k].children) all.push(c);
-      const children = tidy(all, false);
-      if (children.length) out.push({ ...m, children });
-      i = j;
-      continue;
+      while (j < nodes.length && nodes[j].type === m.type) j++;
+      if (j > i + 1) {
+        const all = [];
+        for (let k = i; k < j; k++) for (const c of nodes[k].children) all.push(c);
+        const children = joinAtLevel(all);
+        if (children.length) out.push({ ...m, children });
+        i = j;
+        continue;
+      }
     }
     out.push(m);
     i++;
   }
+  return out;
+}
+function tidy(nodes, ends = true) {
+  const pre = [];
+  for (const n of nodes) {
+    let m;
+    if (n.type === 'text') {
+      const value = n.value.replace(/\s+/g, ' ');
+      if (!value) continue;
+      m = { ...n, value };
+    } else if (n.children) {
+      const children = tidy(n.children, false);
+      if (!children.length) continue;
+      m = { ...n, children };
+    } else if (n.type === 'code') {
+      if (!n.value) continue;
+      m = { ...n };
+    } else {
+      m = { ...n };
+    }
+    pre.push(m);
+  }
+  const out = joinAtLevel(pre);
   if (ends && out[0]?.type === 'text') out[0] = { ...out[0], value: out[0].value.trimStart() };
   if (ends && out.at(-1)?.type === 'text') out[out.length - 1] = { ...out.at(-1), value: out.at(-1).value.trimEnd() };
   return out.filter((n) => n.type !== 'text' || n.value);
