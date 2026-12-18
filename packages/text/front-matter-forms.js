@@ -73,9 +73,13 @@ export function tomlFront(lines) {
   const end = lines.findIndex((l, i) => i > 0 && /^\+\+\+[ \t]*\r?$/.test(l));
   if (end < 0) return { lines: 0 };
   const found = { lines: end + 1, body: lines.slice(end + 1).join('\n') };
-  const keys = new Map();
+  // [table, key, value] for each key line. A key holds no dot and a table comes once, so table.key is new
+  // exactly when the key is new to its table: each table checks its own short names, and table.key is
+  // built only once the whole block has read, so a long table name is not hashed again for every key.
+  const rows = [];
   const tables = new Set();
   let table = '';
+  let names = new Set();
   for (const raw of lines.slice(1, end)) {
     const line = raw.replace(/\r$/, '').trim();
     if (!line || line.startsWith('#')) continue;
@@ -84,16 +88,17 @@ export function tomlFront(lines) {
       if (tables.has(head[1])) return found;
       tables.add(head[1]);
       table = `${head[1]}.`;
+      names = new Set();
       continue;
     }
     const m = /^([A-Za-z0-9_-]+)[ \t]*=[ \t]*/.exec(line);
     const read = m && tomlValue(line, m[0].length);
     if (!read || !/^[ \t]*(?:#.*)?$/.test(line.slice(read[1]))) return found;
-    const key = table + m[1];
-    if (keys.has(key) || (key === 'title' && typeof read[0] !== 'string')) return found;
-    keys.set(key, read[0]);
+    if (names.has(m[1]) || (table === '' && m[1] === 'title' && typeof read[0] !== 'string')) return found;
+    names.add(m[1]);
+    rows.push([table, m[1], read[0]]);
   }
-  keys.delete(FORM);
+  const keys = rows.filter(([t, k]) => t !== '' || k !== FORM).map(([t, k, v]) => [t + k, v]);
   return { ...found, keys: { ...Object.fromEntries(keys), [FORM]: 'toml' } };
 }
 
