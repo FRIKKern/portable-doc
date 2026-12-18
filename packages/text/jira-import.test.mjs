@@ -281,3 +281,59 @@ test('a closer inside an !image!, {{code}} or a [link] never ends a mark opened 
   assert.equal(spans[0].content.length, 1);
   assert.equal(spans[0].content[0].type, 'em');
 });
+
+test('a checklist toJira writes as (/) and (x) items reads back as that checklist, each item checked as written', () => {
+  const blocks = [
+    {
+      type: 'list',
+      ordered: false,
+      task: true,
+      items: [
+        { content: [t('Back up')], checked: true, children: [{ type: 'list', ordered: true, items: [[t('disk')], [t('db')]] }] },
+        { content: [{ type: 'strong', children: [t('Tell')] }, t(' the team')], checked: false },
+        { content: [], checked: true },
+      ],
+    },
+  ];
+  const jira = toJira({ blocks });
+  assert.equal(jira, '* (/) Back up\n*# disk\n*# db\n* (x) *Tell* the team\n* (/)\n');
+  const read = fromJira(jira);
+  assert.deepEqual(read.doc.blocks, blocks);
+  assert.deepEqual(read.notices, []);
+  assert.ok(validate(read.doc).ok);
+  // A nested checklist is one too, under an item whose list is not.
+  assert.deepEqual(fromJira('* top\n*# (x) in\n*# (/) two\n').doc.blocks, [
+    { type: 'list', ordered: false, items: [{ content: [t('top')], children: [{ type: 'list', ordered: true, task: true, items: [{ content: [t('in')], checked: false }, { content: [t('two')], checked: true }] }] }] },
+  ]);
+});
+
+test('a list with an item that has no box keeps every (/) and (x) as its words, as does an escaped one', () => {
+  assert.deepEqual(fromJira('* (/) a\n* b\n* (x) *c*\n* (/)\n').doc.blocks, [
+    { type: 'list', ordered: false, items: [[t('(/) a')], [t('b')], [t('(x) '), { type: 'strong', children: [t('c')] }], [t('(/)')]] },
+  ]);
+  // The words (/) and (x) toJira escapes never open a checklist.
+  const words = { blocks: [{ type: 'list', ordered: false, items: [[t('(/) a')], [t('(x) b')]] }] };
+  assert.deepEqual(fromJira(toJira(words)).doc.blocks, words.blocks);
+});
+
+test('a (x) or (/) split over two text runs at an item\'s start is written escaped and reads back as its words', () => {
+  const split = { blocks: [{ type: 'list', ordered: false, items: [[t('('), t('x) ferdig')], [t('('), t('/) ferdig')]] }] };
+  const jira = toJira(split);
+  assert.equal(jira, '* &#40;x) ferdig\n* &#40;/) ferdig\n');
+  assert.deepEqual(fromJira(jira).doc.blocks, [{ type: 'list', ordered: false, items: [[t('(x) ferdig')], [t('(/) ferdig')]] }]);
+  // In a checklist the box stays a box and the words after it keep their (x).
+  const task = { blocks: [{ type: 'list', ordered: false, task: true, items: [{ content: [t('('), t('x) ferdig')], checked: true }] }] };
+  assert.equal(toJira(task), '* (/) &#40;x) ferdig\n');
+  assert.deepEqual(fromJira(toJira(task)).doc.blocks, [{ type: 'list', ordered: false, task: true, items: [{ content: [t('(x) ferdig')], checked: true }] }]);
+});
+
+test('a checklist of 100,000 items, and a list of 100,000 boxed items but the last, read in linear time', () => {
+  const task = underBudget(1000, () => fromJira('* (/) done *now*\n'.repeat(100_000)));
+  assert.equal(task.doc.blocks.length, 1);
+  assert.equal(task.doc.blocks[0].task, true);
+  assert.equal(task.doc.blocks[0].items.length, 100_000);
+  assert.deepEqual(task.notices, []);
+  const mixed = underBudget(1000, () => fromJira(`${'* (x) open\n'.repeat(100_000)}* none\n`));
+  assert.equal(mixed.doc.blocks[0].task, undefined);
+  assert.deepEqual(mixed.doc.blocks[0].items[0], [t('(x) open')]);
+});

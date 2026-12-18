@@ -4,7 +4,9 @@
 //   h1. to h6.                            headings
 //   *b* _i_ -s- +u+ {{mono}} ^sup^ ~sub~  strong, em, strike, underline, code, and text marked sup or sub
 //   [words|url] [url] and bare addresses  links when safeUrl keeps them, else their words
-//   * # and - items, nested by repeat     lists, ** and #* one level down (8 at most)
+//   * # and - items, nested by repeat     lists, ** and #* one level down (8 at most); a list each of whose
+//                                         items opens with (/) or (x), as toJira writes a checklist, is that
+//                                         checklist, (/) done
 //   ||head|| and |cell| rows              a table, a first row of head cells its head
 //   {code:lang} {noformat}                code; {quote} and bq. blockquotes; ---- a divider
 //   {info} {tip} {note} {warning} {panel} callouts with their tone and title=
@@ -32,6 +34,8 @@ const WORD = /[\p{L}\p{N}]/u;
 const MOST_MARKERS = 8;
 // What sits between the ! of an image: an address with no space or |, then its options after a |.
 const IMAGE_BODY = /^[^\s|]+(?:\|.*)?$/;
+// The box toJira opens a checklist item with: (/) done, (x) not, then a space or the line's end.
+const BOX = /^(\(\/\)|\(x\))(?:[ \t]+|$)/;
 
 const entity = (e) => {
   const code = e[1] !== '#' ? null : e[2] === 'x' || e[2] === 'X' ? parseInt(e.slice(3), 16) : parseInt(e.slice(2), 10);
@@ -346,22 +350,43 @@ export function fromJira(jira, limits) {
         if (rows.length) out.push({ type: 'table', ...(head ? { head: fill(rows[0]) } : {}), rows: rows.slice(head ? 1 : 0).map(fill) });
       } else if (ITEM.test(l)) {
         const stack = [];
+        // Each list of this run with each item's (/) or (x) box, '' for an item with none.
+        const made = [];
+        const boxes = new Map();
         for (; k < to && pay(k) && (m = ITEM.exec(all[k])); k++) {
           const marks = (m[1] ?? '*').slice(0, MOST_MARKERS);
           while (stack.length > marks.length || (stack.length && stack.some((s, i) => s.ordered !== (marks[i] === '#')))) stack.pop();
           while (stack.length < marks.length) {
             const list = { type: 'list', ordered: marks[stack.length] === '#', items: [] };
-            const parent = stack.at(-1)?.items;
+            const parent = stack.at(-1);
             if (!parent) out.push(list);
             else {
-              if (!parent.length) parent.push([]);
-              if (Array.isArray(parent.at(-1))) parent[parent.length - 1] = { content: parent.at(-1), children: [] };
-              parent.at(-1).children.push(list);
+              if (!parent.items.length) (parent.items.push([]), boxes.get(parent).push(''));
+              if (Array.isArray(parent.items.at(-1))) parent.items[parent.items.length - 1] = { content: parent.items.at(-1), children: [] };
+              parent.items.at(-1).children.push(list);
             }
             stack.push(list);
+            made.push(list);
+            boxes.set(list, []);
           }
           here = k;
-          stack.at(-1).items.push(flat(inline(m[2])));
+          // The box is read apart from the words, which are read once: it holds no markup, so they read the same.
+          const box = BOX.exec(m[2]);
+          stack.at(-1).items.push(flat(inline(box ? m[2].slice(box[0].length) : m[2])));
+          boxes.get(stack.at(-1)).push(box ? box[1] : '');
+        }
+        // A list each of whose items has a box is a checklist, (/) done; in any other list a box is its words.
+        for (const list of made) {
+          const box = boxes.get(list);
+          const task = box.every((b) => b !== '');
+          list.items = list.items.map((it, i) => {
+            if (task) return Array.isArray(it) ? { content: it, checked: box[i] === '(/)' } : { content: it.content, checked: box[i] === '(/)', children: it.children };
+            if (box[i] === '') return it;
+            const content = Array.isArray(it) ? it : it.content;
+            const back = merge([text(content.length ? `${box[i]} ` : box[i]), ...content]);
+            return Array.isArray(it) ? back : { ...it, content: back };
+          });
+          if (task) list.task = true;
         }
       } else {
         const words = [l];
