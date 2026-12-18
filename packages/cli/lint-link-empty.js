@@ -128,17 +128,21 @@ function onePass(found, lists) {
     for (let i = 1; i < links.length; i++) if (links[i - 1].to >= links[i].from) return false;
     // Every list first, before any leaf in it is read: a getter there runs when it is read.
     const unwrapped = links.some((l) => l.node);
-    if (!items(list, unwrapped)) return false;
+    if (!items(list, unwrapped) || !stockArray(list)) return false;
     if (unwrapped) for (let i = 0; i < list.length; i++) if (!(i in list)) return false;
   }
   const leaves = new Set();
+  const markLists = new Set();
   for (const l of found)
     if (!l.node)
       for (let k = l.from; k <= l.to; k++) {
         const leaf = l.list[k];
         // steady: taking the mark off reads each mark's type up to the link one, and a getter there would see the list.
-        if (leaves.has(leaf) || !plain(leaf, 'marks') || !items(leaf.marks, true) || !steady(leaf) || lists.has(leaf.marks) || kids.has(leaf.marks)) return false;
+        // One marks array on two leaves is read past its link mark the second time, so it is not allowed either.
+        if (leaves.has(leaf) || !plain(leaf, 'marks') || !items(leaf.marks, true) || !stockArray(leaf.marks) || !steady(leaf)) return false;
+        if (markLists.has(leaf.marks) || lists.has(leaf.marks) || kids.has(leaf.marks)) return false;
         leaves.add(leaf);
+        markLists.add(leaf.marks);
       }
   return true;
 }
@@ -148,6 +152,10 @@ const plain = (o, key) => {
   const d = Object.getOwnPropertyDescriptor(o, key);
   return d !== undefined && 'value' in d && d.writable && d.configurable;
 };
+
+// Does the array `a` take slice, splice and findIndex from Array.prototype, none of its own: one of its own could
+// see the doc part way.
+const stockArray = (a) => Object.getPrototypeOf(a) === Array.prototype && !['slice', 'splice', 'findIndex'].some((name) => Object.hasOwn(a, name));
 
 // Is each item of the array `a` a plain value, no getter; and, when `changed`, `a` open to growth and its length and
 // every item open to change: so a splice, a mark taken off or a rebuild does what it does on an array from JSON.
@@ -206,9 +214,10 @@ export function fixEmptyLinks(blocks) {
         at = l.from + 1;
       }
       while (at < list.length) next.push(list[at++]);
-      // In place, one at a time: the list is the doc's own, and a link may hold any number of children.
-      list.length = 0;
-      for (const x of next) list.push(x);
+      // In place, by index: the list is the doc's own, a link may hold any number of children, and no method of the
+      // list's is called.
+      for (let i = 0; i < next.length; i++) list[i] = next[i];
+      list.length = next.length;
     }
   return found.map((l) => ({ rule: 'link-empty', path: l.path, message: `link to ${l.href.trim() || '(no address)'} -> plain text` }));
 }

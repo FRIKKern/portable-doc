@@ -243,6 +243,47 @@ test('the fix unwraps a later link before a getter on a leaf\'s mark type reads 
   assert.deepEqual(seen, ['link', 'link', 'text']);
 });
 
+test('the fix unwraps a later link before two leaves sharing one marks array read past its link mark', () => {
+  const seen = [];
+  const list = [];
+  const marks = [
+    'link',
+    {
+      get type() {
+        seen.push(list[2]?.type);
+        return 'bold';
+      },
+    },
+  ];
+  list.push(text('a', marks), text('b', marks), link('#', 'x'));
+  assert.equal(fixOne(list).length, 2);
+  // The first leaf takes the link mark off the shared array; the second, finding none, reads on and takes the last.
+  assert.deepEqual(list, [text('a', []), text('b'), text('x')]);
+  assert.deepEqual(seen, ['text']);
+  assert.deepEqual(marks, []);
+});
+
+test('the fix unwraps a link in a list whose own push is gone', () => {
+  const list = [text('a'), link('#', 'x'), text('b')];
+  list.push = null;
+  assert.equal(fixOne(list).length, 1);
+  assert.equal(list.length, 3);
+  assert.deepEqual([...Array.prototype.slice.call(list)], [text('a'), text('x'), text('b')]);
+});
+
+test('the fix calls a list\'s own slice with the later links already unwrapped', () => {
+  const seen = [];
+  const other = [link('#', 'y')];
+  const list = [text('a', ['link'])];
+  list.slice = function (...args) {
+    seen.push(other[0].type);
+    return Array.prototype.slice.apply(this, args);
+  };
+  fixEmptyLinks([{ type: 'paragraph', content: list }, { type: 'paragraph', content: other }]);
+  assert.deepEqual(seen, ['link', 'text']);
+  assert.deepEqual(other, [text('y')]);
+});
+
 test('a run of marked leaves after one leaf of many marks is read in time linear in its marks', () => {
   const n = 40_000;
   const build = () => {
