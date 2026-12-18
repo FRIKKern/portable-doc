@@ -241,3 +241,21 @@ test('a backslash-escaped * is no closer, and an escaped backslash leaves the * 
     assert.equal(validate(doc).ok, true, unit);
   }
 });
+
+test('a link holds no link: a bare URL or name_ in a link\'s words stays its text, so a link toRst writes with its URL as words reads back as one link', () => {
+  const link = (href, children) => ({ type: 'link', href, children });
+  const blocks = (src) => fromRst(`${src}\n`).doc.blocks;
+  const para = (content) => [{ type: 'paragraph', content }];
+  // A link whose words are its own URL, as toRst writes it, comes back as that one link.
+  const doc = { title: 'T', blocks: para([link('https://a.example/', [t('https://a.example/')])]) };
+  const rst = toRst(doc);
+  assert.match(rst, /`https:\/\/a\.example\/ <https:\/\/a\.example\/>`__/);
+  const back = fromRst(rst).doc;
+  assert.ok(validate(back).ok);
+  assert.deepEqual(back.blocks, doc.blocks);
+  // A different URL or a named target's name in a link's words is text too, in em and strong as well.
+  assert.deepEqual(blocks('.. _guide: https://b.example/\n\n`see https://c.example/ or guide_ <https://a.example/>`_'), para([link('https://a.example/', [t('see https://c.example/ or guide_')])]));
+  assert.deepEqual(blocks('`**https://c.example/** <https://a.example/>`_'), para([link('https://a.example/', [{ type: 'strong', children: [t('https://c.example/')] }])]));
+  // Outside a link both stay links.
+  assert.deepEqual(blocks('.. _guide: https://b.example/\n\nsee https://c.example/ or guide_'), para([t('see '), link('https://c.example/', [t('https://c.example/')]), t(' or '), link('https://b.example/', [t('guide')])]));
+});
