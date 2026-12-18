@@ -237,6 +237,8 @@ test('marked runs side by side read back as their words, no *, ~ or ` added', ()
     ['x<b> ab</b><b>cd </b>y', [...words('x '), { type: 'strong', children: words('abcd') }, ...words(' y')]],
     ['<b>a<i>b</i></b><b>cd</b>', [{ type: 'strong', children: [...words('a'), { type: 'em', children: words('b') }, ...words('cd')] }]],
     ['<b>ab</b> <b>cd</b>', [{ type: 'strong', children: words('ab') }, ...words(' '), { type: 'strong', children: words('cd') }]],
+    ['<i><codeph>a</codeph></i><i><codeph>b</codeph></i>', [{ type: 'em', children: [{ type: 'code', value: 'ab' }] }]],
+    ['<b><i>a</i></b><uicontrol><i>b</i> c</uicontrol>', [{ type: 'strong', children: [{ type: 'em', children: words('ab') }, ...words(' c')] }]],
     ['<b>x</b><i>y</i><codeph>q</codeph><tt>r</tt>', [{ type: 'strong', children: words('x') }, { type: 'em', children: words('y') }, { type: 'code', value: 'qr' }]],
   ];
   for (const [p, content] of cases) assert.deepEqual(para(p), content, p);

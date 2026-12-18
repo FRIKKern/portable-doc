@@ -120,7 +120,7 @@ export function fromDita(text, limits) {
 
   // An element's children as one line of Markdown. Kids of one mark side by side, as <codeph>ab</codeph><codeph>cd</codeph>
   // or <b>ab</b><uicontrol>cd</uicontrol>, are one run: written apart they touch as `ab``cd` or **ab****cd**, and Markdown
-  // reads those markers as words. Each kid is read once, so a run costs what its kids do.
+  // reads those markers as words. Each kid is read once, so a run costs what its kids do at each depth.
   const runOf = (k) => (typeof k === 'string' ? '' : BOLD.has(k.name) ? '**' : ITALIC.has(k.name) ? '*' : k.name === 'line-through' ? '~~' : CODE.has(k.name) ? '`' : '');
   const wordsOf = (kids) => {
     const out = [];
@@ -131,12 +131,14 @@ export function fromDita(text, limits) {
       while (run && j < kids.length && runOf(kids[j]) === run) j++;
       if (j - i === 1) out.push(typeof k === 'string' ? esc(k) : mark(k));
       else {
-        const parts = [];
+        // The run's kids are joined before any is written, so marks inside it run on too: <i><codeph>a</codeph></i>
+        // <i><codeph>b</codeph></i> is *`ab`*, not *`a``b`*. A new array: the tree's own kids are never changed.
+        const all = [];
         for (let x = i; x < j; x++) {
           ref(kids[x]);
-          parts.push(run === '`' ? textOf(kids[x]) : inline(kids[x]));
+          add(all, kids[x].kids);
         }
-        const s = parts.join('');
+        const s = run === '`' ? all.map(textOf).join('') : wordsOf(all);
         const said = squash(s);
         out.push(edged(s, run === '`' ? codeSpan(s) : said && `${run}${said}${run}`));
       }
