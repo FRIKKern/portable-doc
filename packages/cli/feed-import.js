@@ -50,17 +50,54 @@ const point = (n) => (Number.isInteger(n) && n > 0 && n <= 0x10ffff ? String.fro
 const decode = (s) => s.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(amp|lt|gt|quot|apos));/gi, (m, hex, dec, name) => (hex ? point(parseInt(hex, 16)) : dec ? point(Number(dec)) : ENTITY[name.toLowerCase()]));
 const escape = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const NAME = /<(\/?)([A-Za-z_][\w.:-]*)/y;
-const ATTR = /([A-Za-z_][\w.:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+// A tag's name="value" and name='value' pairs, as /([A-Za-z_][\w.:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g finds
+// them, in one walk: the regex tried again from each letter of a name that no = and quote follow, so a long
+// run of name letters (or an unclosed value full of them) took time squared in its length. Every start
+// inside the run ends at the same place and fails the same way, so the walk goes on after the run.
+const nameStart = (c) => (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95;
+const nameChar = (c) => nameStart(c) || (c >= 48 && c <= 58) || c === 45 || c === 46; // 0-9 :, - .
+const SPACE = /\s/;
+function attrsOf(t) {
+  const out = [];
+  let p = 0;
+  while (p < t.length) {
+    if (!nameStart(t.charCodeAt(p))) {
+      p++;
+      continue;
+    }
+    let q = p + 1;
+    while (q < t.length && nameChar(t.charCodeAt(q))) q++;
+    let r = q;
+    while (r < t.length && SPACE.test(t[r])) r++;
+    if (t[r] === '=') {
+      r++;
+      while (r < t.length && SPACE.test(t[r])) r++;
+      const quote = t[r];
+      const close = quote === '"' || quote === "'" ? t.indexOf(quote, r + 1) : -1;
+      if (close !== -1) {
+        out.push([t.slice(p, q), t.slice(r + 1, close)]);
+        p = close + 1;
+        continue;
+      }
+    }
+    p = q;
+  }
+  return out;
+}
 
 /**
  * The feed's elements as a tree, { root, cut }: each element { name (lowercased), attrs, kids, text,
- * from, to }, `text` its own text and CDATA decoded, `from`..`to` its inner markup in `s`. `cut` the
- * line (from 1) where the meter ran out, else 0. A root other than <rss> or <feed> stops the read.
+ * from, to }, `text` its own text and CDATA decoded, `from`..`to` its inner markup in `s` (one left open
+ * ends where the element around it closes, else at the end of `s`). `cut` the line (from 1) where the
+ * meter ran out, else 0. A root other than <rss> or <feed> stops the read.
  * The one loop, every step charged on `meter`.
  */
 export function parseFeed(s, meter) {
   const top = { name: '#doc', attrs: new Map(), kids: [], text: '', from: 0, to: s.length };
   const stack = [top];
+  // How many open elements have each name: a closing tag none of them has is passed over without a walk
+  // down the stack (n of them under n open elements took a square).
+  const open = new Map();
   let cut = 0;
   let i = 0;
   while (i < s.length) {
@@ -98,20 +135,27 @@ export function parseFeed(s, meter) {
     if (!m) continue; // <?xml?>, <!DOCTYPE>, a comment or a stray <
     const name = m[2].toLowerCase();
     if (m[1]) {
-      const k = stack.findLastIndex((e) => e.name === name);
+      const k = open.get(name) ? stack.findLastIndex((e) => e.name === name) : -1;
       if (k > 0) {
-        stack[k].to = lt;
+        // The element ends here, and so does each one left open inside it: kept to the end of `s`, each of
+        // n misnested <title type="xhtml"> read the rest of the feed as its words (a square, in time and size).
+        for (let e = stack.length - 1; e >= k; e--) {
+          stack[e].to = lt;
+          open.set(stack[e].name, open.get(stack[e].name) - 1);
+        }
         stack.length = k;
       }
       if (stack.length === 1) break; // the root closed
       continue;
     }
-    const attrs = new Map([...tag.slice(NAME.lastIndex).matchAll(ATTR)].map((a) => [a[1].toLowerCase(), decode(a[2] ?? a[3])]));
+    const attrs = new Map(attrsOf(tag.slice(NAME.lastIndex)).map(([key, value]) => [key.toLowerCase(), decode(value)]));
     const node = { name, attrs, kids: [], text: '', from: end, to: s.length };
     here.kids.push(node);
     if (stack.length === 1 && name !== 'rss' && name !== 'feed') break;
-    if (!/\/\s*>$/.test(tag)) stack.push(node);
-    else node.to = end;
+    if (!/\/\s*>$/.test(tag)) {
+      stack.push(node);
+      open.set(name, (open.get(name) ?? 0) + 1);
+    } else node.to = end;
   }
   return { root: top.kids[0] ?? null, cut };
 }
@@ -126,6 +170,13 @@ export const kid = (node, ...names) => {
 // The meter's notice where the parse ran out, the shape readMarkdown's budget notice has.
 const budgetNotice = (meter, path, line, lines) => ({ code: meter.limits.notice, rule: 'budget', path, line, lines: Math.max(1, lines) });
 const squash = (s) => s.replace(/\s+/g, ' ').trim();
+// The name without the dashes at its end, walked back once: /-+$/ tried again from each dash of a run
+// (the name is at most 80 long here, so it never cost much, but no square is left in the file).
+const dashless = (s) => {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 45) end--;
+  return s.slice(0, end);
+};
 // An element's words: its own text, or for Atom's type="html" and "xhtml" the text its markup holds.
 export function words(node, s) {
   if (!node) return '';
@@ -144,10 +195,11 @@ function htmlOf(entry, s) {
 }
 // An RSS author is often "mail@example.com (Name)": the name.
 const person = (said) => /\(([^()]+)\)\s*$/.exec(said)?.[1].trim() || said;
-// `feedAuthor` is the feed's own <author>, looked up once, not once per entry.
-function authorOf(entry, feedAuthor, s) {
-  const atom = kid(entry, 'author') ?? feedAuthor;
-  if (atom?.kids.length) return words(kid(atom, 'name'), s);
+// `feedName` is the words of the feed's own Atom <author><name>, read once, not once per entry (10,000
+// entries without an author each read a long one again: a square), or undefined when it has none.
+function authorOf(entry, feedName, s) {
+  const own = kid(entry, 'author');
+  if (own ? own.kids.length : feedName !== undefined) return own ? words(kid(own, 'name'), s) : feedName;
   return person(words(kid(entry, 'dc:creator', 'author'), s));
 }
 function dateOf(entry, s) {
@@ -201,15 +253,16 @@ export function readFeed(text, limits) {
   const taken = new Set();
   const next = new Map();
   const feedAuthor = kid(feed, 'author');
+  const feedName = feedAuthor?.kids.length ? words(kid(feedAuthor, 'name'), s) : undefined;
   const docs = entries.slice(0, MAX_ENTRIES).map((entry) => {
     const title = words(kid(entry, 'title'), s);
-    const name = unique(slug(words(kid(entry, 'wp:post_name'), s) || title).slice(0, 80).replace(/-+$/, '') || 'entry', taken, next);
+    const name = unique(dashless(slug(words(kid(entry, 'wp:post_name'), s) || title).slice(0, 80)) || 'entry', taken, next);
     const html = htmlOf(entry, s);
     const read = html.trim() ? readHtml(html, { wholePage: true, limits: meter }) : { blocks: [], notices: [] };
     const tags = [...new Set(entry.kids.filter((k) => k.name === 'category').map((c) => squash(c.attrs.get('term') ?? '') || words(c, s)).filter(Boolean))];
     const meta = Object.fromEntries(
       [
-        ['author', authorOf(entry, feedAuthor, s)],
+        ['author', authorOf(entry, feedName, s)],
         ['date', dateOf(entry, s)],
         ['tags', tags.length ? tags : ''],
         ['source', sourceOf(entry, s)],
