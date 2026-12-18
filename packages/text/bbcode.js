@@ -42,6 +42,75 @@ function wrap(tag, s, attr = '') {
   const lead = s.length - s.trimStart().length;
   return `${s.slice(0, lead)}[${tag}${attr}]${core}[/${tag}]${s.slice(lead + core.length)}`;
 }
+
+// Inline content is built as pieces and joined once. Each tag round words wrapped the whole string
+// again, trimming it and copying it, so words deep in nested marks took their depth times their
+// length. A piece knows its length, the white space it starts and ends with, and whether it is all
+// white space, so a tag finds its place without reading the words again. Tags hold no white space.
+const piece = (s) => {
+  const lead = s.length - s.trimStart().length;
+  const blank = lead === s.length;
+  return { s, len: s.length, lead, trail: blank ? lead : s.length - s.trimEnd().length, blank };
+};
+const EMPTY = piece('');
+function pieces(kids) {
+  if (kids.length === 1) return kids[0];
+  let len = 0;
+  let blank = true;
+  for (const k of kids) {
+    len += k.len;
+    blank &&= k.blank;
+  }
+  let lead = 0;
+  for (const k of kids) {
+    lead += k.blank ? k.len : k.lead;
+    if (!k.blank) break;
+  }
+  let trail = 0;
+  for (let i = kids.length - 1; i >= 0; i--) {
+    trail += kids[i].blank ? kids[i].len : kids[i].trail;
+    if (!kids[i].blank) break;
+  }
+  return { kids, len, lead, trail, blank };
+}
+/** `wrap` on pieces: the tag round the words, the white space round them outside. */
+function wrapped(tag, x, attr = '') {
+  if (x.blank || bare) return x;
+  const open = `[${tag}${attr}]`;
+  const close = `[/${tag}]`;
+  return { wrap: x, open, close, len: x.len + open.length + close.length, lead: x.lead, trail: x.trail, blank: false };
+}
+/**
+ * Pieces as one string, in one pass. A tag opens before the first word of what it wraps and
+ * closes after the last, so white space read since the last word is held back: closes go before
+ * it and opens after it, as `wrap` puts them.
+ */
+function joined(x) {
+  let out = '';
+  let held = '';
+  let opens = '';
+  let closes = '';
+  const walk = (y) => {
+    if (y.wrap) {
+      opens += y.open;
+      walk(y.wrap);
+      closes += y.close;
+    } else if (y.kids) {
+      for (const k of y.kids) walk(k);
+    } else if (y.blank) {
+      held += y.s;
+    } else {
+      out += `${closes}${held}${y.s.slice(0, y.lead)}${opens}${y.s.slice(y.lead, y.len - y.trail)}`;
+      held = y.s.slice(y.len - y.trail);
+      opens = '';
+      closes = '';
+    }
+  };
+  walk(x);
+  return `${out}${closes}${held}`;
+}
+// The words of pieces with the white space round them cut, read only to the length they must have.
+const trimmedIs = (x, s) => x.len - x.lead - x.trail === s.length && (x.blank ? '' : joined(x).trim()) === s;
 const bold = (s) => (nonblank(s) ? wrap('b', esc(oneLine(str(s)))) : '');
 
 /* ── inline ── */
@@ -52,12 +121,12 @@ const urlEsc = (u) => u.replace(/[\s"'<>[\]\u200b]/g, (c) => encodeURIComponent(
 /**
  * [url=address]words[/url] for an http or https address. An unsafe one is its words alone; any
  * other safe one (mailto:, a path, a #section) is its words and the address after them as text,
- * as plain text writes it, since a forum post has no place it could lead.
+ * as plain text writes it, since a forum post has no place it could lead. The words are pieces.
  */
 function link(url, label) {
   if (url === null) return label;
-  if (!WEB.test(url) || bare) return label.trim() === '' || label.trim() === esc(url) ? esc(url) : `${label} (${esc(url)})`;
-  return label.trim() === '' ? `[url]${urlEsc(url)}[/url]` : wrap('url', label, `=${urlEsc(url)}`);
+  if (!WEB.test(url) || bare) return label.blank || trimmedIs(label, esc(url)) ? piece(esc(url)) : pieces([label, piece(` (${esc(url)})`)]);
+  return label.blank ? piece(`[url]${urlEsc(url)}[/url]`) : wrapped('url', label, `=${urlEsc(url)}`);
 }
 // Inline code on one line; code of only spaces is a space, so the words beside it stay apart.
 function mono(v) {
@@ -95,36 +164,49 @@ function leaf(n, linked) {
       default: break;
     }
   }
-  let out = code ? mono(text) : esc(text);
-  for (const w of wraps) out = wrap(tagOf(w), out);
+  const out = piece(wrapAll(wraps, code ? mono(text) : esc(text)));
   return url === undefined ? out : link(url, out);
+}
+// The tags of `ws` round the words, the first innermost: wrap after wrap, read once. Each wrap's
+// trim read the whole run again, so a long run under many marks took their product; tags are no
+// white space, so the run's own trim says where every one of them goes.
+function wrapAll(ws, s) {
+  if (ws.length === 0 || bare) return s;
+  const core = s.trim();
+  if (core === '') return s;
+  const lead = s.length - s.trimStart().length;
+  const tags = ws.map(tagOf);
+  const open = tags.map((tag) => `[${tag}]`).reverse().join('');
+  const close = tags.map((tag) => `[/${tag}]`).join('');
+  return `${s.slice(0, lead)}${open}${core}${close}${s.slice(lead + core.length)}`;
 }
 
 /** Inline content as BBCode, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
-function inline(nodes, depth = 0, linked = false) {
-  if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
-  if (typeof nodes === 'string' || typeof nodes === 'number') return esc(str(nodes));
-  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, depth + 1, linked)).join('');
-  if (!isMap(nodes)) return '';
+const inline = (nodes) => joined(inlinePieces(nodes));
+function inlinePieces(nodes, depth = 0, linked = false) {
+  if (depth >= MAX_VALUE_DEPTH) return piece(esc(TOO_DEEP));
+  if (typeof nodes === 'string' || typeof nodes === 'number') return piece(esc(str(nodes)));
+  if (Array.isArray(nodes)) return pieces(unwrap(nodes).map((n) => inlinePieces(n, depth + 1, linked)));
+  if (!isMap(nodes)) return EMPTY;
   const n = nodes;
-  const kids = (inLink = linked) => inline(asList(n.children), depth + 1, inLink);
+  const kids = (inLink = linked) => inlinePieces(asList(n.children), depth + 1, inLink);
   switch (str(n.type)) {
     case 'text': return leaf(n, linked);
-    case 'strong': case 'bold': return wrap('b', kids());
-    case 'em': case 'italic': return wrap('i', kids());
-    case 'strike': case 's': case 'strikethrough': return wrap(F.strike, kids());
-    case 'underline': return wrap('u', kids());
-    case 'code': return mono(codeValue(n));
+    case 'strong': case 'bold': return wrapped('b', kids());
+    case 'em': case 'italic': return wrapped('i', kids());
+    case 'strike': case 's': case 'strikethrough': return wrapped(F.strike, kids());
+    case 'underline': return wrapped('u', kids());
+    case 'code': return piece(mono(codeValue(n)));
     case 'link': return linked ? kids() : link(safeUrl(str(n.href)), kids(true));
-    case 'wikilink': return esc((str(n.alias) || inlineText(n.children) || str(n.target)).trim());
-    case 'blockref': return esc(`^${str(n.anchor)}`);
-    case 'tag': return esc(`#${str(n.name)}`);
-    case 'chip': return esc([str(n.text), str(n.note)].filter(Boolean).join(' — '));
-    case 'valueref': return esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback));
+    case 'wikilink': return piece(esc((str(n.alias) || inlineText(n.children) || str(n.target)).trim()));
+    case 'blockref': return piece(esc(`^${str(n.anchor)}`));
+    case 'tag': return piece(esc(`#${str(n.name)}`));
+    case 'chip': return piece(esc([str(n.text), str(n.note)].filter(Boolean).join(' — ')));
+    case 'valueref': return piece(esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback)));
     default: {
       // A node of a type no writer knows: every word it holds, read as the plain-text writer reads it.
       const run = unknownRun(n);
-      return run ? inline(run, depth + 1, linked) : esc(objectText(n));
+      return run ? inlinePieces(run, depth + 1, linked) : piece(esc(objectText(n)));
     }
   }
 }
@@ -211,7 +293,6 @@ function figure(b, c) {
   return join([isMap(b.child) ? blocks([b.child], c) : '', wrap('i', caption)]);
 }
 
-const cell = (c) => oneLine(inline(cellContent(c)));
 const width = (s) => [...s.replace(/\u200b/g, '')].length;
 // [table] with [tr], [th] and [td] where the flavour has tables; else the grid as text in [code],
 // each column padded to its widest cell and parted by |, a line of - under the head; there a
@@ -222,6 +303,13 @@ function table(b) {
   const { head, cells, n } = parts;
   if (n === 0) return '';
   const grid = [...(head.length ? [head] : []), ...cells];
+  // Each cell value written once: a keyed table's columns may share a key, so every row holds one
+  // value in each of them, and writing it again per column took the value's length times the count.
+  const written = new Map();
+  const cell = (v) => {
+    if (!written.has(v)) written.set(v, oneLine(inline(cellContent(v))));
+    return written.get(v);
+  };
   bare = !F.tables;
   let rows;
   try {
@@ -234,7 +322,9 @@ function table(b) {
     return ['[table]', ...rows.map((r, i) => tr(r, i === 0 && head.length ? 'th' : 'td')), '[/table]'].join('\n');
   }
   const widths = Array.from({ length: n }, (_, j) => rows.reduce((w, r) => Math.max(w, width(r[j])), 1));
-  const text = rows.map((r) => r.map((x, j) => x + ' '.repeat(widths[j] - width(x))).join(' | ').trimEnd());
+  // The last column unpadded: a row's end is cut, so its padding was written only to be cut, a
+  // long last cell's width again in each row. A cell has no white space at its ends.
+  const text = rows.map((r) => r.map((x, j) => (j === n - 1 ? x : x + ' '.repeat(widths[j] - width(x)))).join(' | ').trimEnd());
   if (head.length) text.splice(1, 0, widths.map((w) => '-'.repeat(w)).join('-+-'));
   return `[code]${text.join('\n')}[/code]`;
 }
