@@ -27,12 +27,21 @@ const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
 // Inline content as one paragraph: its lines trimmed, a blank one (which would end it) dropped.
 const para = (s) => s.split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
 const lines = (s) => join(s.split(/\n[ \t]*\n\s*/).map(para));
-function wrap(cmd, s) {
+
+// Inline Texinfo is built as a piece [lead, core, trail]: the white space before and after (as trim reads
+// it) and the words between; all white space is [s, '', '']. A mark wraps the core and two pieces join
+// without reading either again, so a word deep in nested marks, a long run of white space under many
+// marks and a text with many marks are written in linear time: trimming the whole string at each mark
+// read it all again, a square in the marks.
+const piece = (s) => {
   const core = s.trim();
-  if (!cmd || core === '') return s;
+  if (core === '') return [s, '', ''];
   const lead = s.length - s.trimStart().length;
-  return `${s.slice(0, lead)}@${cmd}{${core}}${s.slice(lead + core.length)}`;
-}
+  return [s.slice(0, lead), core, s.slice(lead + core.length)];
+};
+const cat = (a, b) => (a[1] === '' ? [a[0] + b[0], b[1], b[2]] : b[1] === '' ? [a[0], a[1], a[2] + b[0]] : [a[0], a[1] + a[2] + b[0] + b[1], b[2]]);
+// A mark around the words, the white space around them left outside; none around white space alone.
+const wrap = (cmd, r) => (!cmd || r[1] === '' ? r : [r[0], `@${cmd}{${r[1]}}`, r[2]]);
 const bold = (s) => (nonblank(s) ? `@strong{${esc(oneLine(s))}}` : '');
 
 // The doc's notes, which a [n] after a word writes as @footnote, and the ones written: set for one call.
@@ -88,34 +97,38 @@ function leaf(n, linked) {
     else if (name === 'tag') value = `#${markAttr(m, 'name')}`;
     else if (name === 'valueref') value = markAttr(m, 'fallback');
   }
-  let out = url !== undefined ? link(url, value) : code ? mono(value) : text(value);
+  let out = piece(url !== undefined ? link(url, value) : code ? mono(value) : text(value));
   for (const w of wraps) out = wrap(w, out);
   return out;
 }
 
 /** Inline content as Texinfo, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
 function inline(nodes, depth = 0, linked = false) {
-  if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
-  if (typeof nodes === 'string' || typeof nodes === 'number') return text(str(nodes));
-  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, depth + 1, linked)).join('');
-  if (!isMap(nodes)) return '';
+  const [lead, core, trail] = pieces(nodes, depth, linked);
+  return lead + core + trail;
+}
+function pieces(nodes, depth, linked) {
+  if (depth >= MAX_VALUE_DEPTH) return piece(esc(TOO_DEEP));
+  if (typeof nodes === 'string' || typeof nodes === 'number') return piece(text(str(nodes)));
+  if (Array.isArray(nodes)) return unwrap(nodes).reduce((out, n) => cat(out, pieces(n, depth + 1, linked)), ['', '', '']);
+  if (!isMap(nodes)) return ['', '', ''];
   const n = nodes;
-  const kids = () => inline(asList(n.children), depth + 1, linked);
+  const kids = () => pieces(asList(n.children), depth + 1, linked);
   const type = str(n.type);
   if (Object.hasOwn(MARK_OF, type)) return wrap(MARK_OF[type], kids());
   switch (type) {
     case 'text': return leaf(n, linked);
-    case 'code': return mono(codeValue(n));
-    case 'link': return linked ? kids() : link(str(n.href), inlineText(asList(n.children)));
-    case 'hardBreak': case 'break': return '@*\n';
-    case 'wikilink': return esc((str(n.alias) || inlineText(n.children) || str(n.target)).trim());
-    case 'blockref': return esc(`^${str(n.anchor)}`);
-    case 'tag': return esc(`#${str(n.name)}`);
-    case 'chip': return esc([str(n.text), str(n.note)].filter(Boolean).join(' — '));
-    case 'valueref': return esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback));
+    case 'code': return piece(mono(codeValue(n)));
+    case 'link': return linked ? kids() : piece(link(str(n.href), inlineText(asList(n.children))));
+    case 'hardBreak': case 'break': return piece('@*\n');
+    case 'wikilink': return piece(esc((str(n.alias) || inlineText(n.children) || str(n.target)).trim()));
+    case 'blockref': return piece(esc(`^${str(n.anchor)}`));
+    case 'tag': return piece(esc(`#${str(n.name)}`));
+    case 'chip': return piece(esc([str(n.text), str(n.note)].filter(Boolean).join(' — ')));
+    case 'valueref': return piece(esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback)));
     default: {
       const run = unknownRun(n);
-      return run ? inline(run, depth + 1, linked) : esc(objectText(n));
+      return run ? pieces(run, depth + 1, linked) : piece(esc(objectText(n)));
     }
   }
 }
@@ -308,10 +321,13 @@ export function toTexinfo(doc, { body: bare = false } = {}) {
     const title = isMap(doc) && !Array.isArray(doc) ? oneLine(doc.title) : '';
     const shown = esc(title || 'Manual');
     const menu = (s) => (bare || !s.kids.length ? '' : `@menu\n${s.kids.map((k) => `* ${k.name}::`).join('\n')}\n@end menu`);
+    // The notes no marker wrote, made once: the doc's footnote block may stand in it many times.
+    let unused;
+    const noted = () => (unused ??= noteLines(notes, (n) => used.has(n)));
     const nodes = sections.map((s) => {
       const node = bare ? '' : `@node ${s === top ? 'Top' : s.name}\n`;
       const head = s !== top ? `${node}@${s.cmd} ${s.title}` : bare ? '' : `@ifnottex\n${node}@top ${shown}\n@end ifnottex`;
-      return join([head, ...s.out.map((x) => (x === null ? noteLines(notes, (n) => used.has(n)) : x)), menu(s)]);
+      return join([head, ...s.out.map((x) => (x === null ? noted() : x)), menu(s)]);
     });
     const out = join(nodes);
     if (bare) return out === '' ? '' : `${out}\n`;
