@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { toPandocJson } from './pandoc-json.js';
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { MAX_DEPTH, TOO_DEEP } from './util.js';
@@ -116,4 +117,18 @@ test('the output is the same twice, and the writer file declares its keeps under
   assert.equal(toPandocJson(GUIDE), toPandocJson(structuredClone(GUIDE)));
   assert.deepEqual(Object.keys(keeps), [writer.registry[0].name]);
   assert.deepEqual(keeps['Pandoc JSON'].parse, { parse: { as: 'json' } });
+});
+
+test('code or a diff holding a long run of line ends is written in linear time, its last line ends cut as before', () => {
+  const tree = (src, lang) => `${JSON.stringify({ 'pandoc-api-version': [1, 23, 1], meta: {}, blocks: [{ t: 'CodeBlock', c: [['', [lang], []], src] }] })}\n`;
+  // A run of line ends in the middle, with more at the end: /\n+$/ tried each of the run again, a square.
+  const run = '\n'.repeat(100_000);
+  assert.equal(underBudget(250, () => toPandocJson([{ type: 'code', value: `a${run}x\n\n`, lang: 'js' }])), tree(`a${run}x`, 'js'));
+  assert.equal(underBudget(250, () => toPandocJson([{ type: 'diff', diff: `-a${run}+b\n` }])), tree(`-a${run}+b`, 'diff'));
+  assert.equal(underBudget(250, () => toPandocJson([{ type: 'code', value: `a${run}`, lang: 'js' }])), tree('a', 'js'));
+  // Only \n is cut: a \r, a U+2028 or U+2029 and spaces before the last line ends stay.
+  for (const [value, src] of [['a\r\n\n', 'a\r'], ['a\u2028\n', 'a\u2028'], ['a\u2029', 'a\u2029'], ['a \n', 'a '], ['\na\n\nb', '\na\n\nb']]) {
+    assert.equal(toPandocJson([{ type: 'code', value, lang: 'js' }]), tree(src, 'js'), JSON.stringify(value));
+  }
+  for (const value of ['', '\n', '\n\n', '\r\n']) assert.equal(toPandocJson([{ type: 'code', value }]), toPandocJson([]), JSON.stringify(value));
 });

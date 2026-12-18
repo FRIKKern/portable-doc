@@ -186,8 +186,18 @@ function callout(b, c) {
   return [node('Div', [attr('', [calloutTone(b.tone)], [['title', title]]), [...para(inline(body(b))), ...blocks(isMap(b.slots) ? asList(b.slots.body) : [], c)]])];
 }
 
+/**
+ * `s` without its trailing line ends, as `s.replace(/\n+$/, '')` gives it, by a walk back from the end:
+ * that regex tried each line end of a long run in the middle of the source again, a square on a hostile one.
+ */
+function dropTrailingBreaks(s) {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end--;
+  return s.slice(0, end);
+}
+
 function codeBlock(source, lang = '') {
-  const src = str(source).replace(/\n+$/, '');
+  const src = dropTrailingBreaks(str(source));
   if (src.trim() === '') return [];
   const l = str(lang).trim();
   return [node('CodeBlock', [attr('', /^[\w+#.-]{1,40}$/.test(l) ? [l] : []), src])];
