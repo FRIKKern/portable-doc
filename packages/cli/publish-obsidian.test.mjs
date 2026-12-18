@@ -176,3 +176,29 @@ test('6000 [[links]] among 16000 pages find their notes in linear time, file nam
   const [[, { data }]] = underBudget(250, () => noteFiles(site, d, new Map(all.map((x) => [x.file, x])), quiet));
   assert.equal(data, `---\ntitle: Web\n---\n[[Page 1]]${to.slice(1).map((t, i) => `[[Page ${i + 1}]]`).join('')}\n`);
 });
+
+test('a heading or page list changed between two notes is read as it is now', () => {
+  const blocks = [
+    { type: 'heading', level: 2, id: 'x', content: text('Old') },
+    { type: 'paragraph', content: [{ type: 'wikilink', target: '#x' }, { type: 'wikilink', target: 'Shore' }] },
+  ];
+  const d = { id: 'a', file: '/v/a.json', name: 'a.json', doc: { title: 'A', blocks } };
+  const b = { id: 'b', file: '/v/b.json', name: 'b.json', doc: { title: 'B', blocks: [] } };
+  const pages = [{ file: '/v/a.json', base: 'a', keys: new Set(['a']) }];
+  const site = sited([d, b], pages);
+  const byFile = new Map([d, b].map((x) => [x.file, x]));
+  assert.deepEqual(noteFiles(site, d, byFile, quiet), [['A.md', { data: '---\ntitle: A\n---\n## Old\n\n[[#Old]][[Shore]]\n' }]]);
+  blocks[0].content = text('New');
+  pages.push({ file: '/v/b.json', base: 'shore', keys: new Set(['shore']) });
+  assert.deepEqual(noteFiles(site, d, byFile, quiet), [['A.md', { data: '---\ntitle: A\n---\n## New\n\n[[#New]][[B]]\n' }]]);
+});
+
+test('8000 links to one note from an 80000-character folder path are resolved in linear time', () => {
+  const dir = `/v/${'harbour/'.repeat(10000)}`;
+  const b = { id: 'b', file: `${dir}b.json`, name: 'b.json', doc: { title: 'B', blocks: [] } };
+  const d = { id: 'a', file: `${dir}a.json`, name: 'a.json', doc: { title: 'A', blocks: Array.from({ length: 8000 }, () => ({ type: 'paragraph', content: marked('go', './b.json') })) } };
+  const site = sited([d, b]);
+  const [[file, { data }]] = underBudget(250, () => noteFiles(site, d, new Map([d, b].map((x) => [x.file, x])), quiet));
+  assert.equal(file, 'A.md');
+  assert.equal(data, `---\ntitle: A\n---\n${Array(8000).fill('[**go**](./B.md)').join('\n\n')}\n`);
+});

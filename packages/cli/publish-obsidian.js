@@ -92,24 +92,18 @@ function headingsOf(blocks) {
   };
 }
 
-// What one publish reads again for each note, kept per site: each linked doc's headings (headingsOf, by its blocks)
-// and, per wikiPages list, the first page each [[name]] names; so links to one doc or name cost one walk of them.
-const perSite = new WeakMap();
-function siteMemo(site) {
-  let memo = perSite.get(site);
-  if (memo === undefined) perSite.set(site, (memo = { heads: new WeakMap(), pages: null, byBase: null, byKey: null }));
-  return memo;
-}
+// What one note reads again for each of its links, read once in that note (noteFiles) and dropped after it, so a
+// doc changed between two notes is read as it is now: each linked doc's headings (headingsOf, by its blocks)
+// and the first page each [[name]] names; so links to one doc or name cost one walk of them.
+const noteMemo = () => ({ heads: new Map(), byBase: null, byKey: null });
 const headingIn = (memo, blocks, anchor) => {
-  if (typeof blocks !== 'object' || blocks === null) return headingAt(blocks, anchor);
   let at = memo.heads.get(blocks);
   if (at === undefined) memo.heads.set(blocks, (at = headingsOf(blocks)));
   return at(anchor);
 };
 // wikiMatches(page, pages)[0]?.file: the first page whose file name is `page`, else the first whose title is, case ignored.
 const wikiFile = (memo, page, pages) => {
-  if (memo.pages !== pages) {
-    memo.pages = pages;
+  if (memo.byBase === null) {
     memo.byBase = new Map();
     memo.byKey = new Map();
     for (const p of pages) {
@@ -119,6 +113,14 @@ const wikiFile = (memo, page, pages) => {
   }
   const key = page.trim().toLowerCase();
   return (memo.byBase.get(key) ?? memo.byKey.get(key))?.file;
+};
+// `f(key)` once per key: a Map of what it gave.
+const once = (f) => {
+  const got = new Map();
+  return (key) => {
+    if (!got.has(key)) got.set(key, f(key));
+    return got.get(key);
+  };
 };
 
 // A vault path as an address from a note in `dir`: led by ./ or ../, each part encoded.
@@ -142,12 +144,22 @@ export function noteFiles(site, d, byFile, io) {
   const files = [];
   const done = new Set();
   const asMd = new Map();
-  const memo = siteMemo(site);
+  const memo = noteMemo();
+  // Each address's path, file, vault path and note address worked out once in this note, however many links
+  // give it: a deep folder's long path is not walked again for each.
+  const dir = path.dirname(d.file);
+  const resolved = once((to) => path.resolve(dir, to));
+  const local = once((to) => {
+    const real = fileAt(resolved(to));
+    const rel = real === null || site.realFolder === null ? '' : path.relative(site.realFolder, real);
+    return inside(rel) ? { real, vault: `attachments/${posix(rel)}` } : null;
+  });
+  const fromNote = once((to) => hrefFrom(note.dir, to));
+  const linkOf = once((id) => `./${site.notes.get(id).link.split('/').map(enc).join('/')}.json`);
   // A local file: copied to attachments/ at its path in the folder; its vault path, or null when it is none.
   const attach = (href, what, at) => {
-    const real = fileAt(path.resolve(path.dirname(d.file), target(href)));
-    const rel = real === null || site.realFolder === null ? '' : path.relative(site.realFolder, real);
-    if (inside(rel)) return files.push([`attachments/${posix(rel)}`, { from: real }]), `attachments/${posix(rel)}`;
+    const file = local(target(href));
+    if (file !== null) return files.push([file.vault, { from: file.real }]), file.vault;
     io.stderr(`${shown(d.name)}: ${what} ${shown(href)} at ${shown(at)} is not a file in the folder; not copied\n`);
     return null;
   };
@@ -160,12 +172,13 @@ export function noteFiles(site, d, byFile, io) {
   }
   for (const a of addresses(blocks)) {
     if (!isRelative(a.href) || done.has(a.href)) continue;
-    if (!/\.json$/i.test(target(a.href))) {
+    const file = target(a.href);
+    if (!/\.json$/i.test(file)) {
       const vault = attach(a.href, 'link', a.path);
-      if (vault !== null) for (const set of a.sets) set(hrefFrom(note.dir, vault));
+      if (vault !== null) for (const set of a.sets) set(fromNote(vault));
       continue;
     }
-    const to = byFile.get(path.resolve(path.dirname(d.file), target(a.href)));
+    const to = byFile.get(resolved(file));
     if (!to) {
       io.stderr(`${shown(d.name)}: link ${shown(a.href)} at ${shown(a.path)} names no doc of the folder; left as written\n`);
       continue;
@@ -173,8 +186,8 @@ export function noteFiles(site, d, byFile, io) {
     const hash = a.href.indexOf('#');
     const heading = hash === -1 ? '' : headingIn(memo, blocksOf(to.doc), decoded(a.href.slice(hash + 1)));
     const tail = heading === '' ? '' : `#${enc(heading)}`;
-    const href = `./${site.notes.get(to.id).link.split('/').map(enc).join('/')}.json${tail}`;
-    asMd.set(href, hrefFrom(note.dir, site.notes.get(to.id).file) + tail);
+    const href = `${linkOf(to.id)}${tail}`;
+    asMd.set(href, fromNote(site.notes.get(to.id).file) + tail);
     for (const set of a.sets) set(href);
   }
   // A [[wikilink]] to a doc of the folder (file name, else title, case ignored) names its note; [[#heading]] this one.
