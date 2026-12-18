@@ -140,11 +140,46 @@ function runs(nodes) {
   return out;
 }
 
+const NAMED = /&[A-Za-z][A-Za-z\d]{0,31};/y;
+const OPEN_NAME = /&[A-Za-z\d]{0,31}$/;
+/**
+ * Written inline pieces as one string. A piece that ends in a bare & and the start of a name, which the
+ * pieces after it complete into a named reference (a mark that writes nothing between, like underline),
+ * gets its & escaped there; nowhere else, so AT&T stays as written. Each seam looks back and ahead a
+ * bounded stretch, so the join stays linear.
+ */
+function joined(pieces) {
+  const full = pieces.join('');
+  const at = [];
+  let seam = 0;
+  let last = -1;
+  for (let i = 0; i < pieces.length - 1; i++) {
+    seam += pieces[i].length;
+    const from = Math.max(0, seam - 33);
+    const m = OPEN_NAME.exec(full.slice(from, seam));
+    if (!m || from + m.index === last) continue;
+    const amp = (last = from + m.index);
+    NAMED.lastIndex = amp;
+    if (!NAMED.test(full)) continue;
+    let k = amp;
+    while (k > 0 && full[k - 1] === '\\') k--;
+    if ((amp - k) % 2 === 0) at.push(amp);
+  }
+  if (!at.length) return full;
+  let out = '';
+  let from = 0;
+  for (const a of at) {
+    out += `${full.slice(from, a)}\\`;
+    from = a;
+  }
+  return out + full.slice(from);
+}
+
 /** Inline content as Markua, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
 function inline(nodes, depth = 0, linked = false) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
   if (typeof nodes === 'string' || typeof nodes === 'number') return text(str(nodes));
-  if (Array.isArray(nodes)) return runs(unwrap(nodes)).map((n) => inline(n, depth + 1, linked)).join('');
+  if (Array.isArray(nodes)) return joined(runs(unwrap(nodes)).map((n) => inline(n, depth + 1, linked)));
   if (!isMap(nodes)) return '';
   const n = nodes;
   const kids = () => inline(asList(n.children), depth + 1, linked);

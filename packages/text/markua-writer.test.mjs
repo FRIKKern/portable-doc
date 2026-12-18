@@ -3,6 +3,7 @@
 // its writer file's row (writers/markua.js).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { fromMarkua } from './markua-import.js';
 import { keeps, toMarkua, writer } from './writers/markua.js';
 
@@ -151,4 +152,30 @@ test('a character reference split over two text runs is escaped too, so it reads
   const marked = toMarkua([p(t('&'), t('amp;', 'strong'))]);
   assert.equal(marked, '&**amp;**\n');
   assert.deepEqual(fromMarkua(marked).doc.blocks[0].content, [t('&'), { type: 'strong', children: [t('amp;')] }]);
+});
+
+test('a reference split by a mark that writes nothing, like underline, is escaped at the seam; AT&T stays bare', () => {
+  for (const content of [
+    [t('&'), t('amp;', 'underline')],
+    [t('&'), { type: 'underline', children: [t('amp;')] }],
+    [t('&'), t('a', 'underline'), t('mp;')],
+    [t('&'), t('amp;', { type: 'link', href: 'javascript:alert(1)' })],
+  ]) {
+    const out = toMarkua([p(...content)]);
+    assert.equal(out, '\\&amp;\n');
+    assert.deepEqual(fromMarkua(out).doc.blocks, [p(t('&amp;'))]);
+  }
+  // A \ the text holds before the & is its own escape: the & still gets one.
+  const slash = toMarkua([p(t('\\&'), t('amp;', 'underline'))]);
+  assert.equal(slash, '\\\\\\&amp;\n');
+  assert.deepEqual(fromMarkua(slash).doc.blocks, [p(t('\\&amp;'))]);
+  // Nothing to escape where the name is not completed, or a code span sits between.
+  assert.equal(toMarkua([p(t('AT&T'), t(' ok', 'underline'))]), 'AT&T ok\n');
+  assert.equal(toMarkua([p(t('&'), t('amp;', 'code'))]), '&`amp;`\n');
+});
+
+test('many seams that each end in & read in linear time', () => {
+  const content = Array.from({ length: 40_000 }, (_, i) => (i % 2 ? t('amp;', 'underline') : t('&')));
+  const out = underBudget(1000, () => toMarkua([p(...content)]));
+  assert.equal(out, `${'\\&amp;'.repeat(20_000)}\n`);
 });
