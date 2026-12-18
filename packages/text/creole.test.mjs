@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { fromCreole } from './creole-import.js';
 import { toCreole } from './creole.js';
 import { writer } from './writers/creole.js';
 
@@ -130,6 +131,38 @@ test('an address in text keeps a mark run that closes nowhere in its block, and 
     'a~/~/b http://x.io/a//b',
     '# n http://x.io/~_~_a~_~_',
   ]);
+});
+
+test('a , or ^ ending sub or sup words, or words just before a ,, or ^^, gets its ~ and reads back whole', () => {
+  const para = (...content) => toCreole([p(...content)]);
+  const back = (s) => fromCreole(s).doc.blocks;
+  const cases = [
+    // A , or ^ ending the marked words would join the closing ,, or ^^: ,,a,,, read as a then a stray ,.
+    [[t('a,', ['sub'])], ',,a~,,,\n'],
+    [[t('b^', ['sup'])], '^^b~^^^\n'],
+    // Only a , or ^: ,,,,, has no words between its marks.
+    [[t(',', ['sub'])], ',,~,,,\n'],
+    [[t('^', ['sup'])], '^^~^^^\n'],
+    // Words ending in , or ^ just before the mark: x,,,a,, read as x then ,a in sub.
+    [[t('x,'), t('a', ['sub'])], 'x~,,,a,,\n'],
+    [[t('x^'), t('b', ['sup'])], 'x~^^^b^^\n'],
+    [[t('a,', ['sub']), t('b', ['sub'])], ',,a~,,,,,b,,\n'],
+    // A ~ before the , is escaped on its own: the , keeps its ~.
+    [[t('x~,'), t('a', ['sub'])], 'x~~~,,,a,,\n'],
+    [[t('a~,', ['sub'])], ',,a~~~,,,\n'],
+    // A leading , or ^, an escaped run, a closing mark before a , and a ~ before the mark need nothing more.
+    [[t(',a', ['sub'])], ',,,a,,\n'],
+    [[t('^b', ['sup'])], '^^^b^^\n'],
+    [[t('a,,', ['sub'])], ',,a~,~,,,\n'],
+    [[t('a', ['sub']), t(',x')], ',,a,,,x\n'],
+    [[t('a~', ['sub'])], ',,a~~,,\n'],
+  ];
+  for (const [content, creole] of cases) {
+    assert.equal(para(...content), creole, creole);
+    assert.deepEqual(back(creole), [p(...content)], creole);
+  }
+  // A , or ^ on its own, or before other words, is as written.
+  assert.equal(para(t('a, b^ c,')), 'a, b^ c,\n');
 });
 
 test('a 1 MB doc of Creole markup as words, headings, lists and code is written in under 1 s of CPU, every mark the words made escaped', () => {
