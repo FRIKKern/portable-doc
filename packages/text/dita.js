@@ -20,7 +20,9 @@ const NOT_XML = /[\x00-\x08\x0b\x0c\x0e-\x1f￾￿]|[\ud800-\udbff](?![\udc00-\u
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
 /** Text escaped for XML, in an element or an attribute. */
 const esc = (s) => str(s).replace(NOT_XML, '�').replace(/[&<>"]/g, (c) => ESC[c]);
-const oneLine = (s) => s.replace(/\s*\n\s*/g, ' ').trim();
+// A white space run holding a line break is one space, any other run is kept. One greedy \s+ per run, in
+// linear time: /\s*\n\s*/ tried every start in a long run with no break, quadratic in its length.
+const oneLine = (s) => s.replace(/\s+/g, (run) => (run.includes('\n') ? ' ' : run)).trim();
 const join = (parts) => parts.filter((p) => p !== '').join('\n');
 const lineJoin = (s) => s.split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
 const para = (s) => (lineJoin(s) === '' ? '' : `<p>${lineJoin(s)}</p>`);
