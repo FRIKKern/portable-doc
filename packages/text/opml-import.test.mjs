@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { importText } from '../cli/commands/import.js';
-import { fromOpml } from './index.js';
+import { fromOpml, toOpml } from './index.js';
 
 const t = (value) => ({ type: 'text', value });
 
@@ -110,5 +110,43 @@ test('an outline text\'s own HTML references are read: &amp;lt; is a <, &amp;amp
   assert.deepEqual(doc.blocks, [
     { type: 'heading', level: 2, content: [t('H')] },
     { type: 'list', ordered: false, items: [[t('a <div> b')], [t('AT&T \u00a9 <3')], [{ type: 'em', children: [t('x')] }, t(' <i>y')]] },
+  ]);
+});
+
+test('a heading whose only block is a paragraph reads back as that heading and paragraph, not one list item of both', () => {
+  // toOpml writes the paragraph as the heading's _note on an outline with no children.
+  const sent = {
+    blocks: [
+      { type: 'heading', level: 2, content: [t('Beds')] },
+      { type: 'heading', level: 3, content: [t('Soil')] },
+      { type: 'paragraph', content: [t('Loam.')] },
+      { type: 'heading', level: 2, content: [t('Summary')] },
+      { type: 'paragraph', content: [t('All done.')] },
+      { type: 'paragraph', content: [t('See you.')] },
+    ],
+  };
+  const out = toOpml(sent);
+  assert.ok(out.includes('<outline text="Summary" _heading="true" _note="All done.&#10;&#10;See you."/>'), out);
+  const { doc, notices } = fromOpml(out);
+  assert.ok(validate(doc).ok, JSON.stringify(validate(doc)));
+  assert.deepEqual(notices, []);
+  assert.deepEqual(doc.blocks, sent.blocks);
+});
+
+test('an outliner\'s leaf with a _note and no _heading mark stays an item of its list, at the top level and one down', () => {
+  const items = '<outline text="A"/><outline text="B" _note="Detail"/><outline text="C"/>';
+  const list = { type: 'list', ordered: false, items: [[t('A')], [t('B Detail')], [t('C')]] };
+  const top = fromOpml(`<opml><body>${items}</body></opml>`);
+  assert.ok(validate(top.doc).ok, JSON.stringify(validate(top.doc)));
+  assert.deepEqual(top.doc.blocks, [list]);
+  const under = fromOpml(`<opml><body><outline text="H">${items}</outline></body></opml>`);
+  assert.ok(validate(under.doc).ok, JSON.stringify(validate(under.doc)));
+  assert.deepEqual(under.doc.blocks, [{ type: 'heading', level: 2, content: [t('H')] }, list]);
+  // The mark is what makes a heading of a leaf: with it, B is an h3 and its note a paragraph.
+  const marked = fromOpml('<opml><body><outline text="H"><outline text="B" _heading="true" _note="Detail"/></outline></body></opml>');
+  assert.deepEqual(marked.doc.blocks, [
+    { type: 'heading', level: 2, content: [t('H')] },
+    { type: 'heading', level: 3, content: [t('B')] },
+    { type: 'paragraph', content: [t('Detail')] },
   ]);
 });
