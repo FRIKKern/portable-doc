@@ -16,6 +16,15 @@ const kept = (b) => Object.fromEntries(KEPT.filter((k) => Object.hasOwn(b, k)).m
 const words = (nodes) => (Array.isArray(nodes) ? nodes.map((n) => (!isMap(n) ? '' : typeof n.value === 'string' ? n.value : words(n.children))).join('') : '');
 const inline = (cell) => (Array.isArray(cell) ? cell : isMap(cell) && Array.isArray(cell.content) ? cell.content : null);
 const cellOf = (text) => (text === '' ? [] : [{ type: 'text', value: text }]);
+// A point as plain decimal digits: String writes 1e21 and up or under 1e-6 as "1e+21" and "1e-7", which a
+// table cell does not read back as a number, so the exponent becomes zeros around the same digits.
+function decimal(v) {
+  const m = /^(-?)(\d)(?:\.(\d+))?e([+-]\d+)$/.exec(String(v));
+  if (!m) return String(v);
+  const [, sign, lead, frac = '', exp] = m;
+  const e = Number(exp);
+  return e > 0 ? sign + lead + frac + '0'.repeat(e - frac.length) : `${sign}0.${'0'.repeat(-e - 1)}${lead}${frac}`;
+}
 const MONTH = /^(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sept?(ember)?|oct(ober)?|nov(ember)?|dec(ember)?)\.?(,? \d{4})?$/i;
 const isDate = (t) => sortKey(t)?.kind === 'date' || MONTH.test(t) || /^\d{4}-(0[1-9]|1[0-2])$/.test(t) || /^Q[1-4] \d{4}$/i.test(t);
 
@@ -66,6 +75,6 @@ export function chartToTable(b) {
   if (!n) return { reason: 'it has no points' };
   const text = (v) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
   const head = [text(axes.xTitle), ...series.map((s, i) => text(s.label) || `Series ${i + 1}`)].map(cellOf);
-  const rows = Array.from({ length: n }, (_, r) => [cellOf(r < labels.length ? text(labels[r]) : String(r + 1)), ...series.map((s) => cellOf(r < s.points.length ? String(s.points[r]) : ''))]);
+  const rows = Array.from({ length: n }, (_, r) => [cellOf(r < labels.length ? text(labels[r]) : String(r + 1)), ...series.map((s) => cellOf(r < s.points.length ? decimal(s.points[r]) : ''))]);
   return { block: { type: 'table', ...kept(b), head, rows } };
 }
