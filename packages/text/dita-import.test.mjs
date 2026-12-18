@@ -181,3 +181,37 @@ test('anything at all reads without throwing, as a valid doc or a failure', () =
     assert.ok(failure || validate(doc).ok, JSON.stringify(s) ?? 'undefined');
   }
 });
+
+test("a quote's cite reads back as its cite, not as italic words inside the quote", () => {
+  const quote = (cite, words = 'To be.') => ({ type: 'blockquote', content: [{ type: 'text', value: words }], ...(cite === undefined ? {} : { cite }) });
+  // toDita writes the cite as a last <p><cite>; a cite that looks like markup, XML or a dash stays as written.
+  for (const b of [quote('Hamlet, Act 3'), quote('*x* [y] `z` <a> & b'), quote('— Bob'), quote(undefined, 'Said — with a dash')]) {
+    const { doc, notices } = fromDita(toDita({ blocks: [b] }));
+    assert.deepEqual(notices, []);
+    assert.deepEqual(doc.blocks.filter((x) => x.type === 'blockquote'), [b], JSON.stringify(b));
+    assert.equal(validate(doc).ok, true);
+  }
+
+  // Written by hand: a cite after several paragraphs; a quote of only a cite, a cite holding markup and a <p>
+  // with words beside its cite keep their words in the quote, as before.
+  const hand = (lq) => fromDita(`<topic><title>H</title><body><lq>${lq}</lq></body></topic>`).doc.blocks;
+  assert.deepEqual(hand('<p>One.</p><p>Two.</p>\n  <p> <cite>Ada</cite> </p>\n'), [{ type: 'blockquote', content: [{ type: 'text', value: 'One. Two.' }], cite: 'Ada' }]);
+  assert.deepEqual(hand('<p><cite>Ada</cite></p>'), [{ type: 'blockquote', content: [{ type: 'em', children: [{ type: 'text', value: 'Ada' }] }] }]);
+  assert.deepEqual(hand('<p>One.</p><p><cite><b>Ada</b></cite></p>'), [{ type: 'blockquote', content: [{ type: 'text', value: 'One. ' }, { type: 'em', children: [{ type: 'strong', children: [{ type: 'text', value: 'Ada' }] }] }] }]);
+  assert.deepEqual(hand('<p>One.</p><p><cite>Ada</cite> wrote</p>'), [{ type: 'blockquote', content: [{ type: 'text', value: 'One. ' }, { type: 'em', children: [{ type: 'text', value: 'Ada' }] }, { type: 'text', value: ' wrote' }] }]);
+});
+
+test('20,000 cited quotes and one quote of 50,000 paragraphs read in linear time', () => {
+  const many = toDita({ blocks: Array.from({ length: 20_000 }, (_, k) => ({ type: 'blockquote', content: [{ type: 'text', value: `q${k}` }], cite: `c${k}` })) });
+  const a = underBudget(1000, () => fromDita(many));
+  assert.equal(validate(a.doc).ok, true);
+  assert.deepEqual(a.notices, []);
+  const quotes = find(a.doc, 'blockquote');
+  assert.equal(quotes.length, 20_000);
+  assert.equal(quotes.filter((q, k) => q.cite === `c${k}` && q.content[0].value === `q${k}`).length, 20_000);
+
+  const long = `<topic><title>L</title><body><lq>${'<p>w</p>'.repeat(50_000)}<p><cite>Ada</cite></p></lq></body></topic>`;
+  const b = underBudget(1000, () => fromDita(long));
+  assert.deepEqual(b.notices, []);
+  assert.deepEqual(b.doc.blocks, [{ type: 'blockquote', content: [{ type: 'text', value: Array(50_000).fill('w').join(' ') }], cite: 'Ada' }]);
+});

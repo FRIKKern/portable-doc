@@ -9,7 +9,7 @@
 //   note type                            a callout of the type's tone, its title kept
 //   codeblock, pre, screen               code, outputclass language-x its language
 //   simpletable, table (CALS)            a table, the thead or sthead row its head
-//   lq                                   a quote
+//   lq                                   a quote; a last <p> of only a <cite> its cite
 //   xref href, link                      a link: #topic/id as #id, file.dita#id kept as a relative address
 //   image href alt, fig title            an image, kept only as a relative address inside the folder or a web
 //                                        address (never fetched or read); a fig's title a caption under it
@@ -275,7 +275,22 @@ export function fromDita(text, limits) {
       return [...blocks(n.kids, level), ...(desc ? para(inline(desc), desc.line) : []), ...(title ? para(`*${squash(inline(title))}*`, n.line) : [])];
     }
     if (n.name === 'lq') {
-      const inner = join(blocks(n.kids, 0));
+      // toDita writes a quote's cite as a last <p> holding only a <cite> of plain words: after the quote's words
+      // it is the `— cite` line readMarkdown reads as the quote's cite (docbook-import's <attribution> too). A
+      // quote of only a cite, or a cite holding markup (a fn, an xref), reads as any other <p>.
+      const last = n.kids.findLast(isEl);
+      const marks = last?.name === 'p' ? last.kids.filter(isEl) : [];
+      const plain = marks.length === 1 && marks[0].name === 'cite' && !marks[0].kids.some(isEl);
+      const by = plain && last.kids.every((k) => isEl(k) || !k.trim()) ? marks[0] : null;
+      const said = blocks(by ? n.kids.filter((k) => k !== last) : n.kids, 0);
+      if (by && !said.length) add(said, blocks([last], 0));
+      else if (by) {
+        ref(last);
+        ref(by);
+        const cite = squash(inline(by));
+        if (cite) add(said, para(`— ${cite}`, by.line));
+      }
+      const inner = join(said);
       return inner.length ? [{ lines: inner.map((l) => ({ ...l, md: l.md ? `> ${l.md}` : '>' })) }] : [];
     }
     keep(n);
