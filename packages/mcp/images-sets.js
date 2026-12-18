@@ -37,13 +37,28 @@ export function named(docs, size) {
 export function imagesSets(docs, size) {
   const images = [];
   const bySrc = new Map();
+  // Each src's names and alts so far as sets beside its arrays, so a src used by many rows is checked
+  // in one step a row, not a scan of every alt before it: a doc of one image many times stays linear.
+  const had = new Map();
   for (const { name, doc } of named(docs, size)) {
     for (const row of imageRows(Array.isArray(doc) ? doc : doc.blocks)) {
       images.push({ name, ...row });
       if (row.src === '') continue; // no address: nothing to share
-      const seen = bySrc.get(row.src) ?? bySrc.set(row.src, { src: row.src, names: [], alts: [] }).get(row.src);
-      if (!seen.names.includes(name)) seen.names.push(name);
-      if (!seen.alts.includes(row.alt)) seen.alts.push(row.alt);
+      let seen = bySrc.get(row.src);
+      if (!seen) {
+        seen = { src: row.src, names: [], alts: [] };
+        bySrc.set(row.src, seen);
+        had.set(row.src, { names: new Set(), alts: new Set() });
+      }
+      const sets = had.get(row.src);
+      if (!sets.names.has(name)) {
+        sets.names.add(name);
+        seen.names.push(name);
+      }
+      if (!sets.alts.has(row.alt)) {
+        sets.alts.add(row.alt);
+        seen.alts.push(row.alt);
+      }
     }
   }
   return { images, shared: [...bySrc.values()].filter((s) => s.names.length > 1) };
