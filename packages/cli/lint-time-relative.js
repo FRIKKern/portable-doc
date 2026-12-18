@@ -16,7 +16,10 @@ export const TIME_RELATIVE = ['currently', 'recently', 'new', 'newly', 'soon', '
 const ANCHOR = /\b\d{4}-\d{2}(?:-\d{2})?\b|\bv\d+\b|\b\d+\.\d+(?:\.\d+)*\b|\bversion\s+\d/i;
 // A sentence: up to . ! or ? before a space or the end, so "2.3" stays whole; a line break between fields ends one too.
 const SENTENCE = /(?:[^.!?\n]|[.!?](?=\S))+[.!?]*/g;
-const QUOTED = /"[^"]*"|\u201c[^\u201d]*\u201d|\u2018[^\u2019]*\u2019|\u00ab[^\u00bb]*\u00bb/g;
+// A quote's opening mark and the mark that closes it: "...", “...”, ‘...’ and «...».
+const OPENER = /["\u201c\u2018\u00ab]/g;
+const CLOSER = new Map([['"', '"'], ['\u201c', '\u201d'], ['\u2018', '\u2019'], ['\u00ab', '\u00bb']]);
+const WORDLIKE = /[\p{L}\p{N}]/u;
 // Between two text runs: no word and no sentence end, so a word split by a mark is not read as two.
 const JOIN = String.fromCharCode(0);
 const QUOTE_BLOCKS = new Set(['quote', 'blockquote', 'pullquote']);
@@ -25,6 +28,24 @@ const langOf = (lang) => (typeof lang === 'string' ? lang.toLowerCase().split(/[
 const phrase = (p) => p.trim().toLowerCase().replace(/\s+/g, ' ');
 const listOf = (v) => (Array.isArray(v) ? v.filter((p) => typeof p === 'string' && p.trim() !== '').map(phrase) : []);
 const escape = (s) => s.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
+
+// The [from, to) stretches of `sentence` in quotes, in order: from each opening mark to the first mark after it that
+// closes it, and on from there; an opening mark no mark closes is passed over. Each closing mark is looked for once
+// past the last one found, so a long run of opening marks with no closer is read in one walk.
+function quotedSpans(sentence) {
+  const spans = [];
+  const next = new Map();
+  const open = new RegExp(OPENER);
+  for (let m; (m = open.exec(sentence)); ) {
+    const close = CLOSER.get(m[0]);
+    let at = next.get(close);
+    if (at === undefined || (at !== -1 && at <= m.index)) next.set(close, (at = sentence.indexOf(close, m.index + 1)));
+    if (at === -1) continue;
+    spans.push([m.index, at + 1]);
+    open.lastIndex = at + 1;
+  }
+  return spans;
+}
 
 // The phrases to name for `lang`, as one global RegExp, longest first; null when there are none.
 function patternOf({ add, remove, lang }) {
@@ -61,14 +82,22 @@ export function timeRelativeProblems(blocks, options = {}, show = String) {
   if (!pattern) return [];
   const out = [];
   for (const [path, { text, links }] of textsOf(blocks)) {
+    // Hits come in order and links and quotes are in order, none overlapping the next, so each is passed once: `link`
+    // and `q` are the first link and quote that end after the hit.
+    let link = 0;
     for (const { 0: sentence, index: start } of text.matchAll(SENTENCE)) {
       if (ANCHOR.test(sentence)) continue;
-      const quoted = [...sentence.matchAll(QUOTED)].map((q) => [q.index, q.index + q[0].length]);
+      const quoted = quotedSpans(sentence);
+      let q = 0;
+      let firstWord;
       for (const { 0: hit, index } of sentence.matchAll(pattern)) {
         const at = start + index;
-        if (quoted.some(([a, b]) => index >= a && index < b) || links.some(([a, b]) => at < b && at + hit.length > a)) continue;
+        while (q < quoted.length && quoted[q][1] <= index) q++;
+        if (q < quoted.length && quoted[q][0] <= index) continue;
+        while (link < links.length && links[link][1] <= at) link++;
+        if (link < links.length && links[link][0] < at + hit.length) continue;
         // A capital mid-sentence is a name ("New York", "the Latest News page"), not a claim about time.
-        if (/^\p{Lu}/u.test(hit) && /[\p{L}\p{N}]/u.test(sentence.slice(0, index))) continue;
+        if (/^\p{Lu}/u.test(hit) && (firstWord ??= sentence.search(WORDLIKE)) !== -1 && firstWord < index) continue;
         const words = hit.replace(/\s+/g, ' ');
         out.push({ rule: 'time-relative', path, message: `"${show(words)}" goes stale as time passes; say the date or version instead, such as "as of December 2026" or "since version 2.3"` });
       }
