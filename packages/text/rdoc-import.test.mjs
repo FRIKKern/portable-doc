@@ -209,3 +209,13 @@ test('anything at all reads without throwing, as a valid doc', () => {
     assert.equal(validate(fromRdoc(s).doc).ok, true, JSON.stringify(s) ?? 'undefined');
   }
 });
+
+test('a long run of words joined by _ . or - reads in linear time, a word[address] in it still a link', () => {
+  for (const unit of ['a_', 'ab.', 'a-']) {
+    const run = unit.repeat(200_000 / unit.length);
+    const { doc } = underBudget(250, () => fromRdoc(run));
+    assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [t(run)] }]);
+  }
+  const { doc } = fromRdoc('see a_b.c-d foo[https://x.example/] and x_y[https://y.example/] end');
+  assert.deepEqual(doc.blocks[0].content, [t('see a_b.c-d '), link('https://x.example/', 'foo'), t(' and '), link('https://y.example/', 'x_y'), t(' end')]);
+});
