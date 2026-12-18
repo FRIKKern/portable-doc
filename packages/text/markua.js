@@ -120,23 +120,92 @@ function leaf(n, linked) {
   return out;
 }
 
-/** Adjacent unmarked text runs (and bare strings) as one text node, so esc reads across their edge: an & ending one and amp; opening the next is &amp;. */
+const EMPHASIS = { strong: 'strong', bold: 'strong', em: 'em', italic: 'em' };
+const only = (n, keys) => Object.keys(n).every((k) => keys.includes(k));
+/** A bold or italic span with nothing on it but its words, as `strong`/`em`; else ''. */
+const spanKind = (n) => (isMap(n) && Object.hasOwn(EMPHASIS, n.type) && Array.isArray(n.children) && only(n, ['type', 'children']) ? EMPHASIS[n.type] : '');
+/** A text run marked only bold and/or italic, or only code (marks with nothing on them), as its marks, `em+strong` or `code`; else ''. */
+function leafKind(n) {
+  if (!isMap(n) || n.type !== 'text' || !only(n, ['type', 'value', 'marks'])) return '';
+  const marks = asList(n.marks);
+  if (!marks.length) return '';
+  const names = [];
+  for (const m of marks) {
+    const name = typeof m === 'string' ? m : isMap(m) && only(m, ['type']) ? str(m.type) : '';
+    if (Object.hasOwn(EMPHASIS, name)) names.push(EMPHASIS[name]);
+    else if (name === 'code') names.push('code');
+    else return '';
+  }
+  const set = [...new Set(names)].sort();
+  return set.includes('code') && set.length > 1 ? '' : set.join('+');
+}
+/** An inline code node with nothing on it but its code. */
+const codeNode = (n) => isMap(n) && n.type === 'code' && typeof n.value === 'string' && only(n, ['type', 'value']);
+/** Marks that write nothing around no words: bold, italic and code. A link, tag, wikilink, blockref or valueref writes words of its own. */
+const silentMark = (m) => {
+  const name = typeof m === 'string' ? m : isMap(m) && only(m, ['type']) ? str(m.type) : '';
+  return Object.hasOwn(EMPHASIS, name) || name === 'code';
+};
+/** Whether a leaf writes nothing: '', or empty text or code with no marks but silent ones. */
+const blankLeaf = (n) =>
+  n === '' || (isMap(n) && (n.type === 'text' || codeNode(n)) && only(n, ['type', 'value', 'marks']) && str(n.value) === '' && asList(n.marks).every(silentMark));
+// What blank decided for each span, kept for one toMarkua call, so a span is looked through once however deep it sits.
+let blankSpans = new WeakMap();
+/** Whether a node writes nothing: a blank leaf, or a bold/italic span of only such nodes at any depth (to MAX_VALUE_DEPTH). */
+function blank(n, depth = 0) {
+  if (blankLeaf(n)) return true;
+  if (spanKind(n) === '' || depth >= MAX_VALUE_DEPTH) return false;
+  let seen = blankSpans.get(n);
+  if (seen === undefined) blankSpans.set(n, (seen = n.children.every((c) => blank(c, depth + 1))));
+  return seen;
+}
+/**
+ * Adjacent unmarked text runs (and bare strings) as one text node, so esc reads across their edge: an & ending one and amp; opening the next is &amp;.
+ * Adjacent bold (or italic) spans, text runs with the same bold/italic marks, and code, as one: written apart, *a**b* reads back as one span
+ * holding a literal **, and `a``b` as code holding ``. Only nodes with nothing else on them join; what writes nothing between them is
+ * dropped first, and their words join before any is written (parts joined once, so the join stays linear).
+ */
 function runs(nodes) {
   const out = [];
   let words = null;
-  const flush = () => {
+  let kind = '';
+  let parts = null;
+  const flushWords = () => {
     if (words) out.push({ type: 'text', value: words.join('') });
     words = null;
   };
+  const flushParts = () => {
+    if (parts) out[out.length - 1].value = parts.join('');
+    parts = null;
+  };
   for (const n of nodes) {
-    if (typeof n === 'string') (words ??= []).push(n);
-    else if (isMap(n) && n.type === 'text' && asList(n.marks).length === 0) (words ??= []).push(leafValue(n));
-    else {
-      flush();
-      out.push(n);
+    if (blank(n)) continue;
+    if (typeof n === 'string' || (isMap(n) && n.type === 'text' && asList(n.marks).length === 0)) {
+      flushParts();
+      (words ??= []).push(typeof n === 'string' ? n : leafValue(n));
+      kind = '';
+      continue;
     }
+    flushWords();
+    const span = spanKind(n);
+    const marked = span ? '' : codeNode(n) ? 'code' : leafKind(n);
+    // Code of only spaces is written as a space, not as code, so it joins nothing.
+    const now = span ? `span:${span}` : marked === 'code' ? (/\S/.test(codeNode(n) ? n.value : leafValue(n)) ? 'code' : '') : marked ? `leaf:${marked}` : '';
+    if (now && now === kind) {
+      if (span) for (const c of n.children) out[out.length - 1].children.push(c);
+      else parts.push(codeNode(n) ? n.value : leafValue(n));
+      continue;
+    }
+    flushParts();
+    if (span) out.push({ type: n.type, children: [...n.children] });
+    else if (now) {
+      out.push(marked === 'code' ? { type: 'code', value: '' } : { type: 'text', value: '', marks: n.marks });
+      parts = [codeNode(n) ? n.value : leafValue(n)];
+    } else out.push(n);
+    kind = now;
   }
-  flush();
+  flushParts();
+  flushWords();
   return out;
 }
 
@@ -340,6 +409,7 @@ const blocks = (list, c) => join(asList(list).map((b) => block(b, c)));
  * footnote block stands.
  */
 export function toMarkua(doc) {
+  blankSpans = new WeakMap();
   const all = Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : [];
   const meta = isMap(doc) && isMap(doc.meta) ? doc.meta : {};
   const book = str(meta.kind).trim().toLowerCase() === 'book';
