@@ -23,7 +23,16 @@ const NOT_XML = /[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]|[\ud800-\udbff](?![\ud
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
 /** Text escaped for XML, in an element or an attribute: the one escape every piece of doc text goes through. */
 const esc = (s) => str(s).replace(NOT_XML, '\ufffd').replace(/[&<>"]/g, (c) => ESC[c]);
-const oneLine = (s) => s.replace(/\s*\n\s*/g, ' ').trim();
+// A white-space run holding a line end is one space. Each run is read once: /\s*\n\s*/ tried again from
+// every space of a long run with no line end in it, and so took time squared in the run.
+const oneLine = (s) => s.replace(/\s+/g, (w) => (w.includes('\n') ? ' ' : w)).trim();
+// The text without its line ends at the close, walked back once; /\n+$/ took time squared in a long
+// run of them that something follows.
+function trimEndNewlines(s) {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end -= 1;
+  return s.slice(0, end);
+}
 const join = (parts) => parts.filter((p) => p !== '').join('\n');
 // Inline content as one paragraph: its lines parted by <lb/>, a blank one dropped.
 const lineJoin = (s) => s.split('\n').map((l) => l.trim()).filter(Boolean).join('<lb/>');
@@ -163,7 +172,7 @@ function steps(b, c) {
 
 // <ab type="code" subtype> of the source as written; a carriage return as &#13;, which a parser keeps.
 function code(source, lang) {
-  const src = str(source).replace(/\n+$/, '');
+  const src = trimEndNewlines(str(source));
   if (src.trim() === '') return '';
   const l = str(lang).trim().split(/\s+/)[0].replace(/[^\w+#.-]/g, '');
   return `<ab type="code"${l ? ` subtype="${l}"` : ''}>${esc(src).replace(/\r/g, '&#13;')}</ab>`;

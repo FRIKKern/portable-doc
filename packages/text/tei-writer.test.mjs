@@ -7,6 +7,7 @@
 // through one escape, so { } < > & in it stay text.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { elements, localName, parseXml } from '../cli/xml-read.js';
 import { toTei, writer } from './writers/tei.js';
 
@@ -141,4 +142,43 @@ test('render --format tei runs toTei; the registry writes the body blocks alone,
   assert.doesNotMatch(body, /<\/?body>|teiHeader|xml:id="the-engine"/);
   parseXml(`<body>${body}</body>`);
   assert.equal(row.write([]).output, '');
+});
+
+test('a title or alt holding a long run of spaces, and code holding a long run of line ends, are written in linear time', () => {
+  // /\s*\n\s*/ tried again from every space of a run with no line end, and /\n+$/ from every line end of a run
+  // something follows: 50,000 of each took seconds. Each run is now read once, and the output is the same.
+  const gap = ' '.repeat(50_000);
+  const ends = '\n'.repeat(50_000);
+  const doc = {
+    title: `Long${gap}title`,
+    blocks: [
+      { type: 'image', src: 'https://example.org/a.png', alt: `wide${gap}alt` },
+      { type: 'code', value: `a${ends}b\n\n` },
+    ],
+  };
+  assert.equal(
+    underBudget(250, () => toTei(doc)),
+    [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<TEI xmlns="http://www.tei-c.org/ns/1.0">',
+      '<teiHeader>',
+      '<fileDesc>',
+      `<titleStmt><title>Long${gap}title</title></titleStmt>`,
+      '<publicationStmt><p>Unpublished</p></publicationStmt>',
+      '<sourceDesc><p>Born digital</p></sourceDesc>',
+      '</fileDesc>',
+      '</teiHeader>',
+      '<text>',
+      '<body>',
+      `<figure><graphic url="https://example.org/a.png"/><figDesc>wide${gap}alt</figDesc></figure>`,
+      `<ab type="code">a${ends}b</ab>`,
+      '</body>',
+      '</text>',
+      '</TEI>',
+      '',
+    ].join('\n'),
+  );
+  // A run holding a line end is still one space, and only the line ends at the close of code go.
+  assert.ok(toTei({ title: ' a \t\n \r\n b ', blocks: [{ type: 'code', value: '\n x \n\n' }] }).includes('<title>a b</title>'));
+  assert.ok(toTei({ blocks: [{ type: 'code', value: '\n x \n\n' }] }).includes('<ab type="code">\n x </ab>'));
 });
