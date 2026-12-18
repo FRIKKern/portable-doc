@@ -32,6 +32,10 @@ const CELL = /^(?:tr|td|th)$/;
 // The list-types JATS marks with a number or a letter; bullet and simple are not.
 const NUMBERED = new Set(['order', 'alpha-lower', 'alpha-upper', 'roman-lower', 'roman-upper']);
 const OUTSIDE = /^[/\\]|(?:^|[/\\])\.\.(?:[/\\]|$)/;
+// Mark types that read back as one run when adjacent: Markdown writes them side by side (**ab****cd**)
+// and the reader joins them, so a `<bold>ab</bold><bold>cd</bold>` that stays two kids reads back
+// as one bold anyway; code's run (`ab``cd`) even breaks, so they are joined before writing.
+const JOIN = new Set(['strong', 'em', 'underline', 'strikethrough']);
 
 const text = (value) => ({ type: 'text', value });
 const squash = (s) => s.replace(/\s+/g, ' ').trim();
@@ -46,13 +50,46 @@ const kids = (n, name) => (n ? n.kids.filter((k) => isEl(k) && k.name === name) 
 const href = (n) => (n.attrs.get('xlink:href') ?? n.attrs.get('href') ?? '').trim();
 const plain = (nodes) => nodes.map((n) => (n.type === 'text' || n.type === 'code' ? n.value : plain(n.children ?? []))).join('');
 
-// Inline nodes with runs of white space as one space and touching plain words joined; trimmed at the ends when `ends`.
+// Inline nodes with runs of white space as one space and touching plain words joined; trimmed at the ends
+// when `ends`. Marked kids of the one kind side by side, as <bold>a</bold><bold>b</bold> or an empty
+// <bold></bold> between two, read as one kid of that kind: a run's kids are gathered and tidied in one
+// pass (never once a kid at a time), so a run of n kids costs what its kids do, O(n).
+const sameMarks = (a, b) => (!a && !b) || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, k) => x === b[k]));
 function tidy(nodes, ends = true) {
+  const pre = nodes.map((n) => (n.type === 'text' ? { ...n, value: n.value.replace(/\s+/g, ' ') } : n.children ? { ...n, children: n.children } : n));
   const out = [];
-  for (const n of nodes) {
-    const m = n.type === 'text' ? { ...n, value: n.value.replace(/\s+/g, ' ') } : n.children ? { ...n, children: tidy(n.children, false) } : n;
-    if (m.type === 'text' && !m.marks && out.at(-1)?.type === 'text' && !out.at(-1).marks) out.at(-1).value += m.value;
-    else if (m.children ? m.children.length : m.type !== 'text' && m.type !== 'code' ? true : m.value) out.push(m);
+  const push = (m) => {
+    if (m.children) { if (m.children.length) out.push(m); }
+    else if (m.type === 'text' || m.type === 'code') { if (m.value) out.push(m); }
+    else out.push(m);
+  };
+  let i = 0;
+  while (i < pre.length) {
+    const m = pre[i];
+    const prev = out.at(-1);
+    if (m.type === 'text' && prev?.type === 'text' && sameMarks(prev.marks, m.marks)) {
+      prev.value += m.value;
+      i++;
+      continue;
+    }
+    if (m.type === 'code' && prev?.type === 'code') {
+      prev.value += m.value;
+      i++;
+      continue;
+    }
+    if (JOIN.has(m.type)) {
+      let j = i + 1;
+      while (j < pre.length && pre[j].type === m.type) j++;
+      if (j > i + 1) {
+        const all = [];
+        for (let k = i; k < j; k++) for (const c of pre[k].children) all.push(c);
+        push({ ...m, children: tidy(all, false) });
+        i = j;
+        continue;
+      }
+    }
+    push(m.children ? { ...m, children: tidy(m.children, false) } : m);
+    i++;
   }
   if (ends && out[0]?.type === 'text') out[0] = { ...out[0], value: out[0].value.trimStart() };
   if (ends && out.at(-1)?.type === 'text') out[out.length - 1] = { ...out.at(-1), value: out.at(-1).value.trimEnd() };

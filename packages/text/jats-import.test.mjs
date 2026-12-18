@@ -167,3 +167,54 @@ test('a list lettered or numbered in Roman reads as a numbered list, as order do
     { type: 'list', items },
   ]);
 });
+
+test('marked kids side by side read as one run, so <bold>ab</bold><bold>cd</bold> is one bold abcd, not two', () => {
+  const para = (inner) => {
+    const { doc, notices } = fromJats(article(`<p>${inner}</p>`));
+    assert.equal(validate(doc).ok, true, inner);
+    assert.deepEqual(notices, [], inner);
+    return doc.blocks[0].content;
+  };
+  const words = (v) => [t(v)];
+  const cases = [
+    ['<bold>ab</bold><bold>cd</bold>', [{ type: 'strong', children: words('abcd') }]],
+    ['<italic>ab</italic><italic>cd</italic>', [{ type: 'em', children: words('abcd') }]],
+    ['<monospace>ab</monospace><monospace>cd</monospace>', [{ type: 'code', value: 'abcd' }]],
+    ['<monospace>a`b</monospace><monospace>cd</monospace>', [{ type: 'code', value: 'a`bcd' }]],
+    ['<underline>ab</underline><underline>cd</underline>', [{ type: 'underline', children: words('abcd') }]],
+    ['<strike>ab</strike><strike>cd</strike>', [{ type: 'strikethrough', children: words('abcd') }]],
+    ['<bold>ab</bold><b>cd</b>', [{ type: 'strong', children: words('abcd') }]],
+    ['<italic>ab</italic><i>cd</i>', [{ type: 'em', children: words('abcd') }]],
+    ['<bold>a</bold><bold></bold><bold>b</bold>', [{ type: 'strong', children: words('ab') }]],
+    ['<bold>ab</bold> <bold>cd</bold>', [{ type: 'strong', children: words('ab') }, t(' '), { type: 'strong', children: words('cd') }]],
+    ['<bold><italic>a</italic></bold><bold><italic>b</italic></bold>', [{ type: 'strong', children: [{ type: 'em', children: words('ab') }] }]],
+    ['<bold><monospace>a</monospace></bold><bold><monospace>b</monospace></bold>', [{ type: 'strong', children: [{ type: 'code', value: 'ab' }] }]],
+    ['<sup>ab</sup><sup>cd</sup>', [{ ...t('abcd'), marks: ['sup'] }]],
+    ['<sub>ab</sub><sub>cd</sub>', [{ ...t('abcd'), marks: ['sub'] }]],
+    // A different mark between: never merged.
+    ['<bold>a</bold><italic>b</italic><bold>c</bold>', [{ type: 'strong', children: words('a') }, { type: 'em', children: words('b') }, { type: 'strong', children: words('c') }]],
+    // In a section title too.
+  ];
+  for (const [inner, content] of cases) assert.deepEqual(para(inner), content, inner);
+  const { doc } = fromJats(article(`<sec id="s"><title><monospace>q</monospace><monospace>r</monospace></title><p>w</p></sec>`));
+  assert.deepEqual(doc.blocks[0], { type: 'heading', level: 2, content: [{ type: 'code', value: 'qr' }], id: 's' });
+});
+
+test('50,000 marked kids side by side read as one run in linear time', () => {
+  for (const [name, type, hasChildren] of [['bold', 'strong', true], ['italic', 'em', true], ['monospace', 'code', false]]) {
+    const inner = `<${name}>a</${name}>`.repeat(50_000);
+    const { doc, notices } = underBudget(3000, () => fromJats(article(`<p>${inner}</p>`)));
+    assert.equal(validate(doc).ok, true, name);
+    assert.deepEqual(notices, [], name);
+    const content = doc.blocks[0].content;
+    assert.equal(content.length, 1, name);
+    const run = content[0];
+    assert.equal(run.type, type, name);
+    if (hasChildren) {
+      assert.equal(run.children.length, 1, name);
+      assert.equal(run.children[0].value, 'a'.repeat(50_000), name);
+    } else {
+      assert.equal(run.value, 'a'.repeat(50_000), name);
+    }
+  }
+});
