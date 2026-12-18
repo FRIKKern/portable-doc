@@ -88,11 +88,13 @@ function link(href, label) {
   if (target === '') return esc(words, 'piece');
   return words === '' ? `{${target}}` : `{${target}}[${esc(words, 'piece')}]`;
 }
-// Whether fromNorg reads `|code|` back in free form: it does unless the code's first ` would close plain
-// code before a space (after a non-space, a space after it), so `|a` b|` is code |a then text.
+// Whether fromNorg reads `|code|` back in free form: only where the code's first ` closes no plain code
+// (a space before it, or a letter or digit after it), and no odd run of \ at its end escapes the closing |.
 const freeForm = (s) => {
   const k = s.indexOf('`');
-  return /\s/.test(k === 0 ? '|' : s[k - 1]) || !/\s/.test(s[k + 1] ?? '|');
+  let end = s.length;
+  while (end > 0 && s[end - 1] === '\\') end--;
+  return (/\s/.test(k === 0 ? '|' : s[k - 1]) || /[\p{L}\p{N}]/u.test(s[k + 1] ?? '|')) && (s.length - end) % 2 === 0;
 };
 // `code`; with a backtick in it, `|code|`; with |` in it, or a ` that would close it early, its words escaped.
 // An empty code mark writes nothing.
