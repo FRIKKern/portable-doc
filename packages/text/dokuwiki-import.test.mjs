@@ -288,3 +288,42 @@ test('a 200 kB table row of unclosed %% and <nowiki> reads in under 1 s', () => 
     assert.equal(validate(r.doc).ok, true, unit);
   }
 });
+
+test('a quote\'s last > line "— name", which toDokuWiki writes for its cite, reads back as that cite', () => {
+  const quote = (content, cite) => ({ type: 'blockquote', content, ...(cite ? { cite } : {}) });
+  const read = (s) => {
+    const { doc, notices } = fromDokuWiki(s);
+    assert.equal(validate(doc).ok, true, s);
+    assert.deepEqual(notices, []);
+    return doc.blocks;
+  };
+  // Round trip: a quote and its cite, written and read back whole.
+  const written = toDokuWiki({ blocks: [quote([t('Leave no trace.')], 'Ranger Ada')] });
+  assert.equal(written, '> Leave no trace.\n> — Ranger Ada\n');
+  assert.deepEqual(read(written), [quote([t('Leave no trace.')], 'Ranger Ada')]);
+  // A cite holding marks toDokuWiki wraps in %% %% reads back as its words; two lines of words stay the quote's.
+  const marked = toDokuWiki({ blocks: [quote([t('Two\nlines')], 'A **B** //c// [[d]]'), { type: 'paragraph', content: [t('After.')] }] });
+  assert.equal(marked, '> Two\n> lines\n> — A %%**%%B%%**%% %%//%%c%%//%% %%[[%%d%%]]%%\n\nAfter.\n');
+  assert.deepEqual(read(marked), [quote([t('Two lines')], 'A **B** //c// [[d]]'), { type: 'paragraph', content: [t('After.')] }]);
+  // A quote of its cite alone, as toDokuWiki writes one with no words.
+  const alone = toDokuWiki({ blocks: [quote([], 'Ada')] });
+  assert.equal(alone, '> — Ada\n');
+  assert.deepEqual(read(alone), [quote([], 'Ada')]);
+  // Not a cite: a "— name" line before the last, a lone dash, a dash run into its word, or a hyphen.
+  assert.deepEqual(read('> — Ada\n> Words.\n'), [quote([t('— Ada Words.')])]);
+  assert.deepEqual(read('> Words.\n> —\n'), [quote([t('Words. —')])]);
+  assert.deepEqual(read('> Words.\n> —Ada\n'), [quote([t('Words. —Ada')])]);
+  assert.deepEqual(read('> Words.\n> - Ada\n'), [quote([t('Words. - Ada')])]);
+});
+
+test('quotes ending in a "— name" cite line read in linear time', () => {
+  for (const input of [
+    `${'> a\n'.repeat(200_000)}> — b\n`,
+    '> a\n> — b\n\n'.repeat(40_000),
+    `> a\n> —${' \t'.repeat(150_000)}\n`,
+    `> a\n> — ${'x '.repeat(150_000)}\n`,
+  ]) {
+    const { doc } = underBudget(1000, () => fromDokuWiki(input));
+    assert.equal(validate(doc).ok, true);
+  }
+});
