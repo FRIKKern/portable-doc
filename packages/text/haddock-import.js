@@ -5,7 +5,7 @@
 //   'ident' "Module.Name" "Module#anchor"    references: inline code, one notice per kind
 //   <https://x words> [words](url)           links through safeUrl; bare http(s) addresses too
 //   <<image.png alt>> ![alt](src)            images through safeImageUrl, never read; out of the folder: words
-//   * - (1) 1. items, nested by indent      lists
+//   * - (1) 1. items, nested by indent      lists; an ordered one starts at its first item's number
 //   [term]: definition                       a list of a bold term and its definition
 //   > lines, @ ... @ lines                  code in haskell; >>> examples (results kept) in haskell-repl;
 //                                            prop> lines in haskell
@@ -23,7 +23,7 @@ import { safeImageUrl, safeUrl } from './util.js';
 const text = (value) => ({ type: 'text', value });
 const BLANK = /^[ \t]*$/;
 const HEADING = /^(={1,6})[ \t]+(.*\S)[ \t]*$/;
-const ITEM = /^([ \t]*)(?:[*-]|\(\d+\)|\d+\.)(?:[ \t]+|$)/;
+const ITEM = /^([ \t]*)(?:[*-]|\((\d+)\)|(\d+)\.)(?:[ \t]+|$)/;
 const DEF = /^\[([^\]]+)\]:(?:[ \t]+|$)/;
 const BIRD = /^>(?!>>)/;
 const EXAMPLE = /^[ \t]*>>>/;
@@ -290,7 +290,9 @@ export function fromHaddock(source, limits) {
         if (stack.length >= MOST_LISTS && stack.at(-1).indent < indent) indent = stack.at(-1).indent;
         let last = stack.at(-1);
         if (!last || last.indent < indent || last.list.ordered !== ordered) {
-          const list = { type: 'list', ordered, items: [] };
+          // An ordered list starts at its first item's number, so the (3) toHaddock writes for start 3 reads back.
+          const n = ordered ? Number(it[2] ?? it[3]) : 1;
+          const list = { type: 'list', ordered, items: [], ...(Number.isSafeInteger(n) && n !== 1 ? { start: n } : {}) };
           if (last && last.indent === indent) stack.pop();
           const parent = stack.at(-1)?.list.items;
           if (!parent) lists.push(list);
