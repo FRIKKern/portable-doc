@@ -127,3 +127,14 @@ test('a list whose length is not a number is read as empty', () => {
   });
   assert.deepEqual([...tagsOf({ blocks: list })], []);
 });
+
+test('a list with its own constructor: the splice that reads it throws, the lists after it are already spliced', () => {
+  const odd = [tag('x'), 'a'];
+  odd.constructor = 5;
+  const before = [tag('x'), 'c'];
+  const after = [tag('x'), 'd'];
+  assert.throws(() => retag({ blocks: [before, odd, after] }, 'x', null), TypeError);
+  assert.deepEqual(after, ['d'], 'spliced back to front: the last list first');
+  assert.deepEqual([...odd], [tag('x'), 'a'], 'the splice threw before it moved anything');
+  assert.deepEqual(before, [tag('x'), 'c'], 'never reached');
+});

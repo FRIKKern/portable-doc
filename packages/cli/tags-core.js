@@ -114,7 +114,8 @@ const isIndex = (key) => typeof key === 'string' && key !== '4294967295' && Stri
 /**
  * Whether a splice on `list` runs no code of the doc's and cannot throw, so taking its tags out in one pass leaves it as
  * the splices would and nothing can see the difference: a plain array (Array.prototype, extensible) whose length is
- * writable and whose every index is a plain value that can be written, listed and deleted (no getter, setter or lock).
+ * writable, whose every index is a plain value that can be written, listed and deleted (no getter, setter or lock), and
+ * that has no other own key: a splice reads `constructor` for the list it returns, so an own one may throw or run code.
  */
 function ordinary(list) {
   if (Object.getPrototypeOf(list) !== Array.prototype || !Object.isExtensible(list)) return false;
@@ -122,7 +123,7 @@ function ordinary(list) {
     const d = Reflect.getOwnPropertyDescriptor(list, key);
     if (key === 'length') {
       if (!d.writable) return false;
-    } else if (isIndex(key) && !(Object.hasOwn(d, 'value') && d.writable && d.enumerable && d.configurable)) return false;
+    } else if (!isIndex(key) || !(Object.hasOwn(d, 'value') && d.writable && d.enumerable && d.configurable)) return false;
   }
   return true;
 }
