@@ -65,6 +65,12 @@ export function linkCheck(entries, fix = false) {
   const at = (name, href) => posix.normalize(posix.join(posix.dirname(name), target(href)));
   // The doc a relative .json address names is sent and, when it has a #name, holds it.
   const there = (name, href) => byName.has(at(name, href)) && (fragment(href) === '' || anchorsAt(at(name, href)).has(fragment(href)));
+  // The names sent in a folder, as base names in the order sent: one walk of the names per folder asked.
+  const folders = new Map();
+  const basenamesIn = (dir) => {
+    if (!folders.has(dir)) folders.set(dir, [...byName.keys()].filter((n) => posix.dirname(n) === dir).map((n) => posix.basename(n)));
+    return folders.get(dir);
+  };
 
   // One doc's #name and relative .json links that resolve to nothing, as missingLinks in links.js finds them.
   function missingOwn(name, doc, pick) {
@@ -73,16 +79,20 @@ export function linkCheck(entries, fix = false) {
     const rel = name === undefined ? [] : all.filter((l) => isDocLink(l.href));
     const names = own.length ? anchorsOf(doc) : new Set();
     const ok = (l) => (l.href.startsWith('#') ? fragment(l.href) === '' || names.has(fragment(l.href)) : there(name, l.href));
-    const near = (l) => {
-      if (l.href.startsWith('#')) return hashed('', pick(fragment(l.href), names));
-      const file = at(name, l.href);
-      const part = l.href.replace(/[?#][\s\S]*$/, '');
-      if (byName.has(file)) return hashed(part, pick(fragment(l.href), anchorsAt(file)));
-      const dir = posix.dirname(file);
-      const found = pick(posix.basename(file), [...byName.keys()].filter((n) => posix.dirname(n) === dir).map((n) => posix.basename(n)));
-      return found === undefined ? undefined : part.slice(0, part.lastIndexOf('/') + 1) + found + l.href.slice(part.length);
+    const nearOf = (href) => {
+      if (href.startsWith('#')) return hashed('', pick(fragment(href), names));
+      const file = at(name, href);
+      const part = href.replace(/[?#][\s\S]*$/, '');
+      if (byName.has(file)) return hashed(part, pick(fragment(href), anchorsAt(file)));
+      const found = pick(posix.basename(file), basenamesIn(posix.dirname(file)));
+      return found === undefined ? undefined : part.slice(0, part.lastIndexOf('/') + 1) + found + href.slice(part.length);
     };
-    const missing = all.filter((l) => (own.includes(l) || rel.includes(l)) && !ok(l)).map((l) => ({ href: l.href, path: l.path, near: near(l) }));
+    // A link's near match hangs on its href alone, so a href many links share is matched once.
+    const nears = new Map();
+    const near = (l) => (nears.has(l.href) ? nears.get(l.href) : nears.set(l.href, nearOf(l.href)).get(l.href));
+    // A set, not the two arrays, so asking whether a link is checked is no scan of every link.
+    const checks = new Set([...own, ...rel]);
+    const missing = all.filter((l) => checks.has(l) && !ok(l)).map((l) => ({ href: l.href, path: l.path, near: near(l) }));
     return { missing, checked: own.length + rel.length, skipped: all.length - own.length - rel.length };
   }
 
