@@ -47,6 +47,13 @@ const decode = (s) => (s.includes('&') ? s.replace(REFS, (_, d, x, name) => (nam
 const OUTSIDE = /^[/\\]|(?:^|[/\\])\.\.(?:[/\\]|$)/;
 // The most list levels built; a deeper item is an item of the last one.
 const MOST_MARKS = 8;
+// A link's words without the (title) that ends them, and the white space before it. Cut at the last (
+// rather than by a /\s*\(…\)$/ search, which tries again from each space of a long run: one pass.
+function untitled(words) {
+  if (!words.endsWith(')')) return words;
+  const paren = words.lastIndexOf('(');
+  return paren === -1 || words.indexOf(')', paren) !== words.length - 1 ? words : words.slice(0, paren).trimEnd();
+}
 
 function merge(nodes) {
   const out = [];
@@ -223,7 +230,7 @@ export function fromTextile(textile, limits) {
       const got = linkAt(i, bracketed);
       if (got === null) return null;
       const [end, url] = got;
-      const words = s.slice(i + 1, end).replace(/\s*\([^()]*\)$/, '');
+      const words = untitled(s.slice(i + 1, end));
       const kids = flat(inline(words, true, depth + 1));
       const href = linked ? null : safeUrl(url);
       return [end + 2 + url.length + (bracketed ? 1 : 0), href === null ? kids : [{ type: 'link', href, children: kids }]];
