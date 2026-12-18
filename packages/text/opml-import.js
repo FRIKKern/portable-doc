@@ -188,12 +188,15 @@ export function fromOpml(text, limits) {
       if (!said && !box && !paras.length && !n.kids.length) continue;
       if (kind !== null && kind !== !!box) run++;
       kind = !!box;
-      push(`${pad}${run % 2 ? '*' : '-'} ${box ? `[${box.checked ? 'x' : ' '}] ` : ''}${said}`, n.line);
-      for (const p of paras) {
+      // An item with no words starts with its note: an empty first line then a blank one would end the item
+      // there, its note a paragraph after the list and its children a list of their own.
+      const rest = said ? paras : paras.slice(1);
+      push(`${pad}${run % 2 ? '*' : '-'} ${box ? `[${box.checked ? 'x' : ' '}] ` : ''}${said || (paras[0] ?? '')}`, n.line);
+      for (const p of rest) {
         push('', n.line);
         push(`${pad}  ${p}`, n.line);
       }
-      if (paras.length && n.kids.length) push('', n.line);
+      if (rest.length && n.kids.length) push('', n.line);
       list(n.kids, `${pad}  `);
     }
   };
