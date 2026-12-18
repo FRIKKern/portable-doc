@@ -218,3 +218,46 @@ test('20,000 cited quotes and one quote of 50,000 paragraphs read in linear time
   assert.deepEqual(b.notices, []);
   assert.deepEqual(b.doc.blocks, [{ type: 'blockquote', content: [{ type: 'text', value: Array(50_000).fill('w').join(' ') }], cite: 'Ada' }]);
 });
+
+test('marked runs side by side read back as their words, no *, ~ or ` added', () => {
+  const words = (value) => [{ type: 'text', value }];
+  const para = (p) => {
+    const { doc, notices } = fromDita(`<topic id="t"><title>T</title><body><p>${p}</p></body></topic>`);
+    assert.ok(validate(doc).ok, JSON.stringify(validate(doc)));
+    assert.deepEqual(notices, []);
+    return doc.blocks[0].content;
+  };
+  const cases = [
+    ['<codeph>ab</codeph><codeph>cd</codeph> end', [{ type: 'code', value: 'abcd' }, ...words(' end')]],
+    ['<codeph>a`b</codeph><filepath>cd</filepath>', [{ type: 'code', value: 'a`bcd' }]],
+    ['<b>ab</b><uicontrol>cd</uicontrol>', [{ type: 'strong', children: words('abcd') }]],
+    ['<i>ab</i><cite>cd</cite>', [{ type: 'em', children: words('abcd') }]],
+    ['<line-through>ab</line-through><line-through>cd</line-through>', [{ type: 'strikethrough', children: words('abcd') }]],
+    ['<b>ab</b><b></b><b>cd</b>', [{ type: 'strong', children: words('abcd') }]],
+    ['x<b> ab</b><b>cd </b>y', [...words('x '), { type: 'strong', children: words('abcd') }, ...words(' y')]],
+    ['<b>a<i>b</i></b><b>cd</b>', [{ type: 'strong', children: [...words('a'), { type: 'em', children: words('b') }, ...words('cd')] }]],
+    ['<b>ab</b> <b>cd</b>', [{ type: 'strong', children: words('ab') }, ...words(' '), { type: 'strong', children: words('cd') }]],
+    ['<b>x</b><i>y</i><codeph>q</codeph><tt>r</tt>', [{ type: 'strong', children: words('x') }, { type: 'em', children: words('y') }, { type: 'code', value: 'qr' }]],
+  ];
+  for (const [p, content] of cases) assert.deepEqual(para(p), content, p);
+  // Inside a merged run each element is still read once: its conref noted, its footnote numbered once.
+  const one = fromDita('<topic><title>T</title><body><p><b conref="c.dita#c/x">ab</b><b>c<fn>n</fn></b></p></body></topic>');
+  assert.deepEqual(one.doc.blocks, [
+    { type: 'paragraph', content: [{ type: 'strong', children: words('abc[1]') }] },
+    { type: 'footnote', notes: [{ text: 'n' }] },
+  ]);
+  assert.deepEqual(one.notices.map((n) => [n.code, n.ref, n.count]), [['dita_conref_kept', 'c.dita#c/x', 1]]);
+  const { doc } = fromDita('<topic><title>T</title><body><section><title><codeph>q</codeph><codeph>r</codeph></title><p>w</p></section></body></topic>');
+  assert.deepEqual(doc.blocks[0], { type: 'heading', level: 2, content: [{ type: 'code', value: 'qr' }] });
+});
+
+test('50,000 marked runs side by side are read in linear time, as one run', () => {
+  for (const [el, type] of [['b', 'strong'], ['i', 'em'], ['codeph', 'code']]) {
+    const { doc } = underBudget(3000, () => fromDita(`<topic><title>T</title><body><p>${`<${el}>a</${el}>`.repeat(50_000)}</p></body></topic>`));
+    assert.ok(validate(doc).ok);
+    const [run, ...more] = doc.blocks[0].content;
+    assert.equal(more.length, 0);
+    assert.equal(run.type, type);
+    assert.equal(type === 'code' ? run.value : run.children[0].value, 'a'.repeat(50_000));
+  }
+});
