@@ -8,11 +8,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { callTool } from '../mcp/tools.js';
 import { LINT_FIXABLE } from './check-sarif.js';
 import { main } from './index.js';
 import { RULES, lint } from './lint-core.js';
 import { fixDoc } from './lint-fix-core.js';
+import { hiddenCharProblems } from './lint-hidden-chars.js';
 
 const text = (value) => ({ type: 'text', value });
 const para = (value) => ({ type: 'paragraph', content: [text(value)] });
@@ -105,4 +107,23 @@ test('MCP lint gives the CLI\'s rows, and its fix the CLI\'s doc', async () => {
     ['/blocks/0', 'U+200B', 'removed'],
     ['/blocks/1', 'U+202E', 'removed'],
   ]);
+});
+
+test('each hidden character names the word around it: from the space before it to the space after, at the start or the end; a U+FEFF is a space to the words beside it', () => {
+  const messages = hiddenCharProblems([para('\u200bgo  st\u00adop\ufeffnow\u00a0\u200dend\u200b')]).map((p) => p.message);
+  const told = (what, at, word) => `${what} at character ${at} of the text, in "${word}"; it splits the word for search and copy, so take it out (lint --fix does)`;
+  assert.deepEqual(messages, [
+    told('a zero-width character (U+200B)', 1, '\u200bgo'),
+    told('a soft hyphen (U+00AD)', 8, 'st\u00adop'),
+    told('a zero-width character (U+FEFF)', 11, 'st\u00adop\ufeffnow'),
+    told('a zero-width character (U+200D)', 16, '\u200dend\u200b'),
+    told('a zero-width character (U+200B)', 20, '\u200dend\u200b'),
+  ]);
+});
+
+test('a paragraph of 20,000 hidden characters is read once, not once per character', () => {
+  const problems = underBudget(250, () => hiddenCharProblems([para('a\u200b b\u00ad '.repeat(10000))]));
+  assert.equal(problems.length, 20000);
+  assert.equal(problems[0].message, 'a zero-width character (U+200B) at character 2 of the text, in "a\u200b"; it splits the word for search and copy, so take it out (lint --fix does)');
+  assert.equal(problems[19999].message, 'a soft hyphen (U+00AD) at character 59999 of the text, in "b\u00ad"; it splits the word for search and copy, so take it out (lint --fix does)');
 });
