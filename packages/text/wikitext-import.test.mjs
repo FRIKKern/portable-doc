@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
-import { fromWikitext } from './index.js';
+import { fromWikitext, toWikitext } from './index.js';
 
 const t = (value) => ({ type: 'text', value });
 
@@ -252,4 +252,27 @@ test('[url words] reads its words before it falls back, and a template name or s
   assert.deepEqual(template.doc.blocks, para(t('AB')));
   assert.deepEqual(template.notices, [{ code: 'wikitext_template_kept', name: 'AB', path: '/blocks/0', line: 1, fix: 'the {{AB}} template has no doc form; its name and plain arguments are kept as text' }]);
   assert.deepEqual(read(' x<ref>n</ref>').doc.blocks, [{ type: 'code', value: 'x[1]' }, { type: 'footnote', notes: [{ text: 'n' }] }]);
+});
+
+test('an address reads its entities as MediaWiki does, so a query string toWikitext writes as &amp; comes back as &', () => {
+  const para = (...content) => [{ type: 'paragraph', content }];
+  const link = (href, words = href) => ({ type: 'link', href, children: [t(words)] });
+  const read = (s) => {
+    const { doc } = fromWikitext(s);
+    assert.equal(validate(doc).ok, true, s);
+    return doc.blocks;
+  };
+  const url = 'https://example.com/?a=1&b=2';
+  // A bare address, its words, and the words of [url words] that are an address.
+  assert.deepEqual(read('see https://example.com/?a=1&amp;b=2 now'), para(t('see '), link(url), t(' now')));
+  assert.deepEqual(read('[https://example.com/?a=1&amp;b=2 q]'), para(link(url, 'q')));
+  assert.deepEqual(read('[https://example.com/?a=1&amp;b=2]'), para(link(url)));
+  assert.deepEqual(read('[https://example.com/?a=1&b=2 https://example.com/?a=1&amp;b=2]'), para(link(url)));
+  assert.deepEqual(read('https://example.com/?a=1&#38;b=2'), para(link(url)));
+  // What toWikitext writes reads back with the address it had.
+  for (const content of [[t(`see ${url} now`)], [link(url)], [link(url, 'q')]]) {
+    const back = read(toWikitext({ blocks: para(...content) }));
+    const links = back[0].content.filter((n) => n.type === 'link');
+    assert.deepEqual(links, content.filter((n) => n.type === 'link').length ? content : [link(url)], JSON.stringify(content));
+  }
 });
