@@ -34,18 +34,44 @@ const visible = (raw) => raw.replace(/[\u0001\u0002][\s\S]/g, '').replace(/[\u00
 /** `raw` with `f` applied to the doc's own words in it, not to marks or our own syntax. */
 const userMap = (raw, f) => raw.split(/([\u0001\u0002][\s\S]|\u0003[^\u0004]*\u0004)/).map((p, i) => (i % 2 ? p : f(p))).join('');
 
-// Inline macros and addresses with words, which a backslash before them keeps as text.
-const MACROS = /(^|[^\p{L}\p{N}_\\])(?=(?:link|mailto|xref|image|icon|footnote|footnoteref|kbd|btn|menu|pass|stem|latexmath|asciimath|anchor|indexterm2?|https?|ftp|irc|file):\S*?\[)/gu;
+// Inline macros and addresses with words, which a backslash before them keeps as text: a name and its
+// colon, then a [ before the next space. Where a [ comes is read once from the end (bracketAhead), as
+// a lookahead to it from each name read the rest of the words again: link:link:link:… took seconds.
+const MACROS = /(^|[^\p{L}\p{N}_\\])(?=(?:link|mailto|xref|image|icon|footnote|footnoteref|kbd|btn|menu|pass|stem|latexmath|asciimath|anchor|indexterm2?|https?|ftp|irc|file):)/gu;
+/** For each place in `s`, whether a [ comes there or after it before any space (/\S*?\[/ from it). */
+function bracketAhead(s) {
+  const ahead = new Uint8Array(s.length + 1);
+  for (let i = s.length - 1; i >= 0; i--) ahead[i] = s[i] === '[' ? 1 : /\s/.test(s[i]) ? 0 : ahead[i + 1];
+  return ahead;
+}
+function escMacros(s) {
+  let ahead;
+  return s.replace(MACROS, (m, before, at) => ((ahead ??= bracketAhead(s))[at + before.length] ? `${before}\\` : m));
+}
+/**
+ * A backslash before each `open` with a `close` after it on its line, as /open(?=[^\n]*close)/g: from the
+ * line's last `close` back, none is escaped. A lookahead from each read the line again: <<<<… took seconds.
+ */
+const escOpen = (s, open, close) =>
+  s
+    .split('\n')
+    .map((line) => {
+      const last = line.lastIndexOf(close);
+      let out = '';
+      let from = 0;
+      for (let i = line.indexOf(open); i !== -1 && i + open.length <= last; i = line.indexOf(open, from)) {
+        out += `${line.slice(from, i)}\\${open}`;
+        from = i + open.length;
+      }
+      return out + line.slice(from);
+    })
+    .join('\n');
 /** The doc's words as AsciiDoc text: our placeholders out, and each macro, {name}, &entity;, <<, [[ and (( kept as written. */
 function esc(s) {
-  return str(s)
-    .replace(/[\u0001-\u0004]/g, '')
-    .replace(MACROS, '$1\\')
+  const words = escMacros(str(s).replace(/[\u0001-\u0004]/g, ''))
     .replace(/\{(?=[\w-]+\})/g, '\\{')
-    .replace(/&(?=(?:[a-zA-Z][a-zA-Z]+\d{0,2}|#\d{2,6}|#x[\da-fA-F]{2,5});)/g, '\\&')
-    .replace(/<<(?=[^\n]*>>)/g, '\\<<')
-    .replace(/\[\[(?=[^\n]*\]\])/g, '\\[[')
-    .replace(/\(\((?=[^\n]*\)\))/g, '\\((')
+    .replace(/&(?=(?:[a-zA-Z][a-zA-Z]+\d{0,2}|#\d{2,6}|#x[\da-fA-F]{2,5});)/g, '\\&');
+  return escOpen(escOpen(escOpen(words, '<<', '>>'), '[[', ']]'), '((', '))')
     .replace(/(\S)(:{2,4}|;;)(?=[ \t]|$)/gm, (m, a, b) => `${a}${b[0]}{empty}${b.slice(1)}`);
 }
 
@@ -315,9 +341,16 @@ function callout(b, c) {
   return delimited('=', join([content, inner]), [title, `[${kind}]`]);
 }
 
+/** `s` without its last newlines, cut in one pass from the end: /\n+$/ tried each newline of a run as a start. */
+function trimNewlines(s) {
+  let end = s.length;
+  while (end > 0 && s[end - 1] === '\n') end--;
+  return s.slice(0, end);
+}
+
 // [source,lang] over ----, the delimiter longer than any line of dashes the source holds.
 function code(source, lang) {
-  const src = str(source).replace(/\n+$/, '');
+  const src = trimNewlines(str(source));
   if (src.trim() === '') return '';
   const l = str(lang).trim().split(/\s+/)[0].replace(/[^\w+#.-]/g, '');
   return delimited('-', src, [l && `[source,${l}]`]);
@@ -396,7 +429,7 @@ const HANDLERS = {
   'code-tabs': (b) => join(asList(b.tabs).filter(isMap).map((t) => join([bold(t.label), code(codeSource({ type: 'code', value: itemOf(t, 'code-tabs.tabs[]', 'value') }), t.language || t.lang)]))),
   diff: (b) => join([para(esc([str(b.file).trim(), str(b.lang).trim()].filter(Boolean).join(' · '))), code(str(b.diff), 'diff')]),
   // A diagram's Mermaid source as written, in the [mermaid] literal block Asciidoctor Diagram draws, then its caption.
-  diagram: (b) => join([str(b.source).trim() === '' ? '' : delimited('.', str(b.source).replace(/\n+$/, ''), ['[mermaid]']), para(esc(oneLine(str(b.caption))))]),
+  diagram: (b) => join([str(b.source).trim() === '' ? '' : delimited('.', trimNewlines(str(b.source)), ['[mermaid]']), para(esc(oneLine(str(b.caption))))]),
   terminal: (b, c) => join([bold(b.title), blocks(asList(fieldOf(b, 'children')), c), para(esc(str(b.footer)))]),
   equation: (b, c) => math(b.tex, b.display === true, c),
   // A collapsible block, its summary the title, shown unfolded when it is open.
@@ -448,9 +481,18 @@ const metaText = (v) => oneLine(Array.isArray(v) ? v.map((x) => (isMap(x) ? str(
 // a line's end space is cut (Ruby's rstrip). A backslash first escapes one; Asciidoctor drops it.
 // Ruby's classes written out: . is [^\n], \s is [ \t\n\v\f\r] only (no U+00A0), so a \r or U+2028
 // inside the line is matched as Ruby matches it, and a line Ruby would not match keeps no backslash.
+// After ifdef:: and the rest the first [ is the one that counts, as a later one only leaves less to
+// match: [^${RS}[]* stops there, where [^${RS}]* tried each [ of a run (ifdef::[[[[…) to the line's end.
 const RS = ' \\t\\n\\v\\f\\r';
-const DIRECTIVE = new RegExp(`^(?:include::[^${RS}[](?:[^[]*[^${RS}[])?|(?:ifdef|ifndef|ifeval|endif)::[^${RS}]*)\\[[^\\n]*\\]$`);
-const directive = (l) => (DIRECTIVE.test(l.replace(/[ \t\r\v\f\0]+$/, '')) ? `\\${l}` : l);
+const DIRECTIVE = new RegExp(`^(?:include::[^${RS}[](?:[^[]*[^${RS}[])?|(?:ifdef|ifndef|ifeval|endif)::[^${RS}[]*)\\[[^\\n]*\\]$`);
+// Ruby's rstrip, in one pass from the end: /[ \t\r\v\f\0]+$/ tried each space of a run as a start.
+const RSTRIP = ' \t\r\v\f\0';
+function rstrip(l) {
+  let end = l.length;
+  while (end > 0 && RSTRIP.includes(l[end - 1])) end--;
+  return l.slice(0, end);
+}
+const directive = (l) => (DIRECTIVE.test(rstrip(l)) ? `\\${l}` : l);
 
 /**
  * The document as AsciiDoc: the = title, then :lang:, :author: and :revdate: from the doc's meta

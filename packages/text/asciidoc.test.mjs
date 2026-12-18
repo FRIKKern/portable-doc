@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { goldenBlocks } from './golden-reads.mjs';
 import { fromAsciiDoc, toAsciiDoc } from './index.js';
 import { inlineText } from './inline.js';
@@ -133,4 +134,34 @@ test('a directive line holding \\r, U+2028, U+2029, U+0085, U+00A0 or U+3000 is 
   for (const line of ['include:: x[]', `${S}[] y`, `${S}[]\u00a0`, 'include::\u00a0[]x', 'ifdef::a b[]']) {
     assert.ok(toAsciiDoc([{ type: 'code', value: `x\n${line}` }]).split('\n').includes(line), JSON.stringify(line));
   }
+});
+
+test('long runs of newlines, spaces, macro names, << [[ (( and [ are written in linear time, each kept', () => {
+  // Each was a regex that tried every place in a run as a start and read on to the run's end: /\n+$/,
+  // /[ \t\r\v\f\0]+$/, a lookahead from each macro name to its [, from each << [[ (( to the line's
+  // closing pair, and ifdef::[^\s]*\[ from each [. Together they took over ten seconds of CPU.
+  const N = 50_000;
+  const para = (value) => ({ type: 'paragraph', content: [t(value)] });
+  const doc = [
+    { type: 'code', lang: 'text', value: `first${'\n'.repeat(N)}last\n\n` },
+    { type: 'code', value: `ifdef::${'['.repeat(N)}x\nend${' '.repeat(N)}.` },
+    { type: 'diagram', source: `graph${'\n'.repeat(N)}end\n\n` },
+    para(`${'link:'.repeat(N / 2)}[x]`),
+    para(`${'<'.repeat(N)}>>`),
+    para('['.repeat(N)),
+    para(`${'('.repeat(N)}))`),
+  ];
+  const out = underBudget(250, () => toAsciiDoc(doc));
+  assert.equal(
+    out,
+    [
+      `[source,text]\n----\nfirst${'\n'.repeat(N)}last\n----`,
+      `----\nifdef::${'['.repeat(N)}x\nend${' '.repeat(N)}.\n----`,
+      `[mermaid]\n....\ngraph${'\n'.repeat(N)}end\n....`,
+      `${'\\link:'.repeat(N / 2)}[x]`,
+      `${'\\<<'.repeat(N / 2)}>>`,
+      '['.repeat(N),
+      `${'\\(('.repeat(N / 2)}))`,
+    ].join('\n\n') + '\n',
+  );
 });
