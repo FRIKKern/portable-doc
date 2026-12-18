@@ -54,7 +54,10 @@ function leaf(f, text, m) {
   if (text === '') return '';
   let out = m.code ? `\`${f.raw(text.replace(/`/g, 'ʼ'))}\`` : f.esc(text);
   // A mark wraps the words, not the spaces round them, so Slack and Discord both read it.
-  const [, lead, core, tail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(out);
+  // trim's white space is \s's, so this is /^(\s*)([\s\S]*?)(\s*)$/ read once, not once per space of a run.
+  const core = out.trim();
+  const lead = out.slice(0, out.length - out.trimStart().length);
+  const tail = core === '' ? '' : out.slice(lead.length + core.length);
   out = core;
   if (core !== '') {
     if (m.strike) out = f.strike(out);
@@ -146,17 +149,25 @@ function table(f, b) {
   return { fence: '', lines };
 }
 
+/** `s` without the line breaks it ends in: /\n+$/ removed, without a scan per break of a run inside it. */
+function dropEndBreaks(s) {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end--;
+  return s.slice(0, end);
+}
+
 function block(f, b, depth = 0) {
   if (!isMap(b) || depth >= MAX_DEPTH) return '';
   const type = str(b.type);
   if (HEADINGS.has(type)) {
     // Its words bold on one line, its links kept as links.
-    return inline(f, body(b), { bold: true }).replace(/\s*\n\s*/g, ' ').trim();
+    // A white-space run holding a line break is one space, as /\s*\n\s*/g, without a scan per space of the run.
+    return inline(f, body(b), { bold: true }).replace(/\s+/g, (run) => (run.includes('\n') ? ' ' : run)).trim();
   }
   if (LIST_TYPES.includes(type)) return listOf(f, b, depth, b.ordered === true || type === 'ordered-list' || type === 'numbered_list');
   switch (type) {
     case 'code': {
-      const source = codeSource(b).replace(/\n+$/, '');
+      const source = dropEndBreaks(codeSource(b));
       return source.trim() === '' ? '' : { fence: f.discord ? str(fieldOf(b, 'lang')).replace(/\W/g, '').slice(0, 30) : '', lines: f.raw(source).split('\n') };
     }
     case 'quote': case 'blockquote': case 'pullquote': {
