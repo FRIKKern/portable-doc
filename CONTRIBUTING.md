@@ -13,7 +13,7 @@ bp task (one milestone step) ─► branch + PR here or in the app repo ─► c
 - **Steps that touch another repo** land there (Barkpark, Barkdown, Barkever, barkpark-studio) and link back to the step's task.
 - **Every step has a rollback line** in its PR before it merges (Z5).
 - **Evidence on close:** what ran, where to see it, screenshots for anything you can see.
-- **`spec/`, `goldens/`, `conformance/` and `packages/editor/` arrive only through `sync/barkpark` PRs.** Fix them in Barkpark; the hourly sync brings them here ([0003](docs/decisions/0003-pull-sync.md), [0012](docs/decisions/0012-editor-copy-by-sync.md)). `npm run check` fails on a hand edit.
+- **`spec/`, `goldens/`, `conformance/`, `packages/editor/`, `SOURCE.json` and `examples/vscode/portable-doc.schema.json` arrive only through `sync/barkpark` PRs.** Fix them in Barkpark; the hourly sync brings them here ([0003](docs/decisions/0003-pull-sync.md), [0012](docs/decisions/0012-editor-copy-by-sync.md)). `npm run check` fails on a hand edit.
 - **No squash of history you didn't write.** The editor's history arrives at R5 with its original commits.
 
 ## Before you push
@@ -36,7 +36,7 @@ npm run roadmap      # redraw docs/images/roadmap.svg from the board
 npm run heatmap      # redraw docs/images/conformance.svg from conformance/
 npm run timeline     # rewrite README's timeline block from main's commits and the board
 npm run alias-types  # rewrite packages/text/alias-types.js from the alias table and spec/
-npm run sync -- ../barkpark   # copy spec/, goldens/, conformance/ and packages/editor/ from a Barkpark checkout, write SOURCE.json
+npm run sync -- ../barkpark   # copy spec/, goldens/, conformance/ and packages/editor/ from a Barkpark checkout, write SOURCE.json and examples/vscode/portable-doc.schema.json
 npm run test         # build React, run the root tests
 npm run react:build  # build @portable-doc/react
 npm run react:test   # run @portable-doc/react's vitest
@@ -72,8 +72,8 @@ Never list the format by hand anywhere else:
   one is reached through its file, `@portable-doc/text/formats/<id>`, typed by `formats.d.ts`), so it needs
   no NOT_A_WRITER pin;
 - not in `import --help` or a README: the MCP README's format lists and the text README's import formats
-  table are written on main by the housekeeping job, and their tests let them lag by whole formats. No new
-  "From X" README section either; the words go in `help`.
+  table are written by the housekeeping job through the day's `routine/<date>` batch, and their tests let
+  them lag by whole formats. No new "From X" README section either; the words go in `help`.
 
 **Secrets.** `scripts/import-secrets.test.mjs` (one of `npm run fences`) runs every registered format over its
 fixture in `scripts/fixtures/import-secrets/`, where tokens, passwords, keys, auth headers, cookies and DSN
@@ -107,7 +107,7 @@ Never list the writer by hand anywhere else: not in `packages/cli/formats.js`, `
 `scripts/lib/writers.mjs` (they list none), not as a root export of `@portable-doc/text` or in its
 `index.d.ts` (a new one is reached through its file, `@portable-doc/text/writers/<name>`, typed by
 `writers.d.ts`), and not in a README (the housekeeping job writes render's README section and the text
-README's formats table on main; their tests let them lag by whole writers).
+README's formats table through the day's `routine/<date>` batch; their tests let them lag by whole writers).
 `packages/cli/writers-folder.test.mjs` fails on a writer listed by hand, and `writers-order.test.mjs` on a
 change to an older writer's order, row or output. Still shared: a format with a flag of its own adds the
 flag to `commands/render.js`, and a format with an MCP render option of its own adds it to
