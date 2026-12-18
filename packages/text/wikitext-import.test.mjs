@@ -276,3 +276,25 @@ test('an address reads its entities as MediaWiki does, so a query string toWikit
     assert.deepEqual(links, content.filter((n) => n.type === 'link').length ? content : [link(url)], JSON.stringify(content));
   }
 });
+
+test("an address keeps the ; of an entity at its end, and what an entity makes that no address holds is written as %XX, as MediaWiki's cleanUrl writes it", () => {
+  const para = (...content) => [{ type: 'paragraph', content }];
+  const link = (href, words = href) => ({ type: 'link', href, children: [t(words)] });
+  const read = (s) => {
+    const { doc } = fromWikitext(s);
+    assert.equal(validate(doc).ok, true, s);
+    return doc.blocks;
+  };
+  // A ; that ends an entity is the address's; any other ; at its end is the sentence's.
+  assert.deepEqual(read('https://example.com/?a=1&amp;'), para(link('https://example.com/?a=1&')));
+  assert.deepEqual(read('https://example.com/?a=1&#38;.'), para(link('https://example.com/?a=1&'), t('.')));
+  assert.deepEqual(read('https://example.com/?a=1&#x26;; b'), para(link('https://example.com/?a=1&'), t('; b')));
+  assert.deepEqual(read('see https://example.com/a; b'), para(t('see '), link('https://example.com/a'), t('; b')));
+  // A line break, a space or a quote an entity makes is no raw character in the address, bare or in [ ].
+  assert.deepEqual(read('https://example.com/a&#x0a;b'), para(link('https://example.com/a%0Ab')));
+  assert.deepEqual(read('https://example.com/a&#32;b'), para(link('https://example.com/a%20b')));
+  assert.deepEqual(read('https://example.com/a&quot;b'), para(link('https://example.com/a%22b')));
+  assert.deepEqual(read('[https://example.com/a&#10;b q]'), para(link('https://example.com/a%0Ab', 'q')));
+  // A bare address goes through safeUrl as [url words] does: one it drops is its words.
+  assert.deepEqual(read('ftp://example.com/a'), para(t('ftp://example.com/a')));
+});
