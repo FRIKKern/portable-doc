@@ -37,8 +37,9 @@ const BRACKET = /\[([^\]\s[]+)\]/y;
 const WORD_LINK = /([\p{L}\p{N}_][\p{L}\p{N}_.-]*)\[([^\]\s[]+)\]/uy;
 // WORD_LINK's words: a word that starts inside them ends where they end, so it has the same [address] after it.
 const WORD_RUN = /[\p{L}\p{N}_.-]*/uy;
-const WEB = /https?:\/\/[^\s<>"'[\]{}|]+/y;
-const LINK_TO = /link:[^\s<>"'[\]{}|]+/y;
+// An address ends before a \, as toRdoc's runs do: \] \> after one are its escapes, not the address's.
+const WEB = /https?:\/\/[^\s<>"'[\]{}|\\]+/y;
+const LINK_TO = /link:[^\s<>"'[\]{}|\\]+/y;
 const ESCAPE = /\\(?:([\p{L}\p{N}_]+(?::\S*)?)|([^\s\p{L}\p{N}]))/uy;
 // In <tt> and <code>: a \ before link: or a character that is no word's and no space, as toRdoc's esc puts it there.
 // link's colon may be escaped too (link:: is written \link\:\:), so only the word is taken and the colons come next.

@@ -102,3 +102,14 @@ test('a paragraph holding a long run of spaces and code holding a long run of bl
   const out = underBudget(250, () => toRdoc([p(t(`a${spaces}b`)), { type: 'code', lang: 'ruby', value: `first${newlines}last\n\n` }]));
   assert.equal(out, `a${spaces}b\n\n  first${newlines}  last\n`);
 });
+
+test('a web address in text next to an escaped mark reads back as the address alone, its escape no part of it', () => {
+  const read = (s) => fromRdoc(toRdoc([p(t(s))])).doc.blocks[0].content;
+  const web = (href, before = '', after = '') => [...(before ? [t(before)] : []), { type: 'link', href, children: [t(href)] }, ...(after ? [t(after)] : [])];
+  assert.equal(toRdoc([p(t('<https://example.com/a>'))]), '\\<https://example.com/a\\>\n');
+  assert.deepEqual(read('<https://example.com/a>'), web('https://example.com/a', '<', '>'));
+  assert.deepEqual(read('see https://example.com/b] now'), web('https://example.com/b', 'see ', '] now'));
+  assert.deepEqual(read('https://example.com/c{x}'), web('https://example.com/c', '', '{x}'));
+  // Written by hand, a link: address ends before its \ too.
+  assert.deepEqual(fromRdoc('link:doc/a.rdoc\\] x\n').doc.blocks[0].content, [{ type: 'link', href: './doc/a.rdoc', children: [t('doc/a.rdoc')] }, t('] x')]);
+});
