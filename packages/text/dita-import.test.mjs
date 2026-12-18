@@ -165,6 +165,16 @@ test('hostile DITA ends in under 1 s: a billion laughs kept as written, 50,000 n
   }
 });
 
+test('a code block holding a long run of spaces reads in linear time, and reads back exact', () => {
+  // Column-aligned code: 100,000 spaces between two words. Trimming its end with /\s+$/ tried each space as a start.
+  const value = `name${' '.repeat(100_000)}value\nnext  line`;
+  const out = toDita({ blocks: [{ type: 'code', lang: 'text', value }] });
+  const { doc, notices } = underBudget(250, () => fromDita(out));
+  assert.deepEqual(notices, []);
+  assert.deepEqual(doc.blocks, [{ type: 'code', value, lang: 'text' }]);
+  assert.ok(validate(doc).ok);
+});
+
 test('anything at all reads without throwing, as a valid doc or a failure', () => {
   for (const s of [undefined, '', '<', '<topic', '<topic>', '<topic><title>', '<task><taskbody><steps><step/></steps>', '<topic><body><table><tgroup/></table><note/><codeblock/><fig/><lq/><image/><xref/><fn/></body></topic>', '<topic><body><p>&#0;&#xD800;</p></body></topic>']) {
     const { doc, failure } = fromDita(s);
