@@ -113,3 +113,22 @@ test('many marks on one text, or marks nested deep around it, write in linear ti
   const levels = Array.from({ length: 450 }, (_, i) => ['**', '*', '_'][i % 3]);
   assert.equal(underBudget(250, () => toFountain([p(t('a'), node, t('b'))])), `a${wide}${levels.toReversed().join('')}y${levels.join('')}${wide}b\n`);
 });
+
+test('a scene level written as a long run of digits, before many blocks, is read once', () => {
+  // The first scene heading's level was read again for each block: a long one, before many blocks, took time squared.
+  const zeros = '0'.repeat(100_000);
+  const scene = { type: 'heading', level: `${zeros}2`, content: [t('INT. ROOM')] };
+  assert.equal(toFountain([scene, h(2, 'Later'), { type: 'divider' }]), 'INT. ROOM\n\n.Later\n\n===\n');
+  const dividers = Array.from({ length: 50_000 }, () => ({ type: 'divider' }));
+  assert.equal(underBudget(250, () => toFountain([scene, ...dividers])), `INT. ROOM\n\n${dividers.map(() => '===').join('\n\n')}\n`);
+});
+
+test('a block with no Fountain form, its text holding many marks, writes its plain text in linear time', () => {
+  // Plain text drops bold, italic and strike, yet read each into a list in front of the last: many took time squared.
+  const link = { type: 'link', attrs: { href: 'https://a.b' } };
+  const few = ['bold', 'italic', 'strike', 'bold', 'italic', 'strike'];
+  assert.equal(toFountain([{ type: 'list', items: [[t('x', [...few, link, ...few])]] }]), '- x (https://a.b)\n');
+  const many = Array.from({ length: 200_000 }, (_, i) => ['bold', 'italic', 'strike'][i % 3]);
+  assert.equal(underBudget(250, () => toFountain([{ type: 'list', items: [[t('x', many)]] }])), '- x\n');
+  assert.equal(underBudget(250, () => toFountain([{ type: 'list', items: [[t('x', [...many, link, ...many])]] }])), '- x (https://a.b)\n');
+});
