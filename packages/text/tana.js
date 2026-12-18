@@ -212,7 +212,16 @@ function table(b, caption = '') {
   if (parts === null) return fallback(b);
   const { head, cells, n } = parts;
   if (n === 0) return [];
-  const cell = (x) => line(cellContent(x ?? ''));
+  // Each text or object cell read once: keyed columns may share a key, so one row value fills many
+  // cells. A number or other value is short, and read each time.
+  const read = new Map();
+  const cell = (x) => {
+    const v = x ?? '';
+    if (typeof v !== 'string' && typeof v !== 'object') return line(cellContent(v));
+    let s = read.get(v);
+    if (s === undefined) read.set(v, (s = line(cellContent(v))));
+    return s;
+  };
   const names = Array.from({ length: n }, (_, j) => cell(head[j]).replace(/:$/, '\\:') || `Column ${j + 1}`);
   const rows = cells.map((r) => node(cell(r[0]), names.slice(1).map((name, j) => node(`${name}:: ${cell(r[j + 1])}`.trimEnd()))));
   return nodes([esc(oneLine(caption)), head.length ? cell(head[0]) : ''].filter(Boolean).join(' — '), rows);

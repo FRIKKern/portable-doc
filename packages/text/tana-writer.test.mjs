@@ -141,3 +141,18 @@ test('a text run with many marks is written in linear time, its marks around the
   // Blank words under many marks are written as they are, read once.
   assert.equal(underBudget(250, () => toTana([p(t('a'), t(' '.repeat(200_000), Array(20_000).fill('bold')), t('b'))], { body: true })), '- a b\n');
 });
+
+// A keyed table's columns may share a key, so one row value fills many cells: each value is read once.
+test('a table whose columns share a key is written in linear time, each cell as before', () => {
+  const n = 100_000;
+  const columns = Array.from({ length: n }, () => ({ key: 'x', text: 'X' }));
+  assert.equal(underBudget(250, () => toTana([{ type: 'table', columns, rows: [{ x: ' '.repeat(n) }] }], { body: true })), `- X\n  -\n${'    - X::\n'.repeat(n - 1)}`);
+  assert.equal(underBudget(250, () => toTana([{ type: 'table', columns, rows: [{ x: `a ${' '.repeat(n)}b` }] }], { body: true })), `- X\n  - a b\n${'    - X:: a b\n'.repeat(n - 1)}`);
+  // Shared, odd and number cells write as they did: a shared object each time, 0 and -0 both 0.
+  const shared = [t('s*')];
+  const odd = [{ key: 'a', text: 'A:' }, { key: 'a', text: 'B' }, { key: 'b', text: 'C' }, { key: 'c', text: 'D' }, { key: 'd', text: 'E' }];
+  assert.equal(
+    toTana([{ type: 'table', columns: odd, rows: [{ a: shared, b: 0, c: -0, d: NaN }, { a: null, b: shared, c: '0', d: shared }] }], { body: true }),
+    '- A:\n  - s\\*\n    - B:: s\\*\n    - C:: 0\n    - D:: 0\n    - E::\n  -\n    - B::\n    - C:: s\\*\n    - D:: 0\n    - E:: s\\*\n',
+  );
+});
