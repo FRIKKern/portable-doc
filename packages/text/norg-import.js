@@ -11,6 +11,7 @@
 //   .image src                         an image through safeImageUrl; out of the folder, words
 //   - ~ -- ~~                          lists nested by the run; ( ) (x) (-) ... a task list, only (x) done
 //   > >>                               quotes, one per run of the same depth
+//   > words then > — name              a quote whose last > line "— name" is its cite
 //   $ term + its lines                 a definition: a list item of the bold term and its words
 //   @code lang ... @end, @math ... @end   code with its language; display math
 //   ___                                a divider; --- and === closers are left out
@@ -367,13 +368,20 @@ export function fromNorg(norg, limits) {
     } else if ((m = QUOTE.exec(l))) {
       const depth = m[1].length;
       const words = [l.slice(m[0].length).trim()];
+      // Whether the last line read is a > line of this quote, not a line run on under it.
+      let marked = true;
       for (k++; k < all.length && pay(k); k++) {
         const q = QUOTE.exec(all[k]);
         if (q && q[1].length === depth) words.push(all[k].slice(q[0].length).trim());
         else if (q || BLANK.test(all[k]) || opens(all[k])) break;
         else words.push(all[k].trim());
+        marked = Boolean(q);
       }
-      blocks.push({ type: 'blockquote', content: merge(inline(words.join(' '))) });
+      // toNorg writes a quote's source as its last > line, "— name": with lines before it, that is its cite.
+      const said = marked && words.length > 1 && words.at(-1).startsWith('— ') ? merge(inline(words.at(-1))) : [];
+      const cite = said.length === 1 && said[0].type === 'text' && !said[0].marks && said[0].value.startsWith('— ') ? said[0].value.slice(2).trim() : '';
+      if (cite) words.pop();
+      blocks.push({ type: 'blockquote', content: merge(inline(words.join(' '))), ...(cite ? { cite } : {}) });
     } else if (TERM.test(l)) {
       const items = [];
       while (k < all.length && pay(k) && (m = TERM.exec(all[k]))) {
