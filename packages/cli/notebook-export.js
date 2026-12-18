@@ -17,7 +17,22 @@ const KERNELS = {
 
 const isMap = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : []);
-const trimEnd = (s) => s.replace(/\n+$/, '');
+// The text without its closing line ends, cut in one walk back from the end: /\n+$/ tries a run of line ends
+// again from each newline in it when something follows, a square in the run's length.
+const trimEnd = (s) => {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end--;
+  return s.slice(0, end);
+};
+// The text without the - at either end, in one walk from each end: /-+$/ tries again from each - of a long
+// run that something follows.
+const trimDashes = (s) => {
+  let start = 0;
+  let end = s.length;
+  while (start < end && s.charCodeAt(start) === 45) start++;
+  while (end > start && s.charCodeAt(end - 1) === 45) end--;
+  return s.slice(start, end);
+};
 // nbformat's source: its lines, each but the last ending in \n.
 const lines = (text) => (text === '' ? [] : text.split(/(?<=\n)/));
 
@@ -49,12 +64,20 @@ export function toNotebook(doc, { language } = {}) {
   const lang = languageOf(language) || notebookLanguage(doc);
   const cells = [];
   const used = new Set();
+  // Per base, the first n whose `${base}-${n}` is not yet known to be taken: an id once used stays used, so the
+  // next block with that base goes on from there instead of trying 2, 3, … again, a square in the repeats.
+  const nextOf = new Map();
   // A cell id nbformat allows (1 to 64 of A-Z a-z 0-9 - _), unique in the notebook.
   const idOf = (b, i) => {
-    const raw = isMap(b) && typeof b.id === 'string' ? b.id.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 56) : '';
+    const raw = isMap(b) && typeof b.id === 'string' ? trimDashes(b.id.replace(/[^A-Za-z0-9_-]+/g, '-')).slice(0, 56) : '';
     const base = raw || `cell-${i}`;
     let id = base;
-    for (let n = 2; used.has(id); n++) id = `${base}-${n}`;
+    if (used.has(id)) {
+      let n = nextOf.get(base) ?? 2;
+      while (used.has(`${base}-${n}`)) n++;
+      id = `${base}-${n}`;
+      nextOf.set(base, n + 1);
+    }
     used.add(id);
     return id;
   };
