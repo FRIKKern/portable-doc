@@ -12,8 +12,16 @@ const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 /** Where a ref's slug leads: its own path or address, else the paper of that slug (/papers/<slug>). */
 export const refAddress = (slug) => (DOC_REF.test(slug) || SCHEME.test(slug) ? slug : `/papers/${slug}`);
 
+// Text without its trailing dots: one pass back from the end, so a long run of dots before
+// another character costs its length once, not its length squared as /\.+$/ did.
+function withoutEndDots(s) {
+  let end = s.length;
+  while (end > 0 && s[end - 1] === '.') end--;
+  return s.slice(0, end);
+}
+
 // A reason that says what the description says is written once (react normalizedCopy).
-const same = (a, b) => a.replace(/\.+$/, '').toLowerCase() === b.replace(/\.+$/, '').toLowerCase();
+const same = (a, b) => withoutEndDots(a).toLowerCase() === withoutEndDots(b).toLowerCase();
 
 /**
  * Each ref of `b` with a slug: { slug, href, title, description, reason }. A live title or description
