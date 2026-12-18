@@ -71,7 +71,8 @@ function wrapAll(ws, s) {
 }
 const mono = (v) => (oneLine(str(v)) === '' ? (str(v) === '' ? '' : ' ') : codeSpan(oneLine(str(v))));
 
-function leaf(n, linked) {
+// A text leaf's words and what its marks make of them.
+function leafParts(n, linked) {
   let words = leafValue(n);
   let code = false;
   let href;
@@ -88,14 +89,59 @@ function leaf(n, linked) {
     else if (name === 'tag') words = `#${markAttr(raw[i], 'name')}`;
     else if (name === 'valueref') words = markAttr(raw[i], 'fallback');
   }
+  return { words, code, href, wraps };
+}
+
+function leaf(n, linked) {
+  const { words, code, href, wraps } = leafParts(n, linked);
   return wrapAll(wraps, href !== undefined ? link(href, words) : code ? mono(words) : text(words));
+}
+
+// The words of a node Djot writes as a bare code span, no mark or link around it; else null.
+function bareCode(n, linked) {
+  if (!isMap(n)) return null;
+  if (n.type === 'code') return codeValue(n);
+  if (n.type !== 'text') return null;
+  const { words, code, href, wraps } = leafParts(n, linked);
+  return code && href === undefined && wraps.length === 0 ? words : null;
+}
+
+// A run of nodes as Djot. Two code spans side by side, `a``b`, read back as one span holding a``b: the
+// closer and the next opener make one longer run of backticks. So bare code spans in a row, and any node
+// that writes nothing between them, go out as one span of their words.
+function run(nodes, depth, linked) {
+  const out = [];
+  let code = null;
+  const flush = () => {
+    // One span is as before; a merged one keeps a space its words start or end with, as its own spans did.
+    if (code !== null && code.length === 1) out.push(mono(code[0]));
+    else if (code !== null) {
+      const all = code.join('');
+      const core = mono(all);
+      out.push(core.trim() === '' ? core : `${/^\s/.test(all) ? ' ' : ''}${core}${/\s$/.test(all) ? ' ' : ''}`);
+    }
+    code = null;
+  };
+  for (const n of nodes) {
+    const words = depth < MAX_VALUE_DEPTH ? bareCode(n, linked) : null;
+    if (words !== null) {
+      (code ??= []).push(words);
+      continue;
+    }
+    const s = inline(n, depth, linked);
+    if (s === '' && code !== null) continue;
+    flush();
+    out.push(s);
+  }
+  flush();
+  return out.join('');
 }
 
 /** Inline content as Djot, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
 function inline(nodes, depth = 0, linked = false) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
   if (typeof nodes === 'string' || typeof nodes === 'number') return text(str(nodes));
-  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, depth + 1, linked)).join('');
+  if (Array.isArray(nodes)) return run(unwrap(nodes), depth + 1, linked);
   if (!isMap(nodes)) return '';
   const n = nodes;
   const type = str(n.type);
