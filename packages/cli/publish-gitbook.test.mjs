@@ -7,7 +7,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { fromMarkdown } from '@portable-doc/text';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { main } from './index.js';
+import { gitbookDoc, gitbookText } from './publish-gitbook.js';
 
 const text = (value, href) => [{ type: 'text', value, ...(href ? { marks: [{ type: 'link', href }] } : {}) }];
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
@@ -118,4 +120,30 @@ test('an image by ../ or through a symlink out of the folder is not copied', asy
   assert.match(r.stderr, /image \.\.\/away\.png at \/blocks\/0 is not a file in the folder; not copied/);
   assert.match(r.stderr, /image \.\/link\.png at \/blocks\/1 is not a file in the folder; not copied/);
   assert.equal(fs.existsSync(path.join(dir, 'space/.gitbook')), false);
+});
+
+test('a long run of backticks with no closer of its length is read once, not again for each shorter opener and start', () => {
+  const ticks = '`'.repeat(25_000);
+  const open = `x {{ ${ticks}${'a'.repeat(25_000)} {%`;
+  assert.equal(underBudget(250, () => gitbookText(open)), `x \\{{ ${ticks}${'a'.repeat(25_000)} \\{%`);
+  // The longest opener a later run closes: one backtick here, so the {{ before it is code and stays as written.
+  const closed = `{% ${ticks}{{\` {%`;
+  assert.equal(underBudget(250, () => gitbookText(closed)), `\\{% ${ticks}{{\` \\{%`);
+  // Many closed spans, then runs of each length from 2 to 300, none closed as no later run is as short.
+  const spans = '`{{` '.repeat(20_000);
+  let stair = '';
+  for (let k = 2; k <= 300; k++) stair += `${'`'.repeat(k)} {{ `;
+  assert.equal(underBudget(250, () => gitbookText(`{{ ${spans}${stair}`)), `\\{{ ${spans}${stair.replaceAll('{{', '\\{{')}`);
+});
+
+test('code holding a long run of blank lines, in a callout or an expandable, is written in linear time', () => {
+  const lines = '\n'.repeat(50_000);
+  const blocks = [
+    { type: 'callout', content: [], slots: { body: [{ type: 'code', value: `a${lines}b` }] } },
+    { type: 'expandable', summary: 'S', blocks: [{ type: 'code', value: `c${lines}d` }] },
+  ];
+  assert.equal(
+    underBudget(250, () => gitbookDoc(blocks, 'T')),
+    `# T\n\n{% hint style="info" %}\n\`\`\`\na${lines}b\n\`\`\`\n{% endhint %}\n\n<details>\n<summary>S</summary>\n\n\`\`\`\nc${lines}d\n\`\`\`\n\n</details>\n`,
+  );
 });

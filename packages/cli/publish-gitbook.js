@@ -42,10 +42,74 @@ export function gitbookText(md) {
         return line;
       }
       if (f !== undefined) return (fence = f), line;
-      // Outside each inline code span: a run of backticks to the next run as long.
-      return line.replace(/(`+)[\s\S]*?(?<!`)\1(?!`)|\{(?=[{%])/g, (m) => (m === '{' ? '\\{' : m));
+      return escapeBraces(line);
     })
     .join('\n');
+}
+
+// A line with each { before { or % escaped outside its inline code spans. A span is a run of backticks with the
+// first later run of the same length, the longest such opener first, read left to right. Runs and their lengths
+// are indexed once, and a length with no run left is dropped, so a long run with no closer is not read again for
+// each shorter opener and each start inside it.
+function escapeBraces(line) {
+  if (!line.includes('{')) return line;
+  const ends = [];
+  const byLength = new Map();
+  for (let i = 0; i < line.length; ) {
+    if (line[i] !== '`') {
+      i++;
+      continue;
+    }
+    const start = i;
+    while (i < line.length && line[i] === '`') i++;
+    if (!byLength.has(i - start)) byLength.set(i - start, { at: [], next: 0 });
+    byLength.get(i - start).at.push(ends.length);
+    ends.push(i);
+  }
+  // The lengths some run after the one being read still has, shortest first.
+  const lengths = [...byLength.keys()].sort((a, b) => a - b);
+  let out = '';
+  let from = 0;
+  let r = 0;
+  for (let p = 0; p < line.length; ) {
+    if (line[p] === '{') {
+      if (line[p + 1] === '{' || line[p + 1] === '%') {
+        out += `${line.slice(from, p)}\\`;
+        from = p;
+      }
+      p++;
+      continue;
+    }
+    if (line[p] !== '`') {
+      p++;
+      continue;
+    }
+    // p starts run r: a span ends at the first later run of the longest opener's length that has one.
+    while (ends[r] <= p) r++;
+    let k = -1;
+    for (let lo = 0, hi = lengths.length - 1; lo <= hi; ) {
+      const mid = (lo + hi) >> 1;
+      if (lengths[mid] <= ends[r] - p) (k = mid), (lo = mid + 1);
+      else hi = mid - 1;
+    }
+    let close = -1;
+    for (; k >= 0 && close < 0; k--) {
+      const of = byLength.get(lengths[k]);
+      while (of.next < of.at.length && of.at[of.next] <= r) of.next++;
+      if (of.next < of.at.length) close = of.at[of.next];
+      else lengths.splice(k, 1);
+    }
+    // No opener from p closes, so none from a later tick of its run does: each has the same runs after it.
+    p = close < 0 ? ends[r] : ends[close];
+  }
+  return out + line.slice(from);
+}
+
+// Text less its trailing line ends, read back from the end, so a long inner run of them is not read again from each.
+function trimLineEnds(s) {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end--;
+  return s.slice(0, end);
 }
 
 /** Blocks as a GitBook page's Markdown: callouts, tabs and expandables in GitBook's forms, at any depth. */
@@ -60,7 +124,7 @@ export function gitbookMarkdown(blocks) {
   };
   const md = gitbookText(toMarkdown({ blocks: swap(blocks) }));
   return md.replace(new RegExp(`^([ \\t>]*(?:(?:[-*+]|\\d{1,9}[.)])[ \\t]+)?)${mark}(\\d+)[ \\t]*$`, 'gm'), (_, lead, i) => {
-    const pad = lead.replace(/[-*+]|\d+[.)]/g, (s) => ' '.repeat(s.length));
+    const pad = lead.replace(/[-*+]|(?<!\d)\d+[.)]/g, (s) => ' '.repeat(s.length));
     return gitbookBlock(held[Number(i)])
       .split('\n')
       .map((l, k) => (k === 0 ? lead : l === '' ? pad.trimEnd() : pad) + l)
@@ -69,7 +133,7 @@ export function gitbookMarkdown(blocks) {
 }
 
 function gitbookBlock(b) {
-  const body = (list) => gitbookMarkdown(list).replace(/\n+$/, '');
+  const body = (list) => trimLineEnds(gitbookMarkdown(list));
   if (b.type === 'callout') {
     const title = typeof b.title === 'string' && b.title.trim() !== '' ? [{ type: 'paragraph', content: text(b.title.trim(), [{ type: 'strong' }]) }] : [];
     const own = asList(b.content).length ? [{ type: 'paragraph', content: b.content }] : [];
