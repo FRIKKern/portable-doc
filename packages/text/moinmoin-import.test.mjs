@@ -155,6 +155,33 @@ test('#n starts only the list its item opens: #1, a later item\'s #n, a bullet\'
   ]);
 });
 
+test("two bold or two italic runs side by side, which toMoinMoin writes as '''a''''''b''', read back as two runs", () => {
+  const m = (value, ...marks) => ({ type: 'text', value, marks });
+  const para = (...content) => ({ blocks: [{ type: 'paragraph', content }] });
+  const strong = (value) => ({ type: 'strong', children: [t(value)] });
+  const em = (value) => ({ type: 'em', children: [t(value)] });
+  const cases = [
+    [para(m('a', 'strong'), m('b', 'strong')), "'''a''''''b'''\n", [strong('a'), strong('b')]],
+    [para(m('a', 'em'), m('b', 'em')), "''a''''b''\n", [em('a'), em('b')]],
+    [para(t('x '), m('one', 'strong'), m('two', 'strong'), m('three', 'strong'), t(' y')), "x '''one''''''two''''''three''' y\n", [t('x '), strong('one'), strong('two'), strong('three'), t(' y')]],
+  ];
+  for (const [doc, moin, content] of cases) {
+    assert.equal(toMoinMoin(doc), moin);
+    const back = fromMoinMoin(moin);
+    assert.deepEqual(back.notices, []);
+    assert.equal(validate(back.doc).ok, true);
+    assert.deepEqual(back.doc.blocks, [{ type: 'paragraph', content }], moin);
+  }
+  // A run of exactly that many ' or twice that many closes: four after ''' are still words.
+  assert.deepEqual(fromMoinMoin("'''a''''b'''\n").doc.blocks[0].content, [strong("a''''b")]);
+  // 300 kB of runs side by side reads in under 1 s, each run its own.
+  for (const unit of ["'''a'''", "''a''"]) {
+    const { doc } = underBudget(1000, () => fromMoinMoin(unit.repeat(Math.ceil(300_000 / unit.length))));
+    assert.equal(validate(doc).ok, true, unit);
+    assert.ok(doc.blocks[0].content.length > 30_000, unit);
+  }
+});
+
 test('100,000 started lists and a #n of 300,000 digits read in under 1 s', () => {
   const many = Array.from({ length: 100_000 }, (_, i) => ` 1.#${i + 2} w\n\n`).join('');
   const { doc } = underBudget(1000, () => fromMoinMoin(many));
