@@ -112,9 +112,15 @@ export function fromJira(jira, limits) {
     const within = [];
     let shut = -1;
     let span = -1;
-    // Marks open in a [link]'s words, as `stack` and `held` are outside: a | ends the words and them.
+    // Each token's last | at or before it, by one pass: a [link]'s words end at the last | before its ].
+    const lastBar = new Array(found.length);
+    found.forEach((k, i) => (lastBar[i] = k.v === '|' ? i : i ? lastBar[i - 1] : -1));
+    // Marks open in a [link]'s words, as `stack` and `held` are outside, and where the words end (`bar`)
+    // and a {{code}} or !image! in them ends (`inner`).
     const words = [];
     const wordsHeld = {};
+    let bar = -1;
+    let inner = -1;
     // An address with marks open: past any . , : ; ? at its end, the longest run of its last characters
     // that closes them one by one is given back as those closers, in span `inSpan`.
     const giveBack = (k, list0, has0, inSpan) => {
@@ -145,10 +151,13 @@ export function fromJira(jira, limits) {
       toks.push(k);
       within.push(i <= shut ? span : -1);
       if (i <= shut) {
-        // In a [link]'s words an address is no link, so a closer at its end closes a mark opened there,
-        // as it does outside: [_see https://a.example/b_|url] reads em. In {{code}} and an !image! it keeps them.
-        if (found[span].v !== '[' || i === shut) return;
-        if (k.v === '|') closeTo(undefined, words, wordsHeld);
+        // In a [link]'s words (up to its last |) an address is no link, so a closer at its end closes a mark
+        // opened there, as it does outside: [_see https://a.example/b_|url] reads em. A link with no | has no
+        // words to read, and its address after the | keeps every character.
+        // A {{code}} or !image! in the words keeps its characters and opens or closes none of theirs.
+        if (found[span].v !== '[' || i >= bar || i <= inner) return;
+        const j = shutBy[i];
+        if ((k.v === '{{' || k.v === '!') && j > i && j < bar && (k.v !== '!' || IMAGE_BODY.test(s.slice(k.end, found[j].at)))) inner = j;
         else if (MARK[k.v]) mark(k, words, wordsHeld);
         else if (/^[a-z]+:/i.test(k.v) && words.length) giveBack(k, words, wordsHeld, span);
         return;
@@ -157,6 +166,7 @@ export function fromJira(jira, limits) {
       if (j > i && (k.v !== '!' || IMAGE_BODY.test(s.slice(k.end, found[j].at)))) {
         [shut, span] = [j, i];
         closeTo(undefined, words, wordsHeld);
+        bar = k.v === '[' && lastBar[j] > i ? lastBar[j] : -1;
       } else if (MARK[k.v]) mark(k, stack, held);
       else if (/^[a-z]+:/i.test(k.v) && stack.length) giveBack(k, stack, held, -1);
     });
