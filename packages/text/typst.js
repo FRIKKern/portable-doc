@@ -139,13 +139,20 @@ function markEnd(s) {
 }
 // Inline pieces joined. A * or _ between two letters is no markup to Typst, nor are two raw spans
 // side by side, so #"" (an empty string) parts them.
+// Each piece is looked at only beside the one before it, and joined once at the end, so many pieces join in linear time.
 function runs(parts) {
-  let out = '';
+  const out = [];
   for (const p of parts) {
-    const glue = p !== '' && ((/^[*_]/.test(p) && WORDY.test(out.slice(-2))) || (markEnd(out) && /^[\p{L}\p{N}]/u.test(p)) || (p[0] === '`' && out.endsWith('`')));
-    out = glue ? `${out}#""${p}` : `${beforeMark(out, p)}${p}`;
+    if (p === '') continue;
+    const last = out.at(-1) ?? '';
+    const glue = (/^[*_]/.test(p) && WORDY.test(last)) || (markEnd(last) && /^[\p{L}\p{N}]/u.test(p)) || (p[0] === '`' && last.endsWith('`'));
+    if (glue) out.push(`#""${p}`);
+    else {
+      if (out.length) out[out.length - 1] = beforeMark(last, p);
+      out.push(p);
+    }
   }
-  return out;
+  return out.join('');
 }
 
 // Plain words, each [n] that names a note of the doc's footnote block as that note: #footnote[…]

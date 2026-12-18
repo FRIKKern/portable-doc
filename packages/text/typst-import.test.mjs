@@ -288,3 +288,15 @@ test('a / at the end of bold words, or of words before a bold run, is escaped, s
     assert.equal(toPlainText(back).trim(), toPlainText(doc).trim(), typst);
   }
 });
+
+test('words ending in / before words opening with / read back with both, and 160,000 such pieces are written in linear time', () => {
+  const doc = { blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'a/' }, { type: 'text', value: '/b', marks: ['em'] }, { type: 'text', value: '/c' }] }] };
+  const typst = toTypst(doc);
+  assert.doesNotMatch(typst, /(?<!\\)(?:\\\\)*\/[/*]/, typst);
+  assert.equal(toPlainText(fromTypst(typst).doc).trim(), toPlainText(doc).trim(), typst);
+  const n = 160_000;
+  const content = Array.from({ length: n }, (_, i) => (i % 2 ? { type: 'strong', children: [{ type: 'text', value: 'b/' }] } : { type: 'text', value: 'a/' }));
+  const big = underBudget(1000, () => toTypst({ blocks: [{ type: 'paragraph', content }] }));
+  assert.doesNotMatch(big, /(?<!\\)(?:\\\\)*\/[/*]/);
+  assert.equal(big.split('\\/').length - 1, n);
+});
