@@ -6,7 +6,8 @@
 //   ab type="code" (subtype)                 a code block, its lines as written and the subtype its lang
 //   p, ab; hi rend, emph, code               a paragraph; hi by its rend (bold, italic, underline, strike, sup,
 //                                            sub, code), emph em, code code
-//   ref, ptr target; lb                      a link through safeUrl (#id refs too); lb a line break in the text;
+//   ref, ptr target; lb                      a link through safeUrl (#id refs too), inside a link its words alone;
+//                                            lb a line break in the text;
 //                                            a ptr to a footnote read already its [n] marker again
 //   figure (graphic url, head, figDesc)      a figure: the graphic an image (safeImageUrl, inside the folder,
 //                                            never read), head its caption, figDesc its alt
@@ -50,14 +51,40 @@ const BREAK = Symbol('lb');
 
 // Inline nodes with runs of white space as one space, a line break kept with no space beside it, and
 // touching plain words joined; trimmed at the ends when `ends`.
+// A run of plain words is kept as its pieces and joined once, so a long run is never copied again per piece.
 function tidy(nodes, ends = true) {
   const out = [];
+  // The pieces of the plain words out ends with, none empty; null when out ends with something else.
+  let run = null;
+  const add = (s) => s && run.push(s);
+  const close = () => {
+    if (run) out[out.length - 1].value = run.join('');
+    run = null;
+  };
   for (const n of nodes) {
     const m = n[BREAK] ? text('\n') : n.type === 'text' ? { ...n, value: n.value.replace(/\s+/g, ' ') } : n.children ? { ...n, children: tidy(n.children, false) } : n;
-    const last = out.at(-1);
-    if (m.type === 'text' && !m.marks && last?.type === 'text' && !last.marks) last.value = /\n$/.test(last.value) ? last.value + m.value.trimStart() : n[BREAK] ? last.value.trimEnd() + m.value : last.value + m.value;
-    else if (m.children ? m.children.length : m.type !== 'text' && m.type !== 'code' ? true : m.value) out.push(m);
+    const plainText = m.type === 'text' && !m.marks;
+    if (plainText && run) {
+      if (run.at(-1)?.endsWith('\n')) add(m.value.trimStart());
+      else {
+        // A line break has no space before it: the run's white space at its end goes, piece by piece.
+        while (n[BREAK] && run.length) {
+          const cut = run.at(-1).trimEnd();
+          if (cut) {
+            run[run.length - 1] = cut;
+            break;
+          }
+          run.pop();
+        }
+        add(m.value);
+      }
+    } else if (m.children ? m.children.length : m.type !== 'text' && m.type !== 'code' ? true : m.value) {
+      close();
+      out.push(m);
+      if (plainText) run = [m.value];
+    }
   }
+  close();
   if (ends && out[0]?.type === 'text') out[0] = { ...out[0], value: out[0].value.trimStart() };
   if (ends && out.at(-1)?.type === 'text') out[out.length - 1] = { ...out.at(-1), value: out.at(-1).value.trimEnd() };
   return out.filter((n) => n.type !== 'text' || n.value);
@@ -105,6 +132,8 @@ export function fromTei(xml, limits) {
   const target = (n) => (n.attrs.get('target') ?? '').trim().split(/\s+/)[0];
   let tableCut = null;
 
+  // Whether the words read now are a link's: a <ref> or <ptr> in them is its words, never a link in a link.
+  let linked = false;
   const inline = (n) => n.kids.flatMap((k) => (typeof k === 'string' ? [text(k)] : mark(k)));
   function mark(n) {
     if (n.name === 'head' || n.name === 'figdesc') return [];
@@ -122,9 +151,14 @@ export function fromTei(xml, limits) {
       // A <ptr> to a footnote read already is its [n] marker again, as toTei writes a note's marker that comes twice.
       const again = n.name === 'ptr' && target(n).startsWith('#') ? footIds.get(target(n).slice(1)) : undefined;
       if (again) return [text(`[${again}]`)];
+      // Inside a link's words, a link is its words (its address when it has none): never a link in a link.
       const url = /^[^\s{}<>]+$/.test(target(n)) ? safeUrl(target(n)) : null;
+      const outer = linked;
+      if (url) linked = true;
       const words = n.name === 'ref' ? inline(n) : [];
-      return url ? [{ type: 'link', href: url, children: plain(words).trim() ? words : [text(target(n))] }] : words;
+      linked = outer;
+      const children = url && !plain(words).trim() ? [text(target(n))] : words;
+      return url && !outer ? [{ type: 'link', href: url, children }] : children;
     }
     if (n.name === 'note') {
       if (isFoot(n)) {
