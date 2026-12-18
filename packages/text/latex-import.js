@@ -301,13 +301,15 @@ function pieces(s, list) {
   return out;
 }
 
-function merge(nodes) {
+/** Nodes with each run of text as one; `trim` drops the space at both ends, as a block's own edges do. */
+function merge(nodes, trim = true) {
   const out = [];
   for (const n of nodes) {
     const last = out.at(-1);
     if (n.type === 'text' && last?.type === 'text') last.value += n.value;
     else if (n.type !== 'text' || n.value !== '') out.push(n);
   }
+  if (!trim) return out;
   const [first, end] = [out[0], out.at(-1)];
   if (first?.type === 'text') first.value = first.value.trimStart();
   if (end?.type === 'text') end.value = end.value.trimEnd();
@@ -375,8 +377,15 @@ function inline(s, base, c, depth) {
       if (key === '\\') i = (at$.group(s[i] === '*' ? i + 1 : i, '[') ?? { end: s[i] === '*' ? i + 1 : i }).end;
     } else if (Object.hasOwn(SKIP, key)) continue;
     else if (Object.hasOwn(MARKS, key)) {
-      const kids = merge(words(0, cmd));
+      // A space at a mark's edge is a space in the line (\\textbf{bold }word sets "bold word"): it
+      // stands outside the mark, so the words on either side stay apart.
+      const raw = words(0, cmd);
+      const lead = raw[0]?.type === 'text' && /^\s/.test(raw[0].value);
+      const trail = raw.at(-1)?.type === 'text' && /\s$/.test(raw.at(-1).value);
+      const kids = merge(raw);
+      if (lead || (trail && !kids.length)) plain += ' ';
       if (kids.length) put([{ type: MARKS[key], children: kids }]);
+      if (trail && kids.length) plain += ' ';
     } else if (key === 'texttt') put([{ type: 'code', value: inlineText(words(0, cmd)) }]);
     else if (key === 'href' || key === 'url') {
       const href = safeUrl(unescape(cmd.args[0] ?? ''));
@@ -399,7 +408,7 @@ function inline(s, base, c, depth) {
     }
   }
   put([]);
-  return merge(out);
+  return merge(out, false);
 }
 
 /** The line (from 1) of place `pos` in the file. */
@@ -483,7 +492,7 @@ function paragraph(raw, base, c, depth) {
   const one = /^\s*(?:\$([^$]+)\$|\\\(((?:(?!\\\))[\s\S])*)\\\))\s*$/.exec(clean(raw));
   if (one) return equation(one[1] ?? one[2], false, c);
   const mark = c.labels.length;
-  const content = inline(raw, base, c, depth);
+  const content = merge(inline(raw, base, c, depth));
   if (!content.length) return null;
   return withId({ type: 'paragraph', content }, useId(c, c.labels.splice(mark)[0]));
 }

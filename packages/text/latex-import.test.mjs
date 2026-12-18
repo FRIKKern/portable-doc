@@ -255,3 +255,27 @@ test('a quote holding a long run of lines or blank lines finds its last paragrap
     underBudget(1000, () => fromLatex(`\\begin{quote}\nx\n${run}\\end{quote}`));
   }
 });
+
+test('a space at the edge of a mark stays a space between words, so toLatex marks read back with their words apart', () => {
+  const content = (tex) => fromLatex(tex).doc.blocks[0].content;
+  const mk = (type, value) => ({ type, children: [t(value)] });
+  // TeX sets \textbf{bold }word as "bold word": the space stands outside the mark.
+  assert.deepEqual(content('\\textbf{bold }word'), [mk('strong', 'bold'), t(' word')]);
+  assert.deepEqual(content('a\\emph{ lean}'), [t('a '), mk('em', 'lean')]);
+  assert.deepEqual(content('x\\sout{ y }z'), [t('x '), mk('strikethrough', 'y'), t(' z')]);
+  assert.deepEqual(content('\\textbf{\\emph{ b }} c'), [{ type: 'strong', children: [mk('em', 'b')] }, t(' c')]);
+  // Space alone in a mark is one space; runs of space are still one, and a paragraph's edges are trimmed.
+  assert.deepEqual(content('a\\textbf{ }b'), [t('a b')]);
+  assert.deepEqual(content('\\textbf{a }  b \\emph{c }'), [mk('strong', 'a'), t(' b '), mk('em', 'c')]);
+  // A doc whose marked run ends or starts with a space, as toLatex writes it, reads back with the same words.
+  const words = (nodes) => nodes.map((n) => n.value ?? words(n.children)).join('');
+  const doc = { blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'bold ', marks: ['strong'] }, t('word and'), { type: 'text', value: ' lean', marks: ['em'] }] }] };
+  assert.equal(words(content(toLatex(doc))), 'bold word and lean');
+});
+
+test('marks whose edges hold space read in linear time', () => {
+  for (const unit of ['\\textbf{a }', '\\emph{ a}', 'x\\sout{ }', '\\textbf{\\emph{ a }}']) {
+    const { doc } = underBudget(1000, () => fromLatex(unit.repeat(40_000)));
+    assert.equal(doc.blocks.length, 1);
+  }
+});
