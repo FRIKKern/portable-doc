@@ -123,6 +123,12 @@ test('an ordered list toTei numbers from its start reads back at that start', ()
   assert.deepEqual(read('<list type="ordered"><item>a</item><item n="9">b</item></list>'), { type: 'list', ordered: true, items: [[t('a')], [t('b')]] });
   assert.deepEqual(read('<list rend="numbered"><item n="iv">a</item></list>'), { type: 'list', ordered: true, items: [[t('a')]] });
   assert.deepEqual(read('<list rend="bulleted"><item n="4">a</item></list>'), { type: 'list', items: [[t('a')]] });
+  // Every safe integer is a start, 16 digits too; one past Number.MAX_SAFE_INTEGER is none.
+  assert.equal(read('<list rend="numbered"><item n="1000000000000000">a</item></list>').start, 1_000_000_000_000_000);
+  assert.equal(read('<list rend="numbered"><item n="9007199254740991">a</item></list>').start, Number.MAX_SAFE_INTEGER);
+  assert.equal(read('<list rend="numbered"><item n="-9007199254740991">a</item></list>').start, -Number.MAX_SAFE_INTEGER);
+  assert.equal('start' in read('<list rend="numbered"><item n="9007199254740992">a</item></list>'), false);
+  assert.equal('start' in read(`<list rend="numbered"><item n="${'9'.repeat(400)}">a</item></list>`), false);
 });
 
 test('a numbered list of 20,000 items, each with its n, reads in under 1 s at its start', () => {

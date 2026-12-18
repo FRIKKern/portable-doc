@@ -215,7 +215,8 @@ export function fromTei(xml, limits) {
       }
       const ordered = /^(?:ordered|numbered)$/.test(n.attrs.get('type') ?? n.attrs.get('rend') ?? '');
       // The first item's n, as toTei numbers an ordered list's items from its start: the list starts there.
-      const start = ordered && /^-?\d{1,15}$/.test(firstN ?? '') ? Number(firstN) : 1;
+      const n0 = ordered && /^-?\d+$/.test(firstN ?? '') ? Number(firstN) : 1;
+      const start = Number.isSafeInteger(n0) ? n0 : 1;
       return [...para(head ? tidy(inline(head)) : []), ...(items.length ? [{ type: 'list', ...(ordered ? { ordered: true } : {}), ...(start !== 1 ? { start } : {}), items }] : [])];
     }
     if (n.name === 'quote' || n.name === 'cit') {
