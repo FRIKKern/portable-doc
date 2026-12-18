@@ -138,3 +138,26 @@ test('a 2 MB doc of markup, every heading level and footnote markers is written 
   assert.equal(all(article, 'section').length, (blocks.length - 1) / 2);
   assert.equal(all(article, 'footnote').length, 1);
 });
+
+test('a title, heading, alt, cell or note holding a long run of spaces is written in linear time, the run kept', () => {
+  const text = (s) => [{ type: 'text', value: s }];
+  const doc = (s) => ({
+    title: s,
+    meta: { author: s },
+    blocks: [
+      { type: 'heading', level: 1, content: text(s) },
+      { type: 'image', src: 'https://x.test/a.png', alt: s },
+      { type: 'table', rows: [[s]] },
+      { type: 'footnote', notes: [{ text: s }] },
+    ],
+  });
+  // A run of white space holding a line break is one space; a run without one is kept as written.
+  const small = toDocBook(doc('a  b \n\t c'));
+  assert.equal(small.split('a  b c').length - 1, 6, small);
+  parse(small);
+  // 200k spaces read once each, not once per space (on the old /\s*\n\s*/g, seconds).
+  const spaces = ' '.repeat(200_000);
+  const out = underBudget(300, () => toDocBook(doc(`a${spaces}b`)));
+  assert.equal(out.split(`a${spaces}b`).length - 1, 6);
+  parse(out);
+});

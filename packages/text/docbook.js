@@ -20,7 +20,10 @@ const xmlChars = (s) => str(s).replace(NOT_XML, '�');
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
 /** Text escaped for XML, in an element or an attribute. */
 const esc = (s) => xmlChars(s).replace(/[&<>"]/g, (c) => ESC[c]);
-const oneLine = (s) => s.replace(/\s*\n\s*/g, ' ').trim();
+// Text on one line: each run of white space holding a \n is one space, other runs kept. The same
+// output /\s*\n\s*/g gave (it matched exactly those runs, whole), but each run is read once, not
+// once per space, so a long run of spaces stays linear.
+const oneLine = (s) => s.replace(/\s+/g, (ws) => (ws.includes('\n') ? ' ' : ws)).trim();
 const join = (parts) => parts.filter((p) => p !== '').join('\n');
 // Inline content as one paragraph: its lines kept, a blank one dropped.
 const lineJoin = (s) => s.split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
