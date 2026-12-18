@@ -211,7 +211,11 @@ const callout = (b, c) => join([bold(calloutLabel(b)), para(inline(body(b))), bl
 // for code with blank lines <pre>, the source as written in both; else its escaped text. A newline
 // right after <pre> is dropped when read, so code that opens with a blank line has one more there.
 function code(source, lang) {
-  const src = str(source).replace(/\n+$/, '').replace(/[\u0001\u0002]/g, '');
+  const text = str(source);
+  // Its line ends at the end dropped, walked back by hand: /\n+$/ would try every run of them inside the code.
+  let end = text.length;
+  while (end > 0 && text[end - 1] === '\n') end--;
+  const src = text.slice(0, end).replace(/[\u0001\u0002]/g, '');
   if (src.trim() === '') return '';
   const l = str(lang).trim().toLowerCase();
   const pre = !/<\/?(?:pre|code)/i.test(src);
