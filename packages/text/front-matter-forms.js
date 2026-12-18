@@ -147,8 +147,16 @@ function tomlBlock(pairs) {
   const tables = new Map();
   for (const [key, text] of pairs) {
     const dot = key.lastIndexOf('.');
-    if (dot < 0) top.push(`${key} = ${text}`);
-    else tables.set(key.slice(0, dot), [...(tables.get(key.slice(0, dot)) ?? []), `${key.slice(dot + 1)} = ${text}`]);
+    if (dot < 0) {
+      top.push(`${key} = ${text}`);
+      continue;
+    }
+    // One list per table, pushed to: copying it for each key would square a table's key count.
+    const name = key.slice(0, dot);
+    const rows = tables.get(name);
+    const row = `${key.slice(dot + 1)} = ${text}`;
+    if (rows) rows.push(row);
+    else tables.set(name, [row]);
   }
   return `+++\n${[...top, ...[...tables].flatMap(([name, rows]) => [`[${name}]`, ...rows])].map((row) => `${row}\n`).join('')}+++\n`;
 }
