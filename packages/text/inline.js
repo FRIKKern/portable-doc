@@ -177,12 +177,20 @@ const WORD_END = /[\p{L}\p{N}]$/u;
 const PUNCT_END = /[\p{P}\p{S}]$/u;
 const charRef = (s) => s.replace(/^./u, (c) => `&#${numberText(c.codePointAt(0))};`);
 
+// A name without the run of / that ends it. Walked back from the end: /\/+$/ retries every / in a
+// long run that something else ends, a square in the run's length.
+const trimSlashes = (name) => {
+  let end = name.length;
+  while (end > 0 && name.charCodeAt(end - 1) === 0x2f) end--;
+  return name.slice(0, end);
+};
+
 // Text import would read otherwise is escaped: a # that would open a tag (from-markdown-inline.js
 // isTagName), a %% that would open a comment, and a trailing ^name that would end its block as
 // the block's id (from-markdown.js BLOCK_ID).
 const escText = (s) =>
   escInline(s)
-    .replace(/(^|\s)#([\p{L}\p{N}_-][\p{L}\p{N}_\-/]*)/gu, (m, space, name) => (isTagName(name.replace(/\/+$/, '')) ? `${space}\\#${name}` : m))
+    .replace(/(^|\s)#([\p{L}\p{N}_-][\p{L}\p{N}_\-/]*)/gu, (m, space, name) => (isTagName(trimSlashes(name)) ? `${space}\\#${name}` : m))
     .replaceAll('%%', '\\%%')
     .replace(/(^|\s)\^([A-Za-z0-9-]+)$/, '$1\\^$2');
 
