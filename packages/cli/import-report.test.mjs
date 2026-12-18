@@ -6,8 +6,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
+import { readMarkdown } from '@portable-doc/text';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { main } from './index.js';
-import { unitsOf } from './import-report.js';
+import { hunkText, inline, noteReport, unitsOf } from './import-report.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-import-report-'));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -109,4 +111,89 @@ test('units join a paragraph across its wraps and make Markdown spellings of one
     [13, '  x_y'],
     [14, '```'],
   ]);
+});
+
+test('headings, list markers and fences: closing #s, too many #s, long numbers and a U+2028 in the line', () => {
+  const keys = (text) => unitsOf(text).map((u) => [u.line, u.key]);
+  assert.deepEqual(keys('# a #\n\n#  a   ##\n\n#  ###\n\n#######\n\n#\ta\t#\n\n# a\u2028b\n\n#\n\n#a'), [
+    [1, '# a'], [3, '# a'], [5, '# ###'], [7, '#######'], [9, '# a'], [11, '# a b'], [13, '# '], [15, '#a'],
+  ]);
+  assert.deepEqual(keys('- a\n\n1) b\n\n1234567890. c\n\n- a\u2028b\n\n-\n\n+\u2028 x'), [
+    [1, '- a'], [3, '1. b'], [5, '1234567890. c'], [7, '- a b'], [9, '- '], [11, '- x'],
+  ]);
+  assert.deepEqual(keys('```  JS x\ncode\n```\n\n```a\u2028b\n\n> > ~~~~\n> >   y\n> ~~~~\n'), [
+    [1, '```js'], [2, 'code'], [3, '```'], [5, '```a b'], [7, '> > ```'], [8, '> >   y'], [9, '> > ```'],
+  ]);
+});
+
+test('a link whose text is its address is compared as the address; any other is left as written', () => {
+  const got = ['[a](a)', '[a]( <a> )', '[[a](a)', '[a](b)', '[a](a', '[x][a](a)', '[a](a)[b](b)', 'x [a] (a)', '[a](<a)'].map(inline);
+  assert.deepEqual(got, ['a', 'a', '[[a](a)', '[a](b)', '[a](a', '[x]a', 'ab', 'x [a] (a)', 'a']);
+});
+
+test('each hunk is under the first notice whose lines it touches; one find could not read throws where find did', () => {
+  const text = 'a\n\nb\n\nc\n\nd\n';
+  const doc = readMarkdown('a\n\nB\n\nc\n\nD\n');
+  const notices = [{ code: 'late', line: 7 }, { code: 'wide', line: 1, lines: 4 }, { code: 'early', line: 3 }, { code: 'x', line: '3' }];
+  assert.deepEqual(noteReport(text, doc, notices), {
+    same: false,
+    hunks: [{ line: 3, before: 'b', after: 'B', notice: 'wide' }, { line: 7, before: 'd', after: 'D', notice: 'late' }],
+  });
+  // A notice whose lines cannot be read is passed by a hunk that ends before it, and throws for one that reaches it.
+  const big = { code: 'big', line: 9, lines: 1n };
+  assert.deepEqual(noteReport(text, doc, [{ code: 'first', line: 3 }, big, { code: 'last', line: 7 }]).hunks.map((h) => h.notice), ['first', 'last']);
+  assert.throws(() => noteReport(text, doc, [{ ...big, line: 7 }]), { name: 'TypeError', message: 'Cannot convert a BigInt value to a number' });
+  assert.throws(() => noteReport(text, doc, [{ code: 'far', line: 99 }, null]), { name: 'TypeError', message: "Cannot read properties of null (reading 'line')" });
+  assert.throws(() => noteReport(text, doc, [{ code: 'first', line: 3 }, null]), { name: 'TypeError' });
+});
+
+test('hunkText groups the hunks under each notice in the order they come, then other', () => {
+  const hunks = [
+    { line: 1, before: 'a', after: '', notice: null },
+    { line: 2, before: 'b', after: 'B', notice: 'n' },
+    { line: 3, before: '', after: 'c', notice: 'm' },
+    { line: 4, before: 'd', after: 'D', notice: 'n' },
+  ];
+  assert.equal(hunkText(hunks), '  n\n    line 2\n      - b\n      + B\n    line 4\n      - d\n      + D\n  m\n    line 3\n      + c\n  other\n    line 1\n      - a\n');
+});
+
+// Each of these took seconds before: a regex tried a long run again from each of its characters, a fence's > markers
+// were cut once per line for the whole depth, or each hunk walked every notice or copied its group.
+test('a heading or list item holding a long run of spaces is read in linear time', () => {
+  const spaces = ' '.repeat(100_000);
+  assert.deepEqual(underBudget(250, () => unitsOf(`# a${spaces}b\n\n- ${spaces.slice(40_000)}a\u2028b`)).map((u) => [u.line, u.key]), [[1, '# a b'], [3, '- a b']]);
+});
+
+test('a fence opened by a long run of backticks before a U+2028 is read in linear time', () => {
+  const units = underBudget(250, () => unitsOf(`${'`'.repeat(100_000)} a\u2028b`));
+  assert.equal(units.length, 1);
+  assert.equal(units[0].key, `${'`'.repeat(100_000)} a b`);
+});
+
+test('a fence under many > markers, then many lines, is read in linear time', () => {
+  const units = underBudget(250, () => unitsOf(`${'>'.repeat(10_000)}\`\`\`\n${'\n'.repeat(40_000)}x\n`));
+  assert.equal(units.length, 40_002);
+  assert.deepEqual([units[0].key, units[1].key, units.at(-1).key], [`${'> '.repeat(10_000)}\`\`\``, '> '.repeat(10_000), `${'> '.repeat(10_000)}x`]);
+});
+
+test('a long run of [ with no ], or a ]( with a long run of spaces and no ), is compared in linear time', () => {
+  assert.equal(underBudget(250, () => inline('['.repeat(100_000))), '['.repeat(100_000));
+  assert.equal(underBudget(250, () => inline(`[](${' '.repeat(100_000)}x`)), '[]( x');
+});
+
+test('many hunks under one notice are grouped in linear time', () => {
+  const hunks = Array.from({ length: 60_000 }, (_, i) => ({ line: i + 1, before: 'a', after: 'b', notice: 'n' }));
+  const text = underBudget(250, () => hunkText(hunks));
+  assert.equal(text, `  n\n${hunks.map((h) => `    line ${h.line}\n      - a\n      + b\n`).join('')}`);
+});
+
+test('many hunks and many notices find their notice in one sweep, not a walk of every notice per hunk', () => {
+  const text = `${Array.from({ length: 4000 }, (_, i) => `p${i}`).join('\n\n')}\n`;
+  const doc = readMarkdown(`${Array.from({ length: 4000 }, (_, i) => (i % 2 ? `q${i}` : `p${i}`)).join('\n\n')}\n`);
+  const notices = Array.from({ length: 200_000 }, (_, i) => (i % 2 ? { code: 'no-line' } : { code: `n${i}`, line: 100_000 + i }));
+  notices.push({ code: 'hit', line: 3 });
+  const report = underBudget(250, () => noteReport(text, doc, notices));
+  assert.equal(report.hunks.length, 2000);
+  assert.deepEqual(report.hunks.slice(0, 2), [{ line: 3, before: 'p1', after: 'q1', notice: 'hit' }, { line: 7, before: 'p3', after: 'q3', notice: null }]);
+  assert.equal(report.hunks.filter((h) => h.notice).length, 1);
 });
