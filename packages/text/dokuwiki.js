@@ -91,8 +91,12 @@ const bold = (s) => (nonblank(s) ? effect('**', esc(oneLine(str(s)))) : '');
 
 /* ── inline ── */
 
-// Words DokuWiki shows as written inside [[ ]] or {{ }}: one line, no closer of their own.
-const shown = (s, close) => oneLine(str(s)).split(close).join(close.split('').join(' ')).replace(/^\{\{/, '{ {');
+// Words DokuWiki shows as written inside [[ ]] or {{ }}: one line, no closer of their own. A last ] (or }) gets
+// a space after it, or it and the closer would read as ]]] and the closer as the ]] one sooner: [[x|a] ]].
+const shown = (s, close) => {
+  const w = oneLine(str(s)).split(close).join(close.split('').join(' ')).replace(/^\{\{/, '{ {');
+  return w.endsWith(close[0]) ? `${w} ` : w;
+};
 const urlEsc = (u) => u.replace(/[\s"<>[\]{}|]/g, (c) => encodeURIComponent(c));
 // A folder path as DokuWiki ids: parts lowercased, what an id cannot hold as _.
 const idPart = (p) => p.toLowerCase().replace(/[\s[\]{}|#:?%<>\\"']+/g, '_');
