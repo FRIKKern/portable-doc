@@ -158,3 +158,19 @@ test('code holding a long run of blank lines is written in linear time, each lin
   const out = underBudget(250, () => toHaddock([{ type: 'code', lang: 'text', value }]));
   assert.equal(out, `> first${'\n>'.repeat(99_999)}\n> last\n`);
 });
+
+test('inline code holding Haddock markup or a \\ reads back as written: the \\ toHaddock puts before each mark is dropped', () => {
+  const codes = ['a@b', 'x\\y', 'x\\', '/p/', '__init__', "f'", '"M"', '<x>', '{y}', '\\\\'];
+  for (const value of codes) {
+    const out = toHaddock([p(t('Run '), t(value, ['code']), t(' now.'))]);
+    assert.deepEqual(fromHaddock(out).doc.blocks, [p(t('Run '), { type: 'code', value }, t(' now.'))], out);
+  }
+  // A \ at the end of bold or emphasised words is kept, and the mark still closes.
+  const out = toHaddock([p(t('x\\', ['strong']), t(' and '), t('y\\', ['em']))]);
+  assert.deepEqual(fromHaddock(out).doc.blocks, [p({ type: 'strong', children: [t('x\\')] }, t(' and '), { type: 'em', children: [t('y\\')] })], out);
+});
+
+test('a long run of \\ before many @ is read in linear time', () => {
+  const source = `@${'\\'.repeat(100_000)}${'@ '.repeat(50_000)}`;
+  underBudget(250, () => fromHaddock(source));
+});
