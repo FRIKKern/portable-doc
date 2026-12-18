@@ -319,8 +319,11 @@ function merge(nodes, trim = true) {
 // Plain words as a reader sees them: dashes and quotes, runs of space as one.
 const typeset = (s) => s.replace(/---/g, '—').replace(/--/g, '–').replace(/``/g, '“').replace(/''/g, '”').replace(/[ \t]+/g, ' ').replace(/ *\n */g, '\n');
 
-/** LaTeX words as inline nodes; `base` is the place of s[0] in the file, for notices. */
-function inline(s, base, c, depth) {
+/**
+ * LaTeX words as inline nodes; `base` is the place of s[0] in the file, for notices. `trim` drops the
+ * space at both ends; a mark reads its words untrimmed, to see the space at its own edges.
+ */
+function inline(s, base, c, depth, trim = true) {
   if (depth >= MAX_DEPTH || !c.meter.spend(s.length + 1)) return [text(clean(s))];
   const out = [];
   let plain = '';
@@ -379,7 +382,7 @@ function inline(s, base, c, depth) {
     else if (Object.hasOwn(MARKS, key)) {
       // A space at a mark's edge is a space in the line (\\textbf{bold }word sets "bold word"): it
       // stands outside the mark, so the words on either side stay apart.
-      const raw = words(0, cmd);
+      const raw = inline(cmd.args[0] ?? '', base + (cmd.at[0] ?? 0), c, depth + 1, false);
       const lead = raw[0]?.type === 'text' && /^\s/.test(raw[0].value);
       const trail = raw.at(-1)?.type === 'text' && /\s$/.test(raw.at(-1).value);
       const kids = merge(raw);
@@ -408,7 +411,7 @@ function inline(s, base, c, depth) {
     }
   }
   put([]);
-  return merge(out, false);
+  return merge(out, trim);
 }
 
 /** The line (from 1) of place `pos` in the file. */
@@ -492,7 +495,7 @@ function paragraph(raw, base, c, depth) {
   const one = /^\s*(?:\$([^$]+)\$|\\\(((?:(?!\\\))[\s\S])*)\\\))\s*$/.exec(clean(raw));
   if (one) return equation(one[1] ?? one[2], false, c);
   const mark = c.labels.length;
-  const content = merge(inline(raw, base, c, depth));
+  const content = inline(raw, base, c, depth);
   if (!content.length) return null;
   return withId({ type: 'paragraph', content }, useId(c, c.labels.splice(mark)[0]));
 }

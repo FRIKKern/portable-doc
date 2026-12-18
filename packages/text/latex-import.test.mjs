@@ -267,6 +267,14 @@ test('a space at the edge of a mark stays a space between words, so toLatex mark
   // Space alone in a mark is one space; runs of space are still one, and a paragraph's edges are trimmed.
   assert.deepEqual(content('a\\textbf{ }b'), [t('a b')]);
   assert.deepEqual(content('\\textbf{a }  b \\emph{c }'), [mk('strong', 'a'), t(' b '), mk('em', 'c')]);
+  // Only a mark moves its edge space out: a group, an unknown command and \\texttt still trim theirs, so no space doubles.
+  assert.deepEqual(content('a { b } c'), [t('a b c')]);
+  assert.deepEqual(content('\\textbf{a { b } c}'), [mk('strong', 'a b c')]);
+  assert.deepEqual(content('a \\foo{ b } c'), [t('a b c')]);
+  assert.deepEqual(content('{x }\\textbf{ a}'), [t('x '), mk('strong', 'a')]);
+  assert.deepEqual(content('x {y }\\emph{ z} w'), [t('x y '), mk('em', 'z'), t(' w')]);
+  assert.deepEqual(content('\\texttt{ a }'), [{ type: 'code', value: 'a' }]);
+  assert.deepEqual(content('a \\texttt{ a } b'), [t('a '), { type: 'code', value: 'a' }, t(' b')]);
   // A doc whose marked run ends or starts with a space, as toLatex writes it, reads back with the same words.
   const words = (nodes) => nodes.map((n) => n.value ?? words(n.children)).join('');
   const doc = { blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'bold ', marks: ['strong'] }, t('word and'), { type: 'text', value: ' lean', marks: ['em'] }] }] };
