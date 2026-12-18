@@ -27,6 +27,15 @@ const LOOK_ALIKE = '\uff40';
 const LINK_UNSAFE = /[[\]\\|{}<>`]/;
 const code = (s) => `\`${s}\``;
 const starts = (s) => s.replace(LINE_MARK, (_, pad, mark) => `${pad}${code(mark)}`);
+// A tag name's first and last hyphens cut in one pass from each end: /^-+|-+$/g tried each hyphen
+// of a run as a start, so a long run took quadratic time.
+function edgeHyphensCut(t) {
+  let start = 0;
+  while (start < t.length && t[start] === '-') start++;
+  let end = t.length;
+  while (end > start && t[end - 1] === '-') end--;
+  return t.slice(start, end);
+}
 /**
  * Text as VimWiki shows it as written: the one escape every word of the doc goes through. Each run of
  * markup goes in `code`, whose words VimWiki never reads as markup. `where` is 'line' for whole lines,
@@ -36,7 +45,7 @@ const starts = (s) => s.replace(LINE_MARK, (_, pad, mark) => `${pad}${code(mark)
 function esc(s, where = 'line') {
   const t = str(s);
   if (where === 'link') return LINK_UNSAFE.test(t) ? null : t;
-  if (where === 'tag') return t.replace(/[\s:]+/g, '-').replace(/[`[\]|{}<>]/g, '').replace(/^-+|-+$/g, '');
+  if (where === 'tag') return edgeHyphensCut(t.replace(/[\s:]+/g, '-').replace(/[`[\]|{}<>]/g, ''));
   const out = t.replace(TICK, LOOK_ALIKE).replace(MARKUP, code).replace(TAG_OPEN, (_, pad, c) => `${pad}${code(c)}`);
   return where === 'line' ? starts(out) : out;
 }
@@ -200,8 +209,13 @@ const quote = (b, cite = nonblank(fieldOf(b, 'cite'))) => quotation([para(inline
 const callout = (b, c) => quotation([bold(calloutLabel(b)), para(inline(body(b))), ...asList(isMap(b.slots) ? b.slots.body : []).map((k) => block(k, { ...c, depth: c.depth + 1 }))]);
 
 // {{{lang with a one-word language, {{{ without; a source line that would close the block gets a space.
+// Its last newlines are cut in one pass from the end: /\n+$/ tried each newline of a run as a start,
+// so a long run took quadratic time.
 function codeBlock(source, lang = '') {
-  const src = str(source).replace(/\n+$/, '');
+  const all = str(source);
+  let end = all.length;
+  while (end > 0 && all[end - 1] === '\n') end--;
+  const src = all.slice(0, end);
   if (src.trim() === '') return '';
   const l = str(lang).trim();
   const kept = src.replace(/^([ \t]*)\}\}\}([ \t]*)$/gm, '$1}} }$2');
