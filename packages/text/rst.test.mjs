@@ -97,3 +97,34 @@ test('render --format rst prints the doc as reStructuredText', () => {
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, 'Guide\n=====\n\n\\*stars\\* and .. dots\n');
 });
+
+test('code, a diff or a code tab holding 100,000 line ends is written in linear time', () => {
+  // code() cut the line ends at the end with /\n+$/, which tried every run of them inside the code against the
+  // rest of it: about a second for 50,000 and four for 100,000. A walk back from the end cuts the same ones.
+  const run = '\n'.repeat(100_000);
+  const kept = `   a${run}   b`;
+  const code = underBudget(250, () => toRst([{ type: 'code', lang: 'python', value: `a${run}b${run}` }]));
+  const crlf = underBudget(250, () => toRst([{ type: 'code', value: `a${'\r\n'.repeat(100_000)}b\r\n\r\n` }]));
+  const cr = underBudget(250, () => toRst([{ type: 'code', value: `a${'\r'.repeat(100_000)}b\r` }]));
+  const diff = underBudget(250, () => toRst([{ type: 'diff', diff: `a${run}b${run}` }]));
+  const tab = underBudget(250, () => toRst([{ type: 'code-tabs', tabs: [{ label: 'one', language: 'sh', value: `a${run}b\n` }] }]));
+  assert.equal(code, `.. code-block:: python\n\n${kept}\n`);
+  assert.equal(crlf, `.. code-block:: text\n\n${kept}\n`);
+  assert.equal(cr, `.. code-block:: text\n\n${kept}\n`);
+  assert.equal(diff, `.. code-block:: diff\n\n${kept}\n`);
+  assert.equal(tab, `**one**\n\n.. code-block:: sh\n\n${kept}\n`);
+});
+
+test('code cut at its end keeps all but its trailing line ends, as it did', () => {
+  const code = (value) => toRst([{ type: 'code', value }]);
+  assert.equal(code(''), '');
+  assert.equal(code('\n'), '');
+  assert.equal(code('\r\n\r\n\n\r'), '');
+  assert.equal(code(' \n\t\n'), '');
+  assert.equal(code('\n\nx'), '.. code-block:: text\n\n\n\n   x\n');
+  assert.equal(code('x \n'), '.. code-block:: text\n\n   x\n');
+  assert.equal(code('x\u2028\n\u2029\n\n'), '.. code-block:: text\n\n   x\n');
+  // A first tab's code is followed by the next, so white space at its end that is no line end shows.
+  const tabs = toRst([{ type: 'code-tabs', tabs: [{ label: 'one', value: 'x \n\u2028\u2029\n\t\n\n\r\n' }, { label: 'two', value: 'y' }] }]);
+  assert.equal(tabs, '**one**\n\n.. code-block:: text\n\n   x \n   \u2028\u2029\n   \t\n\n**two**\n\n.. code-block:: text\n\n   y\n');
+});

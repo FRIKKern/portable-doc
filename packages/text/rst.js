@@ -263,7 +263,11 @@ function callout(b, c) {
 // Languages Pygments names; another is written as text.
 const LANGS = new Set('bash c clojure cpp csharp css dart diff docker dockerfile elixir erlang go graphql haskell html ini java javascript js json jsx kotlin latex lua make makefile markdown matlab nginx objective-c ocaml perl php powershell protobuf python py r ruby rust scala scss sh shell sql swift tex text toml ts tsx typescript vb xml yaml yml zsh'.split(' '));
 function code(source, lang) {
-  const src = str(source).replace(/\r\n?/g, '\n').replace(/\n+$/, '');
+  const text = str(source).replace(/\r\n?/g, '\n');
+  // Its line ends at the end cut by a walk back from it: /\n+$/ tried every run of them inside the code again.
+  let end = text.length;
+  while (end > 0 && text[end - 1] === '\n') end--;
+  const src = text.slice(0, end);
   if (src.trim() === '') return '';
   const l = str(lang).trim().toLowerCase();
   return `.. code-block:: ${LANGS.has(l) ? l : 'text'}\n\n${indent(src, 3)}`;
