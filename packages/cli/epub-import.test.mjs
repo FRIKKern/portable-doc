@@ -122,4 +122,20 @@ test('a package file holding a long name with no = after it, many tag openers wi
   assert.equal(read(opf(`<dc:title>Tide</dc:title>${'<dc:date'.repeat(40_000)}`)).title, 'Tide');
   assert.equal(read(opf('<dc:title>'.repeat(40_000))).title, undefined);
   assert.equal(read(opf(`<dc:title>Tide ${'<'.repeat(60_000)}</dc:title>`)).title, `Tide ${'<'.repeat(60_000)}`);
+  assert.equal(read(opf(`<dc:title>Tide<!--${'<!--'.repeat(30_000)}</dc:title>`)).title, `Tide<!--${'<!--'.repeat(30_000)}`);
+  assert.equal(read(opf(`<dc:title>Tide${'<b>'.repeat(20_000)} Pool${'<'.repeat(20_000)}</dc:title>`)).title, `Tide Pool${'<'.repeat(20_000)}`);
+});
+
+test("a title's tags are dropped up to the next >, so a comment holding a < leaves only the words around it", () => {
+  const read = (title) =>
+    readEpub(zip([
+      { name: 'mimetype', data: 'application/epub+zip', store: true },
+      { name: 'META-INF/container.xml', data: container },
+      { name: 'EPUB/package.opf', data: `<package><metadata><dc:title>${title}</dc:title></metadata><manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/></spine></package>` },
+      { name: 'EPUB/c1.xhtml', data: '<html><body><p>The tide turns.</p></body></html>' },
+    ])).title;
+  assert.equal(read('Tide<!-- <x --> Pool'), 'Tide Pool');
+  assert.equal(read('<i>Tide</i> <b>Pool</b>'), 'Tide Pool');
+  assert.equal(read('Tide &lt; Pool'), 'Tide < Pool');
+  assert.equal(read('Tide < Pool'), 'Tide < Pool');
 });
