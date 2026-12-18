@@ -199,8 +199,12 @@ function callout(b, c) {
 
 // Languages SyntaxHighlight names (Pygments' lexers); another is written with none.
 const LANGS = new Set('bash c clojure cpp csharp css dart diff docker dockerfile elixir erlang go graphql haskell html ini java javascript js json jsx kotlin latex lua make makefile markdown matlab nginx objective-c ocaml perl php powershell protobuf python py r ruby rust scala scss sh shell sql swift tex text toml ts tsx typescript vb xml yaml yml zsh'.split(' '));
+// Code's line ends at its end are dropped by one walk back from the end: /\n+$/ started again at each
+// line end of a run that stops before the code does, so a long one took its square.
 function code(source, lang) {
-  const src = source.replace(/\n+$/, '');
+  let end = source.length;
+  while (end > 0 && source.charCodeAt(end - 1) === 10) end--;
+  const src = source.slice(0, end);
   if (src.trim() === '') return '';
   // The one thing the tag cannot hold is its own end: such code is a <pre> with < and & as entities.
   if (/<\/syntaxhighlight/i.test(src)) return `<pre>${src.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</pre>`;
