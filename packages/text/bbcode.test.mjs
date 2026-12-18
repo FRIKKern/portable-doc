@@ -131,7 +131,7 @@ const RUN = 50_000;
 test('a long run under many marks is written in linear time, each tag round the words and the spaces outside', () => {
   const lead = ' '.repeat(RUN);
   const run = (value) => [p(t(value, Array(RUN).fill('bold')))];
-  assert.equal(underBudget(250, () => toBBCode(run(`${lead}x `))), `${'[b]'.repeat(RUN)}x${'[/b]'.repeat(RUN)}\n`);
+  assert.equal(underBudget(250, () => toBBCode(run(`${lead}x `))), `${Z}${'[b]'.repeat(RUN)}x${'[/b]'.repeat(RUN)}\n`);
   assert.equal(underBudget(250, () => toBBCode([p(t(`a${lead}b`, Array(RUN).fill('italic')))], { flavor: 'steam' })), `${'[i]'.repeat(RUN)}a${lead}b${'[/i]'.repeat(RUN)}\n`);
   assert.equal(underBudget(250, () => toBBCode(run(`${lead}\t${lead}`))), '');
   // In a phpBB table the grid is in [code], so a cell's marks write no tags.
@@ -157,7 +157,8 @@ test('words deep in nested strong, em and link nodes are written in linear time,
   const tags = Array.from({ length: DEEP }, (_, i) => (i % 2 ? 'b' : 'i'));
   const open = tags.map((tag) => `[${tag}]`).reverse().join('');
   const close = tags.map((tag) => `[/${tag}]`).join('');
-  assert.equal(underBudget(250, () => toBBCode([p(nest)])), `${open}x${close}\n`);
+  // All in bold, so the zero-width space that keeps it from reading as a heading goes before it.
+  assert.equal(underBudget(250, () => toBBCode([p(nest)])), `${Z}${open}x${close}\n`);
   const linked = [p({ type: 'link', href: 'https://example.com', children: [nest] })];
   assert.equal(underBudget(250, () => toBBCode(linked)), `[url=https://example.com]${open}x${close}[/url]\n`);
 });

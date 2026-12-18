@@ -8,7 +8,8 @@
 // is read as the plain-text writer reads it, as toTextile does, so the word test
 // (writers-keep-words.test.mjs) holds this writer to the same words. A [ of the doc's text that
 // could open a tag has a zero-width space after it, so no forum reads it as a tag, and code has
-// one in each [/code. Nothing is fetched or read.
+// one in each [/code. A paragraph all in bold has one before it, so it reads back as no heading.
+// Nothing is fetched or read.
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { codeValue, inlineText, leafValue, objectText, unknownRun } from './inline.js';
@@ -336,14 +337,43 @@ const footnote = (b, c) => (b === c.notesBlock ? '' : notesOf(b).map((t, i) => (
 // Another block: its plain text as paragraphs, each equation in it kept as its TeX in [code].
 const fallback = (b) => heldText(b, (t) => lines(esc(t)), mono);
 
+// fromBBCode reads a line all in bold, with no link or code, as a heading. A paragraph that would
+// read so gets a zero-width space before it, as a [ of the text gets one after it, and the reader
+// drops it again. Read once: the tags this writer puts round words, and the words, each in bold or not.
+const MARK_TAGS = /\[(\/?)(b|i|u|s|strike|url|code)(?:=[^\]]*)?\]|\s+|[^[\s]+|\[/gy;
+function readsAsHeading(s) {
+  if (s === '' || s.includes('\n')) return false;
+  let b = 0;
+  let worded = false;
+  let lead = true; // a leading run of zero-width spaces, which the reader counts as its own
+  MARK_TAGS.lastIndex = 0;
+  for (let m; (m = MARK_TAGS.exec(s)); ) {
+    if (m[2]) {
+      if (m[2] === 'url' || m[2] === 'code') return false;
+      if (m[2] === 'b') b += m[1] ? -1 : 1;
+    } else if (/\S/.test(m[0])) {
+      const rest = lead ? m[0].replace(/^\u200b+/, '') : m[0];
+      lead &&= rest === '';
+      if (rest === '') continue;
+      if (b <= 0) return false;
+      worded = true;
+    }
+  }
+  return worded;
+}
+const prose = (b) => {
+  const s = lines(inline(body(b)));
+  return !bare && readsAsHeading(s) ? `${ZWSP}${s}` : s;
+};
+
 const HANDLERS = {
   heading,
   h1: heading,
   h2: heading,
   h3: heading,
-  paragraph: (b) => lines(inline(body(b))),
-  ingress: (b) => lines(inline(body(b))),
-  eyebrow: (b) => lines(inline(body(b))),
+  paragraph: prose,
+  ingress: prose,
+  eyebrow: prose,
   blockquote: (b) => quote(b),
   quote: (b) => quote(b),
   pullquote: (b) => quote(b, ''),

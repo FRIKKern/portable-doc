@@ -229,3 +229,29 @@ test('a quote with a cite, which toBBCode writes as a last line "— name", read
   // A post's own "— name" line, after a blank line too, is its quote's cite.
   assert.deepEqual(fromBBCode('[quote]Hi\n\n— Ann[/quote]').doc.blocks, [{ type: 'blockquote', content: t('Hi'), cite: 'Ann' }]);
 });
+
+test('a paragraph all in bold, which reads like a level 4 heading, comes back from toBBCode as that paragraph', () => {
+  const Z = '​';
+  const bold = (value) => ({ type: 'strong', children: t(value) });
+  const blocks = [
+    { type: 'heading', level: 4, content: t('Rules') },
+    { type: 'paragraph', content: [bold('Read this first.')] },
+    { type: 'paragraph', content: [bold('Two'), ...t(' '), { type: 'strong', children: [{ type: 'em', children: t('marks') }] }] },
+    { type: 'paragraph', content: [...t(Z), bold('After a zero-width space')] },
+    { type: 'paragraph', content: [bold('Half'), ...t(' plain')] },
+    { type: 'blockquote', content: [bold('Quoted')] },
+  ];
+  for (const flavor of ['phpbb', 'steam']) {
+    const out = toBBCode({ blocks }, { flavor });
+    assert.deepEqual(fromBBCode(out).doc.blocks, blocks, flavor);
+  }
+  // The heading is bold alone; the paragraph has the zero-width space before it, and only it.
+  assert.equal(
+    toBBCode({ blocks: blocks.slice(0, 2) }),
+    `[b]Rules[/b]\n\n${Z}[b]Read this first.[/b]\n`,
+  );
+  assert.equal(toBBCode({ blocks: [blocks[4]] }), '[b]Half[/b] plain\n');
+  // A post's own bold line is still a heading, and a zero-width space before words not all bold is kept.
+  assert.deepEqual(fromBBCode('[b]Rules[/b]').doc.blocks, [{ type: 'heading', level: 4, content: t('Rules') }]);
+  assert.deepEqual(fromBBCode(`${Z}[b]a[/b] b`).doc.blocks, [{ type: 'paragraph', content: [...t(Z), bold('a'), ...t(' b')] }]);
+});
