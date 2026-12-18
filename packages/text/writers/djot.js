@@ -57,6 +57,18 @@ const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.cont
 const MARKS = { strong: ['*', '*'], em: ['_', '_'], s: ['{-', '-}'], u: ['{+', '+}'], mark: ['{=', '=}'], sup: ['^', '^'], sub: ['~', '~'] };
 const WRAPS = { bold: 'strong', strong: 'strong', italic: 'em', em: 'em', strike: 's', s: 's', strikethrough: 's', underline: 'u', highlight: 'mark', mark: 'mark', sup: 'sup', superscript: 'sup', sub: 'sub', subscript: 'sub' };
 const wrap = (w, s) => effect(MARKS[w][0], s, MARKS[w][1]);
+// The words in each of `ws`, the first innermost: wrap after wrap, read once. Each wrap's trim took a pass
+// over the whole run, so a long run under many marks took their product; marks are not white space, so the
+// run's own trim says where every one of them goes.
+function wrapAll(ws, s) {
+  if (ws.length === 0) return s;
+  const core = s.trim();
+  if (core === '') return s;
+  const lead = s.length - s.trimStart().length;
+  const open = ws.map((w) => MARKS[w][0]).reverse().join('');
+  const close = ws.map((w) => MARKS[w][1]).join('');
+  return `${s.slice(0, lead)}${open}${core}${close}${s.slice(lead + core.length)}`;
+}
 const mono = (v) => (oneLine(str(v)) === '' ? (str(v) === '' ? '' : ' ') : codeSpan(oneLine(str(v))));
 
 function leaf(n, linked) {
@@ -76,9 +88,7 @@ function leaf(n, linked) {
     else if (name === 'tag') words = `#${markAttr(raw[i], 'name')}`;
     else if (name === 'valueref') words = markAttr(raw[i], 'fallback');
   }
-  let out = href !== undefined ? link(href, words) : code ? mono(words) : text(words);
-  for (const w of wraps) out = wrap(w, out);
-  return out;
+  return wrapAll(wraps, href !== undefined ? link(href, words) : code ? mono(words) : text(words));
 }
 
 /** Inline content as Djot, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
