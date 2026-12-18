@@ -107,10 +107,13 @@ export function fromNorg(norg, limits) {
     // Which characters a \ escapes, read left to right in one pass: \\ is one backslash, so \\* leaves the * free.
     const escaped = new Uint8Array(s.length + 1);
     for (let j = 0; j < s.length; j++) if (s[j] === '\\' && ESCAPABLE.test(s[j + 1] ?? '')) escaped[++j] = 1;
+    // Where a mark, a link or code ends: what follows one may open, as toNorg writes /a//b/ for two italic
+    // runs side by side and {url}[a]*b* for bold right after a link. Set as each is read, left to right.
+    const after = new Uint8Array(s.length + 1);
     // What may stand before an opener at j, in words from lo: lo itself, a space, a bracket, a quote, another
-    // mark, or a character a \ in those words keeps as text: punctuation, as toNorg escapes a modifier before
-    // a mark, so a \/ before _u_ leaves the underline to open.
-    const leads = (j, lo = 0) => j === lo || BEFORE.test(s[j - 1]) || (escaped[j - 1] === 1 && j - 2 >= lo);
+    // mark or the end of one, or a character a \ in those words keeps as text: punctuation, as toNorg escapes
+    // a modifier before a mark, so a \/ before _u_ leaves the underline to open.
+    const leads = (j, lo = 0) => j === lo || BEFORE.test(s[j - 1]) || (after[j] === 1 && j > lo) || (escaped[j - 1] === 1 && j - 2 >= lo);
     // The opener rule every mark shares, in words from lo to hi: after what leads (above), before a non-space
     // that is not its own sign.
     const opens = (j, c, lo = 0, hi = s.length, lead = leads(j, lo)) => lead && j + 1 < hi && !SPACE.test(s[j + 1]) && s[j + 1] !== c;
@@ -180,8 +183,11 @@ export function fromNorg(norg, limits) {
         // opens in the words of the one before it, so /-`x`-/ is em strikethrough code.
         let t = j;
         while (t > 0 && j - t < 3 && MARKS[s[t - 1]] && !BEFORE.test(s[t - 1]) && !escaped[t - 1]) t--;
-        const chain = s.slice(t, j);
-        const lead = leads(t) && new Set(chain).size === chain.length;
+        // Led by a word or other text, those signs close the marks before them instead (/a/`b`, toNorg's italic
+        // run then code), so the code opens after them as after any mark.
+        const closes = t < j && !leads(t);
+        const chain = closes ? '' : s.slice(t, j);
+        const lead = closes || (leads(t) && new Set(chain).size === chain.length);
         // `|a`b|` is code in free form, as toNorg writes code that holds a backtick: it runs to the first |`.
         // Only when its words hold a ` and that first ` closes no plain code (a space before it, or a letter or
         // digit after it): `|a|` and `||` are plain code, bars and all, and `|a`. `b|` two codes.
@@ -196,6 +202,7 @@ export function fromNorg(norg, limits) {
         }
       }
       if (stop !== -1) {
+        after[stop] = 1;
         held.fill(1, j + 1, stop - 1);
         j = stop - 1;
       }
@@ -208,6 +215,7 @@ export function fromNorg(norg, limits) {
       let from = lo;
       const put = (i, end, node) => {
         out.push(text(s.slice(from, i)), node);
+        after[end] = 1;
         from = end;
         return end - 1;
       };

@@ -332,3 +332,24 @@ test('a mark right after punctuation toNorg escapes (a \\/ before _u_, a \\$ bef
   const doc = underBudget(1000, () => fromNorg(`${'x \\/_u_ '.repeat(n)}end`));
   assert.equal(doc.doc.blocks[0].content.filter((node) => node.type === 'underline').length, n);
 });
+
+test('a mark right after a mark, a link or code that toNorg writes (/a//b/, {url}[a]*b*, {url}[a]`c`) opens, so both read back', () => {
+  const read = (s) => fromNorg(s).doc.blocks[0].content;
+  const mark = (type, value) => (type === 'code' ? { type, value } : { type, children: [t(value)] });
+  const TYPES = ['strong', 'em', 'underline', 'strikethrough', 'code'];
+  const A = { link: link('https://example.com/', 'a'), ...Object.fromEntries(TYPES.map((k) => [k, mark(k, 'a')])) };
+  // Every mark or link, then every mark glued to it: written and read back as the same two pieces.
+  for (const [name, first] of Object.entries(A)) {
+    for (const type of TYPES) {
+      const content = [t('x '), first, mark(type, 'b'), t(' y')];
+      const norg = toNorg({ blocks: [{ type: 'paragraph', content }] }, { body: true });
+      assert.deepEqual(read(norg), content, `${name} then ${type}: ${norg}`);
+    }
+  }
+  // A letter, or a sign no mark closed, before an opener still keeps it as text.
+  assert.deepEqual(read('a/b/ x --c- y'), [t('a/b/ x --c- y')]);
+  // Many italic runs side by side: read in linear time.
+  const n = 40_000;
+  const doc = underBudget(1000, () => fromNorg(`x ${'/a/'.repeat(n)} end`));
+  assert.equal(doc.doc.blocks[0].content.filter((node) => node.type === 'em').length, n);
+});
