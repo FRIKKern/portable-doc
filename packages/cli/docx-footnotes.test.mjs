@@ -2,6 +2,7 @@
 // footnotes first then endnotes, land in one footnote block at the end, with their marks and links.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { readDocx } from './docx-import.js';
 import { zip } from './zip.js';
 
@@ -67,4 +68,18 @@ test('a reference with no footnotes part is left out with a notice, never an err
   assert.equal(got.error, undefined);
   assert.deepEqual(got.doc.blocks, [{ type: 'paragraph', content: [text('Words.')] }]);
   assert.deepEqual(got.notices.map((n) => n.fix), ['1 × a footnote reference whose note is missing left out']);
+});
+
+// A note's blank pieces at its start were shifted off one at a time, each shift moving every piece after it: square time.
+test('a footnote opening with 100,000 empty and blank runs, under 1 MB zipped, imports in linear time with its words trimmed', () => {
+  const blank = '<w:r/><w:r><w:t xml:space="preserve"> </w:t></w:r>'.repeat(50_000);
+  const fn = part('footnote', note('footnote', 1, `<w:p>${blank}${r(' Spring tides run higher. ')}${blank}</w:p>`));
+  const bytes = word(`<w:p>${r('High water.')}${ref('footnote', 1)}</w:p>`, [{ name: 'word/footnotes.xml', data: fn }]);
+  assert.ok(bytes.length < 1_000_000, String(bytes.length));
+  const got = underBudget(600, () => readDocx(bytes));
+  assert.equal(got.error, undefined);
+  assert.deepEqual(got.doc.blocks, [
+    { type: 'paragraph', content: [text('High water.[1]')] },
+    { type: 'footnote', notes: [{ text: 'Spring tides run higher.', content: [text('Spring tides run higher.')] }] },
+  ]);
 });
