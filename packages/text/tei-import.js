@@ -6,7 +6,8 @@
 //   ab type="code" (subtype)                 a code block, its lines as written and the subtype its lang
 //   p, ab; hi rend, emph, code               a paragraph; hi by its rend (bold, italic, underline, strike, sup,
 //                                            sub, code), emph em, code code
-//   ref, ptr target; lb                      a link through safeUrl (#id refs too); lb a line break in the text;
+//   ref, ptr target; lb                      a link through safeUrl (#id refs too), inside a link its words alone;
+//                                            lb a line break in the text;
 //                                            a ptr to a footnote read already its [n] marker again
 //   figure (graphic url, head, figDesc)      a figure: the graphic an image (safeImageUrl, inside the folder,
 //                                            never read), head its caption, figDesc its alt
@@ -105,6 +106,8 @@ export function fromTei(xml, limits) {
   const target = (n) => (n.attrs.get('target') ?? '').trim().split(/\s+/)[0];
   let tableCut = null;
 
+  // Whether the words read now are a link's: a <ref> or <ptr> in them is its words, never a link in a link.
+  let linked = false;
   const inline = (n) => n.kids.flatMap((k) => (typeof k === 'string' ? [text(k)] : mark(k)));
   function mark(n) {
     if (n.name === 'head' || n.name === 'figdesc') return [];
@@ -122,9 +125,14 @@ export function fromTei(xml, limits) {
       // A <ptr> to a footnote read already is its [n] marker again, as toTei writes a note's marker that comes twice.
       const again = n.name === 'ptr' && target(n).startsWith('#') ? footIds.get(target(n).slice(1)) : undefined;
       if (again) return [text(`[${again}]`)];
+      // Inside a link's words, a link is its words (its address when it has none): never a link in a link.
       const url = /^[^\s{}<>]+$/.test(target(n)) ? safeUrl(target(n)) : null;
+      const outer = linked;
+      if (url) linked = true;
       const words = n.name === 'ref' ? inline(n) : [];
-      return url ? [{ type: 'link', href: url, children: plain(words).trim() ? words : [text(target(n))] }] : words;
+      linked = outer;
+      const children = url && !plain(words).trim() ? [text(target(n))] : words;
+      return url && !outer ? [{ type: 'link', href: url, children }] : children;
     }
     if (n.name === 'note') {
       if (isFoot(n)) {
