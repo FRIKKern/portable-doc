@@ -142,3 +142,19 @@ test('the Zim import reads every shared case back with each word of it the write
   }
   assert.deepEqual(lost, []);
 });
+
+test('code, a displayed equation, a diff or a code tab holding a long run of line ends writes in linear time', () => {
+  // /\n+$/ tried each newline of a run as a start: a run inside the code, not at its end, took time squared.
+  const run = '\n'.repeat(50_000);
+  const page = (s) => `${HEAD}\n\n${s}\n`;
+  assert.equal(underBudget(250, () => toZim([{ type: 'code', value: `a${run}b` }])), page(`'''\na${run}b\n'''`));
+  // The line ends at the close are still dropped, and those at the open.
+  assert.equal(underBudget(250, () => toZim([{ type: 'code', lang: 'python', value: `${run}a${run}b${run}` }])), page(`{{{code: lang="python"\na${run}b\n}}}`));
+  assert.equal(underBudget(250, () => toZim([{ type: 'equation', display: true, tex: `x${run}y` }])), page(`'''\nx${run}y\n'''`));
+  assert.equal(underBudget(250, () => toZim([{ type: 'diff', diff: `-a${run}+b` }])), page(`{{{code: lang="diff"\n-a${run}+b\n}}}`));
+  assert.equal(underBudget(250, () => toZim([{ type: 'code-tabs', tabs: [{ label: 'A', language: 'js', value: `a()${run}b()${run}` }] }])), page(`**A**\n\n{{{code: lang="js"\na()${run}b()\n}}}`));
+  // Code of line ends alone, or of \r\n, U+2028 and U+2029 at its close: only \n is dropped, as before.
+  assert.equal(toZim([{ type: 'code', value: run }]), `${HEAD}\n\n`);
+  assert.equal(toZim([{ type: 'code', value: '\n' }]), `${HEAD}\n\n`);
+  assert.equal(toZim([{ type: 'code', value: 'a\r\n  \n\n' }]), page("'''\na\r\n  \n'''"));
+});
