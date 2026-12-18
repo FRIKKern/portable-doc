@@ -130,3 +130,11 @@ test('braced markers on a long line of marked words are written and read in line
   const back = underBudget(1000, () => fromJira(out, { budget: 1e9 }));
   assert.equal(back.doc.blocks[0].content.filter((n) => n.type === 'strong').length, 20_000);
 });
+
+test('a braced marker that opens or closes no mark keeps its braces as text', () => {
+  const words = (jira) => fromJira(jira).doc.blocks[0].content;
+  assert.deepEqual(words('a {*} b'), [t('a {*} b')]);
+  assert.deepEqual(words('{*}{*}'), [t('{*}{*}')]);
+  assert.deepEqual(words('x {_} y {-} z {+}'), [t('x {_} y {-} z {+}')]);
+  assert.deepEqual(words('{{{*}}}'), [{ type: 'code', value: '{*}' }]);
+});

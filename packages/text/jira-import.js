@@ -213,7 +213,7 @@ export function fromJira(jira, limits) {
             named.add(name);
             notices.push({ code: 'markup_kept_as_text', importer: 'jira', path: '/blocks', line: here + 1, macro: name, fix: `the {${name}} macro has no doc form; its words are kept` });
           }
-        } else out.push(text(v));
+        } else out.push(text(k.braced ? `{${v}}` : v));
       }
       if (to > pos) out.push(text(s.slice(pos, to)));
       return merge(out);
