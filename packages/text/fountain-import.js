@@ -7,7 +7,7 @@
 //   NAME (V.O.) or @Name, then its lines      a character's dialogue: a quote whose first line is the name,
 //                                             each (parenthetical) line in italics
 //   CUT TO: (uppercase, ending TO:), or >x    transitions: paragraphs
-//   !forced action, any other lines           action: paragraphs, line breaks kept
+//   !forced action, any other lines           action: paragraphs, line breaks kept, each line's leading ! dropped
 //   *i* **b** ***both*** _u_                  em, strong, both, underline
 //   ===                                       a page break: a divider
 //   [[notes]] /* boneyard */                  left out, one notice each
@@ -193,9 +193,10 @@ export function fromFountain(fountain, limits) {
       const line = (d) => (/^\(.*\)$/.test(d) ? [{ type: 'em', children: inline(d) }] : inline(d));
       own({ type: 'quote', content: merge([text(cueName(t)), text('\n'), ...lines(said, line)]) });
     } else {
-      const action = [l.startsWith('!') ? l.slice(1) : l];
+      // Each line's one leading ! is its force, as toFountain writes it before any line that reads as syntax.
+      const action = [l];
       for (k++; k < all.length && pay(k) && !BLANK.test(all[k]) && !BREAK.test(all[k]) && !SECTION.test(all[k]); k++) action.push(all[k]);
-      const content = lines(action.map((a) => a.trimEnd()));
+      const content = lines(action.map((a) => (a.startsWith('!') ? a.slice(1) : a).trimEnd()));
       if (content.length) own({ type: 'paragraph', content });
     }
   }
