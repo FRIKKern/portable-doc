@@ -263,3 +263,28 @@ test('quotes with a cite read in linear time', () => {
     assert.equal(validate(doc).ok, true);
   }
 });
+
+test("a * or _ in a link's address or in code ends no mark, so a marked link toDjot writes reads back whole", () => {
+  const para = (...content) => ({ type: 'paragraph', content });
+  const link = (href, words) => ({ type: 'link', href, children: [t(words)] });
+  const read = (s) => fromDjot(s).doc.blocks;
+  for (const [kind, href] of [['strong', 'https://example.com/a*b'], ['em', 'https://example.com/a_b'], ['strong', 'https://example.com/w/A*_(b*c)']]) {
+    const one = para({ type: kind, children: [t('see '), link(href, 'the page'), t(' now')] });
+    assert.deepEqual(read(toDjot({ blocks: [one] })), [one]);
+    const alone = para({ type: kind, children: [link(href, 'page')] });
+    assert.deepEqual(read(toDjot({ blocks: [alone] })), [alone]);
+  }
+  // {* *} and a mark around code holding its end mark read the same way.
+  assert.deepEqual(read('{*a [l](https://example.com/a*}b) c*}\n'), [para({ type: 'strong', children: [t('a '), link('https://example.com/a*}b', 'l'), t(' c')] })]);
+  assert.deepEqual(read('*a `b*` c*\n'), [para({ type: 'strong', children: [t('a '), { type: 'code', value: 'b*' }, t(' c')] })]);
+  // A ( ) with no [ ] before it is words, and a * in it still ends the mark.
+  assert.deepEqual(read('*a](b*c) d*\n'), [para({ type: 'strong', children: [t('a](b')] }, t('c) d*'))]);
+  assert.deepEqual(read('*a [x] (b*c) d*\n'), [para({ type: 'strong', children: [t('a [x] (b')] }, t('c) d*'))]);
+});
+
+test('marks around many links and code spans read in linear time', () => {
+  for (const unit of ['*a [l](https://x.org/b*c) ', '_`a_` ', '[x](y*', '*[', '`*` ']) {
+    const { doc } = underBudget(1000, () => fromDjot(unit.repeat(Math.ceil(200_000 / unit.length))));
+    assert.equal(validate(doc).ok, true);
+  }
+});

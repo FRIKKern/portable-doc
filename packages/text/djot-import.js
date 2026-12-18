@@ -187,6 +187,35 @@ export function fromDjot(djot, limits) {
       }
       return pairs.get(at) ?? -1;
     };
+    // The places a mark cannot close: inside a code span and inside a link's ( ) address, both read as written,
+    // so *[l](https://w.org/a*b)* is a strong link, not strong "[l](https://w.org/a". Found in one pass, on the
+    // first look, the way the loop below reads code spans and addresses: a ( ) is one only after a [ ].
+    let hidden = null;
+    const shown = (at) => {
+      if (!hidden) {
+        hidden = new Uint8Array(s.length);
+        // Its own index of backtick runs: looks into one only move forward, and this pass runs ahead of the loop's.
+        const runs = tickRuns(s);
+        let opens = 0;
+        for (let k = 0; k < s.length; k++) {
+          if (s[k] === '\\') k++;
+          else if (s[k] === '`') {
+            let j = k;
+            while (s[j] === '`') j++;
+            const end = runs(j, j - k);
+            const stop = end === -1 ? s.length : end;
+            hidden.fill(1, j, stop);
+            k = end === -1 ? s.length : end + (j - k) - 1;
+          } else if (s[k] === '[') opens++;
+          else if (s[k] === ']' && opens > 0) {
+            opens--;
+            const close = s[k + 1] === '(' ? shut(k + 1) : -1;
+            if (close !== -1) hidden.fill(1, k + 2, close), (k = close);
+          }
+        }
+      }
+      return hidden[at] === 0;
+    };
     const out = [];
     let from = 0;
     const put = (i, end, nodes) => {
@@ -219,7 +248,7 @@ export function fromDjot(djot, limits) {
         // A raw-format tag `x`{=html} after code is the code's.
         if (s.startsWith('{=', i + 1) && /^\{=[\w-]+\}/.test(s.slice(i + 1, i + 40))) i = put(i + 1, s.indexOf('}', i + 1) + 1, []);
       } else if (c === '{' && MARKS[s[i + 1]] && s[i + 2] !== '}') {
-        const end = closer(`${s[i + 1]}}`, i + 2, free);
+        const end = closer(`${s[i + 1]}}`, i + 2, (at) => free(at) && shown(at));
         if (end !== -1) i = put(i, end + 2, mark(MARKS[s[i + 1]], s.slice(i + 2, end).trim()));
       } else if (c === '{') {
         ATTRS.lastIndex = i;
@@ -228,7 +257,7 @@ export function fromDjot(djot, limits) {
           i = put(i, ATTRS.lastIndex, []);
         }
       } else if ('_*^~'.includes(c) && s[i + 1] && !/\s/.test(s[i + 1]) && s[i + 1] !== c) {
-        const end = closer(c, i + 2, (at) => free(at) && !/\s/.test(s[at - 1]) && s[at + 1] !== '}');
+        const end = closer(c, i + 2, (at) => free(at) && shown(at) && !/\s/.test(s[at - 1]) && s[at + 1] !== '}');
         if (end !== -1) i = put(i, end + 1, mark(MARKS[c], s.slice(i + 1, end)));
       } else if (c === '<' && !linked) {
         AUTO.lastIndex = i;
