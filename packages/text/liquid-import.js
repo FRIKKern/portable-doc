@@ -23,7 +23,10 @@ export const LIQUID_TAG_KEPT_AS_TEXT = 'liquid_tag_kept_as_text';
 const MAX_TAG = 1024;
 // Bodies open at once (hint, tab); one past it stays as written, so the indent stays small.
 const MAX_OPEN = 64;
-const TAG = /^\{%-?\s*([A-Za-z_][\w.-]*)([\s\S]*?)\s*-?%\}$/;
+// A tag's head: its name. Its arguments run to the closing %}, less the spaces and `-` before it, cut
+// by hand: a lazy match against a trailing `\s*` costs the square of a run of spaces in the tag.
+const TAG_HEAD = /^\{%-?\s*([A-Za-z_][\w.-]*)/;
+const SPACE = /\s/;
 // The tag that ends a raw run, wherever it stands on the line.
 const ENDRAW = /\{%-?\s*endraw\s*-?%\}/gi;
 const ARG = /([A-Za-z_][\w-]*)\s*=\s*("[^"]*"|'[^']*'|[^\s"']+)|("[^"]*"|'[^']*'|[^\s"'=]+)/g;
@@ -87,9 +90,13 @@ function tagsOf(s) {
       if (close < i + 2) close = s.indexOf('%}', i + 2);
       if (close < 0) return null;
       if (close - i > MAX_TAG) continue;
-      const m = TAG.exec(s.slice(i, close + 2));
+      const m = TAG_HEAD.exec(s.slice(i, close));
       if (!m) continue;
-      return { start: i, end: close + 2, name: m[1].toLowerCase(), args: m[2] };
+      const head = i + m[0].length;
+      let end = close;
+      if (end > head && s[end - 1] === '-') end--;
+      while (end > head && SPACE.test(s[end - 1])) end--;
+      return { start: i, end: close + 2, name: m[1].toLowerCase(), args: s.slice(head, end) };
     }
     return null;
   };
@@ -143,8 +150,18 @@ export function liquidToMarkdown(md, meter = null) {
     from.push(at + 1);
     if (pad) meter?.spend(pad);
   };
+  // Whether the last line written has words, kept for the line it was asked of: a long line of spaces
+  // is read once, not once per tag after it.
+  let asked = null;
+  let words = false;
   const blank = (at) => {
-    if (out.length && out.at(-1).trim() !== '') emit('', at);
+    if (!out.length) return;
+    const last = out.at(-1);
+    if (last !== asked) {
+      asked = last;
+      words = last.trim() !== '';
+    }
+    if (words) emit('', at);
   };
   const notice = (name, at) => {
     if (named.has(name) || (name.startsWith('end') && named.has(name.slice(3)))) return;
