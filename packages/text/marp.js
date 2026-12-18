@@ -22,7 +22,14 @@ const MAX_WORDS = 120;
 const LISTS = new Set(['list', 'bulletList', 'bullet_list', 'bulleted-list', 'bulleted_list', 'ordered-list', 'numbered_list']);
 
 const oneLine = (s) => s.replace(/\s+/g, ' ').trim();
-const md = (blocks) => toMarkdown(blocks).replace(/\n+$/, '');
+// The Markdown without its last line ends, cut in one walk back from the end: /\n+$/ tried each line end of a
+// run as a start, a square on code holding a long run of blank lines.
+function md(blocks) {
+  const s = toMarkdown(blocks);
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end--;
+  return s.slice(0, end);
+}
 const text = (value) => [{ type: 'text', value }];
 const wordsOf = (b) => toPlainText([b]).split(/\s+/).filter(Boolean).length;
 const itemsOf = (b) => (LISTS.has(b.type) ? asList(b.items).length : 0);
@@ -128,27 +135,28 @@ function split(blocks) {
   const slides = [[]];
   let words = 0;
   let items = 0;
+  // Whether the slide holds a block that is not notes, kept as the blocks go in: asking the slide each time
+  // read its notes again for every block after them, a square on a slide of many notes.
+  let filled = false;
   for (const b of blocks.flatMap(pieces)) {
     if (isNotes(b)) {
       slides.at(-1).push(b);
       continue;
     }
     const [w, i] = [wordsOf(b), itemsOf(b)];
-    if (slides.at(-1).some((x) => !isNotes(x)) && (words + w > MAX_WORDS || items + i > MAX_ITEMS)) {
+    if (filled && (words + w > MAX_WORDS || items + i > MAX_ITEMS)) {
       slides.push([]);
       [words, items] = [0, 0];
     }
     slides.at(-1).push(b);
+    filled = true;
     [words, items] = [words + w, items + i];
   }
   return slides;
 }
 
-/** A heading's Markdown, `(continued)` after its words on a slide that goes on from the one before. */
-function headingOf(head, continued) {
-  const line = md([head]);
-  return continued && line !== '' ? `${line} (continued)` : line;
-}
+/** A heading's Markdown `line`, `(continued)` after its words on a slide that goes on from the one before. */
+const headingOf = (line, continued) => (continued && line !== '' ? `${line} (continued)` : line);
 
 /** Meta's author (a name, or a list of names or of { name }) and date, each as written. */
 function byline(meta) {
@@ -173,7 +181,11 @@ export function toMarp(doc, { level } = {}) {
   const head = title && !said ? { type: 'heading', level: 1, content: text(title) } : null;
   const sections = [[head, [...(isDoc ? byline(doc.meta) : []), ...before]]];
   starts.forEach((i, k) => sections.push([all[i], all.slice(i + 1, k + 1 < starts.length ? starts[k + 1] : all.length)]));
-  const slides = sections.flatMap(([h, blocks]) => split(blocks).map((part, n) => [h ? headingOf(h, n > 0) : '', write(part)].filter(Boolean).join('\n\n')));
+  // Each heading is written once, not once for every slide its section goes on to.
+  const slides = sections.flatMap(([h, blocks]) => {
+    const line = h ? md([h]) : '';
+    return split(blocks).map((part, n) => [headingOf(line, n > 0), write(part)].filter(Boolean).join('\n\n'));
+  });
   const front = ['---', 'marp: true', ...(title ? [`title: ${JSON.stringify(title)}`] : []), 'paginate: true', '---'].join('\n');
   const body = slides.filter((s) => s.trim() !== '');
   return `${front}\n${body.length ? `\n${body.join('\n\n---\n\n')}\n` : ''}`;

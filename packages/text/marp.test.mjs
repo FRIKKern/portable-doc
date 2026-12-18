@@ -199,3 +199,17 @@ test('a hostile doc of many slides, lists and notes writes in budget, the same b
   assert.equal(out.match(/^<!--$/gm).length, 400);
   assert.ok(!/^\s*_class:/m.test(out));
 });
+
+test('code holding a long run of blank lines, on a slide or in the notes, is written in linear time', () => {
+  const value = `a${'\n'.repeat(100_000)}b`;
+  const code = { type: 'code', lang: 'js', value };
+  const out = underBudget(250, () => toMarp([h(2, 'One'), code, notes(code)]));
+  assert.equal(out, `---\nmarp: true\npaginate: true\n---\n\n## One\n\n\`\`\`js\n${value}\n\`\`\`\n\n<!--\n\`\`\`js\n${value}\n\`\`\`\n-->\n`);
+});
+
+test('a slide of many notes, then many blocks with no words, is cut in linear time', () => {
+  const said = Array.from({ length: 12_000 }, () => notes(p('Speak slowly.')));
+  const empty = Array.from({ length: 12_000 }, () => ({ type: 'paragraph', content: [] }));
+  const out = underBudget(250, () => toMarp([h(2, 'One'), ...said, ...empty]));
+  assert.equal(out, `---\nmarp: true\npaginate: true\n---\n\n## One\n\n${Array(12_000).fill('<!--\nSpeak slowly.\n-->').join('\n\n')}\n`);
+});
