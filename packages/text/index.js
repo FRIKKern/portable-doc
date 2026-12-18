@@ -145,6 +145,14 @@ function separateList(prev, cur) {
 // The blocks whose lines plain text writes as they are.
 const AS_WRITTEN = new Set(['code', 'code-tabs', 'diff']);
 
+/** `s` without the line ends that close it, scanned back from its end: /\n+$/ retries at each
+ * line end of a run not at the end, so a long one inside the block cost quadratic time. */
+function dropLineEnds(s) {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end--;
+  return end === s.length ? s : s.slice(0, end);
+}
+
 function renderBlocks(list, ctx) {
   if (!Array.isArray(list)) return '';
   const chunks = [];
@@ -153,7 +161,7 @@ function renderBlocks(list, ctx) {
     if (ctx.state.omit && isMap(b) && ctx.state.omit.has(b.type)) continue;
     const raw = renderBlock(b, ctx);
     // Plain text writes code as it is, so only the line ends after it go, never its last line's spaces or its first blank lines.
-    const out = !ctx.md && isMap(b) && AS_WRITTEN.has(b.type) ? raw.replace(/\n+$/, '') : raw.trimEnd().replace(/^\n+/, '');
+    const out = !ctx.md && isMap(b) && AS_WRITTEN.has(b.type) ? dropLineEnds(raw) : raw.trimEnd().replace(/^\n+/, '');
     if (out === '') continue;
     chunks.push(ctx.md && chunks.length ? separateList(chunks.at(-1), out) : out);
   }
