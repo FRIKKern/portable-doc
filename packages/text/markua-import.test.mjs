@@ -212,6 +212,29 @@ test('Markua caption and alt attributes survive when a fallback or direct image 
   assert.equal(direct.notices[0].line, 2);
 });
 
+test('an image alt holding [ ] or another escaped mark reads back from toMarkua as that image', () => {
+  const alts = ['a [b] c', 'a ]b', 'x [y', 'back \\ slash', 'star * and {brace}'];
+  const doc = {
+    blocks: [
+      ...alts.map((alt) => ({ type: 'image', src: 'resources/a.png', alt })),
+      { type: 'figure', caption: 'Map', child: { type: 'image', src: 'resources/m.png', alt: 'the [old] map' } },
+    ],
+  };
+  const read = fromMarkua(toMarkua(doc));
+  assert.deepEqual(read.doc, doc);
+  assert.deepEqual(read.notices, []);
+  // With no attribute line the alt is still read, each escape as its character.
+  const bare = fromMarkua('![a \\[b\\] c \\* d \\\\ e](resources/a.png)\n');
+  assert.deepEqual(bare, { doc: { blocks: [{ type: 'image', src: 'resources/a.png', alt: 'a [b] c * d \\ e' }] }, notices: [] });
+});
+
+test('an image line holding a long run of backslashes or brackets reads in under 1 s', () => {
+  for (const input of [`![${'\\'.repeat(200_000)}`, `![${'\\]'.repeat(100_000)}(x`, `![${'\\['.repeat(100_000)}](resources/a.png)`]) {
+    const { doc } = underBudget(1000, () => fromMarkua(input));
+    assert.equal(validate(doc).ok, true);
+  }
+});
+
 test('sanitizeBlock traverses only schema-defined block-container slots, leaving chart.series data untouched', () => {
   const chart = { type: 'chart', kind: 'bar', series: [{ type: 'image', name: 'Synthetic series', data: [1, 2] }] };
   const fenced = fromMarkua(`\`\`\`portabledoc\n${JSON.stringify([chart])}\n\`\`\`\n`);
