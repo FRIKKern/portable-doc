@@ -289,15 +289,20 @@ export function fromTWiki(source, limits) {
         const parts = cells(all[k]);
         if (!parts.length) continue;
         if (!meter.spend(parts.length * CELL_WORK)) break;
-        const head = (p) => p.length > 2 && p.startsWith('*') && p.endsWith('*');
-        rows.push(parts.map((p) => ({ head: head(p), cell: flat(inline(head(p) ? p.slice(1, -1) : p)) })));
+        // A *head* cell is one strong mark from its first * to its last: in a head row its words, elsewhere
+        // kept strong. Cells such as *a* and *b* read as words with marks, never as one cell's head.
+        rows.push(parts.map((p) => {
+          const cell = flat(inline(p));
+          const head = p.startsWith('*') && p.endsWith('*') && cell.length === 1 && cell[0].type === 'strong';
+          return { head, cell, words: head ? cell[0].children : cell };
+        }));
       }
       let width = 0;
       for (const r of rows) width = Math.max(width, r.length);
-      const fill = (r) => r.map((c) => c.cell).concat(Array.from({ length: width - r.length }, () => []));
+      const pad = (cells) => cells.concat(Array.from({ length: width - cells.length }, () => []));
       const head = rows.length > 1 && rows[0].every((c) => c.head) ? rows.shift() : null;
       if (!meter.spend(width * (rows.length + 1) * CELL_WORK)) k = first;
-      else if (rows.length || head) own({ type: 'table', ...(head ? { head: fill(head) } : {}), rows: rows.map(fill) });
+      else if (rows.length || head) own({ type: 'table', ...(head ? { head: pad(head.map((c) => c.words)) } : {}), rows: rows.map((r) => pad(r.map((c) => c.cell))) });
     } else {
       const words = [l];
       for (k++; k < all.length && pay(k) && !BLANK.test(all[k]) && !opens(all[k]); k++) words.push(all[k]);
