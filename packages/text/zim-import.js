@@ -12,7 +12,7 @@
 //                                            checklist, [*] checked, [x] struck out, [>] moved kept unchecked with
 //                                            one notice
 //   ''' … ''' and {{{code: lang="python" … }}}   code; any other {{{object keeps its words, one notice per kind
-//   a tab-indented run                       a blockquote
+//   a tab-indented run                       a blockquote; a last line "— name" under its words its cite
 //   @tag                                     a tag, and the doc's meta.tags
 // A path with a .. step, or led by / or ~, keeps only its words: nothing outside the page's folder is named.
 // Every line is charged to the import's work meter (import-work.js) before it is read, and every inline run as it
@@ -260,8 +260,11 @@ export function fromZim(zim, limits, { page } = {}) {
     } else if (l.startsWith('\t')) {
       const words = [];
       for (; k < all.length && pay(k) && all[k].startsWith('\t') && !ITEM.test(all[k]); k++) words.push(all[k].slice(1));
+      // A last line "— name" under the quote's words is its cite, as toZim writes it.
+      const said = words.length > 1 && /^— +\S/.test(words.at(-1)) ? words.pop().slice(2) : '';
       const content = trim(inline(words.join('\n')));
-      if (content.length) own({ type: 'blockquote', content }, line);
+      const cite = said && plain(trim(inline(said))).trim();
+      if (content.length) own({ type: 'blockquote', content, ...(cite ? { cite } : {}) }, line);
     } else {
       const words = [l];
       for (k++; k < all.length && pay(k) && !starter(all[k]); k++) words.push(all[k]);

@@ -182,3 +182,30 @@ test("an ordered list's first number other than 1 is its start, so a list toZim 
   // A first number past the safe integers is no start: the list reads from 1.
   assert.deepEqual(read('99999999999999999999. a'), [undefined]);
 });
+
+test('a quote\'s last line "— name", which toZim writes for its cite, reads back as that cite', () => {
+  const doc = { blocks: [{ type: 'blockquote', content: [t('Less is more.')], cite: 'Mies **van** der Rohe' }] };
+  const out = toZim(doc);
+  assert.equal(out, `${HEAD}\n\tLess is more.\n\t— Mies ''**''van''**'' der Rohe\n`);
+  const back = fromZim(out);
+  assert.deepEqual(back.doc.blocks, doc.blocks);
+  assert.deepEqual(back.notices, []);
+  assert.ok(validate(back.doc).ok);
+  // Words over two lines keep both; a quote with no cite reads as before.
+  const read = (s) => fromZim(`${HEAD}\n${s}\n`).doc.blocks;
+  assert.deepEqual(read('\tKeep to\n\tthe **path**.\n\t— A ranger'), [
+    { type: 'blockquote', content: [t('Keep to\nthe '), { type: 'strong', children: [t('path')] }, t('.')], cite: 'A ranger' },
+  ]);
+  assert.deepEqual(read('\tKeep to the path.'), [{ type: 'blockquote', content: [t('Keep to the path.')] }]);
+  // A lone "— name" line is the quote's words; a — with nothing after it, or one inside a line, is no cite.
+  assert.deepEqual(read('\t— A ranger'), [{ type: 'blockquote', content: [t('— A ranger')] }]);
+  assert.deepEqual(read('\tKeep out.\n\t— '), [{ type: 'blockquote', content: [t('Keep out.\n—')] }]);
+  assert.deepEqual(read('\tKeep out.\n\tSo — they said'), [{ type: 'blockquote', content: [t('Keep out.\nSo — they said')] }]);
+  // A long quote, a long cite and a cite line of spaces each read in linear time.
+  const lines = `${HEAD}\n${'\tline\n'.repeat(200_000)}\t— ${'name '.repeat(200_000)}\n`;
+  const long = underBudget(1000, () => fromZim(lines)).doc.blocks;
+  assert.equal(long.length, 1);
+  assert.equal(long[0].cite, `name ${'name '.repeat(199_998)}name`);
+  const spaces = `${HEAD}\n\tKeep out.\n\t—${' '.repeat(1_000_000)}\n`;
+  assert.equal(underBudget(1000, () => fromZim(spaces)).doc.blocks[0].cite, undefined);
+});
