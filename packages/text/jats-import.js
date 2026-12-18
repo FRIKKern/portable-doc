@@ -51,18 +51,38 @@ const href = (n) => (n.attrs.get('xlink:href') ?? n.attrs.get('href') ?? '').tri
 const plain = (nodes) => nodes.map((n) => (n.type === 'text' || n.type === 'code' ? n.value : plain(n.children ?? []))).join('');
 
 // Inline nodes with runs of white space as one space and touching plain words joined; trimmed at the ends
-// when `ends`. Marked kids of the one kind side by side, as <bold>a</bold><bold>b</bold> or an empty
-// <bold></bold> between two, read as one kid of that kind: a run's kids are gathered and tidied in one
-// pass (never once a kid at a time), so a run of n kids costs what its kids do, O(n).
+// when `ends`. Marked kids of the one kind side by side, as <bold>a</bold><bold>b</bold> or with an empty
+// <italic></italic> between them, read as one kid of that kind: empty kids are dropped first, then a run's
+// kids are gathered and tidied in one pass (never once a kid at a time), so a run of n kids costs what its
+// kids do, O(n). Every pushed node is a fresh copy, so no input node is ever mutated.
 const sameMarks = (a, b) => (!a && !b) || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, k) => x === b[k]));
 function tidy(nodes, ends = true) {
-  const pre = nodes.map((n) => (n.type === 'text' ? { ...n, value: n.value.replace(/\s+/g, ' ') } : n.children ? { ...n, children: n.children } : n));
+  // Step 1: copy each node (text normalized, non-JOIN children tidied), and drop empty ones so an empty
+  // kid between two of the one kind never keeps them apart.
+  const pre = [];
+  for (const n of nodes) {
+    let m;
+    if (n.type === 'text') {
+      const value = n.value.replace(/\s+/g, ' ');
+      m = { ...n, value };
+      if (!value) continue;
+    } else if (JOIN.has(n.type)) {
+      if (!n.children.length) continue;
+      m = { ...n, children: n.children };
+    } else if (n.children) {
+      const children = tidy(n.children, false);
+      if (!children.length) continue;
+      m = { ...n, children };
+    } else if (n.type === 'code') {
+      if (!n.value) continue;
+      m = { ...n };
+    } else {
+      m = { ...n };
+    }
+    pre.push(m);
+  }
+  // Step 2: join runs of adjacent same-kind marked kids, then tidy their gathered kids once.
   const out = [];
-  const push = (m) => {
-    if (m.children) { if (m.children.length) out.push(m); }
-    else if (m.type === 'text' || m.type === 'code') { if (m.value) out.push(m); }
-    else out.push(m);
-  };
   let i = 0;
   while (i < pre.length) {
     const m = pre[i];
@@ -80,15 +100,14 @@ function tidy(nodes, ends = true) {
     if (JOIN.has(m.type)) {
       let j = i + 1;
       while (j < pre.length && pre[j].type === m.type) j++;
-      if (j > i + 1) {
-        const all = [];
-        for (let k = i; k < j; k++) for (const c of pre[k].children) all.push(c);
-        push({ ...m, children: tidy(all, false) });
-        i = j;
-        continue;
-      }
+      const all = [];
+      for (let k = i; k < j; k++) for (const c of pre[k].children) all.push(c);
+      const children = tidy(all, false);
+      if (children.length) out.push({ ...m, children });
+      i = j;
+      continue;
     }
-    push(m.children ? { ...m, children: tidy(m.children, false) } : m);
+    out.push(m);
     i++;
   }
   if (ends && out[0]?.type === 'text') out[0] = { ...out[0], value: out[0].value.trimStart() };

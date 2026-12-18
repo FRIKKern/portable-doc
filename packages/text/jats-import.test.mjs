@@ -191,9 +191,12 @@ test('marked kids side by side read as one run, so <bold>ab</bold><bold>cd</bold
     ['<bold><monospace>a</monospace></bold><bold><monospace>b</monospace></bold>', [{ type: 'strong', children: [{ type: 'code', value: 'ab' }] }]],
     ['<sup>ab</sup><sup>cd</sup>', [{ ...t('abcd'), marks: ['sup'] }]],
     ['<sub>ab</sub><sub>cd</sub>', [{ ...t('abcd'), marks: ['sub'] }]],
+    // An empty kid between two of the one kind is dropped: the two still read as one run.
+    ['<bold>a</bold><italic/><bold>b</bold>', [{ type: 'strong', children: words('ab') }]],
+    ['<italic><monospace>a</monospace></italic><bold/><italic><monospace>b</monospace></italic>', [{ type: 'em', children: [{ type: 'code', value: 'ab' }] }]],
+    ['<bold>a</bold><bold/><italic/><bold>b</bold>', [{ type: 'strong', children: words('ab') }]],
     // A different mark between: never merged.
     ['<bold>a</bold><italic>b</italic><bold>c</bold>', [{ type: 'strong', children: words('a') }, { type: 'em', children: words('b') }, { type: 'strong', children: words('c') }]],
-    // In a section title too.
   ];
   for (const [inner, content] of cases) assert.deepEqual(para(inner), content, inner);
   const { doc } = fromJats(article(`<sec id="s"><title><monospace>q</monospace><monospace>r</monospace></title><p>w</p></sec>`));
