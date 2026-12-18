@@ -118,7 +118,8 @@ function itemContent(item) {
  * more of them, its items and its start gone.
  */
 function quietList(body) {
-  const m = /^(?:[-*+]|(\d{1,9})[.)])(?: +(.*))?$/.exec(body.split('\n')[0]);
+  // (?! ): the spaces are all taken before the words, so a \r after them fails at once, not again from each space.
+  const m = /^(?:[-*+]|(\d{1,9})[.)])(?: +(?! )(.*))?$/.exec(body.split('\n')[0]);
   return m !== null && ((m[1] !== undefined && Number(m[1]) !== 1) || (m[2] ?? '').trim() === '');
 }
 

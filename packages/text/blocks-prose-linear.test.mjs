@@ -26,3 +26,20 @@ test('the trailing line ends go, and nothing else does', () => {
   assert.equal(proseHandlers.code({ type: 'code', value: 'x\r\n' }, ctx), 'x\r');
   assert.equal(toPlainText({ blocks: [{ type: 'diagram', source: 'graph TD\n  A-->B\n\n' }] }), 'graph TD\n  A-->B\n');
 });
+
+// A list under an item's words: whether its first line opens a list that needs a blank line above it.
+const under = (value) => ({ blocks: [{ type: 'list', items: [{ content: [{ type: 'text', value: 'item' }], children: [{ type: 'code', value }] }] }] });
+
+test('a first line of a marker, a long run of spaces and a carriage return is read in linear time', () => {
+  const line = `-${' '.repeat(RUN)}\rX`;
+  const out = underBudget(250, () => toPlainText(under(line)));
+  assert.equal(out, `- item\n  ${line}\n`);
+});
+
+test('a list under the words gets its blank line only when it would not break in', () => {
+  assert.equal(toPlainText(under('-   ')), '- item\n\n  -\n');
+  assert.equal(toPlainText(under('3. x')), '- item\n\n  3. x\n');
+  assert.equal(toPlainText(under('1. x')), '- item\n  1. x\n');
+  assert.equal(toPlainText(under('- x')), '- item\n  - x\n');
+  assert.equal(toPlainText(under('-   \rX')), '- item\n  -   \rX\n');
+});
