@@ -30,7 +30,8 @@ const esc = (s) =>
     if (c < 128) return '';
     return `\\u${c > 32767 ? c - 65536 : c}?`;
   });
-const oneLine = (s) => str(s).replace(/\s*\n\s*/g, ' ').trim();
+// Each run of white space holding a line end one space, matched once per run: /\s*\n\s*/ tried a long run of spaces again from each of its characters.
+const oneLine = (s) => str(s).replace(/\s+/g, (ws) => (ws.includes('\n') ? ' ' : ws)).trim();
 const join = (parts) => parts.filter((p) => p !== '').join('\n');
 const group = (words, s) => (s === '' ? '' : `{${words} ${s}}`);
 
@@ -188,7 +189,11 @@ function callout(b, c) {
 
 // The source as written in the Code style, each line end a \line, a carriage return the byte \'0d.
 function code(source) {
-  const src = str(source).replace(/\n+$/, '');
+  // The line ends at the end cut by a walk back from it: /\n+$/ tried a long run of them again from each one.
+  const text = str(source);
+  let end = text.length;
+  while (end > 0 && text.charCodeAt(end - 1) === 10) end--;
+  const src = text.slice(0, end);
   return src.trim() === '' ? '' : par(CODE, esc(src));
 }
 
