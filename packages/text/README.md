@@ -1619,11 +1619,12 @@ and `[start=N]` or `1.` sets an ordered list's start. `[source,lang]` with `----
 and an indented paragraph code too. `|===` is a table, `[cols]` its column count, its first row
 the head with `options="header"` (or `%header`) or when a blank line follows it. `NOTE:`,
 `TIP:`, `IMPORTANT:`, `WARNING:` and `CAUTION:` paragraphs and `[NOTE]` `====` blocks are
-callouts in the tones `> [!type]` uses, a `.Title` their title, and `'''` is a divider. `*bold*`, `_italic_` and `` `code` `` are marks; `link:url[words]`,
+callouts in the tones `> [!type]` uses, a `.Title` their title, a `____` block a blockquote
+(`[quote, name, title]` its cite), and `'''` is a divider. `*bold*`, `_italic_` and `` `code` `` are marks; `link:url[words]`,
 `https://url[words]` and `<<id,words>>` links (`xref:other.adoc[]` as `./other.adoc`), and
 `image::src[alt,width,height]` an image. Anything else keeps its words: a block macro or
-directive (`ifdef::`, `include::`) and a description list as a paragraph, an example, sidebar,
-quote or passthrough block its blocks, one `asciidoc_kept_as_text` notice per kind.
+directive (`ifdef::`, `include::`) and a description list as a paragraph, an example, sidebar
+or passthrough block its blocks, one `asciidoc_kept_as_text` notice per kind.
 An attribute's value, its references replaced, is cut at `MAX_ATTRIBUTE` (65,536)
 characters, with one such notice of kind `attribute value`; each value pasted is
 charged on the import's meter, so references past the budget stay as written.

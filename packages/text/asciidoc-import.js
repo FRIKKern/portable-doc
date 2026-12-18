@@ -7,12 +7,13 @@
 //   [source,lang] ----, ....                   code (lang kept); an indented paragraph is code too
 //   |=== with [cols] and a head row            a table (options="header", %header, or a first line then a blank)
 //   NOTE: TIP: IMPORTANT: WARNING: CAUTION:    callouts, as [NOTE] ==== blocks, in the tones > [!type] uses
+//   [quote,name] ____                          a blockquote, name its cite
 //   '''                                        a divider
 //   image::src[alt,width,height]               an image
 //   *b* **b** _i_ `c`, link:url[words],
 //   https://url[words], <<id,words>>           marks, links and cross references (#id)
 //   [.underline]#u# [.line-through]#s#         underline and strikethrough, ## where a word touches them
-// Anything else keeps its words as a paragraph (an example, sidebar or quote block its blocks), one notice per kind.
+// Anything else keeps its words as a paragraph (an example or sidebar block its blocks), one notice per kind.
 
 import { MAX_DEPTH } from '@portable-doc/validate';
 import { toneOf } from './admonition-import.js';
@@ -604,8 +605,30 @@ export function fromAsciiDoc(adoc, limits) {
           own({ type: 'callout', tone: toneOf(up), ...(pend.title ? { title: inlineText(inline(pend.title)) } : {}), content: lead, ...(inner.length ? { slots: { body: inner } } : {}) });
           return end + 1;
         }
-        // An example, sidebar, quote, passthrough or open block: its blocks in its place.
-        const kind = { '=': 'example block', '*': 'sidebar block', _: 'quote block', '+': 'passthrough block' }[c];
+        // A quote block, as toAsciiDoc writes a blockquote: its paragraphs the quote, a line apart, and
+        // [quote, name, title] its cite; any other block in it follows the quote.
+        if (c === '_') {
+          const inner = [];
+          read(i + 1, end, inner, d + 1);
+          const said = [];
+          for (const b of inner) {
+            if (b.type !== 'paragraph') continue;
+            for (const n of said.length ? [text('\n'), ...b.content] : b.content) {
+              const last = said.at(-1);
+              if (n.type === 'text' && !n.marks && last?.type === 'text' && !last.marks) said[said.length - 1] = text(last.value + n.value);
+              else said.push(n);
+            }
+          }
+          const quoted = style === 'quote' || style === 'verse';
+          const by = quoted ? [pend.named.attribution ?? pend.pos[1], pend.named.citetitle ?? pend.pos[2]] : [];
+          const cite = by.map((v) => subs((v ?? '').replace(/\\(["\]])/g, '$1')).trim()).filter(Boolean).join(', ');
+          titled();
+          if (said.length || cite) own({ type: 'blockquote', content: said, ...(cite ? { cite } : {}) });
+          for (const b of inner) if (b.type !== 'paragraph') out.push(b);
+          return end + 1;
+        }
+        // An example, sidebar, passthrough or open block: its blocks in its place.
+        const kind = { '=': 'example block', '*': 'sidebar block', '+': 'passthrough block' }[c];
         if (kind) kept(kind, i, 'the block around these lines has no doc form; they are kept in its place');
         titled();
         read(i + 1, end, out, d + 1);

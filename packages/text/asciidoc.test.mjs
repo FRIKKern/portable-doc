@@ -72,7 +72,7 @@ test('a mark inside a word is doubled, inline code is literal, an equation is st
 });
 
 // The block types AsciiDoc carries, and the type each reads back as.
-const READS_AS = { heading: 'heading', paragraph: 'paragraph', ingress: 'paragraph', eyebrow: 'paragraph', list: 'list', code: 'code', table: 'table', callout: 'callout', divider: 'divider', image: 'image', blockquote: 'paragraph', pullquote: 'paragraph', equation: 'paragraph' };
+const READS_AS = { heading: 'heading', paragraph: 'paragraph', ingress: 'paragraph', eyebrow: 'paragraph', list: 'list', code: 'code', table: 'table', callout: 'callout', divider: 'divider', image: 'image', blockquote: 'blockquote', pullquote: 'blockquote', equation: 'paragraph' };
 
 test('every golden of a block type AsciiDoc carries, written as AsciiDoc, reads back with fromAsciiDoc as that block type', () => {
   const found = goldenBlocks(new Set(Object.keys(READS_AS)));
