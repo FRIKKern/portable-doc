@@ -149,6 +149,38 @@ test('a ! toFountain puts before any action line is its force, not a word: each 
   assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [t(`Start\n${'HEY\n'.repeat(60_000).slice(0, -1)}`)] }]);
 });
 
+test('a dialogue\'s last line "— name", which toFountain writes for its cite, reads back as that cite', () => {
+  const said = (cite) => ({ type: 'quote', content: [t('MARY\nI should have walked.')], ...(cite === undefined ? {} : { cite }) });
+  // Each cite toFountain writes reads back as written: in capitals behind its !, and with its signs escaped.
+  for (const cite of ['Ada Lovelace', 'NASA', '*Ada* a_b \\ c']) {
+    const written = toFountain({ blocks: [said(cite), { type: 'paragraph', content: [t('Later.')] }] }, { body: true });
+    const { doc, notices } = fromFountain(written);
+    assert.equal(validate(doc).ok, true, written);
+    assert.deepEqual(notices, [], written);
+    assert.deepEqual(doc.blocks, [said(cite), { type: 'paragraph', content: [t('Later.')] }], written);
+  }
+  assert.equal(toFountain({ blocks: [said('NASA')] }, { body: true }), 'MARY\nI should have walked.\n\n!— NASA\n');
+  // A cite's marks give its words.
+  assert.deepEqual(fromFountain('MARY\nHi.\n\n— **Ada**\n').doc.blocks, [{ type: 'quote', content: [t('MARY\nHi.')], cite: 'Ada' }]);
+  // Not a cite: a "— " line with more lines after it, one after action, or one after two blank lines.
+  assert.deepEqual(fromFountain('MARY\nHi.\n\n— Ada\nleft.\n').doc.blocks, [{ type: 'quote', content: [t('MARY\nHi.')] }, { type: 'paragraph', content: [t('— Ada\nleft.')] }]);
+  assert.deepEqual(fromFountain('She waits.\n\n— Ada\n').doc.blocks, [{ type: 'paragraph', content: [t('She waits.')] }, { type: 'paragraph', content: [t('— Ada')] }]);
+  assert.deepEqual(fromFountain('MARY\nHi.\n\n\n— Ada\n').doc.blocks, [{ type: 'quote', content: [t('MARY\nHi.')] }, { type: 'paragraph', content: [t('— Ada')] }]);
+  // A cite whose read passes the budget is no cite: the line is the cut's words, with the budget's notice.
+  assert.deepEqual(fromFountain('BOB\nHi.\n\n— Ada\n', { budget: 42 }), {
+    doc: { blocks: [{ type: 'quote', content: [t('BOB\nHi.')] }, { type: 'paragraph', content: [t('— Ada')] }] },
+    notices: [{ code: 'import_work_spent', rule: 'budget', path: '/blocks/1', line: 3, lines: 2 }],
+  });
+  assert.deepEqual(fromFountain('BOB\nHi.\n\n— Ada\n', { budget: 46 }), { doc: { blocks: [{ type: 'quote', content: [t('BOB\nHi.')], cite: 'Ada' }] }, notices: [] });
+  // Many cited dialogues, and a cite after a long run of spaces, read in one pass.
+  const many = underBudget(1000, () => fromFountain('BOB\nHi.\n\n— Ada\n\n'.repeat(40_000))).doc;
+  assert.equal(validate(many).ok, true);
+  assert.equal(many.blocks.length, 40_000);
+  assert.ok(many.blocks.every((b) => b.cite === 'Ada'));
+  const spaced = underBudget(1000, () => fromFountain(`BOB\nHi.\n\n—${' '.repeat(300_000)}Ada\n`)).doc;
+  assert.deepEqual(spaced.blocks, [{ type: 'quote', content: [t('BOB\nHi.')], cite: 'Ada' }]);
+});
+
 test('the format file reads its sample as import, convert, MCP and the playground do', () => {
   const { doc, notices } = format.read(format.sample);
   assert.deepEqual(notices, []);

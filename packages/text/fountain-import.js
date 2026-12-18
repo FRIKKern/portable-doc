@@ -5,7 +5,8 @@
 //   = words                                   a synopsis: a callout of tone note
 //   INT. EXT. EST. INT./EXT. I/E, or .FORCED  scene headings, one level below the deepest section so far
 //   NAME (V.O.) or @Name, then its lines      a character's dialogue: a quote whose first line is the name,
-//                                             each (parenthetical) line in italics
+//                                             each (parenthetical) line in italics; a line "— name" alone
+//                                             after it, as toFountain writes a cite, is its cite
 //   CUT TO: (uppercase, ending TO:), or >x    transitions: paragraphs
 //   !forced action, any other lines           action: paragraphs, line breaks kept, each line's leading ! dropped
 //   *i* **b** ***both*** _u_                  em, strong, both, underline
@@ -27,6 +28,8 @@ const MORE = /^(?:\t| {3,})/;
 const SECTION = /^(#{1,6})[ \t]*(.*)$/;
 const SCENE = /^(?:INT\.?\/EXT|INT|EXT|EST|I\/E)[. ]/i;
 const BREAK = /^={3,}[ \t]*$/;
+// The line toFountain writes after a dialogue for its cite: "— name", a ! before it when the name is in capitals.
+const CITE = /^!?—[ \t]+(\S.*)$/;
 const UPPER = /\p{Lu}/u;
 const LOWER = /\p{Ll}/u;
 const KEYS = { title: 'title', credit: 'credit', author: 'author', authors: 'author', source: 'source', 'draft date': 'date', date: 'date' };
@@ -191,7 +194,18 @@ export function fromFountain(fountain, limits) {
       const said = [];
       for (k++; k < all.length && pay(k) && !BLANK.test(all[k]); k++) said.push(all[k].trim());
       const line = (d) => (/^\(.*\)$/.test(d) ? [{ type: 'em', children: inline(d) }] : inline(d));
-      own({ type: 'quote', content: merge([text(cueName(t)), text('\n'), ...lines(said, line)]) });
+      const quote = { type: 'quote', content: merge([text(cueName(t)), text('\n'), ...lines(said, line)]) };
+      own(quote);
+      // One blank line, then "— name" alone before a blank line or the end: the dialogue's cite, read once.
+      const by = k + 1 < all.length && BLANK.test(all[k]) && (all[k + 2] === undefined || BLANK.test(all[k + 2])) ? CITE.exec(all[k + 1].trim()) : null;
+      if (by && pay(k + 1)) {
+        const cite = plain(inline(by[1])).trim() || by[1];
+        // Past the budget the line is no cite: the loop's next pay cuts there, its words kept, with the notice.
+        if (!meter.over) {
+          quote.cite = cite;
+          k += 2;
+        }
+      }
     } else {
       // Each line's one leading ! is its force, as toFountain writes it before any line that reads as syntax.
       const action = [l];
