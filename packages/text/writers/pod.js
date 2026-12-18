@@ -22,12 +22,29 @@ import { MAX_DEPTH, TOO_DEEP, asList, isMap, maxOf, nonblank, safeImageUrl, safe
 import { cellContent, heldText, itemContent, listChildren, tableParts } from '../confluence.js';
 
 const normNl = (s) => str(s).replace(/\r\n?/g, '\n');
+// The text with its last newlines cut, in one pass from the end: /\n+$/ tried each newline of a run
+// as a start, so a long run took quadratic time.
+function cutEndNl(s) {
+  let end = s.length;
+  while (end > 0 && s[end - 1] === '\n') end--;
+  return s.slice(0, end);
+}
 const guardEq = (l) => (l.startsWith('=') ? `Z<>${l}` : l);
+// Z<> before a = that opens a line after spaces only. A line ends where a multiline ^ starts one:
+// at \n, \r, U+2028 or U+2029. Line by line, in one pass: /^([^\S\n]*)=/gm scanned a run of
+// U+2028s once from each, as each starts a line, so a long run took quadratic time.
+const LINE_END = /([\n\r\u2028\u2029])/;
+function guardLineEq(s) {
+  const parts = s.split(LINE_END);
+  for (let i = 0; i < parts.length; i += 2) {
+    const l = parts[i];
+    const lead = l.length - l.trimStart().length;
+    if (l[lead] === '=') parts[i] = `${l.slice(0, lead)}Z<>${l.slice(lead)}`;
+  }
+  return parts.join('');
+}
 /** Doc text as POD shows it as written: the one escape every word of the doc goes through. `gt: false` keeps > for a C<< >> code. */
-const esc = (s, { gt = true } = {}) =>
-  normNl(s)
-    .replace(gt ? /[<>]/g : /</g, (ch) => (ch === '<' ? 'E<lt>' : 'E<gt>'))
-    .replace(/^([^\S\n]*)=/gm, '$1Z<>=');
+const esc = (s, { gt = true } = {}) => guardLineEq(normNl(s).replace(gt ? /[<>]/g : /</g, (ch) => (ch === '<' ? 'E<lt>' : 'E<gt>')));
 // In an L<>, a | or / would end the words: they are escaped too.
 const escLink = (s) => esc(s).replace(/[|/]/g, (ch) => (ch === '|' ? 'E<verbar>' : 'E<sol>'));
 const oneLine = (s) => s.replace(/\s+/g, ' ').trim();
@@ -259,7 +276,7 @@ function callout(b, c) {
 // The source as written, each line four spaces in: POD reads a verbatim paragraph as is, so it needs no
 // escape. A language goes before it as =for highlighter, which MetaCPAN reads to colour the code.
 function code(source, lang = '') {
-  const src = normNl(source).replace(/\n+$/, '');
+  const src = cutEndNl(normNl(source));
   if (src.trim() === '') return '';
   const l = str(lang).trim();
   return join([/^[\w+#.-]{1,40}$/.test(l) ? `=for highlighter language=${l}` : '', verbatim(src)]);
@@ -268,7 +285,7 @@ function code(source, lang = '') {
 // "Diagram (mermaid):", then the Mermaid source byte for byte as one verbatim paragraph (every line
 // four spaces in, never escaped, so a < or ``` stays as written), then the caption as a paragraph.
 function diagram(b) {
-  const src = normNl(b.source).replace(/\n+$/, '');
+  const src = cutEndNl(normNl(b.source));
   const caption = para(esc(oneLine(str(b.caption))));
   if (src.trim() === '') return caption;
   return join(['Diagram (mermaid):', src.split('\n').map((l) => `    ${l}`).join('\n'), caption]);
@@ -371,7 +388,7 @@ function block(b, c) {
   const type = str(b.type);
   try {
     // Blank lines and line ends go, never a verbatim paragraph's leading or trailing spaces.
-    return (Object.hasOwn(HANDLERS, type) ? HANDLERS[type] : fallback)(b, c).replace(/^(?:[ \t]*\n)+/, '').replace(/\n+$/, '');
+    return cutEndNl((Object.hasOwn(HANDLERS, type) ? HANDLERS[type] : fallback)(b, c).replace(/^(?:[ \t]*\n)+/, ''));
   } catch {
     return '';
   }
