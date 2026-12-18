@@ -163,7 +163,7 @@ test('the fix keeps a hole in a list a hole', () => {
   assert.deepEqual(holed[1], text('x'));
 });
 
-test('the fix takes a mark off first when a leaf\'s marks are a link\'s children too', () => {
+test('the fix unwraps the link before it takes the mark off when a leaf\'s marks are the link\'s children too', () => {
   const shared = ['link'];
   const both = [{ ...text('a'), marks: shared }, { type: 'link', href: '#', children: shared }];
   assert.equal(fixOne(both).length, 2);
@@ -176,6 +176,20 @@ test('the fix unwraps a later link before it throws on a leaf met twice', () => 
   const thrown = [twice, twice, link('#', 'x')];
   assert.throws(() => fixOne(thrown), TypeError);
   assert.deepEqual(thrown, [text('m'), text('m'), text('x')]);
+});
+
+test('the fix unwraps a later link before it throws on a leaf\'s frozen marks', () => {
+  const frozen = [text('a'), { ...text('m'), marks: Object.freeze(['link']) }, link('#', 'x')];
+  assert.throws(() => fixOne(frozen), TypeError);
+  assert.deepEqual(frozen, [text('a'), text('m', ['link']), text('x')]);
+});
+
+test('the fix unwraps a later link before it throws on a frozen leaf', () => {
+  const leaf = Object.freeze(text('m', ['link']));
+  const frozen = [text('a'), leaf, link('#', 'x')];
+  assert.throws(() => fixOne(frozen), TypeError);
+  assert.deepEqual(frozen, [text('a'), text('m', []), text('x')]);
+  assert.equal(frozen[1], leaf);
 });
 
 test('the fix reads a run before taking its mark off when a leaf\'s marks are the list itself', () => {

@@ -88,16 +88,21 @@ export function linkEmptyProblems(blocks, show = String) {
 
 // Does rebuilding each list once give what the splices give: each list's links in reading order with none
 // overlapping, the list open to growth and with no holes when a link in it is unwrapped, each marked leaf met once,
-// and no leaf's marks the same array as a list or a link's children, nor a link's children a list. Then no unwrap
+// no leaf's marks the same array as a list or a link's children, nor a link's children a list, and every list,
+// leaf's marks and link's children a plain array, nothing frozen, sealed or read through a getter. Then no unwrap
 // or mark taken off sees another, and nothing can throw part way. A doc read from JSON always passes.
 function onePass(found, lists) {
   const kids = new Set();
-  for (const l of found) if (l.node) kids.add(l.node.children);
+  for (const l of found)
+    if (l.node) {
+      if (!plain(l.node, 'children') || !items(l.node.children, false)) return false;
+      kids.add(l.node.children);
+    }
   for (const [list, links] of lists) {
     if (kids.has(list)) return false;
     for (let i = 1; i < links.length; i++) if (links[i - 1].to >= links[i].from) return false;
     if (!links.some((l) => l.node)) continue;
-    if (!Object.isExtensible(list)) return false;
+    if (!items(list, true)) return false;
     for (let i = 0; i < list.length; i++) if (!(i in list)) return false;
   }
   const leaves = new Set();
@@ -105,9 +110,26 @@ function onePass(found, lists) {
     if (!l.node)
       for (let k = l.from; k <= l.to; k++) {
         const leaf = l.list[k];
-        if (leaves.has(leaf) || lists.has(leaf.marks) || kids.has(leaf.marks)) return false;
+        if (leaves.has(leaf) || !plain(leaf, 'marks') || !items(leaf.marks, true) || lists.has(leaf.marks) || kids.has(leaf.marks)) return false;
         leaves.add(leaf);
       }
+  return true;
+}
+
+// Is `o[key]` its own plain value that can be changed and taken out: not a getter, not frozen or sealed.
+const plain = (o, key) => {
+  const d = Object.getOwnPropertyDescriptor(o, key);
+  return d !== undefined && 'value' in d && d.writable && d.configurable;
+};
+
+// Is each item of the array `a` a plain value, no getter; and, when `changed`, `a` open to growth and its length and
+// every item open to change: so a splice, a mark taken off or a rebuild does what it does on an array from JSON.
+function items(a, changed) {
+  if (changed && (!Object.isExtensible(a) || !Object.getOwnPropertyDescriptor(a, 'length').writable)) return false;
+  for (let i = 0; i < a.length; i++) {
+    const d = Object.getOwnPropertyDescriptor(a, i);
+    if (d !== undefined && !('value' in d && (!changed || (d.writable && d.configurable)))) return false;
+  }
   return true;
 }
 
@@ -153,7 +175,7 @@ export function fixEmptyLinks(blocks) {
       for (const l of links) {
         if (!l.node) continue;
         while (at < l.from) next.push(list[at++]);
-        for (const child of l.node.children) next.push(child);
+        for (let k = 0; k < l.node.children.length; k++) next.push(l.node.children[k]);
         at = l.from + 1;
       }
       while (at < list.length) next.push(list[at++]);
