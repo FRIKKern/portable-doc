@@ -98,6 +98,23 @@ test('text holding *stars*, "quotes":x, a line opening with h1. and the other ma
   assert.equal(toTextile([p(t('un'), t('done', ['bold']), t('!'))]), 'un[*done*]&#33;\n');
 });
 
+test('a link with text right after it, :ab or .,b or (x) or &, goes in [ ] and reads back with that text after it, not in its address', () => {
+  const go = { type: 'link', href: 'https://example.com/a', children: [t('go')] };
+  for (const after of [':ab', '.,b', '?x', '(x)', '&b', "'s"]) {
+    const doc = { blocks: [p(t('see '), go, t(`${after} now`))] };
+    const out = toTextile(doc);
+    assert.equal(out, `see ["go":https://example.com/a]${after.replace('&', '&amp;')} now\n`, after);
+    assert.deepEqual(fromTextile(out).doc.blocks, doc.blocks, after);
+  }
+  // Stops and then a space, or the end, stay out of [ ]: import cuts those from the address's end.
+  for (const after of ['', '.', ', b', '.)', '?']) {
+    const doc = { blocks: [p(t('see '), go, ...(after ? [t(after)] : []))] };
+    const out = toTextile(doc);
+    assert.equal(out, `see "go":https://example.com/a${after}\n`, after);
+    assert.deepEqual(fromTextile(out).doc.blocks, doc.blocks, after);
+  }
+});
+
 test('a 2 MB doc of markup, headings, lists and footnote markers is written in under 1 s of CPU', () => {
   const evil = '*a* {b} |c| [d] _e_ -f- "g":h @i@ h1. # ';
   const blocks = [];

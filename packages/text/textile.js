@@ -22,12 +22,12 @@ let live = new Set();
 // In one pass: a [n] marker, &, < and >, each markup character, == of notextile, an acronym's
 // ( and a (c) (r) (tm) glyph's, and the effect marks this writer uses inside itself. A [n] right
 // after a word that names a note stays as written, so Redmine links it to the note.
-const MARKUP = /\[(\d+)\]|[&<>*_\-+^~@%|!"[\]{}#]|=(?==)|\((?<=\b[A-Z][A-Z0-9]+\()|\((?=(?:c|r|tm)\))|[\u0001\u0002]/giu;
-const NAMED = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '\u0001': '', '\u0002': '' };
+const MARKUP = /\[(\d+)\]|[&<>*_\-+^~@%|!"[\]{}#]|=(?==)|\((?<=\b[A-Z][A-Z0-9]+\()|\((?=(?:c|r|tm)\))|[\u0001\u0002\u0003]/giu;
+const NAMED = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '\u0001': '', '\u0002': '', '\u0003': '' };
 const escRun = (s) =>
   s.replace(MARKUP, (m, n, at) => (n !== undefined && live.has(Number(n)) && /[\p{L}\p{N}_\]]/u.test(s[at - 1] ?? '') ? m : NAMED[m] ?? (m.length === 1 ? ref(m) : m.replace(/\D/g, ref))));
 // A web address in text stays as written, so Redmine links it; it ends before what would part it.
-const URL_RUN = /https?:\/\/[^\s<>()[\]{}|!"'\\*\u0001\u0002]+/g;
+const URL_RUN = /https?:\/\/[^\s<>()[\]{}|!"'\\*\u0001\u0002\u0003]+/g;
 /** Text as Textile shows it as written: each markup character a character reference. */
 const esc = (s) => {
   const t = str(s);
@@ -51,26 +51,31 @@ function para(s) {
 }
 // Escaped plain text as paragraphs: a blank line parts them.
 const lines = (s) => join(s.split(/\n[ \t]*\n\s*/).map(para));
-// A text effect: its marks hug the words, the spaces around them stay outside. \u0001 and \u0002
-// hold its place until the end, where one that touches a word is put in [ ], as Textile asks.
-function effect(m, s, end = m) {
+// A text effect: its marks hug the words, the spaces around them stay outside. \u0001 (\u0003 for a
+// link) and \u0002 hold its place until the end, where one that touches a word is put in [ ], as Textile asks.
+function effect(m, s, end = m, open = '\u0001') {
   const core = s.trim();
   if (core === '') return s;
   const lead = s.length - s.trimStart().length;
-  return `${s.slice(0, lead)}\u0001${m}${core}${end}\u0002${s.slice(lead + core.length)}`;
+  return `${s.slice(0, lead)}${open}${m}${core}${end}\u0002${s.slice(lead + core.length)}`;
 }
 const bold = (s) => (nonblank(s) ? effect('*', esc(oneLine(str(s)))) : '');
 const OPEN = /[\s(]/;
 const CLOSE = /[\s.,;:?)]/;
+// What may follow a "words":url link out of [ ]: import reads its address to white space and cuts only
+// stops from its end, so anything else after it, :ab or .,b or &amp;, would be read as more of the address.
+const ADDRESS_END = /[.,;:!?)']*(?:\s|$)/y;
 /** Each held effect as written: in [ ] where a word or another effect touches it, innermost first. */
 function settle(text) {
   let out = text;
   for (let prev = ''; prev !== out; ) {
     prev = out;
-    out = out.replace(/\u0001([^\u0001\u0002]*)\u0002/g, (_, inner, at, s) => {
+    out = out.replace(/([\u0001\u0003])([^\u0001\u0002\u0003]*)\u0002/g, (_, open, inner, at, s) => {
       const before = s[at - 1];
-      const after = s[at + inner.length + 2];
-      return (before === undefined || OPEN.test(before)) && (after === undefined || CLOSE.test(after)) ? inner : `[${inner}]`;
+      const after = at + inner.length + 2;
+      ADDRESS_END.lastIndex = after;
+      const ends = open === '\u0003' ? ADDRESS_END.test(s) : after === s.length || CLOSE.test(s[after]);
+      return (before === undefined || OPEN.test(before)) && ends ? inner : `[${inner}]`;
     });
   }
   return out;
@@ -80,13 +85,13 @@ function settle(text) {
 
 // What would end an address in a link or an image: written as its %XX.
 const URL_CHARS = { '(': '%28', ')': '%29', '!': '%21', '*': '%2A' };
-const urlEsc = (u) => u.replace(/[\s"<>()[\]{}|!*\u0001\u0002]/g, (c) => URL_CHARS[c] ?? encodeURIComponent(c));
+const urlEsc = (u) => u.replace(/[\s"<>()[\]{}|!*\u0001\u0002\u0003]/g, (c) => URL_CHARS[c] ?? encodeURIComponent(c));
 // "words":url, a section of this doc "words":#id; with no words, the address as written. Words that
 // end in a (group) have its ( as a reference, else Textile reads the group as the link's title.
 function link(url, label) {
   if (url === null) return label;
   if (label.trim() === '') return url.startsWith('#') ? '' : esc(url);
-  return effect('"', `${label.trim().replace(/\((?=[^()]*\)$)/, ref)}":${urlEsc(url)}`, '');
+  return effect('"', `${label.trim().replace(/\((?=[^()]*\)$)/, ref)}":${urlEsc(url)}`, '', '\u0003');
 }
 
 const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');
@@ -96,7 +101,7 @@ const MARKS = { strong: '*', em: '_', s: '-', u: '+' };
 // Inline code on one line: @code@ as written, <code> when it holds an @, else escaped text.
 // Code of only spaces is a space, so the words beside it stay apart.
 function mono(v) {
-  const s = oneLine(str(v).replace(/[\u0001\u0002]/g, ''));
+  const s = oneLine(str(v).replace(/[\u0001\u0002\u0003]/g, ''));
   if (s === '') return v === '' ? '' : ' ';
   if (!s.includes('@')) return effect('@', s);
   return /<\/?code/i.test(s) ? esc(s) : `<code>${s.replace(/[&<>]/g, (c) => NAMED[c])}</code>`;
@@ -217,7 +222,7 @@ function code(source, lang) {
   // Its line ends at the end dropped, walked back by hand: /\n+$/ would try every run of them inside the code.
   let end = text.length;
   while (end > 0 && text[end - 1] === '\n') end--;
-  const src = text.slice(0, end).replace(/[\u0001\u0002]/g, '');
+  const src = text.slice(0, end).replace(/[\u0001\u0002\u0003]/g, '');
   if (src.trim() === '') return '';
   const l = str(lang).trim().toLowerCase();
   const pre = !/<\/?(?:pre|code)/i.test(src);
