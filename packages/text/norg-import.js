@@ -107,9 +107,13 @@ export function fromNorg(norg, limits) {
     // Which characters a \ escapes, read left to right in one pass: \\ is one backslash, so \\* leaves the * free.
     const escaped = new Uint8Array(s.length + 1);
     for (let j = 0; j < s.length; j++) if (s[j] === '\\' && ESCAPABLE.test(s[j + 1] ?? '')) escaped[++j] = 1;
-    // The opener rule every mark shares, in words from lo to hi: after a space, a bracket, a quote or another
-    // mark (or at lo), before a non-space that is not its own sign.
-    const opens = (j, c, lo = 0, hi = s.length, lead = j === lo || BEFORE.test(s[j - 1])) => lead && j + 1 < hi && !SPACE.test(s[j + 1]) && s[j + 1] !== c;
+    // What may stand before an opener at j, in words from lo: lo itself, a space, a bracket, a quote, another
+    // mark, or a character a \ in those words keeps as text: punctuation, as toNorg escapes a modifier before
+    // a mark, so a \/ before _u_ leaves the underline to open.
+    const leads = (j, lo = 0) => j === lo || BEFORE.test(s[j - 1]) || (escaped[j - 1] === 1 && j - 2 >= lo);
+    // The opener rule every mark shares, in words from lo to hi: after what leads (above), before a non-space
+    // that is not its own sign.
+    const opens = (j, c, lo = 0, hi = s.length, lead = leads(j, lo)) => lead && j + 1 < hi && !SPACE.test(s[j + 1]) && s[j + 1] !== c;
     // A search for where `c` closes from `from` on (not escaped, save the ` that ends code; a mark: after a
     // non-space, before a non-word, and not inside code or a link it holds); each search keeps its own place,
     // so it goes forward once per character.
@@ -175,9 +179,9 @@ export function fromNorg(norg, limits) {
         // most one of each (a second would close the first), and each must close past the code, as each then
         // opens in the words of the one before it, so /-`x`-/ is em strikethrough code.
         let t = j;
-        while (t > 0 && j - t < 3 && MARKS[s[t - 1]] && !BEFORE.test(s[t - 1])) t--;
+        while (t > 0 && j - t < 3 && MARKS[s[t - 1]] && !BEFORE.test(s[t - 1]) && !escaped[t - 1]) t--;
         const chain = s.slice(t, j);
-        const lead = (t === 0 || BEFORE.test(s[t - 1])) && new Set(chain).size === chain.length;
+        const lead = leads(t) && new Set(chain).size === chain.length;
         // `|a`b|` is code in free form, as toNorg writes code that holds a backtick: it runs to the first |`.
         // Only when its words hold a ` and that first ` closes no plain code (a space before it, or a letter or
         // digit after it): `|a|` and `||` are plain code, bars and all, and `|a`. `b|` two codes.
