@@ -12,7 +12,7 @@
 //   term:: definition, :: more                a list of a bold term and its definition
 //   | a | b |, |---|---|                       table rows; a row before a |---| line the head
 //   {{{lang ... }}}                           a code block with its language
-//   > words, or a line indented 4 or more     a quote
+//   > words, or a line indented 4 or more     a quote; a last quoted line "— name" after a blank line its cite
 //   ----                                      a divider
 // Every line is charged to the import's work meter (import-work.js) before it is read, every inline run and
 // table cell as it is read; where the work passes the budget the rest is one plain paragraph with the
@@ -373,9 +373,22 @@ export function fromVimwiki(wiki, limits) {
       else if (rows.length || head) own({ type: 'table', ...(head ? { head: fill(head) } : {}), rows: rows.map(fill) });
     } else if (QUOTE.test(l) && define(l) < 0) {
       const words = [];
-      for (; k < all.length && pay(k) && QUOTE.test(all[k]) && !BLANK.test(all[k]) && !ITEM.test(all[k]) && !heading(all[k]); k++) words.push(all[k].replace(QUOTE, ''));
+      const quoted = (x) => QUOTE.test(x) && !BLANK.test(x) && !ITEM.test(x) && !heading(x);
+      for (; k < all.length && pay(k) && quoted(all[k]); k++) words.push(all[k].replace(QUOTE, ''));
       const content = flat(inline(words.join(' ')));
-      if (content.length) own({ type: 'blockquote', content });
+      // toVimwiki writes a quote's source after a blank line, as a quoted line of its own, "— name": its cite.
+      // The blank lines are looked at once here and once more by the loop when no cite follows them.
+      let cite = '';
+      if (content.length) {
+        let j = k;
+        while (j < all.length && pay(j) && BLANK.test(all[j])) j++;
+        const by = j > k && j < all.length && pay(j) && quoted(all[j]) ? /^—[ \t]+(\S.*)$/.exec(all[j].replace(QUOTE, '').trimEnd()) : null;
+        if (by && !(j + 1 < all.length && pay(j + 1) && quoted(all[j + 1]))) {
+          cite = plain(unblock(inline(by[1]))).trim();
+          if (cite) k = j + 1;
+        }
+      }
+      if (content.length) own({ type: 'blockquote', content, ...(cite ? { cite } : {}) });
     } else if (define(l) >= 0) {
       const items = [];
       for (let at; k < all.length && pay(k) && (at = define(all[k])) >= 0; k++) {
