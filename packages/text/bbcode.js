@@ -239,7 +239,7 @@ function list(b, c, ordered = b.ordered === true) {
   const out = [];
   for (const it of asList(b.items)) {
     const box = b.task === true ? (isMap(it) && it.checked === true ? '☒ ' : '☐ ') : '';
-    const kids = listChildren(it).map((k) => block(k, { ...c, depth: c.depth + 1 })).filter((s) => s !== '');
+    const kids = listChildren(it).map((k) => block(k, { ...c, depth: c.depth + 1, boxed: true })).filter((s) => s !== '');
     out.push(join([`[*]${box}${oneLine(inline(itemContent(it)))}`.trimEnd(), ...kids], '\n'));
   }
   if (!out.length) return '';
@@ -251,7 +251,7 @@ const quoted = (parts) => {
   return inner === '' ? '' : `[quote]\n${inner}\n[/quote]`;
 };
 // A callout: a [quote] led by its tone's label (and title) in bold, then its content and body.
-const callout = (b, c) => quoted([bold(calloutLabel(b)), lines(inline(body(b))), blocks(isMap(b.slots) ? asList(b.slots.body) : [], c)]);
+const callout = (b, c) => quoted([bold(calloutLabel(b)), lines(inline(body(b))), blocks(isMap(b.slots) ? asList(b.slots.body) : [], { ...c, boxed: true })]);
 
 // A reader drops one line end right after [code], as posts write [code] on a line of its own; a
 // source that starts with a line end gets one more, so its blank lines read back whole. The last
@@ -337,33 +337,32 @@ const footnote = (b, c) => (b === c.notesBlock ? '' : notesOf(b).map((t, i) => (
 // Another block: its plain text as paragraphs, each equation in it kept as its TeX in [code].
 const fallback = (b) => heldText(b, (t) => lines(esc(t)), mono);
 
-// fromBBCode reads a line all in bold, with no link or code, as a heading. A paragraph that would
-// read so gets a zero-width space before it, as a [ of the text gets one after it, and the reader
-// drops it again. Read once: the tags this writer puts round words, and the words, each in bold or not.
+// fromBBCode reads a line all in bold, with no link or code, as a heading where it reads headings:
+// at the top of the post, in no [quote] or [list]. A paragraph there that would read so gets a
+// zero-width space before it, as a [ of the text gets one after it, and the reader drops it again.
+// Both read the line by one rule: one run of zero-width spaces at its very start, right before a
+// tag, is no word; every other word must be in [b], and no [url] or [code] be in the line.
 const MARK_TAGS = /\[(\/?)(b|i|u|s|strike|url|code)(?:=[^\]]*)?\]|\s+|[^[\s]+|\[/gy;
+const LEAD_MARK = /^\u200b+(?=\[)/;
 function readsAsHeading(s) {
   if (s === '' || s.includes('\n')) return false;
   let b = 0;
   let worded = false;
-  let lead = true; // a leading run of zero-width spaces, which the reader counts as its own
-  MARK_TAGS.lastIndex = 0;
+  MARK_TAGS.lastIndex = LEAD_MARK.exec(s)?.[0].length ?? 0;
   for (let m; (m = MARK_TAGS.exec(s)); ) {
     if (m[2]) {
       if (m[2] === 'url' || m[2] === 'code') return false;
       if (m[2] === 'b') b += m[1] ? -1 : 1;
     } else if (/\S/.test(m[0])) {
-      const rest = lead ? m[0].replace(/^\u200b+/, '') : m[0];
-      lead &&= rest === '';
-      if (rest === '') continue;
       if (b <= 0) return false;
       worded = true;
     }
   }
   return worded;
 }
-const prose = (b) => {
+const prose = (b, c) => {
   const s = lines(inline(body(b)));
-  return !bare && readsAsHeading(s) ? `${ZWSP}${s}` : s;
+  return !bare && !c.boxed && readsAsHeading(s) ? `${ZWSP}${s}` : s;
 };
 
 const HANDLERS = {

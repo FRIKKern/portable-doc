@@ -130,12 +130,15 @@ export function fromBBCode(text, limits) {
   };
   const boldLine = () => !para.lines && ['root', 'spoiler'].includes(box().name) && allBold(para.pieces.filter((p) => /\S/.test(p.text)));
   // toBBCode's zero-width space before a paragraph all in bold, which says it is no heading: its piece,
-  // or none. The paragraph ends at its line's end, as a heading's would, and the space is dropped.
+  // or none. Only at the top of the post, where toBBCode writes it (in no [quote], [list] or
+  // [spoiler]), and only a run of them as plain text at the line's very start, right before the
+  // bold words. The paragraph ends at its line's end, as a heading's would, and one space is dropped.
   const marked = () => {
-    if (para.lines) return null;
-    const words = para.pieces.filter((p) => /\S/.test(p.text));
-    const first = words[0];
-    return first && !first.b && /^\s*\u200b+\s*$/.test(first.text) && allBold(words.slice(1)) ? first : null;
+    if (para.lines || box().name !== 'root') return null;
+    const first = para.pieces[0];
+    if (!first || !/^\u200b+$/.test(first.text)) return null;
+    if (first.b || first.i || first.u || first.s || first.sup || first.sub || first.code || first.href || first.size != null) return null;
+    return allBold(para.pieces.slice(1).filter((p) => /\S/.test(p.text))) ? first : null;
   };
   const unmark = () => {
     const first = marked();

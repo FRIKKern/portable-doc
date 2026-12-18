@@ -255,3 +255,29 @@ test('a paragraph all in bold, which reads like a level 4 heading, comes back fr
   assert.deepEqual(fromBBCode('[b]Rules[/b]').doc.blocks, [{ type: 'heading', level: 4, content: t('Rules') }]);
   assert.deepEqual(fromBBCode(`${Z}[b]a[/b] b`).doc.blocks, [{ type: 'paragraph', content: [...t(Z), bold('a'), ...t(' b')] }]);
 });
+
+test('a zero-width space is dropped only as toBBCode writes it: at the top, as plain text, one run right before the bold words', () => {
+  const Z = '​';
+  const bold = (value) => ({ type: 'strong', children: t(value) });
+  // In a quote, in code, or as runs parted by a space, it is the doc's own text and stays.
+  const posts = [
+    [`[quote]${Z}[b]x[/b][/quote]`, [{ type: 'blockquote', content: [...t(Z), bold('x')] }]],
+    [`[code]${Z}[/code][b]x[/b]`, [{ type: 'paragraph', content: [{ type: 'code', value: Z }, bold('x')] }]],
+    [`${Z} ${Z}[b]x[/b]`, [{ type: 'paragraph', content: [...t(`${Z} ${Z}`), bold('x')] }]],
+  ];
+  for (const [post, blocks] of posts) {
+    assert.deepEqual(fromBBCode(post).doc.blocks, blocks, post);
+    // And toBBCode writes each so it reads back the same, adding no space of its own.
+    for (const flavor of ['phpbb', 'steam']) {
+      const out = toBBCode({ blocks }, { flavor });
+      assert.ok(!out.startsWith(`${Z}${Z}`), `${flavor}: ${JSON.stringify(out)}`);
+      assert.deepEqual(fromBBCode(out).doc.blocks, blocks, `${flavor}: ${post}`);
+    }
+  }
+  // A list item's or a callout's bold paragraph is in [list] or [quote], where no bold line is a heading: no space.
+  const nested = [
+    { type: 'list', items: [{ content: t('a'), children: [{ type: 'paragraph', content: [bold('b')] }] }] },
+    { type: 'callout', tone: 'note', content: [], slots: { body: [{ type: 'paragraph', content: [bold('c')] }] } },
+  ];
+  for (const flavor of ['phpbb', 'steam']) assert.ok(!toBBCode({ blocks: nested }, { flavor }).includes(Z), flavor);
+});
