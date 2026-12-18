@@ -5,6 +5,7 @@
 // through one escape, so :: [[ # %% and marks in it stay text, and { } < > are written as they are.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { toTana } from './tana.js';
 import { writer } from './writers/tana.js';
 
@@ -101,4 +102,42 @@ test('text holding :: [[ #tag %% marks { } < > stays text, through the one escap
 
 test('the same doc writes the same bytes twice', () => {
   assert.equal(toTana(structuredClone(GUIDE)), toTana(structuredClone(GUIDE)));
+});
+
+// A fence drops the line ends at the end of its source; a run of them anywhere is cut by one walk back
+// from the end, not /\n+$/ tried again from each line end of the run.
+test('code, a diff or a displayed equation holding a long run of line ends is written in linear time', () => {
+  const n = 100_000;
+  const run = '\n'.repeat(n);
+  const gap = '\n'.repeat(n - 1);
+  assert.equal(underBudget(250, () => toTana([{ type: 'code', value: `a${run}b` }], { body: true })), `- \`\`\`\n  a\n${gap}  b\n  \`\`\`\n`);
+  assert.equal(underBudget(250, () => toTana([{ type: 'code', value: `a${run}\r` }], { body: true })), `- \`\`\`\n  a\n${gap}  \r\n  \`\`\`\n`);
+  assert.equal(underBudget(250, () => toTana([{ type: 'diff', diff: `-a${run}+b` }], { body: true })), `- \`\`\`diff\n  -a\n${gap}  +b\n  \`\`\`\n`);
+  assert.equal(underBudget(250, () => toTana([{ type: 'equation', tex: `x${run}y`, display: true }], { body: true })), `- \`\`\`latex\n  x\n${gap}  y\n  \`\`\`\n`);
+  // The line ends at the end are dropped, and only those: a \r or a line separator stays.
+  assert.equal(underBudget(250, () => toTana([{ type: 'code', value: `a${run}` }], { body: true })), '- ```\n  a\n  ```\n');
+  assert.equal(underBudget(250, () => toTana([{ type: 'code', value: run }], { body: true })), '');
+  assert.equal(toTana([{ type: 'code', value: 'a\n\n\r\n\n' }], { body: true }), '- ```\n  a\n\n  \r\n  ```\n');
+  assert.equal(toTana([{ type: 'code', value: 'a\u2028\n' }], { body: true }), '- ```\n  a\u2028\n  ```\n');
+  assert.equal(toTana([{ type: 'code', value: '' }], { body: true }), '');
+});
+
+// A text run's marks hug its words, the spaces around stay outside, innermost (its last mark) first;
+// they are put on in one pass, not by trimming the whole text again for each mark.
+test('a text run with many marks is written in linear time, its marks around the words and the spaces outside', () => {
+  assert.equal(toTana([p(t('a'), t(' w ', ['bold', 'italic']), t('b'))], { body: true }), '- a **__w__** b\n');
+  assert.equal(toTana([p(t('a'), t(' \u2028w\u00a0', ['strike', 'mark', 'bold']), t('b'))], { body: true }), '- a ~~^^**w**^^~~ b\n');
+  assert.equal(toTana([p(t('a'), t('  ', ['bold', 'italic']), t('b'))], { body: true }), '- a b\n');
+  assert.equal(toTana([p(t('a'), t('w', []), t('b'))], { body: true }), '- awb\n');
+  // A mark Tana has no form for is its words; code is one trimmed line in backticks, inside the other marks.
+  assert.equal(toTana([p(t('a'), t(' c ', ['code', 'bold', 'underline']), t('b'))], { body: true }), '- a**`c`**b\n');
+  const k = 100_000;
+  const words = 'x'.repeat(k);
+  assert.equal(underBudget(250, () => toTana([p(t(words, Array(k).fill('bold')))], { body: true })), `- ${'**'.repeat(k)}${words}${'**'.repeat(k)}\n`);
+  assert.equal(
+    underBudget(250, () => toTana([p(t('a'), t(` ${words} `, Array.from({ length: k }, (_, i) => (i % 2 ? 'italic' : 'strike'))), t('b'))], { body: true })),
+    `- a ${'~~__'.repeat(k / 2)}${words}${'__~~'.repeat(k / 2)} b\n`,
+  );
+  // Blank words under many marks are written as they are, read once.
+  assert.equal(underBudget(250, () => toTana([p(t('a'), t(' '.repeat(200_000), Array(20_000).fill('bold')), t('b'))], { body: true })), '- a b\n');
 });
