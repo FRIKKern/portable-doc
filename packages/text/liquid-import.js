@@ -167,10 +167,10 @@ export function liquidToMarkdown(md, meter = null) {
   const blank = (at) => {
     if (!out.length) return;
     const last = out.at(-1);
-    if (last !== asked) {
-      asked = last;
-      words = last.trim() !== '';
-    }
+    if (last !== asked) words = last.trim() !== '';
+    // Kept even when equal: a line of the same spaces from another source line is another string,
+    // and comparing it again on each tag would read it again.
+    asked = last;
     if (words) emit('', at);
   };
   const notice = (name, at) => {
