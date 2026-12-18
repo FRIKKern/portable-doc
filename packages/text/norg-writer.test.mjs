@@ -5,6 +5,7 @@
 // Doc text goes through one escape, so Neorg markup in it (and { } < >) stays text.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { keeps, toNorg, writer } from './writers/norg.js';
 
 const t = (value, marks) => (marks ? { type: 'text', value, marks } : { type: 'text', value });
@@ -145,4 +146,18 @@ test('the registry row writes the body alone; keeps hold this one writer; empty 
   assert.equal(toNorg([{ type: 'callout', tone: 'tip', content: [t('Outer')], slots: { body: [{ type: 'blockquote', content: [t('Inner')] }] } }]), '> *Success*\n> Outer\n>> Inner\n');
   // Authors as a list are a meta array.
   assert.match(toNorg({ meta: { author: ['Ada', 'Bo'] }, blocks: [p(t('x'))] }), /^authors: \[\n {2}Ada\n {2}Bo\n\]$/m);
+});
+
+test('code, a code tab, a diff or a displayed equation holding a long run of line ends is written in linear time', () => {
+  // 100,000 newlines between two lines: cutting the last newlines with /\n+$/ tried each one as a start.
+  const run = '\n'.repeat(100_000);
+  assert.equal(underBudget(250, () => toNorg([{ type: 'code', value: `first${run}last\n\n` }])), `@code\nfirst${run}last\n@end\n`);
+  assert.equal(underBudget(250, () => toNorg([{ type: 'code-tabs', tabs: [{ label: 'A', value: `x${run}y\n` }] }])), `*A*\n\n@code\nx${run}y\n@end\n`);
+  assert.equal(underBudget(250, () => toNorg([{ type: 'diff', file: 'f.js', diff: `-a${run}+b\n` }])), `f.js\n\n@code diff\n-a${run}+b\n@end\n`);
+  assert.equal(underBudget(250, () => toNorg([{ type: 'equation', display: true, tex: `a${run}b` }])), `@math\na${run}b\n@end\n`);
+  // Only a source's last \n are cut, as before: \r, U+2028 and U+2029 stay, and a source of line ends alone writes nothing.
+  assert.equal(toNorg([{ type: 'code', value: 'a\r\n\r\n' }]), '@code\na\r\n\r\n@end\n');
+  assert.equal(toNorg([{ type: 'code', value: 'a\u2028\u2029\n' }]), '@code\na\u2028\u2029\n@end\n');
+  assert.equal(toNorg([{ type: 'code', value: run }]), '');
+  assert.equal(toNorg([{ type: 'code', value: '' }]), '');
 });
