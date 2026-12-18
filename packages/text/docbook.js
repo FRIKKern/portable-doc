@@ -178,8 +178,13 @@ function steps(b, c) {
 }
 
 // <programlisting language> of the source as written; a carriage return as &#13;, which a parser keeps.
+// Its last newlines are cut in one pass from the end: /\n+$/ tried each newline of a run as a start,
+// so a long run took quadratic time.
 function code(source, lang) {
-  const src = str(source).replace(/\n+$/, '');
+  const all = str(source);
+  let end = all.length;
+  while (end > 0 && all[end - 1] === '\n') end--;
+  const src = all.slice(0, end);
   if (src.trim() === '') return '';
   const l = str(lang).trim().split(/\s+/)[0].replace(/[^\w+#.-]/g, '');
   return `<programlisting${l ? ` language="${l}"` : ''}>${esc(src).replace(/\r/g, '&#13;')}</programlisting>`;
