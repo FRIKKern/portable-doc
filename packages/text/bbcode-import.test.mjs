@@ -199,4 +199,11 @@ test('a heading holding a link or inline code, which toBBCode writes in [size=][
   assert.deepEqual(fromBBCode('[b]See [url=https://example.com/]this[/url][/b]').doc.blocks, [
     { type: 'paragraph', content: [{ type: 'strong', children: t('See ') }, { type: 'link', href: 'https://example.com/', children: [{ type: 'strong', children: t('this') }] }] },
   ]);
+  // So is one in a [size=] smaller than a level 3 heading's, which toBBCode never writes for a heading.
+  assert.deepEqual(fromBBCode('[size=100][b][url=https://example.com/]x[/url][/b][/size]').doc.blocks, [
+    { type: 'paragraph', content: [{ type: 'link', href: 'https://example.com/', children: [{ type: 'strong', children: t('x') }] }] },
+  ]);
+  assert.deepEqual(fromBBCode('[size=100][b][code]x[/code][/b][/size]').doc.blocks, [
+    { type: 'paragraph', content: [{ type: 'strong', children: [{ type: 'code', value: 'x' }] }] },
+  ]);
 });
