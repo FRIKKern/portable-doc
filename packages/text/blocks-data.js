@@ -466,16 +466,17 @@ function countTree(n) {
 
 /**
  * The cells the spans cover (all but each span's origin), read down the rows: `row(r)`, in order from
- * the first, then `covered(c)`, and `next(c)` and `prev(c)`, the nearest column not covered at or
- * after `c` (`lens`' widest past the last) or at or before it (-1 before the first). Spans are applied
- * in order until the cells they cover would exceed the table's own, each row `lens[r]` cells wide.
+ * the first, then `covered(c)`, and `first(i)` and `last(i)`, the first and last of `lists[i]` (sorted
+ * columns, each column in one list at most) not covered. Spans are applied in order until the cells
+ * they cover would exceed the table's own, each row `lens[r]` cells wide.
  *
- * In time near linear in the rows and spans, not in the cells the spans cover: a span's cells, the
- * sum over its rows of min(len, c0 + cs) − min(len, c0), come from sums of min(len, x) over a run of
- * rows, all read in one sweep up the lengths; and a cell is covered when more applied spans hold it
- * than have it as their origin, the spans held kept as counts over the columns as the rows go down.
+ * In time near linear in the rows, spans and places, not in the cells the spans cover: a span's cells,
+ * the sum over its rows of min(len, c0 + cs) − min(len, c0), come from sums of min(len, x) over a run
+ * of rows, all read in one sweep up the lengths; and a cell is covered when more applied spans hold it
+ * than have it as their origin, kept as counts in segment trees as the rows go down. A span starting or
+ * ending touches each list it has a place of, found from its columns or the lists, the fewer.
  */
-function spanCover(spans, lens) {
+function spanCover(spans, lens, lists = []) {
   const rows = lens.length;
   // Sums of min(lens[r], x) over rows a..b-1, for each span's two edges, swept in order of x.
   const asks = [];
@@ -512,44 +513,61 @@ function spanCover(spans, lens) {
     ends[end].push([c0, c0 + cs]);
     left -= cost;
   }
-  // Down the rows: how many applied spans hold each column, against how many start at a cell of the row.
+  // Down the rows: how many applied spans hold each column, less, on its own row, the spans starting
+  // there, so a cell is covered just when its count is above 0. The same counts are kept for each list
+  // of places too, over its own places, so its first and last place shown are one lookup each.
   const wide = lens.reduce((m, l) => Math.max(m, l), 0);
   const holds = countTree(wide);
+  const trees = lists.map((list) => countTree(list.length));
+  const listAt = new Map();
+  lists.forEach((list, i) => list.forEach((c) => listAt.set(c, i)));
+  const apply = (c0, c1, v) => {
+    const to = Math.min(c1, wide);
+    if (c0 >= to) return;
+    holds.add(c0, to - 1, v);
+    // The lists with a place in c0..to-1: found from those columns, or from the lists, whichever are fewer.
+    const hit = new Set();
+    if (to - c0 <= lists.length) for (let c = c0; c < to; c++) listAt.has(c) && hit.add(listAt.get(c));
+    for (const i of to - c0 <= lists.length ? hit : lists.keys()) {
+      const [lo, hi] = [firstFrom(lists[i], c0), firstFrom(lists[i], to) - 1];
+      if (lo <= hi) trees[i].add(lo, hi, v);
+    }
+  };
   let at = -1;
   let origins = new Map();
-  let originCols = [];
-  // Which cells are covered changes only on a row a span starts or ends in: each such row is a new version.
-  let version = 0;
-  const covered = (c) => {
-    if (c >= wide) return false;
-    const n = holds.get(c);
-    return n > 0 && n > (origins.get(c) ?? 0);
-  };
-  // Not covered: a column no span holds (past the widest row, none does), or an origin held only by the
-  // spans starting there. A row's origins are few: one a span starting in it.
-  const nearest = (c, step) => {
-    if (c >= wide || c < 0) return c < 0 ? -1 : c;
-    const z = step > 0 ? holds.next(c) : holds.prev(c);
-    let best = z >= 0 ? z : step > 0 ? wide : -1;
-    for (const o of originCols) if ((step > 0 ? o >= c && o < best : o <= c && o > best) && !covered(o)) best = o;
-    return best;
+  const origin = (v) => {
+    for (const [c, n] of origins) {
+      if (c >= wide) continue;
+      holds.add(c, c, v * n);
+      if (listAt.has(c)) {
+        const i = listAt.get(c);
+        const k = firstFrom(lists[i], c);
+        trees[i].add(k, k, v * n);
+      }
+    }
   };
   return {
     row(r) {
       while (at < r) {
+        origin(1);
         at++;
-        if (ends[at].length || starts[at].length || originCols.length) version++;
-        for (const [c0, c1] of ends[at]) holds.add(c0, c1 - 1, -1);
-        for (const [c0, c1] of starts[at]) holds.add(c0, c1 - 1, 1);
+        for (const [c0, c1] of ends[at]) apply(c0, c1, -1);
+        for (const [c0, c1] of starts[at]) apply(c0, c1, 1);
         origins = new Map();
         for (const [c0] of starts[at]) origins.set(c0, (origins.get(c0) ?? 0) + 1);
-        originCols = [...origins.keys()];
+        origin(-1);
       }
     },
-    version: () => version,
-    covered,
-    next: (c) => nearest(c, 1),
-    prev: (c) => nearest(c, -1),
+    covered: (c) => c < wide && holds.get(c) > 0,
+    // The first and last place of list i not covered, as columns; -1 when none, or for list -1 (no places).
+    first: (i) => {
+      const k = i < 0 ? -1 : trees[i].next(0);
+      return k < 0 ? -1 : lists[i][k];
+    },
+    last: (i) => {
+      const k = i < 0 ? -1 : trees[i].prev(lists[i].length - 1);
+      return k < 0 ? -1 : lists[i][k];
+    },
   };
 }
 
@@ -705,42 +723,24 @@ function table(b, ctx) {
       // A 1x1 span merges nothing; React's tableSpans drops it too, so it uses none of the budget.
       return clipped[2] > 1 || clipped[3] > 1 ? [clipped] : [];
     });
-  const cover = spanCover(spans, lens);
-  const written = (c, j) => (cover.covered(j) ? '' : typed(c, types[j] ?? ''));
   // typed's three ways, by a column's type: a delta's figure, a spark's numbers, else the cell as is.
   const wayOf = (j) => (types[j] === 'delta' ? 'delta' : types[j] === 'spark' ? 'spark' : 'cell');
+  // Each key a row object gives a value, its places split by way: a list of columns for spanCover.
+  const lists = [];
   const ways = new Map();
-  if (at) for (const [k, places] of at) ways.set(k, { delta: places.filter((j) => wayOf(j) === 'delta'), spark: places.filter((j) => wayOf(j) === 'spark'), cell: places.filter((j) => wayOf(j) === 'cell') });
-  // The first and last place in a sorted list no span covers, -1 when none: covered runs are stepped over
-  // whole, and each list is looked up once a version of the covered cells, not once a row.
-  const seen = new Map();
-  const once = (list, end, find) => {
-    const v = cover.version();
-    const known = seen.get(list) ?? seen.set(list, { v: -1 }).get(list);
-    if (known.v !== v) [known.v, known.first, known.last] = [v, undefined, undefined];
-    return known[end] ?? (known[end] = find(list));
-  };
-  const findFirst = (list) => {
-    for (let c = 0; ; ) {
-      const k = firstFrom(list, c);
-      if (k === list.length) return -1;
-      const u = cover.next(list[k]);
-      if (u === list[k]) return u;
-      c = u;
+  for (const values of sparse) {
+    for (const [k] of values ?? []) {
+      if (ways.has(k)) continue;
+      const w = {};
+      for (const way of ['cell', 'delta', 'spark']) {
+        const list = at.get(k).filter((j) => wayOf(j) === way);
+        w[way] = list.length ? lists.push(list) - 1 : -1;
+      }
+      ways.set(k, w);
     }
-  };
-  const findLast = (list) => {
-    for (let c = Infinity; ; ) {
-      const k = firstFrom(list, c + 1) - 1;
-      if (k < 0) return -1;
-      const u = cover.prev(list[k]);
-      if (u === list[k]) return u;
-      if (u < 0) return -1;
-      c = u;
-    }
-  };
-  const firstShown = (list) => once(list, 'first', findFirst);
-  const lastShown = (list) => once(list, 'last', findLast);
+  }
+  const cover = spanCover(spans, lens, lists);
+  const written = (c, j) => (cover.covered(j) ? '' : typed(c, types[j] ?? ''));
   // A keyed row: each value written once per way, not once per column, and only to the row's last cell shown.
   // A value is written in the order of the first column that writes it as a cell, as reading the row in
   // column order does, for a link's reference number is given at its first writing.
@@ -749,7 +749,7 @@ function table(b, ctx) {
       const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : null;
       const w = ways.get(k);
       const asCell = [w.cell, ...(n === null ? [w.delta] : []), ...(Array.isArray(v) ? [] : [w.spark])];
-      const first = asCell.map(firstShown).reduce((m, c) => (c >= 0 && (m < 0 || c < m) ? c : m), -1);
+      const first = asCell.map(cover.first).reduce((m, c) => (c >= 0 && (m < 0 || c < m) ? c : m), -1);
       return { v, n, w, first };
     });
     for (const e of each.filter((x) => x.first >= 0).sort((x, y) => x.first - y.first)) e.cellText = cell(e.v);
@@ -758,11 +758,11 @@ function table(b, ctx) {
     const shown = [];
     for (const e of each) {
       for (const way of ['cell', 'delta', 'spark']) {
-        const end = lastShown(e.w[way]);
+        const end = cover.last(e.w[way]);
         if (end < 0) continue;
         const t = textOf(e, way);
         if (t === '') continue;
-        shown.push([e.w[way], t]);
+        shown.push([lists[e.w[way]], t]);
         last = Math.max(last, end);
       }
     }

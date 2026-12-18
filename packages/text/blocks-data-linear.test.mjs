@@ -221,3 +221,23 @@ test('a shared key is looked up anew on each row a span starts or ends in', () =
   const spans = [{ row: 1, col: 0, colspan: 3, rowspan: 2 }, { row: 3, col: 2, colspan: 2 }];
   assert.equal(toPlainText({ blocks: [{ type: 'table', columns, rows, spans }] }), 'A  B  C  D\n-  -  -  -\nv     v  v\nv        v\n         v\nv     v\nv     v  v\n');
 });
+
+test('a row whose shared key is hidden by many spans starting in it is written in linear time', () => {
+  const M = 20_000;
+  const columns = Array.from({ length: 2 * M }, (_, j) => ({ text: 'h', key: j % 2 ? 'k' : 'q' }));
+  const spans = Array.from({ length: M }, (_, i) => ({ row: 0, col: 2 * i, colspan: 2 }));
+  const tbl = { type: 'table', columns, rows: [{ k: 'v' }], spans };
+  const out = underBudget(250, () => toPlainText({ blocks: [tbl] }));
+  assert.equal(out, `h${'  h'.repeat(2 * M - 1)}\n-${'  -'.repeat(2 * M - 1)}\n`);
+});
+
+test('a shared key hidden by long spans is not looked up anew for every unrelated span, in linear time', () => {
+  const M = 8000;
+  // Columns 0..2M-1 alternate q and k, each k column hidden from row 0 down; 2M and 2M+1 take a short span each row.
+  const columns = [...Array.from({ length: 2 * M }, (_, j) => ({ text: 'h', key: j % 2 ? 'k' : 'q' })), { text: 'x', key: 'x' }, { text: 'y', key: 'y' }];
+  const rows = Array.from({ length: M }, () => ({ k: 'v' }));
+  const spans = [...Array.from({ length: M }, (_, i) => ({ row: 0, col: 2 * i, colspan: 2, rowspan: M })), ...Array.from({ length: M }, (_, r) => ({ row: r, col: 2 * M, colspan: 2 }))];
+  const tbl = { type: 'table', columns, rows, spans };
+  const out = underBudget(250, () => toPlainText({ blocks: [tbl] }));
+  assert.equal(out, `h${'  h'.repeat(2 * M - 1)}  x  y\n-${'  -'.repeat(2 * M + 1)}\n`);
+});
