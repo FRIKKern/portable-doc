@@ -4,7 +4,9 @@
 //   section, chapter, sectN, appendix  a heading by its depth (h2 first), its xml:id the heading's id
 //   para, simpara, formalpara           a paragraph; emphasis (role="strong" bold), literal and kin as code
 //   link xlink:href, link/xref linkend  a link, or a #link to the id in the doc
-//   itemizedlist, orderedlist           a list (startingnumber kept), variablelist a list of terms
+//   itemizedlist, orderedlist           a list (startingnumber kept), variablelist a list of terms;
+//                                       role="checklist" a checklist, a listitem role="checked" ticked;
+//                                       an item with no words first (an empty <para/>) keeps its box
 //   table, informaltable                a table, thead's row its head (else the first row)
 //   programlisting, screen              code, its language kept
 //   note, tip, warning, caution,        a callout with its title
@@ -44,6 +46,11 @@ const XML = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
 const NAME = /<(\/?)([A-Za-z_][\w.:-]*)/y;
 const ATTR = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'))?/g;
 const PUNCT = /[!-/:-@[-`{-~]/g;
+// Markdown sets a box only before words, and drops an item with none: a checklist item with no words
+// first is written as its box and this noncharacter, which is taken off once read. It is used only when
+// the file holds none (as written or as a character reference), so no text of the file is ever taken.
+const HOLD = '\uffff';
+const HOLD_REF = /&#(?:0*65535|x0*ffff);/i;
 
 const squash = (s) => s.replace(/\s+/g, ' ').trim();
 const esc = (s) => s.replace(PUNCT, '\\$&');
@@ -153,6 +160,26 @@ const codeSpan = (s) => {
   return `${ticks}${/^`|`$/.test(t) ? ` ${t} ` : t}${ticks}`;
 };
 
+// Each HOLD taken off the doc, in one pass over it (a stack, never a deep call): a checklist item's
+// first text loses it and the white space after it, an item left with no words has empty content.
+function unhold(blocks) {
+  const stack = [blocks];
+  while (stack.length) {
+    const v = stack.pop();
+    if (v.type === 'list' && v.task === true && Array.isArray(v.items)) {
+      for (const it of v.items) {
+        const first = Array.isArray(it?.content) ? it.content[0] : undefined;
+        if (first?.type !== 'text' || typeof first.value !== 'string' || !first.value.startsWith(HOLD)) continue;
+        const rest = first.value.slice(HOLD.length).trimStart();
+        if (rest) it.content[0] = { ...first, value: rest };
+        else it.content.shift();
+      }
+    }
+    if (v.type === 'text' && typeof v.value === 'string' && v.value.includes(HOLD)) v.value = v.value.replaceAll(HOLD, '');
+    for (const x of Array.isArray(v) ? v : Object.values(v)) if (x && typeof x === 'object') stack.push(x);
+  }
+}
+
 /**
  * The DocBook text's file as { doc, notices }: the doc { title?, meta?, blocks } as read by the rules
  * above, or { doc: null, notices: [], failure: { kind, message } } when its root is not article, book,
@@ -173,6 +200,8 @@ export function fromDocBook(text, limits) {
     return { doc: null, notices: [], failure: { kind: 'docbook', message } };
   }
   const notices = [];
+  const holdable = !s.includes(HOLD) && !HOLD_REF.test(s);
+  let held = false;
   const kept = new Set();
   const keep = (n) => {
     if (kept.has(n.name)) return;
@@ -231,8 +260,8 @@ export function fromDocBook(text, limits) {
     return block ? ` ${inline(n)} ` : inline(n);
   }
 
-  // A block is { lines: [{ md, at }], list }; blocks are written with a blank line between.
-  const para = (md, at) => (squash(md) ? [{ lines: [{ md: squash(md), at }] }] : []);
+  // A block is { lines: [{ md, at }], list, para }; blocks are written with a blank line between.
+  const para = (md, at) => (squash(md) ? [{ lines: [{ md: squash(md), at }], para: true }] : []);
   const join = (blocks) => blocks.flatMap((b, k) => (k ? [{ md: '', at: b.lines[0]?.at ?? 1 }, ...b.lines] : b.lines));
   const indent = (lines, first, pad) => lines.map((l, k) => ({ md: k ? (l.md ? pad + l.md : '') : first + l.md, at: l.at }));
 
@@ -275,13 +304,24 @@ export function fromDocBook(text, limits) {
     }
     if (n.name === 'itemizedlist' || n.name === 'orderedlist' || n.name === 'variablelist') {
       const ordered = n.name === 'orderedlist';
+      // A checklist, as toDocBook writes one: each listitem's role="checked" its [x], any other its [ ].
+      const checklist = n.name === 'itemizedlist' && /^checklist$/i.test(n.attrs.get('role') ?? '');
       let num = Math.min(Number(/^\d{1,9}$/.exec(n.attrs.get('startingnumber') ?? '')?.[0] ?? 1), 999_999_999);
       const items = n.kids.filter((k) => typeof k !== 'string' && (k.name === 'listitem' || k.name === 'varlistentry'));
       const lines = items.flatMap((item) => {
         const marker = ordered ? `${num++}. ` : '- ';
         const term = item.name === 'varlistentry' ? squash(item.kids.filter((k) => k.name === 'term').map(inline).join(', ')) : '';
-        const body = join(item.name === 'varlistentry' ? [...(term ? para(`**${term}**`, item.line) : []), ...blocks(kid(item, ['listitem'])?.kids ?? [], 0)] : blocks(item.kids, 0));
-        return body.length ? indent(body, marker, ' '.repeat(marker.length)) : [{ md: marker.trim(), at: item.line }];
+        const read = item.name === 'varlistentry' ? [...(term ? para(`**${term}**`, item.line) : []), ...blocks(kid(item, ['listitem'])?.kids ?? [], 0)] : blocks(item.kids, 0);
+        const box = checklist ? (/^checked$/i.test(item.attrs.get('role') ?? '') ? '[x] ' : '[ ] ') : '';
+        const body = join(read);
+        const pad = ' '.repeat(marker.length);
+        if (box && read[0]?.para) return indent(body, marker + box, pad);
+        if (box && holdable) {
+          // No words first (an empty <para/>, code, a list): the box on a line of its own, held by HOLD.
+          held = true;
+          return [{ md: marker + box + HOLD, at: item.line }, ...(body.length ? [{ md: '', at: item.line }, ...indent(body, pad, pad)] : [])];
+        }
+        return body.length ? indent(body, marker, pad) : [{ md: marker.trim(), at: item.line }];
       });
       const title = kid(n, 'title');
       return [...(title ? para(`**${squash(inline(title))}**`, n.line) : []), ...(lines.length ? [{ lines, list: true }] : [])];
@@ -370,6 +410,7 @@ export function fromDocBook(text, limits) {
     out.push({ md: esc(file.cut.words), at: file.cut.line });
   }
   const read = readMarkdown(out.map((o) => o.md).join('\n'), meter);
+  if (held) unhold(read.blocks);
   const back = (n) => (typeof n.line === 'number' && out[n.line - 1] ? { ...n, line: out[n.line - 1].at } : n);
   const info = kid(root, INFOS);
   const title = squash(textOf(titleOf(root) ?? { kids: [] }));
