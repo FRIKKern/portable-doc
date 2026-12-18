@@ -288,3 +288,22 @@ test('anything at all reads without throwing, as a valid doc', () => {
     assert.equal(validate(fromNorg(s).doc).ok, true, JSON.stringify(s) ?? 'undefined');
   }
 });
+
+test('a quote\'s last > line "— name", which toNorg writes for its cite, reads back as that cite', () => {
+  const blocks = [
+    { type: 'blockquote', content: [t('Go '), { type: 'em', children: [t('slowly')] }, t('.')], cite: 'Ada *Example* {x}' },
+    { type: 'blockquote', content: [t('— not a cite, the only line')] },
+  ];
+  const norg = toNorg({ blocks }, { body: true });
+  assert.ok(norg.includes('> Go /slowly/.\n> — Ada \\*Example\\* \\{x\\}\n'), norg);
+  const { doc } = fromNorg(norg);
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(doc.blocks, blocks);
+  // A — line run on under the quote, with no > of its own, is words; so is a — line holding a mark.
+  assert.deepEqual(fromNorg('> Go.\n— Ada\n').doc.blocks, [{ type: 'blockquote', content: [t('Go. — Ada')] }]);
+  assert.deepEqual(fromNorg('> Go.\n> — *Ada*\n').doc.blocks, [{ type: 'blockquote', content: [t('Go. — '), { type: 'strong', children: [t('Ada')] }] }]);
+  // Many lines, a long cite: read in linear time.
+  const n = 60_000;
+  const read = underBudget(1000, () => fromNorg(`${'> a\n'.repeat(n)}> — ${'b '.repeat(n)}c\n`));
+  assert.equal(read.doc.blocks[0].cite, `${'b '.repeat(n)}c`);
+});
