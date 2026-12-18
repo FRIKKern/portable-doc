@@ -186,3 +186,15 @@ test('an xhtml title left open ends where its entry closes, not at the end of th
   assert.deepEqual(got.docs.map((d) => d.doc.title), Array(10_000).fill('x'));
   assert.deepEqual(got.notices, []);
 });
+
+test("the feed's own author name is read once, not again for each of 10,000 entries without one", () => {
+  // Before, each entry read the feed's 200,000-character <name> again: about 28 s.
+  const name = 'a '.repeat(100_000);
+  const feed = `<feed><author><name>${name}</name></author>${'<entry/>'.repeat(9_999)}<entry><author><name>Own</name></author></entry></feed>`;
+  const got = underBudget(250, () => readFeed(feed));
+  assert.equal(got.docs.length, 10_000);
+  const authors = got.docs.map((d) => d.doc.meta.author);
+  assert.deepEqual(authors.slice(0, 9_999), Array(9_999).fill(name.trim()));
+  assert.equal(authors[9_999], 'Own');
+  assert.deepEqual(got.notices, []);
+});

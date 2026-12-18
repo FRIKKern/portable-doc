@@ -195,10 +195,11 @@ function htmlOf(entry, s) {
 }
 // An RSS author is often "mail@example.com (Name)": the name.
 const person = (said) => /\(([^()]+)\)\s*$/.exec(said)?.[1].trim() || said;
-// `feedAuthor` is the feed's own <author>, looked up once, not once per entry.
-function authorOf(entry, feedAuthor, s) {
-  const atom = kid(entry, 'author') ?? feedAuthor;
-  if (atom?.kids.length) return words(kid(atom, 'name'), s);
+// `feedName` is the words of the feed's own Atom <author><name>, read once, not once per entry (10,000
+// entries without an author each read a long one again: a square), or undefined when it has none.
+function authorOf(entry, feedName, s) {
+  const own = kid(entry, 'author');
+  if (own ? own.kids.length : feedName !== undefined) return own ? words(kid(own, 'name'), s) : feedName;
   return person(words(kid(entry, 'dc:creator', 'author'), s));
 }
 function dateOf(entry, s) {
@@ -252,6 +253,7 @@ export function readFeed(text, limits) {
   const taken = new Set();
   const next = new Map();
   const feedAuthor = kid(feed, 'author');
+  const feedName = feedAuthor?.kids.length ? words(kid(feedAuthor, 'name'), s) : undefined;
   const docs = entries.slice(0, MAX_ENTRIES).map((entry) => {
     const title = words(kid(entry, 'title'), s);
     const name = unique(dashless(slug(words(kid(entry, 'wp:post_name'), s) || title).slice(0, 80)) || 'entry', taken, next);
@@ -260,7 +262,7 @@ export function readFeed(text, limits) {
     const tags = [...new Set(entry.kids.filter((k) => k.name === 'category').map((c) => squash(c.attrs.get('term') ?? '') || words(c, s)).filter(Boolean))];
     const meta = Object.fromEntries(
       [
-        ['author', authorOf(entry, feedAuthor, s)],
+        ['author', authorOf(entry, feedName, s)],
         ['date', dateOf(entry, s)],
         ['tags', tags.length ? tags : ''],
         ['source', sourceOf(entry, s)],
