@@ -149,3 +149,53 @@ test('anything at all reads without throwing, as a valid doc or a failure', () =
     assert.ok(failure || validate(doc).ok, String(input));
   }
 });
+
+test('a list of ☐ and ☒ items, which toPandocJson writes for a checklist, reads back as that checklist', () => {
+  const blocks = [
+    { type: 'list', ordered: false, task: true, items: [{ content: [t('pack water')], checked: true }, { content: [t('check the stove')], checked: false }] },
+    {
+      type: 'list', ordered: true, start: 4, task: true, items: [
+        { content: [{ type: 'strong', children: [t('bold')] }, t(' first')], checked: true },
+        { content: [], checked: false, children: [{ type: 'list', ordered: false, task: true, items: [{ content: [t('nested')], checked: true }] }] },
+      ],
+    },
+  ];
+  const inside = { type: 'list', ordered: false, task: true, items: [{ content: [t('inside')], checked: false }] };
+  const all = [...blocks, { type: 'callout', tone: 'success', content: [t('tip')], slots: { body: [inside] } }];
+  for (const runs of [false, true]) {
+    const { doc, notices } = fromPandocJson(toPandocJson({ blocks: all }, { runs }));
+    assert.deepEqual(validate(doc), { ok: true });
+    assert.deepEqual(notices, []);
+    assert.deepEqual(doc.blocks, [...blocks, { type: 'callout', tone: 'success', content: [t('tip')], slots: { body: [inside] } }]);
+  }
+  // pandoc's own task list, - [x] done, is the same Plain: ☒, a Space, the words.
+  const box = (c, ...rest) => [{ t: 'Plain', c: [s(c), { t: 'Space' }, ...rest] }];
+  assert.deepEqual(fromPandocJson(ast([{ t: 'BulletList', c: [box('☒', s('done')), box('☐', s('to'), { t: 'Space' }, s('do'))] }])).doc.blocks, [
+    { type: 'list', ordered: false, task: true, items: [{ content: [t('done')], checked: true }, { content: [t('to do')], checked: false }] },
+  ]);
+  // A list where only some items lead with a box is no checklist: its words stay as written.
+  assert.deepEqual(fromPandocJson(ast([{ t: 'BulletList', c: [box('☐', s('a')), [{ t: 'Plain', c: [s('plain')] }]] }])).doc.blocks, [
+    { type: 'list', ordered: false, items: [[t('☐ a')], [t('plain')]] },
+  ]);
+  // A box with no Space after it is a word, not a box; so is a box that is not the item's first node.
+  assert.deepEqual(fromPandocJson(ast([{ t: 'BulletList', c: [[{ t: 'Plain', c: [s('☒done')] }], [{ t: 'Plain', c: [s('☒'), s('x')] }]] }])).doc.blocks, [
+    { type: 'list', ordered: false, items: [[t('☒done')], [t('☒x')]] },
+  ]);
+  assert.deepEqual(fromPandocJson(ast([{ t: 'BulletList', c: [[{ t: 'Plain', c: [{ t: 'Emph', c: [s('☒')] }, { t: 'Space' }, s('x')] }]] }])).doc.blocks, [
+    { type: 'list', ordered: false, items: [[{ type: 'em', children: [t('☒')] }, t(' x')]] },
+  ]);
+});
+
+test('a long checklist and one nested deep read in under 1 s', () => {
+  const item = (c) => [{ t: 'Plain', c: [s(c), { t: 'Space' }, s('item')] }];
+  const long = ast([{ t: 'BulletList', c: Array.from({ length: 100_000 }, (_, k) => item(k % 2 ? '☒' : '☐')) }]);
+  const { doc } = underBudget(1000, () => fromPandocJson(long));
+  assert.equal(validate(doc).ok, true);
+  assert.equal(doc.blocks[0].task, true);
+  assert.equal(doc.blocks[0].items.length, 100_000);
+  let deep = item('☐');
+  for (let k = 0; k < 200; k++) deep = [...item('☒'), { t: 'BulletList', c: [deep] }];
+  const nested = underBudget(1000, () => fromPandocJson(ast([{ t: 'BulletList', c: [deep] }])));
+  assert.equal(validate(nested.doc).ok, true);
+  assert.equal(nested.doc.blocks[0].task, true);
+});
