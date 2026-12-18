@@ -172,6 +172,18 @@ test('a <ref> or <ptr> inside a <ref> is its words, never a link in a link; a li
   ]);
 });
 
+test('tens of thousands of links inside one link read as its words in under 300 ms, each word kept once', () => {
+  for (const [what, piece, word, count] of [
+    ['60,000 ptr', '<ptr target="https://b.example/"/>', 'https://b.example/', 60_000],
+    ['80,000 ptr and lb', '<ptr target="#x"/><lb/>', '#x\n', 80_000],
+  ]) {
+    const { doc, notices } = underBudget(300, () => fromTei(tei(`<p><ref target="https://a.example/">${piece.repeat(count)}</ref></p>`)));
+    assert.equal(validate(doc).ok, true, what);
+    assert.deepEqual(notices, [], what);
+    assert.deepEqual(doc.blocks[0].content, [{ type: 'link', href: 'https://a.example/', children: [t(word.repeat(count))] }], what);
+  }
+});
+
 test('{ } < > in the text stay text, as written', () => {
   const { doc, notices } = fromTei(tei('<div><head>A &lt;script&gt;{y}</head><p>A { brace } and &lt;i&gt;a &lt; b &gt; c&lt;/i&gt; <hi rend="bold">&lt;u&gt;</hi>.</p></div>'));
   assert.equal(validate(doc).ok, true);

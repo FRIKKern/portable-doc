@@ -51,14 +51,40 @@ const BREAK = Symbol('lb');
 
 // Inline nodes with runs of white space as one space, a line break kept with no space beside it, and
 // touching plain words joined; trimmed at the ends when `ends`.
+// A run of plain words is kept as its pieces and joined once, so a long run is never copied again per piece.
 function tidy(nodes, ends = true) {
   const out = [];
+  // The pieces of the plain words out ends with, none empty; null when out ends with something else.
+  let run = null;
+  const add = (s) => s && run.push(s);
+  const close = () => {
+    if (run) out[out.length - 1].value = run.join('');
+    run = null;
+  };
   for (const n of nodes) {
     const m = n[BREAK] ? text('\n') : n.type === 'text' ? { ...n, value: n.value.replace(/\s+/g, ' ') } : n.children ? { ...n, children: tidy(n.children, false) } : n;
-    const last = out.at(-1);
-    if (m.type === 'text' && !m.marks && last?.type === 'text' && !last.marks) last.value = /\n$/.test(last.value) ? last.value + m.value.trimStart() : n[BREAK] ? last.value.trimEnd() + m.value : last.value + m.value;
-    else if (m.children ? m.children.length : m.type !== 'text' && m.type !== 'code' ? true : m.value) out.push(m);
+    const plainText = m.type === 'text' && !m.marks;
+    if (plainText && run) {
+      if (run.at(-1)?.endsWith('\n')) add(m.value.trimStart());
+      else {
+        // A line break has no space before it: the run's white space at its end goes, piece by piece.
+        while (n[BREAK] && run.length) {
+          const cut = run.at(-1).trimEnd();
+          if (cut) {
+            run[run.length - 1] = cut;
+            break;
+          }
+          run.pop();
+        }
+        add(m.value);
+      }
+    } else if (m.children ? m.children.length : m.type !== 'text' && m.type !== 'code' ? true : m.value) {
+      close();
+      out.push(m);
+      if (plainText) run = [m.value];
+    }
   }
+  close();
   if (ends && out[0]?.type === 'text') out[0] = { ...out[0], value: out[0].value.trimStart() };
   if (ends && out.at(-1)?.type === 'text') out[out.length - 1] = { ...out.at(-1), value: out.at(-1).value.trimEnd() };
   return out.filter((n) => n.type !== 'text' || n.value);
