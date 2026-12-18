@@ -116,6 +116,11 @@ function finish(raw) {
     }
   });
   const parts = [];
+  // The doc's own backslashes just before a character reference written at token `i`, as &#92; each:
+  // \&#42; reads as the words &#42;, and a\\&#42; as a\&#42;. Each such backslash wrote one part.
+  const slashRefs = (i) => {
+    for (let k = i - 1, j = parts.length - 1; k >= 0 && toks[k].k === '' && toks[k].ch === '\\'; k--, j--) parts[j] = '&#92;';
+  };
   // Whether the last token written was a pair as references: the ; they end in is no word to a reader.
   let refs = false;
   for (let i = 0; i < toks.length; i++) {
@@ -136,11 +141,13 @@ function finish(raw) {
         // and Asciidoctor reads the pair it lets through again as a single mark.
         const ref = `&#${ch.codePointAt(0)};`;
         refs = Math.max(pairAt[ch] ?? -1, closeAt[ch] ?? -1) > i + 1 || closes(toks[i + 2], ch);
+        if (refs) slashRefs(i);
         parts.push(refs ? ref + ref : ch + ch);
         i++;
       } else if (closes(toks[i + 1], ch)) {
         // The doc's own * _ or # last in a mark written with it: a character reference, as *&#42;* and
         // *a&#42;*, since *** or *a** reads as a mark that closes on this one, or on none.
+        slashRefs(i);
         parts.push(`&#${ch.codePointAt(0)};`);
       } else if (ch === '^' || ch === '~') {
         // ^x^ and ~x~ need no word edge, only no space between.
