@@ -92,6 +92,8 @@ function finish(raw) {
   }
   const first = (t) => (!t ? '' : t.k === LIT ? (t.s[0] ?? '') : t.k === OPEN ? (MARK[t.key][1] ? '[' : MARK[t.key][0]) : t.k === CLOSE ? MARK[t.key][0] : t.ch);
   const last = (t) => (!t ? '' : t.k === LIT ? (t.s.at(-1) ?? '') : t.k === '' ? t.ch : MARK[t.key][0]);
+  // Whether `t` closes a mark written with `ch`.
+  const closes = (t, ch) => t?.k === CLOSE && MARK[t.key][0] === ch;
   const has = (t, ch) => (t.k === LIT ? t.s.includes(ch) : first(t) === ch || last(t) === ch);
   // The last place each character could close a single mark, and the last place it stands twice.
   const closeAt = {};
@@ -133,9 +135,13 @@ function finish(raw) {
         // single mark could close after it. A backslash keeps neither: \** opens *…* at its second *,
         // and Asciidoctor reads the pair it lets through again as a single mark.
         const ref = `&#${ch.codePointAt(0)};`;
-        refs = Math.max(pairAt[ch] ?? -1, closeAt[ch] ?? -1) > i + 1;
+        refs = Math.max(pairAt[ch] ?? -1, closeAt[ch] ?? -1) > i + 1 || closes(toks[i + 2], ch);
         parts.push(refs ? ref + ref : ch + ch);
         i++;
+      } else if (closes(toks[i + 1], ch)) {
+        // The doc's own * _ or # last in a mark written with it: a character reference, as *&#42;* and
+        // *a&#42;*, since *** or *a** reads as a mark that closes on this one, or on none.
+        parts.push(`&#${ch.codePointAt(0)};`);
       } else if (ch === '^' || ch === '~') {
         // ^x^ and ~x~ need no word edge, only no space between.
         let j = i + 1;
