@@ -259,3 +259,27 @@ test('a link holds no link: a bare URL or name_ in a link\'s words stays its tex
   // Outside a link both stay links.
   assert.deepEqual(blocks('.. _guide: https://b.example/\n\nsee https://c.example/ or guide_'), para([t('see '), link('https://c.example/', [t('https://c.example/')]), t(' or '), link('https://b.example/', [t('guide')])]));
 });
+
+test('a :ref: in a link\'s words, or to a heading whose words hold a link or a :ref:, is never a link in a link and never recurses forever', () => {
+  const link = (href, children) => ({ type: 'link', href, children });
+  const read = (src) => {
+    const { doc } = fromRst(`${src}\n`);
+    assert.ok(validate(doc).ok);
+    return doc.blocks;
+  };
+  const links = (nodes, inside = false) =>
+    nodes.flatMap((n) => (n.type === 'link' ? [inside, ...links(n.children, true)] : Array.isArray(n.children) ? links(n.children, inside) : []));
+  // A :ref: takes a heading's words, and that heading's link becomes its words in the :ref:'s one link.
+  const viaHeading = read('.. _guide:\n\nSee `site <https://a.example/>`_\n=================================\n\nSee :ref:`guide`');
+  assert.deepEqual(viaHeading.at(-1), { type: 'paragraph', content: [t('See '), link('#guide', [t('See site')])] });
+  assert.ok(!viaHeading.flatMap((b) => links(b.content ?? [])).includes(true));
+  // A heading whose words :ref: itself is read once, with no stack overflow.
+  const self = read('.. _loop:\n\nSee :ref:`loop`\n===============\n\nAnd :ref:`loop`');
+  assert.deepEqual(self.at(-1), { type: 'paragraph', content: [t('And '), link('#loop', [t('See loop')])] });
+  assert.ok(!self.flatMap((b) => links(b.content ?? [])).includes(true));
+  // A :ref: with words, a named phrase reference or em inside a link's words stays words.
+  assert.deepEqual(read('.. _guide:\n\nGuide\n=====\n\n`*see https://c.example/ or guide_* <https://a.example/>`_').at(-1), {
+    type: 'paragraph',
+    content: [link('https://a.example/', [{ type: 'em', children: [t('see https://c.example/ or guide_')] }])],
+  });
+});
