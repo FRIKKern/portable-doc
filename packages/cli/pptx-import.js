@@ -81,10 +81,16 @@ function inline(pieces) {
 const words = (para) => para.pieces.map((p) => p.text).join('').trim();
 
 // A text frame's paragraphs as blocks: a bulleted one (by default in a body placeholder, `listed`) an item at its level, else a paragraph.
-// A numbered list starts at its first paragraph's startAt, as toPptx writes it.
+// A numbered list starts at its first paragraph's startAt, as toPptx writes it. A numbered paragraph whose startAt is
+// neither its list's start nor the next number in it opens a new list: toPptx gives each item its own number.
 function textBlocks(paras, listed) {
   const blocks = [];
   const open = [];
+  const restarts = (top, para) => {
+    if (top.kind !== 'ordered' || para.start === undefined) return false;
+    const from = top.list.start ?? 1;
+    return para.start !== from && para.start !== from + top.list.items.length;
+  };
   for (const para of paras) {
     const kind = para.bullet ?? (listed ? 'bullet' : 'none');
     if (!words(para) || kind === 'none') {
@@ -93,7 +99,7 @@ function textBlocks(paras, listed) {
       continue;
     }
     while (open.length && open.at(-1).lvl > para.lvl) open.pop();
-    if (open.length && open.at(-1).lvl === para.lvl && open.at(-1).kind !== kind) open.pop();
+    if (open.length && open.at(-1).lvl === para.lvl && (open.at(-1).kind !== kind || restarts(open.at(-1), para))) open.pop();
     let top = open.at(-1);
     if (!top || top.lvl < para.lvl) {
       const list = { type: 'list', ...(kind === 'ordered' ? { ordered: true, ...(para.start > 1 ? { start: para.start } : {}) } : {}), items: [] };
@@ -166,8 +172,9 @@ function readSlide(xml, rels, ctx, meter, notes = false) {
     else if (t.name === 'pPr' && !t.close && !run) para.lvl = Math.min(Number(a.lvl) || 0, 8);
     else if ((t.name === 'buAutoNum' || t.name === 'buNone' || t.name === 'buChar') && !t.close && !run) {
       para.bullet = { buAutoNum: 'ordered', buNone: 'none', buChar: 'bullet' }[t.name];
-      // A numbered paragraph's startAt is the number it shows; the list it opens starts there.
-      para.start = t.name === 'buAutoNum' && /^\d{1,9}$/.test(a.startAt ?? '') ? Number(a.startAt) : undefined;
+      // A numbered paragraph's startAt is the number it shows: 1 to 32767 (ST_TextBulletStartAtNum), else none.
+      const at = t.name === 'buAutoNum' && /^\d{1,5}$/.test(a.startAt ?? '') ? Number(a.startAt) : 0;
+      para.start = at >= 1 && at <= 32767 ? at : undefined;
     }
     else if (t.name === 'r' || t.name === 'fld') run = t.close || t.self ? null : {};
     else if (t.name === 'rPr' && run) {

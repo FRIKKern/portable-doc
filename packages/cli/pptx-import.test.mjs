@@ -135,3 +135,30 @@ test('a numbered list toPptx writes from 3 reads back from 3, its nested one and
   const got = readPptx(toPptx({ blocks }, { files: false }).data);
   assert.deepEqual(got.doc.blocks, blocks);
 });
+
+test('two numbered lists toPptx writes side by side from 3 and from 7 read back as two lists, a list from 1 stays one', () => {
+  const blocks = [
+    { type: 'heading', level: 2, content: [text('Steps')] },
+    { type: 'list', ordered: true, start: 3, items: [{ content: [text('Third')] }] },
+    { type: 'list', ordered: true, start: 7, items: [{ content: [text('Seventh')] }, { content: [text('Eighth')] }] },
+    { type: 'list', ordered: true, items: [{ content: [text('First')] }, { content: [text('Second')] }] },
+  ];
+  assert.deepEqual(readPptx(toPptx({ blocks }, { files: false }).data).doc.blocks, blocks);
+});
+
+const numbered = (items) => slide(title('Steps') + sp('Content 2', '<p:ph idx="1"/>', items.map(([words, at]) => para(r(words), `<a:pPr>${at === undefined ? '<a:buAutoNum type="arabicPeriod"/>' : `<a:buAutoNum type="arabicPeriod" startAt="${at}"/>`}</a:pPr>`)).join('')));
+const listsOf = (items) => readPptx(deck({ 'ppt/slides/slide1.xml': numbered(items) }, [1])).doc.blocks.slice(1);
+
+test('a startAt of 1 to 32767 starts its list; 32768, 0, -1 and abc are no start', () => {
+  assert.deepEqual(listsOf([['Last', '32767']]), [{ type: 'list', ordered: true, start: 32767, items: [{ content: [text('Last')] }] }]);
+  for (const at of ['32768', '0', '-1', 'abc', '1']) assert.deepEqual(listsOf([['One', at]]), [{ type: 'list', ordered: true, items: [{ content: [text('One')] }] }], at);
+});
+
+test('a startAt that is neither its list\'s start nor its next number opens a new list; one repeated or missing goes on', () => {
+  const items = (...words) => words.map((w) => ({ content: [text(w)] }));
+  assert.deepEqual(listsOf([['a', '3'], ['b', '7']]), [
+    { type: 'list', ordered: true, start: 3, items: items('a') },
+    { type: 'list', ordered: true, start: 7, items: items('b') },
+  ]);
+  assert.deepEqual(listsOf([['a', '3'], ['b', '3'], ['c', '5'], ['d', undefined]]), [{ type: 'list', ordered: true, start: 3, items: items('a', 'b', 'c', 'd') }]);
+});
