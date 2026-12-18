@@ -11,7 +11,8 @@
 //   figure (graphic url, head, figDesc)      a figure: the graphic an image (safeImageUrl, inside the folder,
 //                                            never read), head its caption, figDesc its alt
 //   table (row role="label", cell)           a table, label rows its head; a head its figure's caption
-//   list (type ordered, gloss), item, label  a list; a gloss list's label: item pairs a list of terms
+//   list (type ordered, gloss), item, label  a list; a gloss list's label: item pairs a list of terms; an
+//                                            ordered list's first item n its start
 //   quote, cit (bibl)                        a quote, the bibl its attribution
 //   note place="foot"; any other note        a [n] marker and its words in the one footnote block; a note callout
 //   formula notation="TeX"                   alone in its paragraph a display equation; inline, the TeX as code
@@ -199,11 +200,13 @@ export function fromTei(xml, limits) {
       const head = kid(n, 'head');
       const gloss = n.attrs.get('type') === 'gloss';
       let label = null;
+      let firstN;
       const items = [];
       for (const k of n.kids) {
         if (!isEl(k)) continue;
         if (k.name === 'label') label = tidy(inline(k));
         if (k.name !== 'item') continue;
+        if (!items.length) firstN = k.attrs.get('n')?.trim();
         const own = blocks(k.kids, level);
         let first = own[0]?.type === 'paragraph' ? own.shift().content : [];
         if (gloss && label?.length) first = tidy([{ type: 'strong', children: label }, ...(first.length ? [text(': '), ...first] : [])]);
@@ -211,7 +214,10 @@ export function fromTei(xml, limits) {
         items.push(own.length ? { content: first, children: own } : first);
       }
       const ordered = /^(?:ordered|numbered)$/.test(n.attrs.get('type') ?? n.attrs.get('rend') ?? '');
-      return [...para(head ? tidy(inline(head)) : []), ...(items.length ? [{ type: 'list', ...(ordered ? { ordered: true } : {}), items }] : [])];
+      // The first item's n, as toTei numbers an ordered list's items from its start: the list starts there.
+      const n0 = ordered && /^-?\d+$/.test(firstN ?? '') ? Number(firstN) : 1;
+      const start = Number.isSafeInteger(n0) ? n0 : 1;
+      return [...para(head ? tidy(inline(head)) : []), ...(items.length ? [{ type: 'list', ...(ordered ? { ordered: true } : {}), ...(start !== 1 ? { start } : {}), items }] : [])];
     }
     if (n.name === 'quote' || n.name === 'cit') {
       const bibl = kid(n, 'bibl');

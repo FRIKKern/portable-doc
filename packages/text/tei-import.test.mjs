@@ -107,6 +107,38 @@ test('a footnote marker toTei writes twice reads back as its [n] both times, not
   assert.deepEqual(other.doc.blocks[1].content, [t('See '), { type: 'link', href: '#s', children: [t('#s')] }, t(' and '), { type: 'link', href: '#nope', children: [t('#nope')] }, t('.')]);
 });
 
+test('an ordered list toTei numbers from its start reads back at that start', () => {
+  for (const start of [3, 0, -2, 1]) {
+    const doc = { title: 'T', blocks: [{ type: 'list', ordered: true, ...(start !== 1 ? { start } : {}), items: [[t('one')], [t('two')]] }] };
+    const xml = toTei(doc);
+    assert.ok(xml.includes(`<item n="${start}">one</item><item n="${start + 1}">two</item>`), xml);
+    const { doc: back, notices } = fromTei(xml);
+    assert.equal(validate(back).ok, true);
+    assert.deepEqual(notices, []);
+    assert.deepEqual(back.blocks, doc.blocks, String(start));
+  }
+  // Only an ordered list's first item counts; an n that is no whole number, or on a bulleted list, is no start.
+  const read = (body) => fromTei(tei(body)).doc.blocks[0];
+  assert.deepEqual(read('<list type="ordered"><item n=" 5 ">a</item><item n="9">b</item></list>'), { type: 'list', ordered: true, start: 5, items: [[t('a')], [t('b')]] });
+  assert.deepEqual(read('<list type="ordered"><item>a</item><item n="9">b</item></list>'), { type: 'list', ordered: true, items: [[t('a')], [t('b')]] });
+  assert.deepEqual(read('<list rend="numbered"><item n="iv">a</item></list>'), { type: 'list', ordered: true, items: [[t('a')]] });
+  assert.deepEqual(read('<list rend="bulleted"><item n="4">a</item></list>'), { type: 'list', items: [[t('a')]] });
+  // Every safe integer is a start, 16 digits too; one past Number.MAX_SAFE_INTEGER is none.
+  assert.equal(read('<list rend="numbered"><item n="1000000000000000">a</item></list>').start, 1_000_000_000_000_000);
+  assert.equal(read('<list rend="numbered"><item n="9007199254740991">a</item></list>').start, Number.MAX_SAFE_INTEGER);
+  assert.equal(read('<list rend="numbered"><item n="-9007199254740991">a</item></list>').start, -Number.MAX_SAFE_INTEGER);
+  assert.equal('start' in read('<list rend="numbered"><item n="9007199254740992">a</item></list>'), false);
+  assert.equal('start' in read(`<list rend="numbered"><item n="${'9'.repeat(400)}">a</item></list>`), false);
+});
+
+test('a numbered list of 20,000 items, each with its n, reads in under 1 s at its start', () => {
+  const items = Array.from({ length: 20_000 }, (_, k) => `<item n="${k + 7}">w</item>`).join('');
+  const { doc } = underBudget(1000, () => fromTei(tei(`<list rend="numbered">${items}</list>`)));
+  assert.equal(validate(doc).ok, true);
+  assert.equal(doc.blocks[0].start, 7);
+  assert.equal(doc.blocks[0].items.length, 20_000);
+});
+
 test('a code block of 100,000 spaces before its last character reads in under 1 s, every character kept', () => {
   const { doc } = underBudget(1000, () => fromTei(`<TEI><text><body><ab type="code">${' '.repeat(100_000)}x</ab></body></text></TEI>`));
   assert.equal(validate(doc).ok, true);
