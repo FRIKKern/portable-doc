@@ -74,9 +74,14 @@ function toCanvas(doc) {
   const { sections, parts } = sectionsOf(blocks);
   // Every top-level heading's anchor as render --heading-ids writes it: its id, else its slug, -2 on a repeat.
   const ids = new Set();
+  // The suffix each base last took: ids only grow, so every suffix below it is still taken, and the next
+  // search for that base starts there, not at 2. n headings of one slug cost n steps, not n * n.
+  const taken = new Map();
   const unique = (base) => {
     let id = base;
-    for (let n = 2; ids.has(id); n++) id = `${base}-${n}`;
+    let n = taken.get(base) ?? 2;
+    for (; ids.has(id); n++) id = `${base}-${n}`;
+    if (id !== base) taken.set(base, n - 1);
     ids.add(id);
     return id;
   };
