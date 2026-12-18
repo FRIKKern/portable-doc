@@ -115,6 +115,18 @@ test('a link with text right after it, :ab or .,b or (x) or &, goes in [ ] and r
   }
 });
 
+test('a link whose address ends in a stop import cuts, as https://example.com/a. does, goes in [ ] and reads back whole', () => {
+  for (const href of ['https://example.com/a.', "https://example.com/a'", 'https://example.com/a?', 'https://example.com/a:']) {
+    const go = { type: 'link', href, children: [t('go')] };
+    for (const after of ["' now", ' now', '.', '']) {
+      const doc = { blocks: [p(t('see '), go, ...(after ? [t(after)] : []))] };
+      const out = toTextile(doc);
+      assert.equal(out, `see ["go":${href}]${after}\n`, `${href} then ${after}`);
+      assert.deepEqual(fromTextile(out).doc.blocks, doc.blocks, `${href} then ${after}`);
+    }
+  }
+});
+
 test('a 2 MB doc of markup, headings, lists and footnote markers is written in under 1 s of CPU', () => {
   const evil = '*a* {b} |c| [d] _e_ -f- "g":h @i@ h1. # ';
   const blocks = [];

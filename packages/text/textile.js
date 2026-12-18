@@ -63,8 +63,10 @@ const bold = (s) => (nonblank(s) ? effect('*', esc(oneLine(str(s)))) : '');
 const OPEN = /[\s(]/;
 const CLOSE = /[\s.,;:?)]/;
 // What may follow a "words":url link out of [ ]: import reads its address to white space and cuts only
-// stops from its end, so anything else after it, :ab or .,b or &amp;, would be read as more of the address.
+// stops from its end, so anything else after it, :ab or .,b or &amp;, would be read as more of the address,
+// and an address that ends in a stop itself, as https://example.com/a. does, would lose that stop.
 const ADDRESS_END = /[.,;:!?)']*(?:\s|$)/y;
+const STOP_LAST = /[.,;:!?)']$/;
 /** Each held effect as written: in [ ] where a word or another effect touches it, innermost first. */
 function settle(text) {
   let out = text;
@@ -74,7 +76,7 @@ function settle(text) {
       const before = s[at - 1];
       const after = at + inner.length + 2;
       ADDRESS_END.lastIndex = after;
-      const ends = open === '\u0003' ? ADDRESS_END.test(s) : after === s.length || CLOSE.test(s[after]);
+      const ends = open === '\u0003' ? !STOP_LAST.test(inner) && ADDRESS_END.test(s) : after === s.length || CLOSE.test(s[after]);
       return (before === undefined || OPEN.test(before)) && ends ? inner : `[${inner}]`;
     });
   }
