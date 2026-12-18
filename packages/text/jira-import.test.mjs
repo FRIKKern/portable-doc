@@ -321,6 +321,9 @@ test('in a [link]\'s words an address gives back the closer of a mark opened the
     ['[_a {{http://x.com/i_}} b_|https://example.org/]', [link(em(t('a '), code('http://x.com/i_'), t(' b')))]],
     ['[-a {{http://x.com/i-}} b-|https://example.org/]', [link({ type: 'strike', children: [t('a '), code('http://x.com/i-'), t(' b')] })]],
     ['[_a !http://x.com/i_! b_|https://example.org/]', [link(em(t('a http://x.com/i_ b')))]],
+    // A lone closer in them, with no address, never ends the words' mark either.
+    ['[_a {{x_}} b_|https://example.org/]', [link(em(t('a '), code('x_'), t(' b')))]],
+    ['[_a !x_.png! b_|https://example.org/]', [link(em(t('a x_.png b')))]],
   ]) {
     const read = fromJira(jira);
     assert.deepEqual(read.doc.blocks, [p(...back)], jira);

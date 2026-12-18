@@ -121,6 +121,7 @@ export function fromJira(jira, limits) {
     const wordsHeld = {};
     let bar = -1;
     let inner = -1;
+    let innerAt = -1;
     // An address with marks open: past any . , : ; ? at its end, the longest run of its last characters
     // that closes them one by one is given back as those closers, in span `inSpan`.
     const giveBack = (k, list0, has0, inSpan) => {
@@ -155,9 +156,14 @@ export function fromJira(jira, limits) {
         // opened there, as it does outside: [_see https://a.example/b_|url] reads em. A link with no | has no
         // words to read, and its address after the | keeps every character.
         // A {{code}} or !image! in the words keeps its characters and opens or closes none of theirs.
-        if (found[span].v !== '[' || i >= bar || i <= inner) return;
+        // Its marks are paired in a span of their own (`within`), so a closer there never ends a mark of the words.
+        if (found[span].v !== '[' || i >= bar) return;
+        if (i <= inner) {
+          if (i < inner) within[within.length - 1] = innerAt;
+          return;
+        }
         const j = shutBy[i];
-        if ((k.v === '{{' || k.v === '!') && j > i && j < bar && (k.v !== '!' || IMAGE_BODY.test(s.slice(k.end, found[j].at)))) inner = j;
+        if ((k.v === '{{' || k.v === '!') && j > i && j < bar && (k.v !== '!' || IMAGE_BODY.test(s.slice(k.end, found[j].at)))) [inner, innerAt] = [j, i];
         else if (MARK[k.v]) mark(k, words, wordsHeld);
         else if (/^[a-z]+:/i.test(k.v) && words.length) giveBack(k, words, wordsHeld, span);
         return;
