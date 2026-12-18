@@ -192,3 +192,25 @@ test("a ]] that <verbatim> holds in a link's words or an image's alt is words, s
   const read = underBudget(1000, () => fromMuse('[[a <verbatim>]]</verbatim> '.repeat(n)));
   assert.deepEqual(read.doc.blocks, [{ type: 'paragraph', content: [t('[[a ]] '.repeat(n).trimEnd())] }]);
 });
+
+test("an ordered list starts at its first item's number, so the start toMuse writes reads back", () => {
+  const blocks = [
+    { type: 'list', ordered: true, start: 3, items: [[t('three')], { content: [t('four')], children: [{ type: 'list', ordered: true, start: 7, items: [[t('seven')], [t('eight')]] }] }] },
+    { type: 'paragraph', content: [t('then')] },
+    { type: 'list', ordered: true, items: [[t('one')], [t('two')]] },
+  ];
+  const muse = toMuse({ blocks });
+  assert.ok(muse.startsWith(' 3. three\n 4. four\n    7. seven\n'), muse);
+  const { doc } = fromMuse(muse);
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(doc.blocks, blocks);
+  // A bullet list has no start; a number past what a doc holds exactly starts nowhere.
+  assert.deepEqual(fromMuse(' - a\n 5. b\n').doc.blocks, [
+    { type: 'list', ordered: false, items: [[t('a')]] },
+    { type: 'list', ordered: true, start: 5, items: [[t('b')]] },
+  ]);
+  assert.deepEqual(fromMuse(' 99999999999999999999. a\n').doc.blocks, [{ type: 'list', ordered: true, items: [[t('a')]] }]);
+  // A marker of 300,000 digits is read once.
+  const read = underBudget(1000, () => fromMuse(` ${'9'.repeat(300_000)}. a\n`));
+  assert.deepEqual(read.doc.blocks, [{ type: 'list', ordered: true, items: [[t('a')]] }]);
+});

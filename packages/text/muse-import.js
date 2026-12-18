@@ -6,7 +6,7 @@
 //   <code>…</code>                             code as written, no markup read in it; code runs side by side one run
 //   [[url][words]] [[url]]                     links through safeUrl; a page name its doc beside this one (./slug.json)
 //   [[x.png][alt]], bare image addresses       images through safeImageUrl, never read; out of the folder: words
-//   " - a" " 1. a"                             lists, nested by the indent before the marker
+//   " - a" " 1. a"                             lists, nested by the indent before the marker; " 3. a" starts at 3
 //   term :: definition                         a list of strong terms, each with its definition
 //   a || b, a | b, |+ caption +|               a table, a first || row its head; a caption makes it a figure
 //   <example> <src lang="x"> <quote> <verse>   code with no language, code with that language, a quote, lines
@@ -333,7 +333,9 @@ export function fromMuse(muse, limits) {
         if (stack.length >= MOST_LISTS && stack.at(-1).indent < indent) indent = stack.at(-1).indent;
         let last = stack.at(-1);
         if (!last || last.indent < indent || last.list.ordered !== ordered) {
-          const list = { type: 'list', ordered, items: [] };
+          // An ordered list starts at its first item's number, as toMuse writes a list's start.
+          const start = ordered ? Number(m[2].slice(0, -1)) : 1;
+          const list = { type: 'list', ordered, ...(start !== 1 && Number.isSafeInteger(start) ? { start } : {}), items: [] };
           if (last && last.indent === indent) stack.pop();
           const parent = stack.at(-1)?.list.items;
           if (!parent) lists.push(list);
