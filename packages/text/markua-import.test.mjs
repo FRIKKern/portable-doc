@@ -319,3 +319,40 @@ test('index entries among backtick runs of every length read in under 1 s', () =
     assert.equal(validate(doc).ok, true);
   }
 });
+
+test('a list of ☐ and ☒ items, which toMarkua writes for a checklist, reads back as that checklist', () => {
+  const t = (value) => ({ type: 'text', value });
+  const blocks = [
+    { type: 'list', ordered: false, task: true, items: [{ content: [t('pack water')], checked: true }, { content: [t('check the stove')], checked: false }] },
+    {
+      type: 'list', ordered: true, start: 4, task: true, items: [
+        { content: [{ type: 'strong', children: [t('bold')] }, t(' first')], checked: true },
+        { content: [], checked: false, children: [{ type: 'list', ordered: false, task: true, items: [{ content: [t('nested')], checked: true }] }] },
+      ],
+    },
+  ];
+  const inside = { type: 'list', ordered: false, task: true, items: [{ content: [t('inside')], checked: false }] };
+  const written = toMarkua({ blocks: [...blocks, { type: 'callout', tone: 'tip', slots: { body: [inside] } }] });
+  assert.equal(written, '- ☒ pack water\n- ☐ check the stove\n\n4. ☒ **bold** first\n5. ☐\n   - ☒ nested\n\nT> **Success**\nT>\nT> - ☐ inside\n');
+  const { doc, notices } = fromMarkua(written);
+  assert.deepEqual(validate(doc), { ok: true });
+  assert.deepEqual(notices, []);
+  assert.deepEqual(doc.blocks.slice(0, 2), blocks);
+  // The checklist in a blurb reads back too.
+  assert.equal(doc.blocks[2].type, 'callout');
+  assert.deepEqual(doc.blocks[2].slots.body, [inside]);
+  // A list where only some items lead with a box is no checklist: its words stay as written.
+  assert.deepEqual(fromMarkua('- ☐ a box\n- plain\n').doc.blocks, [{ type: 'list', ordered: false, items: [[t('☐ a box')], [t('plain')]] }]);
+  // A box with no space after it is a word, not a box.
+  assert.deepEqual(fromMarkua('- ☒done\n').doc.blocks, [{ type: 'list', ordered: false, items: [[t('☒done')]] }]);
+});
+
+test('a long checklist and one nested deep read in under 1 s', () => {
+  const long = '- ☒ done\n- ☐ to do\n'.repeat(20_000);
+  const { doc } = underBudget(1000, () => fromMarkua(long));
+  assert.equal(validate(doc).ok, true);
+  assert.equal(doc.blocks[0].task, true);
+  const deep = Array.from({ length: 200 }, (_, k) => `${'  '.repeat(k)}- ☐ level ${k}`).join('\n');
+  const nested = underBudget(1000, () => fromMarkua(deep));
+  assert.equal(validate(nested.doc).ok, true);
+});
