@@ -22,7 +22,132 @@ const CUT = "The rest of this Brewfile was not read: the import's work budget ra
 const KINDS = { tap: 'Taps', brew: 'Formulae', cask: 'Casks', mas: 'App Store', vscode: 'VS Code extensions', whalebrew: 'Whalebrew' };
 const HEAD = { tap: 'Tap', brew: 'Formula', cask: 'Cask', mas: 'App', vscode: 'Extension', whalebrew: 'Image' };
 export const OPENS = /^\s*(?:if|unless|case|while|until|begin|def|class|module|for)\b|\bdo\s*(?:\|[^|]*\|)?\s*$/;
-const ESC = { n: '\n', t: '\t', s: ' ', 0: '\0' };
+const ESC = { a: '\x07', b: '\b', e: '\x1b', f: '\f', n: '\n', r: '\r', s: ' ', t: '\t', v: '\v' };
+const isOct = (c) => c >= '0' && c <= '7';
+const isHex = (c) => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+
+function scanRubyEscapeBody(s, j, end, flags) {
+  if (j >= end) return end;
+  const e = s[j];
+  if (!(flags & 1) && (e === 'c' || (e === 'C' && j + 1 < end && s[j + 1] === '-'))) {
+    const at = e === 'c' ? j + 1 : j + 2;
+    if (at >= end) return end;
+    if (s[at] === '\\') return scanRubyEscapeBody(s, at + 1, end, flags | 1);
+    return at + 1;
+  }
+  if (!(flags & 2) && e === 'M' && j + 1 < end && s[j + 1] === '-') {
+    const at = j + 2;
+    if (at >= end) return end;
+    if (s[at] === '\\') return scanRubyEscapeBody(s, at + 1, end, flags | 2);
+    return at + 1;
+  }
+  if (isOct(e)) {
+    let k = j + 1;
+    while (k < j + 3 && k < end && isOct(s[k])) k++;
+    return k;
+  }
+  if (e === 'x' && j + 1 < end && isHex(s[j + 1])) {
+    return j + 2 < end && isHex(s[j + 2]) ? j + 3 : j + 2;
+  }
+  if (flags === 0 && e === 'u') {
+    if (j + 1 < end && s[j + 1] === '{') {
+      let k = j + 2;
+      let count = 0;
+      while (k < end && (s[k] === ' ' || s[k] === '\t')) k++;
+      while (k < end && s[k] !== '}') {
+        const start = k;
+        while (k < end && k - start < 6 && isHex(s[k])) k++;
+        if (k === start) return j + 1;
+        if (parseInt(s.slice(start, k), 16) > 0x10ffff) return j + 1;
+        count++;
+        if (k < end && s[k] === '}') break;
+        if (k >= end || (s[k] !== ' ' && s[k] !== '\t')) return j + 1;
+        while (k < end && (s[k] === ' ' || s[k] === '\t')) k++;
+      }
+      if (count > 0 && k < end && s[k] === '}') return k + 1;
+      return j + 1;
+    }
+    if (j + 4 < end && isHex(s[j + 1]) && isHex(s[j + 2]) && isHex(s[j + 3]) && isHex(s[j + 4])) {
+      return j + 5;
+    }
+  }
+  return j + 1;
+}
+
+/** Return the index right after a Ruby backslash escape starting at `s[i] === '\\'`, bounded by `end`. */
+export function scanRubyEscape(s, i, end = s.length) {
+  return i >= end ? end : scanRubyEscapeBody(s, i + 1, end, 0);
+}
+
+function rubyEscape(s, j, flags = 0) {
+  const e = s[j];
+  if (Object.hasOwn(ESC, e)) return [ESC[e], j];
+  if (!(flags & 1) && ((e === 'c' && j + 1 < s.length) || (e === 'C' && s[j + 1] === '-' && j + 2 < s.length))) {
+    const at = e === 'c' ? j + 1 : j + 2;
+    if (s[at] === '\\' && at + 1 < s.length) {
+      const inner = s[at + 1];
+      if (inner === 'c' || (inner === 'C' && s[at + 2] === '-') || inner === 'u'
+          || ((flags & 2) && inner === 'M' && s[at + 2] === '-')) {
+        return [e, j];
+      }
+      const [rep, nextEnd] = rubyEscape(s, at + 1, flags | 1);
+      const code = rep.charCodeAt(0);
+      if (code < 0x100) return [String.fromCharCode(code & 0x9f), nextEnd];
+    } else {
+      const code = s.charCodeAt(at);
+      if (code < 0x80) return [String.fromCharCode(code === 0x3f ? 0x7f : code & 0x1f), at];
+    }
+  }
+  if (!(flags & 2) && e === 'M' && s[j + 1] === '-' && j + 2 < s.length) {
+    const at = j + 2;
+    if (s[at] === '\\' && at + 1 < s.length) {
+      const inner = s[at + 1];
+      if ((inner === 'M' && s[at + 2] === '-') || inner === 'u'
+          || ((flags & 1) && (inner === 'c' || (inner === 'C' && s[at + 2] === '-')))) {
+        return [e, j];
+      }
+      const [rep, nextEnd] = rubyEscape(s, at + 1, flags | 2);
+      const code = rep.charCodeAt(0);
+      if (code < 0x100) return [String.fromCharCode(code | 0x80), nextEnd];
+    } else {
+      const code = s.charCodeAt(at);
+      if (code < 0x80) return [String.fromCharCode(code | 0x80), at];
+    }
+  }
+  if (isOct(e)) {
+    let k = j + 1;
+    while (k < j + 3 && k < s.length && isOct(s[k])) k++;
+    return [String.fromCharCode(parseInt(s.slice(j, k), 8) & 0xff), k - 1];
+  }
+  if (e === 'x' && j + 1 < s.length && isHex(s[j + 1])) {
+    const k = j + 2 < s.length && isHex(s[j + 2]) ? j + 3 : j + 2;
+    return [String.fromCharCode(parseInt(s.slice(j + 1, k), 16)), k - 1];
+  }
+  if (flags === 0 && e === 'u') {
+    if (s[j + 1] === '{') {
+      let k = j + 2;
+      let out = '';
+      while (k < s.length && (s[k] === ' ' || s[k] === '\t')) k++;
+      while (k < s.length && s[k] !== '}') {
+        const start = k;
+        while (k < s.length && k - start < 6 && isHex(s[k])) k++;
+        if (k === start) return ['u', j];
+        const cp = parseInt(s.slice(start, k), 16);
+        if (cp > 0x10ffff) return ['u', j];
+        out += String.fromCodePoint(cp);
+        if (s[k] === '}') break;
+        if (s[k] !== ' ' && s[k] !== '\t') return ['u', j];
+        while (k < s.length && (s[k] === ' ' || s[k] === '\t')) k++;
+      }
+      if (out && s[k] === '}') return [out, k];
+      return ['u', j];
+    }
+    if (j + 4 < s.length && isHex(s[j + 1]) && isHex(s[j + 2]) && isHex(s[j + 3]) && isHex(s[j + 4])) {
+      return [String.fromCharCode(parseInt(s.slice(j + 1, j + 5), 16)), j + 4];
+    }
+  }
+  return [e, j];
+}
 const WORD = /[A-Za-z_]\w*[?!]?/y;
 const NUM = /-?\d[\d_]*(?:\.\d+)?/y;
 
@@ -45,8 +170,15 @@ export function tokens(s) {
       let from = j;
       for (; j < s.length && s[j] !== c; j++) {
         if (s[j] === '\\' && j + 1 < s.length) {
-          const e = s[++j];
-          v += s.slice(from, j - 1) + (c === '"' ? (ESC[e] ?? e) : e === "'" || e === '\\' ? e : '\\' + e);
+          const prev = j;
+          if (c === '"') {
+            const [rep, end] = rubyEscape(s, j + 1);
+            v += s.slice(from, prev) + rep;
+            j = end;
+          } else {
+            const e = s[++j];
+            v += s.slice(from, prev) + (e === "'" || e === '\\' ? e : '\\' + e);
+          }
           from = j + 1;
         } else if (c === '"' && s[j] === '#' && s[j + 1] === '{') return null;
       }

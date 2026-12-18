@@ -42,6 +42,7 @@ const REQUIRED_FIXTURES = {
   'makefile.mk': ['aws-key', 'client-secret', 'cookie', 'dsn-password', 'github-token', 'jwt', 'password', 'session-id'],
   'nginx.nginx': ['api-key', 'cookie', 'dsn-password', 'github-token', 'jwt', 'password'],
   'packagejson.json': ['api-key', 'bare-jwt', 'dsn-password', 'flag-password', 'github-token', 'jwt', 'npm-token', 'password', 'quoted-secret'],
+  'podfile.podfile': ['api-key', 'client-secret', 'github-token', 'password', 'quoted-secret', 'tap-password'],
   'pom.pom': ['api-key', 'dsn-password', 'github-token', 'password'],
   'postman.postman_collection.json': ['api-key', 'aws-key', 'basic-auth', 'client-secret', 'cookie', 'jwt', 'query-token', 'query-token', 'raw-body-password', 'response-password', 'variable-url-password'],
   'pyrequirements.in': ['api-key', 'dsn-password', 'github-token', 'password'],
