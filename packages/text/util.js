@@ -159,7 +159,9 @@ export const isTagName = (name) => /^[\p{L}\p{N}_-][\p{L}\p{N}_\-/]*$/u.test(nam
 export function escLineStart(line) {
   const l = line.replace(/^\s+/, '');
   if (/^[=-]+\s*$/.test(l)) return '\\' + l;
-  if (/\|/.test(l) && /^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(l)) return '\\' + l; // a GFM table delimiter row
+  // A GFM table delimiter row. The closing pipe takes the spaces after it: `\s*(?:\|\s*)?$` reads the same rows
+  // as `\s*\|?\s*$`, whose two free \s* split a space run every way, a square on `|-` and spaces with no end.
+  if (/\|/.test(l) && /^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*(?:\|\s*)?$/.test(l)) return '\\' + l;
   if (/^(?:#{1,6}(?:[ \t]|$)|>)/.test(l)) return '\\' + l; // #name with no space is no heading: a tag
   if (/^[-+](\s|$)/.test(l)) return '\\' + l;
   // An MkDocs admonition (!!! ??? ???+) or content tab (=== "), or a Docusaurus :::type (admonition-import.js).
@@ -172,7 +174,10 @@ export function fence(source, lang = '', char = '`') {
   const longest = maxOf((source.match(char === '~' ? /~+/g : /`+/g) ?? []).map((r) => r.length), 0);
   const f = char.repeat(Math.max(3, longest + 1));
   const info = str(lang).trim().split(/\s/)[0].replace(/[^\w+#.-]/g, '');
-  const body = source.replace(/\n+$/, '');
+  // The trailing newlines go: a loop, as an unanchored /\n+$/ rescans a run from each of its newlines.
+  let end = source.length;
+  while (end > 0 && source[end - 1] === '\n') end--;
+  const body = source.slice(0, end);
   return body === '' ? `${f}${info}\n${f}` : `${f}${info}\n${body}\n${f}`;
 }
 
@@ -343,11 +348,15 @@ export function wrapText(text, max, md = false) {
 export function tableOut(head, rows, md, right = []) {
   const n = maxOf(rows.map((r) => r.length), head?.length ?? 0);
   if (n === 0) return '';
-  const fill = (r) => Array.from({ length: n }, (_, i) => (r[i] ?? '').replace(/\s*\n\s*/g, md ? '<br>' : ' '));
+  // Each whitespace run with a line break in it becomes one break, as /\s*\n\s*/g did; matching every run whole
+  // (\s+) keeps it linear, where that pattern rescanned a run with no break from each of its characters.
+  const fill = (r) => Array.from({ length: n }, (_, i) => (r[i] ?? '').replace(/\s+/g, (s) => (s.includes('\n') ? (md ? '<br>' : ' ') : s)));
   const h = head && head.length ? fill(head) : null;
   const body = rows.map(fill);
   if (md) {
-    const row = (r) => `| ${r.map((c) => c.replace(/\|/g, '\\|')).join(' | ')} |`.replace(/ {2,}\|/g, ' |');
+    // Two or more spaces before a pipe become one, as / {2,}\|/g did; every space run is matched whole, so a long
+    // run with no pipe after it is read once, not once from each of its spaces.
+    const row = (r) => `| ${r.map((c) => c.replace(/\|/g, '\\|')).join(' | ')} |`.replace(/ +(\|?)/g, (s, bar) => (bar && s.length > 2 ? ' |' : s));
     const rule = Array.from({ length: n }, (_, i) => (right.includes(i) ? '---:' : '---'));
     return [row(h ?? fill([])), `| ${rule.join(' | ')} |`, ...body.map(row)].join('\n');
   }
