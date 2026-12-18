@@ -5,6 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { readEpub } from './epub-import.js';
 import { ENTRY_CAP_MB, zip } from './zip.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -97,4 +99,27 @@ test('a zip bomb is refused by the reader limits, exit 2', () => {
   const r = run(['import', file, '-o', path.join(tmp, 'bomb.json')]);
   assert.equal(r.status, 2);
   assert.match(r.stderr, new RegExp(`inflates past ${ENTRY_CAP_MB} MB`));
+});
+
+test('a package file holding a long name with no = after it, many tag openers with no > or closer, or a title of many < is read in linear time', () => {
+  // An attribute name was tried again from each character of a run of name characters; an <itemref or a <dc:...>
+  // with no > or closer after it, and a < with no > in a title, read on to the file's end from each one.
+  // Each took seconds.
+  const opf = (metadata, manifest = '', tail = '') =>
+    `<package><metadata>${metadata}</metadata><manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/>${manifest}</manifest><spine><itemref idref="c1"/>${tail}`;
+  const read = (packageFile) =>
+    underBudget(200, () => readEpub(zip([
+      { name: 'mimetype', data: 'application/epub+zip', store: true },
+      { name: 'META-INF/container.xml', data: container },
+      { name: 'EPUB/package.opf', data: packageFile },
+      { name: 'EPUB/c1.xhtml', data: '<html><body><p>The tide turns.</p></body></html>' },
+    ])));
+  const name = read(opf('<dc:title>Tide</dc:title><dc:creator>A &amp; B</dc:creator>', `<item ${'a'.repeat(60_000)}/>`));
+  assert.equal(name.title, 'Tide');
+  assert.deepEqual(name.meta, { author: 'A & B' });
+  assert.equal(name.chapters.length, 1);
+  assert.equal(read(opf('<dc:title>Tide</dc:title>', '', '<itemref'.repeat(40_000))).chapters.length, 1);
+  assert.equal(read(opf(`<dc:title>Tide</dc:title>${'<dc:date'.repeat(40_000)}`)).title, 'Tide');
+  assert.equal(read(opf('<dc:title>'.repeat(40_000))).title, undefined);
+  assert.equal(read(opf(`<dc:title>Tide ${'<'.repeat(60_000)}</dc:title>`)).title, `Tide ${'<'.repeat(60_000)}`);
 });

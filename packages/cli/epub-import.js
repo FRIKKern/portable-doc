@@ -21,13 +21,18 @@ export const isEpub = (file) => typeof file === 'string' && /\.epub$/i.test(file
 const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 const point = (n) => (Number.isInteger(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '�');
 const unescape = (s) => s.replace(/&(?:#x([0-9a-f]+)|#(\d+)|([a-z]+));/gi, (m, hex, dec, name) => (hex ? point(parseInt(hex, 16)) : dec ? point(Number(dec)) : NAMED[name] ?? m));
-const attrs = (tag) => Object.fromEntries([...tag.matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map((m) => [m[1], unescape(m[2] ?? m[3])]));
+// A name starts only where a run of name characters does, and a tag stops at the next < or >: a long name with no = after
+// it, or many openers with no >, is read in one pass, where a match tried again from each character of it took a square.
+const attrs = (tag) => Object.fromEntries([...tag.matchAll(/(?<![\w:.-])([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map((m) => [m[1], unescape(m[2] ?? m[3])]));
 // Each <name ...> tag's attributes, with or without a namespace prefix (opf:item).
-const tags = (xml, name) => [...xml.matchAll(new RegExp(`<(?:[\\w-]+:)?${name}\\b([^>]*)>`, 'g'))].map((m) => attrs(m[1]));
-// The first <dc:name>'s words, tags inside dropped; undefined when blank.
+const tags = (xml, name) => [...xml.matchAll(new RegExp(`<(?:[\\w-]+:)?${name}\\b([^<>]*)>`, 'g'))].map((m) => attrs(m[1]));
+// The first <dc:name>'s words, tags inside dropped; undefined when blank. Its closer is looked for once, after the
+// first opener: when that opener has none after it, no later one does.
 function dc(xml, name) {
-  const m = new RegExp(`<dc:${name}\\b[^>]*>([\\s\\S]*?)</dc:${name}>`).exec(xml);
-  return (m && unescape(m[1].replace(/<[^>]*>/g, '')).replace(/\s+/g, ' ').trim()) || undefined;
+  const open = new RegExp(`<dc:${name}\\b[^<>]*>`).exec(xml);
+  const from = open ? open.index + open[0].length : -1;
+  const close = open ? xml.indexOf(`</dc:${name}>`, from) : -1;
+  return (close >= 0 && unescape(xml.slice(from, close).replace(/<[^<>]*>/g, '')).replace(/\s+/g, ' ').trim()) || undefined;
 }
 const undo = (href) => {
   try {
