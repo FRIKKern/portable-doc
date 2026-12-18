@@ -224,10 +224,11 @@ test('code holding a backtick, which toNorg writes in free form as `|a`b|`, read
   const stops = { blocks: [{ type: 'paragraph', content: [code('|a'), t('. '), code('b|')] }] };
   assert.equal(toNorg(stops, { body: true }), '`|a`. `b|`\n');
   assert.deepEqual(fromNorg(toNorg(stops, { body: true })), { doc: stops, notices: [] });
-  // A |` whose | a \ escapes closes no free form (\\| still does), so toNorg's \| stays text.
+  // A |` whose | a \ escapes closes no free form (\\| still does), so toNorg's \| stays text, and the code
+  // after it opens there, as after any punctuation a \ keeps as text.
   const barred = { blocks: [{ type: 'paragraph', content: [code('|a'), t('.|'), code('x')] }] };
   assert.equal(toNorg(barred, { body: true }), '`|a`.\\|`x`\n');
-  assert.deepEqual(read(toNorg(barred, { body: true })), [code('|a'), t('.|`x`')]);
+  assert.deepEqual(fromNorg(toNorg(barred, { body: true })), { doc: barred, notices: [] });
   assert.deepEqual(read('`|a`b\\|` x|`'), [code('a`b\\|` x')]);
   assert.deepEqual(read('`|a`b\\\\|`'), [code('a`b\\\\')]);
   // With no |` after it, `| is the plain code it always was.
@@ -306,4 +307,28 @@ test('a quote\'s last > line "— name", which toNorg writes for its cite, reads
   const n = 60_000;
   const read = underBudget(1000, () => fromNorg(`${'> a\n'.repeat(n)}> — ${'b '.repeat(n)}c\n`));
   assert.equal(read.doc.blocks[0].cite, `${'b '.repeat(n)}c`);
+});
+
+test('a mark right after punctuation toNorg escapes (a \\/ before _u_, a \\$ before `c`) opens, so the mark reads back', () => {
+  const read = (s) => fromNorg(s).doc.blocks[0].content;
+  const mark = (type, value) => (type === 'code' ? { type, value } : { type, children: [t(value)] });
+  const MARK = { strong: 'strong', em: 'em', underline: 'underline', strike: 'strikethrough', code: 'code' };
+  // Every punctuation character toNorg writes with a \ before a mark that follows it, before every mark.
+  for (const ch of '!$%&,-/<>\\]|}') {
+    for (const [mark_, type] of Object.entries(MARK)) {
+      const blocks = [{ type: 'paragraph', content: [{ type: 'text', value: `a ${ch}` }, { type: 'text', value: 'b', marks: [mark_] }, t(' c')] }];
+      const norg = toNorg({ blocks }, { body: true });
+      assert.ok(norg.startsWith(`a \\${ch}`), norg);
+      assert.deepEqual(read(norg), [t(`a ${ch}`), mark(type, 'b'), t(' c')], norg);
+    }
+  }
+  // The same with two marks: the escaped - is never read as a third mark of the chain before the code.
+  assert.deepEqual(read('a \\-/`b`/ c'), [t('a -'), { type: 'em', children: [{ type: 'code', value: 'b' }] }, t(' c')]);
+  // A bare letter or digit before an opener still keeps it as text, and so does an escaped one at a mark's start.
+  assert.deepEqual(read('a\\b*c* 1*d*'), [t('a\\b*c* 1*d*')]);
+  assert.deepEqual(read('*\\/_u_*'), [{ type: 'strong', children: [t('/'), { type: 'underline', children: [t('u')] }] }]);
+  // Many escapes, each before a mark: read in linear time.
+  const n = 40_000;
+  const doc = underBudget(1000, () => fromNorg(`${'x \\/_u_ '.repeat(n)}end`));
+  assert.equal(doc.doc.blocks[0].content.filter((node) => node.type === 'underline').length, n);
 });
