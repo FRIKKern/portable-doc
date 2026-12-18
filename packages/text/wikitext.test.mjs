@@ -97,3 +97,27 @@ test('a long run of = inside a heading is written in linear time, each end run i
   assert.equal(toWikitext([{ type: 'heading', level: 2, content: [t('===')] }]), '== <nowiki>===</nowiki> ==\n');
   assert.equal(toWikitext([{ type: 'heading', level: 2, content: [t('a = b')] }]), '== a = b ==\n');
 });
+
+test('code, a diff or a code tab holding a long run of line ends is written in linear time, only the line ends at its end dropped', () => {
+  // Those line ends are dropped by one walk back from the end; /\n+$/ started again at each line end of a run that
+  // stops before the code does, and 80,000 of them took about 2.3 s for each block.
+  const nl = '\n'.repeat(80_000);
+  const blocks = [
+    { type: 'code', lang: 'js', value: `a${nl}b${nl}` },
+    { type: 'diff', diff: `+a${nl}-b\n` },
+    { type: 'code-tabs', tabs: [{ label: 'One', value: `a${nl}b\n\n` }] },
+    { type: 'code', value: `a${nl}x</syntaxhighlight>${nl}` },
+  ];
+  const outs = underBudget(250, () => blocks.map((b) => toWikitext([b])));
+  assert.deepEqual(outs, [
+    `<syntaxhighlight lang="js">\na${nl}b\n</syntaxhighlight>\n`,
+    `<syntaxhighlight lang="diff">\n+a${nl}-b\n</syntaxhighlight>\n`,
+    `'''One'''\n\n<syntaxhighlight>\na${nl}b\n</syntaxhighlight>\n`,
+    `<pre>a${nl}x&lt;/syntaxhighlight></pre>\n`,
+  ]);
+  // Only \n is dropped: a \r, a line separator or a space before the end stays; code all line ends is nothing.
+  assert.equal(toWikitext([{ type: 'code', value: 'a\r\n\r\n' }]), '<syntaxhighlight>\na\r\n\r\n</syntaxhighlight>\n');
+  assert.equal(toWikitext([{ type: 'code', value: 'a \n \n\n' }]), '<syntaxhighlight>\na \n \n</syntaxhighlight>\n');
+  assert.equal(toWikitext([{ type: 'code', value: 'a\n \n' }]), '<syntaxhighlight>\na\n \n</syntaxhighlight>\n');
+  assert.equal(toWikitext([{ type: 'code', value: nl }]), '');
+});
