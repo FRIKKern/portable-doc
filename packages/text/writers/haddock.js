@@ -164,9 +164,14 @@ function list(b, c, ordered) {
 const quote = (b, cite = nonblank(fieldOf(b, 'cite'))) => indent(join([para(inline(body(b))), cite ? `— ${esc(oneLine(cite))}` : '']), 4);
 const callout = (b, c) => join([strong(calloutLabel(b)), para(inline(body(b))), ...asList(isMap(b.slots) ? b.slots.body : []).map((k) => block(k, { ...c, depth: c.depth + 1 }))]);
 
-// > bird tracks, each source line as written; Haddock has no place for the language.
+// > bird tracks, each source line as written; Haddock has no place for the language. The last
+// newlines are cut in one pass from the end: /\n+$/ tried each newline of a run as a start, so a
+// long run took quadratic time.
 function codeBlock(source) {
-  const src = str(source).replace(/\n+$/, '');
+  const all = str(source);
+  let end = all.length;
+  while (end > 0 && all[end - 1] === '\n') end--;
+  const src = all.slice(0, end);
   return src.trim() === '' ? '' : src.split('\n').map((l) => (l === '' ? '>' : `> ${l}`)).join('\n');
 }
 function equation(b) {
