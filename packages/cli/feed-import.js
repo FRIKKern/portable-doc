@@ -50,7 +50,40 @@ const point = (n) => (Number.isInteger(n) && n > 0 && n <= 0x10ffff ? String.fro
 const decode = (s) => s.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(amp|lt|gt|quot|apos));/gi, (m, hex, dec, name) => (hex ? point(parseInt(hex, 16)) : dec ? point(Number(dec)) : ENTITY[name.toLowerCase()]));
 const escape = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const NAME = /<(\/?)([A-Za-z_][\w.:-]*)/y;
-const ATTR = /([A-Za-z_][\w.:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+// A tag's name="value" and name='value' pairs, as /([A-Za-z_][\w.:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g finds
+// them, in one walk: the regex tried again from each letter of a name that no = and quote follow, so a long
+// run of name letters (or an unclosed value full of them) took time squared in its length. Every start
+// inside the run ends at the same place and fails the same way, so the walk goes on after the run.
+const nameStart = (c) => (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95;
+const nameChar = (c) => nameStart(c) || (c >= 48 && c <= 58) || c === 45 || c === 46; // 0-9 :, - .
+const SPACE = /\s/;
+function attrsOf(t) {
+  const out = [];
+  let p = 0;
+  while (p < t.length) {
+    if (!nameStart(t.charCodeAt(p))) {
+      p++;
+      continue;
+    }
+    let q = p + 1;
+    while (q < t.length && nameChar(t.charCodeAt(q))) q++;
+    let r = q;
+    while (r < t.length && SPACE.test(t[r])) r++;
+    if (t[r] === '=') {
+      r++;
+      while (r < t.length && SPACE.test(t[r])) r++;
+      const quote = t[r];
+      const close = quote === '"' || quote === "'" ? t.indexOf(quote, r + 1) : -1;
+      if (close !== -1) {
+        out.push([t.slice(p, q), t.slice(r + 1, close)]);
+        p = close + 1;
+        continue;
+      }
+    }
+    p = q;
+  }
+  return out;
+}
 
 /**
  * The feed's elements as a tree, { root, cut }: each element { name (lowercased), attrs, kids, text,
@@ -106,7 +139,7 @@ export function parseFeed(s, meter) {
       if (stack.length === 1) break; // the root closed
       continue;
     }
-    const attrs = new Map([...tag.slice(NAME.lastIndex).matchAll(ATTR)].map((a) => [a[1].toLowerCase(), decode(a[2] ?? a[3])]));
+    const attrs = new Map(attrsOf(tag.slice(NAME.lastIndex)).map(([key, value]) => [key.toLowerCase(), decode(value)]));
     const node = { name, attrs, kids: [], text: '', from: end, to: s.length };
     here.kids.push(node);
     if (stack.length === 1 && name !== 'rss' && name !== 'feed') break;
@@ -126,6 +159,13 @@ export const kid = (node, ...names) => {
 // The meter's notice where the parse ran out, the shape readMarkdown's budget notice has.
 const budgetNotice = (meter, path, line, lines) => ({ code: meter.limits.notice, rule: 'budget', path, line, lines: Math.max(1, lines) });
 const squash = (s) => s.replace(/\s+/g, ' ').trim();
+// The name without the dashes at its end, walked back once: /-+$/ tried again from each dash of a run
+// (the name is at most 80 long here, so it never cost much, but no square is left in the file).
+const dashless = (s) => {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 45) end--;
+  return s.slice(0, end);
+};
 // An element's words: its own text, or for Atom's type="html" and "xhtml" the text its markup holds.
 export function words(node, s) {
   if (!node) return '';
@@ -203,7 +243,7 @@ export function readFeed(text, limits) {
   const feedAuthor = kid(feed, 'author');
   const docs = entries.slice(0, MAX_ENTRIES).map((entry) => {
     const title = words(kid(entry, 'title'), s);
-    const name = unique(slug(words(kid(entry, 'wp:post_name'), s) || title).slice(0, 80).replace(/-+$/, '') || 'entry', taken, next);
+    const name = unique(dashless(slug(words(kid(entry, 'wp:post_name'), s) || title).slice(0, 80)) || 'entry', taken, next);
     const html = htmlOf(entry, s);
     const read = html.trim() ? readHtml(html, { wholePage: true, limits: meter }) : { blocks: [], notices: [] };
     const tags = [...new Set(entry.kids.filter((k) => k.name === 'category').map((c) => squash(c.attrs.get('term') ?? '') || words(c, s)).filter(Boolean))];
