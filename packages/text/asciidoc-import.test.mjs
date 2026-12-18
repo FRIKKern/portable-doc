@@ -437,3 +437,14 @@ test('a quote block of 50,000 paragraphs, and 20,000 quote blocks, read in linea
   assert.equal(many.doc.blocks.length, 20_000);
   assert.ok(many.doc.blocks.every((b) => b.type === 'blockquote' && b.cite === 'Name'));
 });
+
+test('a single *, _, ` or # after ; : or } opens no mark, as Asciidoctor reads it, so the words toAsciiDoc writes there read back as written', () => {
+  const read = (adoc) => fromAsciiDoc(adoc).doc.blocks[0].content;
+  for (const words of ['key:*b* c', 'a;_b_ c', 'a}`b` c', 'time:[.underline]#u# x']) assert.deepEqual(read(`${words}\n`), [t(words)], words);
+  // The same marks after a space still open, and the writer's double form after a colon reads as the mark.
+  assert.deepEqual(read('key: *b* c\n'), [t('key: '), strong('b'), t(' c')]);
+  assert.deepEqual(read('key:**b** c\n'), [t('key:'), strong('b'), t(' c')]);
+  // Round trip: a doc's own a:`b` and a:*b* in words, and a strong mark right after a colon.
+  const doc = { blocks: [{ type: 'paragraph', content: [t('run a:`b` and x:*y* now, '), t('key:'), { type: 'text', value: 'bold', marks: ['bold'] }] }] };
+  assert.deepEqual(read(toAsciiDoc(doc)), [t('run a:`b` and x:*y* now, key:'), strong('bold')]);
+});
