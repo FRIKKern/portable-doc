@@ -269,3 +269,22 @@ test('#super[…] and #sub[…] read back as text marked sup and sub, so H₂O a
   assert.equal(got.blocks[0].content.length, 2 * n + 1);
   assert.deepEqual(got.blocks[0].content.slice(0, 3), [t('x'), sup('2'), sub('3')]);
 });
+
+test('a / at the end of bold words, or of words before a bold run, is escaped, so no /* opens a comment that eats the rest of the line', () => {
+  const S = (value) => ({ type: 'strong', children: [{ type: 'text', value }] });
+  const cases = [
+    [S('a/')],
+    [S('//')],
+    [S('a//')],
+    [{ type: 'text', value: 'a/', marks: ['strong'] }],
+    [{ type: 'text', value: 'a/' }, S('b')],
+    [{ type: 'text', value: 'a/' }, S('/b')],
+  ];
+  for (const run of cases) {
+    const doc = { blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'Pack ' }, ...run, { type: 'text', value: ' before noon' }] }] };
+    const typst = toTypst(doc);
+    assert.doesNotMatch(typst, /(?<!\\)(?:\\\\)*\/\*/, typst);
+    const back = fromTypst(typst).doc;
+    assert.equal(toPlainText(back).trim(), toPlainText(doc).trim(), typst);
+  }
+});
