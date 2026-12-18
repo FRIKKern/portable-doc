@@ -7,6 +7,7 @@ import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { format } from './formats/rdoc.js';
 import { fromRdoc } from './rdoc-import.js';
+import { toRdoc } from './writers/rdoc.js';
 
 const t = (value) => ({ type: 'text', value });
 const strong = (value) => ({ type: 'strong', children: [t(value)] });
@@ -123,6 +124,24 @@ test('a \\ before a mark in <tt> or <code> goes, as toRdoc writes it; a \\ befor
   const { doc } = fromRdoc('<tt>a \\+ b \\<c\\> \\\\d</tt> <code>x\\:\\:y \\link:z \\*w\\*</code> <tt>C:\\path\\ to \\n</tt> <tt>end \\</tt> <tt>go \\link\\:\\:x</tt>\n');
   assert.equal(validate(doc).ok, true);
   assert.deepEqual(doc.blocks[0].content, [code('a + b <c> \\d'), t(' '), code('x::y link:z *w*'), t(' '), code('C:\\path\\ to \\n'), t(' '), code('end \\'), t(' '), code('go link::x')]);
+});
+
+test('a word toRdoc escapes before a colon keeps the rest of its line unescaped, so key_name:<value> reads back as written', () => {
+  // toRdoc's esc puts a \ before _ and before link:, so the word that follows reads as an escaped word; the
+  // \ it put before each mark after the word's colon goes too.
+  for (const words of ['Set key_name:<value> now', 'see link:my_file today', 'run my_task:[all] first', 'a _b:*c* d', 'ruby_version:{3.2}', 'see_also:Foo::Bar', 'a_b:link:x', 'a_b:\\c']) {
+    const rdoc = toRdoc({ blocks: [{ type: 'paragraph', content: [t(words)] }] });
+    const { doc } = fromRdoc(rdoc);
+    assert.equal(validate(doc).ok, true, words);
+    assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [t(words)] }], `${words} as ${JSON.stringify(rdoc)}`);
+  }
+  assert.deepEqual(fromRdoc('Set key\\_name:\\<value\\> now\n').doc.blocks[0].content, [t('Set key_name:<value> now')]);
+  // A \ before a letter after the colon stays: \Foo::Bar, \C:\path and \http://x\y read as written.
+  assert.deepEqual(fromRdoc('\\Foo::Bar \\C:\\path \\http://x\\y\n').doc.blocks[0].content, [t('Foo::Bar C:\\path http://x\\y')]);
+  // One escaped word 300 kB long, every character after its colon escaped, reads in under 1 s.
+  const long = `\\a:${'\\<'.repeat(100_000)}`;
+  const { doc } = underBudget(1000, () => fromRdoc(long));
+  assert.deepEqual(doc.blocks[0].content, [t(`a:${'<'.repeat(100_000)}`)]);
 });
 
 test('the format file reads its sample as import, convert, MCP and the playground do', () => {
