@@ -144,6 +144,39 @@ test('a word toRdoc escapes before a colon keeps the rest of its line unescaped,
   assert.deepEqual(doc.blocks[0].content, [t(`a:${'<'.repeat(100_000)}`)]);
 });
 
+test('an ordered list starts at its first number, so the start toRdoc writes reads back; 1, a letter or a number past a safe integer is no start', () => {
+  const p = (value) => ({ type: 'paragraph', content: [t(value)] });
+  const ordered = (start, ...words) => ({ type: 'list', ordered: true, ...(start === undefined ? {} : { start }), items: words.map((w) => [t(w)]) });
+  const blocks = [
+    ordered(3, 'three', 'four'),
+    p('Between.'),
+    { type: 'list', ordered: false, items: [{ content: [t('outer')], children: [ordered(7, 'seven', 'eight')] }] },
+    p('Between.'),
+    ordered(0, 'zero'),
+    p('Between.'),
+    ordered(Number.MAX_SAFE_INTEGER, 'most'),
+  ];
+  const rdoc = toRdoc({ blocks });
+  assert.equal(rdoc, `3. three\n4. four\n\nBetween.\n\n* outer\n  7. seven\n  8. eight\n\nBetween.\n\n0. zero\n\nBetween.\n\n${Number.MAX_SAFE_INTEGER}. most\n`);
+  const { doc, notices } = fromRdoc(rdoc);
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(notices, []);
+  assert.deepEqual(doc.blocks, blocks);
+  // A list toRdoc starts at 1 has no start, nor one led by a letter or by a number no safe integer holds;
+  // leading zeros are the number's.
+  assert.deepEqual(fromRdoc(toRdoc({ blocks: [ordered(1, 'one', 'two')] })).doc.blocks, [ordered(undefined, 'one', 'two')]);
+  assert.deepEqual(fromRdoc('a. x\nb. y\n').doc.blocks, [ordered(undefined, 'x', 'y')]);
+  assert.deepEqual(fromRdoc(`${Number.MAX_SAFE_INTEGER + 1}. x\n${'9'.repeat(40)}. y\n`).doc.blocks, [ordered(undefined, 'x', 'y')]);
+  assert.deepEqual(fromRdoc('007. x\n').doc.blocks, [ordered(7, 'x')]);
+  // A list's later numbers are not its start: 5. after 3. is the list's second item.
+  assert.deepEqual(fromRdoc('3. x\n5. y\n').doc.blocks, [ordered(3, 'x', 'y')]);
+  // 40,000 lists each opened by a number, and one number 300 kB long, read in under 1 s.
+  const many = underBudget(1000, () => fromRdoc(`${'12. x\n* y\n'.repeat(20_000)}${'1'.repeat(300_000)}. z\n`));
+  assert.equal(many.doc.blocks.length, 40_001);
+  assert.deepEqual(many.doc.blocks.slice(0, 2), [ordered(12, 'x'), { type: 'list', ordered: false, items: [[t('y')]] }]);
+  assert.deepEqual(many.doc.blocks.at(-1), ordered(undefined, 'z'));
+});
+
 test('the format file reads its sample as import, convert, MCP and the playground do', () => {
   const { doc, notices } = format.read(format.sample);
   assert.deepEqual(notices, []);
