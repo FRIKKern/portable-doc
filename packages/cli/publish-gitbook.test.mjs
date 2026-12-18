@@ -147,3 +147,24 @@ test('code holding a long run of blank lines, in a callout or an expandable, is 
     `# T\n\n{% hint style="info" %}\n\`\`\`\na${lines}b\n\`\`\`\n{% endhint %}\n\n<details>\n<summary>S</summary>\n\n\`\`\`\nc${lines}d\n\`\`\`\n\n</details>\n`,
   );
 });
+
+test('blocks nested hundreds deep are written once, not again at each depth they sit in', () => {
+  const code = { type: 'code', value: `a${'\n'.repeat(100_000)}b` };
+  const fence = `\`\`\`\na${'\n'.repeat(100_000)}b\n\`\`\``;
+  // An expandable, a callout and tabs in turn, 600 deep: none in a list item, so no line has a pad.
+  let blocks = [code];
+  let want = fence;
+  for (let i = 0; i < 200; i++) {
+    blocks = [{ type: 'expandable', summary: 'S', blocks: [{ type: 'callout', content: [], slots: { body: [{ type: 'tabs', tabs: [{ label: 'L', blocks }] }] } }] }];
+    want = `<details>\n<summary>S</summary>\n\n{% hint style="info" %}\n{% tabs %}\n{% tab title="L" %}\n${want}\n{% endtab %}\n{% endtabs %}\n{% endhint %}\n\n</details>`;
+  }
+  assert.equal(underBudget(250, () => gitbookDoc(blocks, 'T')), `# T\n\n${want}\n`);
+  // A callout in a list item, 600 deep: each line under each item's two-space pad, an empty line under none.
+  blocks = [code];
+  for (let i = 0; i < 600; i++) blocks = [{ type: 'list', items: [{ content: [{ type: 'callout', content: [], slots: { body: blocks } }] }] }];
+  const opens = Array.from({ length: 600 }, (_, k) => `${'  '.repeat(k)}- {% hint style="info" %}`);
+  const closes = Array.from({ length: 600 }, (_, k) => `${'  '.repeat(600 - k)}{% endhint %}`);
+  const pad = '  '.repeat(600);
+  const lines = [...opens, `${pad}\`\`\``, `${pad}a`, ...Array(99_999).fill(''), `${pad}b`, `${pad}\`\`\``, ...closes];
+  assert.equal(underBudget(250, () => gitbookDoc(blocks, 'T')), `# T\n\n${lines.join('\n')}\n`);
+});
