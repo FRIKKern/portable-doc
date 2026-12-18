@@ -236,3 +236,23 @@ test('anything at all reads without throwing, as a valid doc', () => {
     assert.equal(validate(fromMan(s).doc).ok, true, JSON.stringify(s) ?? 'undefined');
   }
 });
+
+test("a quote's cite, which toMan writes as the paragraph \\[em] name after its words, reads back as that cite", () => {
+  const quote = { type: 'blockquote', content: [t('Go '), b('slowly'), t('.')], cite: 'Ada Example-Lee' };
+  const { doc, notices } = fromMan(toMan({ blocks: [{ type: 'heading', level: 2, content: [t('Words')] }, quote] }));
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(notices, []);
+  assert.deepEqual(doc.blocks.slice(1), [quote]);
+  // A quote whose only paragraph opens with an em dash keeps it as words; so does a marked run, or one in another .RS.
+  const lone = fromMan('.RS\n.PP\n\\[em] Ada\n.RE\n').doc.blocks;
+  assert.deepEqual(lone, [{ type: 'blockquote', content: [t('— Ada')] }]);
+  const marked = fromMan('.RS\n.PP\nGo.\n.PP\n\\[em] \\f[B]Ada\\f[R]\n.RE\n').doc.blocks;
+  assert.deepEqual(marked, [{ type: 'blockquote', content: [t('Go.')] }, { type: 'blockquote', content: [t('— '), b('Ada')] }]);
+  const apart = fromMan('.RS\n.PP\nGo.\n.RE\n.RS\n.PP\n\\[em] Ada\n.RE\n').doc.blocks;
+  assert.deepEqual(apart, [{ type: 'blockquote', content: [t('Go.')] }, { type: 'blockquote', content: [t('— Ada')] }]);
+  // Words then a cite, many times over, read in linear time: each cite joins the quote just before it.
+  const n = 40_000;
+  const many = underBudget(1000, () => fromMan('.RS\n.PP\nGo.\n.PP\n\\[em] Ada\n.RE\n'.repeat(n)));
+  assert.equal(many.doc.blocks.length, n);
+  assert.deepEqual(many.doc.blocks.at(-1), { type: 'blockquote', content: [t('Go.')], cite: 'Ada' });
+});
