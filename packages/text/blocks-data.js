@@ -19,10 +19,15 @@ function shown(v) {
 /** Mirrors React's dataviz range: 0, or a magnitude from 1e-100 to 1e100. */
 const drawable = (v) => v === 0 || (Math.abs(v) >= 1e-100 && Math.abs(v) <= 1e100);
 
+// A whole string that is one number: digits with an optional point and more, or a point and digits, then an
+// optional exponent. Written with the point and its digits as one optional group, not as \d+\.?\d*, whose two
+// digit runs split a long run of digits at every place when the string does not end there: a square.
+const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+
 /** A drawable number, or a string that is wholly one; else null. */
 function numeric(v) {
   if (typeof v === 'number') return drawable(v) ? v : null;
-  if (typeof v !== 'string' || !/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(v.trim())) return null;
+  if (typeof v !== 'string' || !NUMBER.test(v.trim())) return null;
   const n = Number(v.trim());
   return drawable(n) ? n : null;
 }
@@ -33,11 +38,21 @@ const one = (ctx, s) => ctx.text(s, { oneLine: true });
 
 /* ── provenance: a figure's `source` ref (commit:, paper:, task:, https://) ── */
 
+/**
+ * `s` without its trailing slashes, as `s.replace(/\/+$/, '')` gives it, by a walk back from the end:
+ * that regex retries from each slash of a long run in the middle of a ref, a square on a hostile one.
+ */
+function dropTrailingSlashes(s) {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 47) end--;
+  return s.slice(0, end);
+}
+
 function sourceRef(ref) {
   if (typeof ref !== 'string') return null;
   if (/^commit:[0-9a-f]{7,40}$/.test(ref)) return { raw: ref, label: ref.slice(0, 14), href: null };
   if (/^paper:[a-z0-9][a-z0-9-]*$/.test(ref) || /^task:[A-Za-z0-9._-]+$/.test(ref)) return { raw: ref, label: ref, href: null };
-  if (ref.startsWith('https://') && ref.length > 8) return { raw: ref, label: ref.replace(/^https:\/\//, '').replace(/\/+$/, ''), href: ref };
+  if (ref.startsWith('https://') && ref.length > 8) return { raw: ref, label: dropTrailingSlashes(ref.slice('https://'.length)), href: ref };
   return null;
 }
 
