@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
-import { toJira } from './index.js';
+import { fromJira, toJira } from './index.js';
 
 const t = (value, marks) => (marks ? { type: 'text', value, marks } : { type: 'text', value });
 const h = (level, value) => ({ type: 'heading', level, content: [t(value)] });
@@ -72,6 +72,21 @@ test('text holding *stars*, {braces}, |pipes| and the other markup is escaped, i
   assert.equal(image, '!https://example.com/i.png|alt=a&#33;b&#124;c&#44;d!');
   // A web address in text stays as written, so Jira links it.
   assert.equal(toJira([p(t('see https://example.com/a_b-c now'))]), 'see https://example.com/a_b-c now\n');
+});
+
+test('text marked sup or sub is written ^raised^ and ~lowered~, so fromJira reads its mark back', () => {
+  const blocks = [
+    p(t('E = mc'), t('2', ['sup']), t(', H'), t('2', ['sub']), t('O and the 1'), t('st', ['superscript']), t(' x'), t('i + 1', ['subscript']), t('.')),
+    p({ type: 'strong', children: [t('bold '), t('n', ['sup'])] }, t(' and a '), t('^', ['sup']), t(' raised')),
+  ];
+  const out = toJira(blocks);
+  assert.equal(out, 'E = mc^2^, H~2~O and the 1^st^ x~i \\+ 1~.\n\n*bold ^n^* and a ^\\^^ raised\n');
+  assert.deepEqual(fromJira(out).doc.blocks, [
+    p(t('E = mc'), t('2', ['sup']), t(', H'), t('2', ['sub']), t('O and the 1'), t('st', ['sup']), t(' x'), t('i + 1', ['sub']), t('.')),
+    p({ type: 'strong', children: [t('bold '), t('n', ['sup'])] }, t(' and a '), t('^', ['sup']), t(' raised')),
+  ]);
+  // Inline code keeps its {{ }}: Jira reads a raised run as its plain words, so code is not raised.
+  assert.equal(toJira([p(t('x'), t('n', ['code', 'sup']))]), 'x{{n}}\n');
 });
 
 test('a 2 MB doc of markup, headings, lists and footnote markers is written in under 1 s of CPU', () => {
