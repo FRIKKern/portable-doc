@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // toTypst: a PortableDoc document as Typst markup, for papers and reports. #set document and #set
 // text from the doc's title and meta; = to ====== headings with an <id> label; *strong*, _emph_,
-// `raw` and #link; - and + lists with ☐ and ☒ boxes; #table with a table.header; ``` raw blocks;
+// #super[…], #sub[…], `raw` and #link; - and + lists with ☐ and ☒ boxes; #table with a table.header; ``` raw blocks;
 // $ … $ maths from the TeX; #figure(image(…)) for a file beside the doc; #footnote at each [n]
 // marker; callouts and cards as a stroked #block; a field-image as its label and image. Each field is read as the plain-text
 // writer reads it, as toJira does, so the word test holds this writer to the same words. Text Typst
@@ -164,7 +164,7 @@ function link(url, label, c) {
 const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');
 const markAttr = (m, k) => (isMap(m) ? str((isMap(m.attrs) ? m.attrs[k] : undefined) ?? m[k]) : '');
 const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.content) && n.content.length ? n.content : [n]));
-const MARKS = { strong: ['*', '*'], em: ['_', '_'], s: ['#strike[', ']'], u: ['#underline[', ']'] };
+const MARKS = { strong: ['*', '*'], em: ['_', '_'], s: ['#strike[', ']'], u: ['#underline[', ']'], sup: ['#super[', ']'], sub: ['#sub[', ']'] };
 // Inline code on one line in backticks, or #raw("…") when it holds one; code of only spaces is a space.
 function mono(v) {
   const s = str(v).replace(/\s+/g, ' ');
@@ -188,6 +188,8 @@ function leaf(n, c, linked) {
       case 'italic': case 'em': wraps.push('em'); break;
       case 'strike': case 's': case 'strikethrough': wraps.push('s'); break;
       case 'underline': wraps.push('u'); break;
+      case 'sup': case 'superscript': wraps.push('sup'); break;
+      case 'sub': case 'subscript': wraps.push('sub'); break;
       case 'code': code = true; break;
       case 'link': if (i === firstLink && !linked) url = safeUrl(markAttr(m, 'href')); break;
       case 'wikilink': text = markAttr(m, 'alias') || text; break;
@@ -216,6 +218,8 @@ function inline(nodes, c, depth = 0, linked = false) {
     case 'em': case 'italic': return effect('_', kids());
     case 'strike': case 's': case 'strikethrough': return effect('#strike[', kids(), ']');
     case 'underline': return effect('#underline[', kids(), ']');
+    case 'sup': case 'superscript': return effect('#super[', kids(), ']');
+    case 'sub': case 'subscript': return effect('#sub[', kids(), ']');
     case 'code': return mono(codeValue(n));
     case 'link': return linked ? kids() : link(safeUrl(str(n.href)), kids(true), c);
     case 'wikilink': return esc((str(n.alias) || inlineText(n.children) || str(n.target)).trim());

@@ -118,3 +118,10 @@ test('code holding 200,000 blank lines is written in linear time, its line ends 
   const out = underBudget(200, () => toTypst([{ type: 'code', value: `a${blank}b${blank}`, lang: 'py' }]));
   assert.equal(out, `\`\`\`py\na${blank}b\n\`\`\`\n`);
 });
+
+test('text marked sup or sub is written #super[…] and #sub[…], so H₂O and mc² keep their raised and lowered digits', () => {
+  assert.equal(toTypst([p(t('H'), t('2', ['sub']), t('O and mc'), t('2', [{ type: 'superscript' }]))]), 'H#sub[2]O and mc#super[2]\n');
+  assert.equal(toTypst([p(t('x'), t('n', [{ type: 'subscript' }]), t(' and e'), t('-x', ['sup']))]), 'x#sub[n] and e#super[\\-x]\n');
+  // A node of its own, as the inline tree holds one; the spaces around it stay outside the call.
+  assert.equal(toTypst([p(t('1'), { type: 'sup', children: [t('st ')] }, { type: 'subscript', children: [t('[i]', ['strong'])] })]), '1#super[st] #sub[*\\[i\\]*]\n');
+});
