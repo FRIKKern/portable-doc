@@ -369,31 +369,47 @@ export function wrapText(text, max, md = false) {
  * The columns at the indexes in `right` are right-aligned: `---:` in Markdown, padded on the left in text.
  */
 export function tableOut(head, rows, md, right = []) {
-  // A set, so telling a column's alignment is one look-up, not a walk of `right` for every cell.
-  const alignRight = new Set(right);
+  // A list of indexes becomes a set, so telling a column's alignment is one look-up, not a walk of `right` for
+  // every cell; anything else answers with its own includes, as it always did (a string's, or a TypeError).
+  const alignRight = Array.isArray(right) ? new Set(right) : null;
+  const isRight = alignRight ? (i) => alignRight.has(i) : (i) => right.includes(i);
   const n = maxOf(rows.map((r) => r.length), head?.length ?? 0);
   if (n === 0) return '';
   // Each whitespace run with a line break in it becomes one break, as /\s*\n\s*/g did; matching every run whole
   // (\s+) keeps it linear, where that pattern rescanned a run with no break from each of its characters.
-  const fill = (r) => Array.from({ length: n }, (_, i) => (r[i] ?? '').replace(/\s+/g, (s) => (s.includes('\n') ? (md ? '<br>' : ' ') : s)));
-  const h = head && head.length ? fill(head) : null;
-  const body = rows.map(fill);
+  const fill = (r, length = n) => Array.from({ length }, (_, i) => (r[i] ?? '').replace(/\s+/g, (s) => (s.includes('\n') ? (md ? '<br>' : ' ') : s)));
   if (md) {
+    const h = head && head.length ? fill(head) : null;
+    const body = rows.map((r) => fill(r));
     // Two or more spaces before a pipe become one, as / {2,}\|/g did; every space run is matched whole, so a long
     // run with no pipe after it is read once, not once from each of its spaces.
     const row = (r) => `| ${r.map((c) => c.replace(/\|/g, '\\|')).join(' | ')} |`.replace(/ +(\|?)/g, (s, bar) => (bar && s.length > 2 ? ' |' : s));
-    const rule = Array.from({ length: n }, (_, i) => (alignRight.has(i) ? '---:' : '---'));
+    const rule = Array.from({ length: n }, (_, i) => (isRight(i) ? '---:' : '---'));
     return [row(h ?? fill([])), `| ${rule.join(' | ')} |`, ...body.map(row)].join('\n');
   }
+  // Text keeps only the cells a row has. A missing cell is blank, and a line's end is trimmed: every cell after
+  // its last non-blank one, and that cell's padding unless it is right-aligned, would only be cut again. So a
+  // short row under a wide one, or a short last cell under a long one, costs its own length, not the table's.
+  const h = head && head.length ? fill(head, head.length) : null;
+  const body = rows.map((r) => fill(r, r.length));
+  // A `right` that cannot answer failed on main's first line, whatever its cells: here too.
+  if (!alignRight) isRight(0);
   const all = h ? [h, ...body] : body;
-  // Each cell's width is measured once, for its column's width and again for its padding.
+  // Each cell's width is measured once, for its column's width and again for its padding; a missing cell is 0 wide.
   const cellWidths = all.map((r) => r.map(width));
-  const widths = Array.from({ length: n }, (_, i) => maxOf(cellWidths.map((r) => r[i])));
-  const line = (r, k) =>
-    r.map((c, i) => {
-      const pad = ' '.repeat(widths[i] - cellWidths[k][i]);
-      return alignRight.has(i) ? pad + c : c + pad;
-    }).join('  ').trimEnd();
+  const widths = new Array(n).fill(0);
+  for (const r of cellWidths) for (let i = 0; i < r.length; i++) if (r[i] > widths[i]) widths[i] = r[i];
+  const line = (r, k) => {
+    let last = r.length - 1;
+    while (last >= 0 && r[last].trim() === '') last--;
+    const parts = [];
+    for (let i = 0; i <= last; i++) {
+      const alignedRight = isRight(i);
+      const pad = alignedRight || i < last ? ' '.repeat(widths[i] - cellWidths[k][i]) : '';
+      parts.push(alignedRight ? pad + r[i] : r[i] + pad);
+    }
+    return parts.join('  ').trimEnd();
+  };
   const lines = body.map((r, j) => line(r, h ? j + 1 : j));
   if (h) lines.unshift(line(h, 0), widths.map((w) => '-'.repeat(Math.max(w, 1))).join('  '));
   return lines.join('\n');

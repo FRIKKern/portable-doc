@@ -76,3 +76,29 @@ test('wrapText reads Markdown backticks with no closer once, not to the line end
   assert.equal(underBudget(250, () => wrapText('\\`` '.repeat(pairs * 2), 10, true)), expected);
   assert.equal(wrapText('a `b c` d ``e` f', 3, true), 'a\n`b c`\nd\n``e`\nf');
 });
+
+test('tableOut reads a `right` that is no list with its own includes, as it always did', () => {
+  assert.throws(() => tableOut(null, [['x']], true, null), TypeError);
+  assert.throws(() => tableOut(null, [['x']], false, null), TypeError);
+  assert.throws(() => tableOut(null, [['']], false, null), TypeError);
+  assert.equal(tableOut(null, [['x']], true, '0'), '| |\n| ---: |\n| x |');
+  assert.equal(tableOut(['h', 'i'], [['10', '2']], false, '0'), ' h  i\n--  -\n10  2');
+});
+
+test('tableOut in text builds a short row under a wide one to its own last cell, not the width of the table', () => {
+  const cols = 2_000;
+  const rows = [Array(cols).fill('x'), ...Array.from({ length: cols }, () => ['x'])];
+  const expected = [Array(cols).fill('x').join('  '), ...Array(cols).fill('x')].join('\n');
+  assert.equal(underBudget(250, () => tableOut(null, rows, false)), expected);
+  // A blank cell between two others keeps its padding; blank and missing cells after the last one go.
+  assert.equal(tableOut(['a', 'bb', 'c'], [['x', ' ', 'y'], ['x', '', ' '], ['x']], false), 'a  bb  c\n-  --  -\nx      y\nx\nx');
+});
+
+test('tableOut in text pads no last cell to its column under a long one, unless it is right-aligned', () => {
+  const n = 40_000;
+  const rows = [['x'.repeat(n)], ...Array.from({ length: n }, () => ['x'])];
+  assert.equal(underBudget(250, () => tableOut(null, rows, false)), ['x'.repeat(n), ...Array(n).fill('x')].join('\n'));
+  // A right-aligned last cell keeps its padding; a cell's own trailing space still goes with the line's end.
+  assert.equal(tableOut(null, [['aaa', 'bbb'], ['a', 'b ']], false, [1]), 'aaa  bbb\na     b');
+  assert.equal(tableOut(null, [['aaa', 'bbb'], ['a ', ' ']], false), 'aaa  bbb\na');
+});
