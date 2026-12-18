@@ -42,8 +42,12 @@ function glue(parts) {
 // mark at the first closer after it, one in ''verbatim'' too, so a verbatim run inside a mark parts each pair of
 // its closer's char with a zero-width space: bold a**b is **a''*(ZWSP)*''b**, not **a''**''b**, which reads as bold a''.
 let within = '';
+// The // of a web address (https://x) is left whole: it ends no //italic//, as fromZim and Zim read it.
 const PAIRED = /([*/~_])(?=\1)/g;
-const part = (s) => (within === '' ? s : s.replace(PAIRED, (c) => (within.includes(c) ? c + ZWSP : c)));
+const SCHEME_END = /(?:https?|ftp):$/;
+const ADDRESS_CHAR = /[^\s[\]{}|<>"']/;
+const inAddress = (s, i) => SCHEME_END.test(s.slice(Math.max(0, i - 6), i)) && ADDRESS_CHAR.test(s[i + 2] ?? '\n');
+const part = (s) => (within === '' ? s : s.replace(PAIRED, (c, _, i) => (within.includes(c) && !(c === '/' && inAddress(s, i)) ? c + ZWSP : c)));
 const CLOSER = { strong: '*', em: '/', s: '~', u: '_' };
 // write() run with the marks of `ws` around it.
 function inMarks(ws, write) {

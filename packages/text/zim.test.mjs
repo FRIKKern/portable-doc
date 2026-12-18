@@ -114,33 +114,50 @@ test('doc text Zim reads as markup stays text: ** and @tag, links, images, marks
 });
 
 test("a mark's own closer in its words, kept in ''verbatim'', is parted, so the mark reads back over all of them", () => {
-  // Zim closes a mark at the next closer, one inside ''verbatim'' too: bold a**b was **a''**''b**, read as bold a''.
+  // Zim ends a mark at the next closer, one inside ''verbatim'' too: bold a**b was **a''**''b**, read as bold a''.
+  // The pair is parted by a zero-width space, which fromZim keeps, as it keeps the one in a parted ''; so the words
+  // are compared with it taken out (plain does that), while the marks and the code node are checked as read.
   const back = (doc) => fromZim(toZim(doc, { body: true })).doc.blocks[0].content;
-  const SAID = { strong: 'strong', em: 'em', strike: 'strike' };
+  const types = (nodes) => nodes.map((n) => n.type);
   for (const [mark, words] of [['strong', 'a**b'], ['em', 'a//b'], ['strike', 'a~~b'], ['strong', 'a***b c**']]) {
     // As a mark on the text, and as a node around it.
     for (const doc of [[para(t(words, mark))], [para({ type: mark, children: [t(words)] })]]) {
       const read = back(doc);
-      assert.equal(read.length, 1, `${mark} ${words}: ${JSON.stringify(read)}`);
-      assert.equal(read[0].type, SAID[mark]);
+      assert.deepEqual(types(read), [mark], `${mark} ${words}: ${JSON.stringify(read)}`);
       assert.equal(plain(read[0].children), words);
     }
   }
-  // Highlight reads back as one marked run of the same words.
+  // Highlight is a mark on text in Zim, not a node: one highlighted run of the same words.
   const hi = back([para(t('a__b', 'highlight'))]);
-  assert.deepEqual(hi.map((n) => [n.value.replaceAll('\u200b', ''), n.marks]), [['a__b', ['highlight']]]);
-  // Bold and italic both: the inner closer and the outer one are parted.
+  assert.deepEqual(hi.map((n) => [n.type, n.value.replaceAll('\u200b', ''), n.marks]), [['text', 'a__b', ['highlight']]]);
+  // Bold and italic both: the inner closer and the outer one are parted, and both marks stay.
   for (const words of ['a**b', 'a//b']) {
     const read = back([para(t(words, 'strong', 'em'))]);
-    assert.equal(read.length, 1, `${words}: ${JSON.stringify(read)}`);
-    assert.equal(plain(read[0].children[0]?.children ?? read[0].children), words);
+    assert.deepEqual(types(read), ['strong'], `${words}: ${JSON.stringify(read)}`);
+    assert.deepEqual(types(read[0].children), ['em']);
+    assert.equal(plain(read[0].children[0].children), words);
   }
-  // Code inside bold holding ** is parted too; outside a mark the same words are written as before.
+  // Code inside bold holding ** is parted too, and stays a code node inside the bold.
   const code = back([para(t('a**b', 'code', 'strong'))]);
-  assert.equal(code.length, 1, JSON.stringify(code));
-  assert.equal(plain(code[0].children), 'a**b');
+  assert.deepEqual(types(code), ['strong'], JSON.stringify(code));
+  assert.deepEqual(types(code[0].children), ['code']);
+  assert.equal(code[0].children[0].value.replaceAll('\u200b', ''), 'a**b');
+  // The // of a web address ends no italic, so it is left whole: italic code https://example.com reads back as written.
+  for (const doc of [[para(t('https://example.com', 'code', 'em'))], [para({ type: 'em', children: [t('see https://example.com/a', 'code')] })]]) {
+    const read = back(doc);
+    assert.deepEqual(types(read), ['em'], JSON.stringify(read));
+    assert.deepEqual(types(read[0].children), ['code']);
+    assert.ok(!read[0].children[0].value.includes('\u200b'), JSON.stringify(read));
+  }
+  assert.deepEqual(back([para(t('https://example.com', 'code', 'em'))])[0].children[0].value, 'https://example.com');
+  // A // after a : that is no address's is still parted: italic code a://b reads back as one italic run.
+  const colon = back([para(t('a://b', 'code', 'em'))]);
+  assert.deepEqual(types(colon), ['em'], JSON.stringify(colon));
+  assert.equal(colon[0].children[0].value.replaceAll('\u200b', ''), 'a://b');
+  // Outside a mark, and inside one whose closer the words do not hold, they are written as before.
   assert.equal(toZim([para(t('a**b'))], { body: true }), "a''**''b\n");
   assert.equal(toZim([para(t('a**b', 'em'))], { body: true }), "//a''**''b//\n");
+  assert.equal(toZim([para(t('https://example.com', 'code', 'em'))], { body: true }), "//''https://example.com''//\n");
 });
 
 test('a long run of mark closers inside bold italic writes in linear time and reads back as its words', () => {
