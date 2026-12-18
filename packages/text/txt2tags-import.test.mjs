@@ -7,6 +7,7 @@ import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { format } from './formats/txt2tags.js';
 import { fromTxt2tags } from './txt2tags-import.js';
+import { toTxt2tags } from './writers/txt2tags.js';
 
 const t = (value) => ({ type: 'text', value });
 /** Every string a value holds but a node's type. */
@@ -331,6 +332,43 @@ test('the format file reads its sample as import, convert, MCP and the playgroun
   assert.equal(doc.title, 'Packing');
   assert.deepEqual(doc.blocks.map((b) => b.type), ['heading', 'paragraph', 'list']);
   assert.deepEqual(format.ends, ['t2t']);
+});
+
+test('a list of ""[ ]"" and ""[X]"" items, which toTxt2tags writes for a checklist, reads back as that checklist', () => {
+  const box = (words, checked, children) => ({ content: words ? [t(words)] : [], checked, ...(children ? { children } : {}) });
+  const blocks = [
+    { type: 'list', ordered: false, task: true, items: [box('Pack', false), box('Map', true, [{ type: 'list', ordered: false, task: true, items: [box('Fold it', true), box('', false)] }]), box('**not bold** [ ] x', false)] },
+    { type: 'list', ordered: true, task: true, items: [box('First', true), box('Then', false)] },
+  ];
+  const written = toTxt2tags({ blocks }, { body: true });
+  assert.equal(written.includes('- ""[X]"" Map\n  - ""[X]"" Fold it\n  - ""[ ]""\n  -\n'), true);
+  const { doc, notices } = fromTxt2tags(`\n${written}`);
+  assert.deepEqual(notices, []);
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(doc.blocks, blocks);
+});
+
+test('a box is read only when every item of its list has one; else, and in text or a definition, it stays words', () => {
+  const { doc } = fromTxt2tags('\n- ""[X]"" Pack\n- Map\n-\n\n: ""[X]"" Term\n:\n\n- [X] bare\n- [ ] bare\n-\n\n- ""[X]""Glued\n-\n');
+  assert.deepEqual(doc.blocks, [
+    { type: 'list', ordered: false, items: [[t('[X] Pack')], [t('Map')]] },
+    { type: 'list', ordered: false, items: [[{ type: 'strong', children: [t('[X] Term')] }]] },
+    { type: 'list', ordered: false, items: [[t('[X] bare')], [t('[ ] bare')]] },
+    { type: 'list', ordered: false, items: [[t('[X]Glued')]] },
+  ]);
+  // Words that only look like a box, written by toTxt2tags in an ordinary list, read back as those words.
+  const plain = [{ type: 'list', ordered: false, items: [[t('[X] done')], [t('[ ] open')]] }];
+  assert.deepEqual(fromTxt2tags(`\n${toTxt2tags({ blocks: plain }, { body: true })}`).doc.blocks, plain);
+});
+
+test('50,000 checklist items in one list read in under 1 s', () => {
+  const input = `\n${'- ""[X]"" word\n- ""[ ]"" word\n'.repeat(25_000)}-\n`;
+  const { doc, notices } = underBudget(1000, () => fromTxt2tags(input));
+  assert.deepEqual(notices, []);
+  assert.equal(doc.blocks.length, 1);
+  assert.equal(doc.blocks[0].task, true);
+  assert.equal(doc.blocks[0].items.length, 50_000);
+  assert.deepEqual(doc.blocks[0].items.slice(0, 2), [{ content: [t('word')], checked: true }, { content: [t('word')], checked: false }]);
 });
 
 test('hostile inputs end with the budget notice in under 1 s, every word kept', () => {

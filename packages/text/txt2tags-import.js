@@ -10,6 +10,7 @@
 //   [image.png]                                        an image through safeImageUrl, never read
 //   - + : items                                        bullet, numbered and definition lists nested by
 //                                                      indent; an empty item closes its list
+//   - ""[ ]"" and - ""[X]"" items                       a checklist, when every item of its list has a box
 //   | and || rows                                      a table, a first || row its head
 //   ``` lines around an area, ``` text                 code
 //   """ and ''' areas, """ text                        their lines kept as plain text, one notice each kind
@@ -29,6 +30,8 @@ const BLANK = /^[ \t]*$/;
 const RULE = /^[ \t]*[-=_]{20,}[ \t]*$/;
 const ITEM = /^([ \t]*)([-+:])[ \t]+(?=\S)/;
 const CLOSE = /^([ \t]*)[-+:][ \t]*$/;
+// The box toTxt2tags writes first in a checklist item, in "" raw marks so txt2tags shows it as written.
+const BOX = /^""\[([ Xx])\]""(?:[ \t]+|$)/;
 const ROW = /^[ \t]*\|\|?(?:[ \t]|$)/;
 const AREA = /^(```|"""|'''|%%%)[ \t]*$/;
 const ONE = /^(```|"""|''')[ \t]+(\S.*)$/;
@@ -383,7 +386,18 @@ export function fromTxt2tags(source, limits) {
         }
         const item = [];
         last.list.items.push(item);
-        items.push({ item, words: row.slice(m[0].length), def: kind === ':', body: '' });
+        items.push({ item, list: last.list, at: last.list.items.length - 1, words: row.slice(m[0].length), def: kind === ':', body: '' });
+      }
+      // A list whose every item opens with a box is a checklist: each box read off as the item's checked.
+      const unboxed = new Set();
+      for (const it of items) if (!(it.box = it.def ? null : BOX.exec(it.words))) unboxed.add(it.list);
+      for (const it of items) {
+        if (!it.box || unboxed.has(it.list)) continue;
+        it.words = it.words.slice(it.box[0].length);
+        const was = it.list.items[it.at];
+        const checked = it.box[1] !== ' ';
+        it.list.items[it.at] = Array.isArray(was) ? { content: was, checked } : Object.assign(was, { checked });
+        it.list.task = true;
       }
       for (const { item, words, def, body } of items) {
         const head = flat(inline(words));
