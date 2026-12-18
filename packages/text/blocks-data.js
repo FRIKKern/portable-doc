@@ -36,6 +36,36 @@ const numbers = (v) => asList(v).map(numeric).filter((n) => n !== null);
 const noData = (kind) => `${kind} — no data`;
 const one = (ctx, s) => ctx.text(s, { oneLine: true });
 
+/**
+ * util's tableOut, written in time linear in the table it writes. A row may stop short: the cells it
+ * lacks are blank, as tableOut fills them. A plain-text line ends trimmed, so the blanks past a row's
+ * last cell are never padded; `right` is looked up in a set, not searched once a cell. tableOut pads
+ * every row to the widest and searches `right` at each cell: a square on a chart, heatmap or table
+ * with one long row (or column) and many short ones.
+ */
+function linearTable(head, rows, md, right = []) {
+  const n = maxOf(rows.map((r) => r.length), head?.length ?? 0);
+  if (n === 0) return '';
+  const toRight = new Set(right);
+  const fillCell = (c) => (c ?? '').replace(/\s+/g, (s) => (s.includes('\n') ? (md ? '<br>' : ' ') : s));
+  const fill = (r, len) => Array.from({ length: len }, (_, i) => fillCell(r[i]));
+  if (md) {
+    const row = (r) => `| ${r.map((c) => c.replace(/\|/g, '\\|')).join(' | ')} |`.replace(/ +(\|?)/g, (s, bar) => (bar && s.length > 2 ? ' |' : s));
+    const rule = Array.from({ length: n }, (_, i) => (toRight.has(i) ? '---:' : '---'));
+    return [row(fill(head && head.length ? head : [], n)), `| ${rule.join(' | ')} |`, ...rows.map((r) => row(fill(r, n)))].join('\n');
+  }
+  const h = head && head.length ? fill(head, head.length) : null;
+  const body = rows.map((r) => fill(r, r.length));
+  const all = h ? [h, ...body] : body;
+  const widths = new Array(n).fill(0);
+  for (const r of all) for (let i = 0; i < r.length; i++) widths[i] = Math.max(widths[i], cellWidth(r[i]));
+  const pad = (c, i) => ' '.repeat(widths[i] - cellWidth(c));
+  const line = (r) => r.map((c, i) => (toRight.has(i) ? pad(c, i) + c : c + pad(c, i))).join('  ').trimEnd();
+  const lines = body.map(line);
+  if (h) lines.unshift(line(h), widths.map((w) => '-'.repeat(Math.max(w, 1))).join('  '));
+  return lines.join('\n');
+}
+
 /* ── provenance: a figure's `source` ref (commit:, paper:, task:, https://) ── */
 
 /**
@@ -164,6 +194,14 @@ export const HEAT_TURNED = 'Turned for reading: each row here is a column of the
  * had more than 20 columns and fewer rows, so its columns are rows here. Null when it has no cells.
  */
 export function heatmapTable(b) {
+  const t = heatmapRows(b);
+  if (!t) return null;
+  const len = t.head.length;
+  return { ...t, body: t.body.map((r) => Array.from({ length: len }, (_, j) => r[j] ?? '')) };
+}
+
+/** heatmapTable with each row stopping after its last cell: the blanks past it are left out. */
+function heatmapRows(b) {
   const grid = asList(get(b, 'cells'))
     .map((row) => asList(row).map((v) => numeric(v) ?? 0))
     .filter((row) => row.length);
@@ -178,22 +216,29 @@ export function heatmapTable(b) {
   const sum = (xs) => xs.reduce((a, v) => a + v, 0);
   const body = grid.map((row, i) => [
     ...(gutter ? [rowLabels[i] ?? (turned ? numberText(i + 1) : '')] : []),
-    ...Array.from({ length: cols }, (_, j) => (j < row.length ? heatNum(row[j]) : '')),
-    ...(marginals ? [heatNum(sum(row))] : []),
+    ...row.map(heatNum),
+    ...(marginals ? [...Array.from({ length: cols - row.length }, () => ''), heatNum(sum(row))] : []),
   ]);
   if (marginals) {
     const colSums = Array.from({ length: cols }, (_, j) => sum(grid.map((r) => r[j] ?? 0)));
     body.push(['Σ', ...colSums.map(heatNum), heatNum(sum(colSums))]);
   }
   if (!turned) return { head, body, gutter, turned };
-  const all = [head, ...body];
-  const flipped = head.map((_, j) => all.map((r) => r[j] ?? ''));
+  // Turned: row j holds each row's cell j, as far as the last row that has one.
+  const flipped = head.map((h) => [h]);
+  body.forEach((r, i) =>
+    r.forEach((c, j) => {
+      while (flipped[j].length < i + 1) flipped[j].push('');
+      flipped[j].push(c);
+    }),
+  );
   return { head: flipped[0], body: flipped.slice(1), gutter, turned };
 }
 
 /** The column indexes of a plain-text table cut into bands that each fit `max` cells, the label column first in each. */
 function heatBands(all, gutter, max) {
-  const w = all[0].map((_, j) => maxOf(all.map((r) => cellWidth(r[j] ?? ''))));
+  const w = all[0].map(() => 0);
+  for (const r of all) for (let j = 0; j < r.length; j++) w[j] = Math.max(w[j], cellWidth(r[j]));
   const lead = gutter ? [0] : [];
   const start = gutter ? w[0] : -2;
   const out = [];
@@ -212,15 +257,16 @@ function heatBands(all, gutter, max) {
 }
 
 function heatmap(b, ctx) {
-  const t = heatmapTable(b);
+  const t = heatmapRows(b);
   if (!t) return noData('heatmap');
   const head = t.head.map((s) => one(ctx, s));
   const body = t.body.map((r) => r.map((s) => one(ctx, s)));
-  let table = tableOut(head, body, ctx.md);
+  let table = linearTable(head, body, ctx.md);
   // Plain text with a width: a grid wider than it is cut into bands of columns, each with the row labels.
   if (!ctx.md && ctx.width && maxOf(table.split('\n').map(cellWidth)) > ctx.width) {
-    const pick = (r, cols) => cols.map((j) => r[j] ?? '');
-    table = parasOf(heatBands([head, ...body], t.gutter, ctx.width).map((cols) => tableOut(pick(head, cols), body.map((r) => pick(r, cols)), false)));
+    // A band is the label column, if any, then a run of columns; a row gives the part of the run it reaches.
+    const pick = (r, cols) => [...(t.gutter ? [r[0]] : []), ...r.slice(cols[t.gutter ? 1 : 0], cols[cols.length - 1] + 1)];
+    table = parasOf(heatBands([head, ...body], t.gutter, ctx.width).map((cols) => linearTable(pick(head, cols), body.map((r) => pick(r, cols)), false)));
   }
   return paras(t.turned ? HEAT_TURNED : '', table);
 }
@@ -238,9 +284,16 @@ function chart(b, ctx) {
   const xLabels = asList(get(get(b, 'axes'), 'xLabels')).map(shown);
   const n = maxOf(series.map((s) => s.points.length));
   const head = ['', ...series.map((s) => s.label)].map((s) => one(ctx, s));
-  const rows = Array.from({ length: n }, (_, i) => [one(ctx, xLabels[i] || numberText(i + 1)), ...series.map((s) => (i < s.points.length ? fmtNum(s.points[i]) : ''))]);
+  // Row i runs to the last series with a point i; the blanks past it are left out.
+  const last = new Array(n).fill(-1);
+  series.forEach((s, j) => (last[s.points.length - 1] = j));
+  for (let i = n - 2; i >= 0; i--) last[i] = Math.max(last[i], last[i + 1]);
+  const rows = Array.from({ length: n }, (_, i) => [
+    one(ctx, xLabels[i] || numberText(i + 1)),
+    ...Array.from({ length: last[i] + 1 }, (_, j) => (i < series[j].points.length ? fmtNum(series[j].points[i]) : '')),
+  ]);
   const title = caption ? `${ctx.bold(one(ctx, caption))} (${kind})` : capitalizeFirst(kind);
-  return paras(title, tableOut(head, rows, ctx.md));
+  return paras(title, linearTable(head, rows, ctx.md));
 }
 
 const capitalizeFirst = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -439,7 +492,7 @@ function table(b, ctx) {
   if (!head.length && !body.length) return '';
   // num and delta columns are right-aligned, as the renderer's --num modifier does.
   const right = types.flatMap((t, j) => (t === 'num' || t === 'delta' ? [j] : []));
-  return tableOut(head.length ? head.map((c) => cell(c)) : null, body, ctx.md, right);
+  return linearTable(head.length ? head.map((c) => cell(c)) : null, body, ctx.md, right);
 }
 
 function sheet(b, ctx) {
@@ -455,7 +508,7 @@ function sheet(b, ctx) {
   const covered = coveredCells(merges, rows.map((r) => r.length));
   const body = rows.map((r, i) => r.map((c, j) => (covered.has(`${i},${j}`) ? '' : text(c))));
   const note = snap.truncated === true ? `Sheet truncated — showing the first ${rows.length} rows` : '';
-  return paras(tableOut(head.length ? head : null, body, ctx.md), note);
+  return paras(linearTable(head.length ? head : null, body, ctx.md), note);
 }
 
 export const dataHandlers = {
