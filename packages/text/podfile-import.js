@@ -2544,13 +2544,14 @@ function secretValueAt(line, tokens, i) {
   }
   const operator = tokens[op];
   const value = tokens[op + 1];
-  if (!operator || !value) return null;
+  if (!operator) return null;
   if (operator.kind === ':') {
     // A Ruby label has no gap before its colon. Quoted labels follow a call or hash delimiter.
     const prevKind = tokens[i - 1]?.kind;
     if (op !== i + 1 || operator.start !== key.end || (quoted(key) && prevKind !== '{' && prevKind !== '(' && prevKind !== ',')) return null;
   } else if (!ASSIGN_OPS.has(operator.kind)) return null;
-  if (!quotedValue(value) && value.kind !== '%' && value.kind !== '[') return null;
+  // A value on the next line still belongs to this assignment; quiet() carries it over.
+  if (value && !quotedValue(value) && value.kind !== '%' && value.kind !== '[') return null;
   const keyStart = quoted(key) ? key.start + 1 : key.start;
   const keyEnd = quoted(key) ? key.end - 1 : key.end;
   if (keyEnd - keyStart < 3) return null;
@@ -2611,8 +2612,13 @@ function authorityTails(line, spans, embedded) {
     if (!tail) {
       const lim = boundary < 0 ? end : boundary;
       if (lim > start) {
-        const at = line.lastIndexOf('@', lim - 1);
-        if (at >= start) tail = { span: i, at };
+        // Scan only this span, so each character is read once across all spans.
+        for (let at = lim - 1; at >= start; at--) {
+          if (line.charCodeAt(at) === 64) {
+            tail = { span: i, at };
+            break;
+          }
+        }
       }
     }
     tails[i - 1] = tail;
@@ -2840,9 +2846,24 @@ function quiet(line, state) {
     pairGroups(tokens);
     const root = tokens === scopes[0];
     let i = 0;
+    if (root && state.pending && tokens.length) {
+      // A secret assignment ended the previous line; this line starts with its value.
+      state.pending = false;
+      const value = tokens[0];
+      if (value.kind === '[') {
+        ({ next: i, depth: state.depth } = maskArray(tokens, 1, 1, edits));
+      } else if (quotedValue(value) || value.kind === '%') {
+        edits.set(value.start, { end: value.end, text: mask(quotedValue(value) ? value.kind : '"') });
+        i = 1;
+      }
+    }
     if (root && state.depth) ({ next: i, depth: state.depth } = maskArray(tokens, i, state.depth, edits));
     while (i < tokens.length) {
       const at = secretValueAt(line, tokens, i);
+      if (at === tokens.length) {
+        if (root) state.pending = true;
+        break;
+      }
       if (at === null) {
         const token = tokens[i];
         if (hasUserinfo && (quotedValue(token) || token.kind === '%')) maskLiteralUrls(line, token, edits, cuts);
@@ -2983,7 +3004,7 @@ export function fromPodfile(source, limits, { title } = {}) {
   let runtimeEnd = 0;
   const runtimeSecrets = { depth: 0 };
   const keep = (lines, line) => {
-    if (line !== runtimeEnd + 1) runtimeSecrets.depth = 0;
+    if (line !== runtimeEnd + 1) Object.assign(runtimeSecrets, { depth: 0, pending: false });
     runtimeEnd = line + lines.length - 1;
     for (const l of lines) {
       if (!l.trim()) continue;
@@ -3050,7 +3071,7 @@ export function fromPodfile(source, limits, { title } = {}) {
       continue;
     }
     const isComment = bare.startsWith('#');
-    if (runtimeSecrets.depth && lineNo === runtimeEnd + 1 && (!bare || (isComment && !block))) runtimeEnd = lineNo;
+    if ((runtimeSecrets.depth || runtimeSecrets.pending) && lineNo === runtimeEnd + 1 && (!bare || (isComment && !block))) runtimeEnd = lineNo;
     if (!bare) {
       note = [];
       continue;

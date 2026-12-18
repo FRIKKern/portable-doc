@@ -1794,3 +1794,30 @@ test('Ruby punctuation globals, backslash-delimited percent literals, and degrad
     assert.equal(JSON.stringify(doc).includes('SECRET_DID'), false, line);
   }
 });
+
+test('a secret assignment whose value is on the next line still hides the value', () => {
+  const input = [
+    'API_TOKEN =',
+    "  'synth_value'",
+    'ACCESS_KEY =',
+    '  # value follows',
+    '',
+    '  %q(synth_percent)',
+    'post_install do |installer|',
+    '  c.build_settings[:CLIENT_SECRET] =',
+    '    "synth_hook"',
+    'end',
+    'pod "App"',
+  ].join('\n');
+  const { doc } = fromPodfile(input);
+  assert.ok(validate(doc).ok);
+  const raw = JSON.stringify(doc);
+  for (const leak of ['synth_value', 'synth_percent', 'synth_hook']) assert.ok(!raw.includes(leak), `leaked: ${leak}`);
+  assert.ok(raw.includes("'(hidden)'"));
+});
+
+test('an early @ before many interpolated segments of a URL stays linear', () => {
+  const input = `pod "X", :info => "@ https://${'#{x}a'.repeat(60_000)}"`;
+  const { doc } = underBudget(250, () => fromPodfile(input));
+  assert.ok(validate(doc).ok);
+});
