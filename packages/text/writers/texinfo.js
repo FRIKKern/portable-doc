@@ -157,9 +157,13 @@ function quotation(type, parts) {
 const quote = (b, cite = nonblank(fieldOf(b, 'cite'))) => quotation('', [para(inline(body(b))), cite ? `@author ${esc(oneLine(cite))}` : '']);
 const callout = (b, c) => quotation(esc(oneLine(calloutLabel(b))), [para(inline(body(b))), ...under(isMap(b.slots) ? b.slots.body : [], c)]);
 
-// The source in @example, its language as a comment line over it.
+// The source in @example, its language as a comment line over it. Its last newlines are cut in one
+// pass from the end: /\n+$/ tried each newline of a run as a start, so a long run took quadratic time.
 function code(source, lang = '') {
-  const src = str(source).replace(/\n+$/, '');
+  const all = str(source);
+  let end = all.length;
+  while (end > 0 && all[end - 1] === '\n') end--;
+  const src = all.slice(0, end);
   if (src.trim() === '') return '';
   const l = str(lang).trim();
   return join([/^[\w+#.-]{1,40}$/.test(l) ? `@c ${l}` : '', `@example\n${esc(src)}\n@end example`], '\n');
