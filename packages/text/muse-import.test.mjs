@@ -205,6 +205,11 @@ test('a quote\'s last paragraph "— name", which toMuse writes for its cite, re
   assert.deepEqual(doc.blocks, blocks);
   // Words, then a — line not a paragraph of its own: all words, no cite.
   assert.deepEqual(fromMuse('<quote>\nGo.\n— Ada\n</quote>\n').doc.blocks, [{ type: 'blockquote', content: [t('Go. — Ada')] }]);
+  // A last paragraph that is no cite is read once: its notices count once, as for any quote.
+  const center = (s) => fromMuse(s).notices.filter((n) => n.kind === '<center>').map((n) => n.count);
+  assert.deepEqual(center('<quote>\nA\n\nB <center>x</center>\n</quote>\n'), [2]);
+  assert.deepEqual(center('<quote>\nA\n\n— *B* <center>x</center>\n</quote>\n'), [2]);
+  assert.deepEqual(center('<quote>\nA\n\n— B <center>x</center>\n</quote>\n'), [2]);
   // Many paragraphs, many spaces: read in linear time.
   const n = 60_000;
   const read = underBudget(1000, () => fromMuse(`<quote>\n${'a\n \t\n'.repeat(n)}${' '.repeat(n)}\n\n— Ada\n</quote>\n`));

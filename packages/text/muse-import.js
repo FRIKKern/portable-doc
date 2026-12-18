@@ -81,7 +81,10 @@ export function fromMuse(muse, limits) {
   const numbers = new Map();
   const kept = new Map();
   const own = (b) => blocks.push(b);
+  // While a read may be undone, the kinds it noted, so undoing takes them back.
+  let trial = null;
   const note = (kind) => {
+    trial?.push(kind);
     const seen = kept.get(kind);
     if (seen) seen.count++;
     else kept.set(kind, { line, path: `/blocks/${blocks.length}`, count: 1 });
@@ -301,9 +304,20 @@ export function fromMuse(muse, limits) {
       else if (name === 'quote') {
         // toMuse writes a quote's source as its last paragraph, "— name": with words before it, that is its cite.
         const paras = body.split(/\n[ \t]*\n/).map((p) => p.trim()).filter(Boolean);
-        const said = paras.length > 1 ? flat(inline(paras.at(-1).replace(/\s+/g, ' '))) : [];
-        const cite = said.length === 1 && said[0].type === 'text' && said[0].value.startsWith('\u2014 ') ? said[0].value.slice(2).trim() : '';
-        if (cite) paras.pop();
+        // Read once as a trial; when it is no cite, its work and notices are undone, so the quote reads as one run.
+        let cite = '';
+        if (paras.length > 1 && paras.at(-1).startsWith('\u2014 ')) {
+          const before = meter.mark();
+          trial = [];
+          const said = flat(inline(paras.at(-1).replace(/\s+/g, ' ')));
+          if (said.length === 1 && said[0].type === 'text' && said[0].value.startsWith('\u2014 ')) cite = said[0].value.slice(2).trim();
+          if (cite) paras.pop();
+          else {
+            meter.undo(before);
+            for (const kind of trial) if (--kept.get(kind).count === 0) kept.delete(kind);
+          }
+          trial = null;
+        }
         const content = flat(inline(paras.join(' ').replace(/\s+/g, ' ')));
         if (content.length || cite) own({ type: 'blockquote', content, ...(cite ? { cite } : {}) });
       } else if (name === 'verse') paragraph(body.split('\n').map((v) => v.trim()).join('\n'));
