@@ -240,7 +240,8 @@ export function fromPod(src, limits) {
   function say(s) {
     const nodes = inline(s);
     if (!nodes.length) return;
-    const it = frames.findLast((f) => f.item)?.item;
+    // Only the innermost =over's own item takes the words: inside an itemless =over under it, they are that =over's.
+    const it = frames.at(-1)?.item;
     if (it && !it.children.length && (!it.content.length || it.term)) {
       it.content = flat(it.content.concat(it.content.length ? [text(': ')] : [], nodes));
       it.term = false;

@@ -280,6 +280,10 @@ test('an =over of paragraphs alone is a quote, its last paragraph "— name" the
   assert.deepEqual(read('=pod\n\n=over\n\n=item * Pack\n\n=over 4\n\nWords.\n\n— Bo\n\n=back\n\n=back\n'), [
     { type: 'list', ordered: false, items: [{ content: [t('Pack')], children: [quote([t('Words.')], 'Bo')] }] },
   ]);
+  // A quote right under an =item with no words of its own is the item's child, with its cite; the item's words stay empty.
+  assert.deepEqual(read('=over 4\n\n=item *\n\n=over 4\n\nWords.\n\n— Bo\n\n=back\n\n=back\n'), [
+    { type: 'list', ordered: false, items: [{ content: [], children: [quote([t('Words.')], 'Bo')] }] },
+  ]);
   // Not a cite: a lone "— name", a dash with no space after it, or one with words under it in its paragraph.
   assert.deepEqual(read('=pod\n\n=over\n\n— Ada\n\n=back\n'), [quote([t('— Ada')])]);
   assert.deepEqual(read('=pod\n\n=over\n\nWords.\n\n—Ada\n\n=back\n'), [quote([t('Words.\n\n—Ada')])]);
