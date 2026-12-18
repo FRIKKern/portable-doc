@@ -202,6 +202,16 @@ export function codeSource(b) {
   return Array.isArray(v) ? v.map((n) => (typeof n === 'string' ? n : isMap(n) ? str(itemOf(n, 'inline:text', 'value')) : '')).join('') : str(v);
 }
 
+/**
+ * `s` without its trailing line breaks, as `s.replace(/\n+$/, '')` gives it, by a walk back from the end:
+ * that regex retries from each break of a long run in the middle of a source, a square on a hostile one.
+ */
+function dropTrailingBreaks(s) {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end--;
+  return s.slice(0, end);
+}
+
 // An empty code block is a real block: Markdown writes its empty fence (with its
 // language), so it imports back as the same block. Plain text writes nothing.
 function code(b, ctx) {
@@ -210,7 +220,7 @@ function code(b, ctx) {
   if (source.trim() === '') return ctx.md ? ctx.fence(source, lang) : '';
   const titled = hugoOf(ctx) ? hugoHighlight(b, ctx, source, lang) : mystOf(ctx) ? mystCode(b, ctx, source, lang) : jekyllOf(ctx) ? jekyllCode(b, ctx, source, lang) : null;
   if (titled) return titled;
-  return ctx.md ? ctx.fence(source, lang) : source.replace(/\n+$/, '');
+  return ctx.md ? ctx.fence(source, lang) : dropTrailingBreaks(source);
 }
 
 const divider = (_b, ctx) => (ctx.md ? '---' : '§');
@@ -258,7 +268,7 @@ const figure = (b, ctx) =>
 function diagram(b, ctx) {
   const source = str(b.source);
   // Like code, an empty diagram writes its empty fence in Markdown, so it round-trips.
-  const src = ctx.md ? ctx.fence(source, 'mermaid') : source.trim() === '' ? '' : source.replace(/\n+$/, '');
+  const src = ctx.md ? ctx.fence(source, 'mermaid') : source.trim() === '' ? '' : dropTrailingBreaks(source);
   return paras(src, caption(b, ctx));
 }
 
