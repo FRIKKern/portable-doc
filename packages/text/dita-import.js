@@ -277,8 +277,9 @@ export function fromDita(text, limits) {
     if (n.name === 'lq') {
       // toDita writes a quote's cite as a last <p> holding only a <cite> of plain words: after the quote's words
       // it is the `— cite` line readMarkdown reads as the quote's cite (docbook-import's <attribution> too). A
-      // quote of only a cite, or a cite holding markup (a fn, an xref), reads as any other <p>.
-      const last = n.kids.findLast(isEl);
+      // quote of only a cite, a cite holding markup (a fn, an xref), or a <p> with words after it in the quote
+      // reads as any other <p>.
+      const last = n.kids.findLast((k) => isEl(k) || k.trim());
       const marks = last?.name === 'p' ? last.kids.filter(isEl) : [];
       const plain = marks.length === 1 && marks[0].name === 'cite' && !marks[0].kids.some(isEl);
       const by = plain && last.kids.every((k) => isEl(k) || !k.trim()) ? marks[0] : null;

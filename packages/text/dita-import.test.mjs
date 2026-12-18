@@ -198,6 +198,9 @@ test("a quote's cite reads back as its cite, not as italic words inside the quot
   assert.deepEqual(hand('<p>One.</p><p>Two.</p>\n  <p> <cite>Ada</cite> </p>\n'), [{ type: 'blockquote', content: [{ type: 'text', value: 'One. Two.' }], cite: 'Ada' }]);
   assert.deepEqual(hand('<p><cite>Ada</cite></p>'), [{ type: 'blockquote', content: [{ type: 'em', children: [{ type: 'text', value: 'Ada' }] }] }]);
   assert.deepEqual(hand('<p>One.</p><p><cite><b>Ada</b></cite></p>'), [{ type: 'blockquote', content: [{ type: 'text', value: 'One. ' }, { type: 'em', children: [{ type: 'strong', children: [{ type: 'text', value: 'Ada' }] }] }] }]);
+  // Words after the <p><cite> in the quote: the cite is not last, so it keeps its place among the words.
+  assert.deepEqual(hand('<p><cite>Ada</cite></p>Etterpå'), [{ type: 'blockquote', content: [{ type: 'em', children: [{ type: 'text', value: 'Ada' }] }, { type: 'text', value: ' Etterpå' }] }]);
+  assert.deepEqual(hand('<p>Før</p><p><cite>Ada</cite></p>Etterpå'), [{ type: 'blockquote', content: [{ type: 'text', value: 'Før ' }, { type: 'em', children: [{ type: 'text', value: 'Ada' }] }, { type: 'text', value: ' Etterpå' }] }]);
   assert.deepEqual(hand('<p>One.</p><p><cite>Ada</cite> wrote</p>'), [{ type: 'blockquote', content: [{ type: 'text', value: 'One. ' }, { type: 'em', children: [{ type: 'text', value: 'Ada' }] }, { type: 'text', value: ' wrote' }] }]);
 });
 
