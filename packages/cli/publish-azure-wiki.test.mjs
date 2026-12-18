@@ -147,3 +147,14 @@ test('azurePages writes a .order for a folder of many pages in linear time', () 
   assert.deepEqual([...orders.keys()], ['.order']);
   assert.equal(orders.get('.order'), `${docs.map((d) => d.title.replace(/ /g, '-')).join('\n')}\n`);
 });
+
+test('azurePages writes the .order files of many pages deep in one folder path in linear time', () => {
+  const d = 1000;
+  const docs = Array.from({ length: d }, (_, i) => ({ id: `${'a/'.repeat(d)}${i}`, title: `P${i}` }));
+  const { orders } = underBudget(250, () => azurePages(docs, docs.map((doc) => ({ id: doc.id }))));
+  const dirs = Array.from({ length: d + 1 }, (_, i) => Array(i).fill('a').join('/'));
+  assert.deepEqual(
+    [...orders],
+    dirs.map((dir, i) => [dir === '' ? '.order' : `${dir}/.order`, i < d ? 'a\n' : `${docs.map((doc) => doc.title).join('\n')}\n`]),
+  );
+});

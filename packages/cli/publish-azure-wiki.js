@@ -27,23 +27,30 @@ export const azureName = (name) => name.replace(/[-%#]/g, hex).replace(/ /g, '-'
 export function azurePages(docs, nav) {
   const tree = notionPages(docs).pages;
   const pages = new Map([...tree].map(([id, p]) => [id, p.file.split('/').map(azureName).join('/')]));
-  const orders = new Map(); // a folder of the wiki -> its entries, in order
-  const seen = new Map(); // a folder of the wiki -> its entries, as a set, so a long folder is not searched once per page
+  // The wiki's folders as a tree, each step one name, so a deep folder's path is built and looked up once, not once
+  // per page under it. Two steps that join to one path ('' and the top, as an empty name would) share one folder.
+  // A folder's entries are a Set, in the order they came; folders are kept in the order first met.
+  const folders = new Map(); // a folder's path -> its entries
+  const root = { path: '', kids: new Map() };
   const add = (file) => {
-    const parts = file.replace(/\.md$/, '').split('/');
-    let dir = '';
-    parts.forEach((name, i) => {
-      if (i > 0) dir = i === 1 ? parts[0] : `${dir}/${parts[i - 1]}`;
-      const list = orders.get(dir) ?? orders.set(dir, []).get(dir);
-      const names = seen.get(dir) ?? seen.set(dir, new Set()).get(dir);
-      if (!names.has(name)) names.add(name), list.push(name);
-    });
+    let at = root;
+    file
+      .replace(/\.md$/, '')
+      .split('/')
+      .forEach((name, i, parts) => {
+        if (i > 0) {
+          const step = parts[i - 1];
+          at = at.kids.get(step) ?? at.kids.set(step, { path: i === 1 ? step : `${at.path}/${step}`, kids: new Map() }).get(step);
+        }
+        at.names ??= folders.get(at.path) ?? folders.set(at.path, new Set()).get(at.path);
+        at.names.add(name);
+      });
   };
   // A folder's index doc first: the top one is the wiki's home page, a subfolder's is the folder's own page.
   const isIndex = (n) => n.folder === undefined && /^index$/i.test(n.id.split('/').pop());
   const walk = (items) => [...items.filter(isIndex), ...items.filter((n) => !isIndex(n))].forEach((n) => (n.folder === undefined ? add(pages.get(n.id)) : walk(n.items)));
   walk(nav);
-  return { pages, orders: new Map([...orders].map(([dir, list]) => [dir === '' ? '.order' : `${dir}/.order`, `${list.join('\n')}\n`])) };
+  return { pages, orders: new Map([...folders].map(([dir, names]) => [dir === '' ? '.order' : `${dir}/.order`, `${[...names].join('\n')}\n`])) };
 }
 
 /** A page file as its wiki path, /Parent/Child-Page, for a link from another page. */
