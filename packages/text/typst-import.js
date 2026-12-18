@@ -335,12 +335,18 @@ function readBlocks(s, c, depth) {
       const x = text[0] === '#' ? call(s, start, c) : null;
       let close = -1;
       if (text[0] === '$') for (close = start + 1; close < s.length && s[close] !== '$'; close++) spend(c, 1), s[close] === '\\' && close++;
-      const last = list?.items.at(-1);
+      const last = list?.stack.at(-1).p;
+      // An indented line goes on the deepest open item it is indented past, closing the lists below that item.
+      // Once an item holds blocks, an item line indented past it is one of them, so the order stays as written.
+      let k = list && text && !item ? list.stack.length - 1 : -1;
+      while (k >= 0 && indent <= list.stack[k].p.indent) k--;
+      const owner = k >= 0 ? list.stack[k].p : item && last?.more !== undefined && indent > last.indent ? last : undefined;
       if (!text) closePara(), closeTerms(), last?.more !== undefined && (last.more += '\n');
-      // An indented line goes on the item above; after a blank line it starts the blocks the item holds.
-      else if (last && !item && indent > last.indent) {
-        if (after || last.more !== undefined) last.more = `${last.more ?? ''}${line.slice(Math.min(indent, last.indent + 2))}\n`;
-        else last.raw += `\n${text}`;
+      // On the item above; after a blank line, or under a list it holds, it starts the blocks the item holds.
+      else if (owner) {
+        if (owner !== last) (list.stack.length = k + 1), (owner.more ??= '');
+        if (after || owner.more !== undefined) owner.more = `${owner.more ?? ''}${line.slice(Math.min(indent, owner.indent + 2))}\n`;
+        else owner.raw += `\n${text}`;
       } else if (heading) {
         flush();
         const label = labelOf(heading[2]);
@@ -373,7 +379,7 @@ function readBlocks(s, c, depth) {
         if (!list) list = { at: pos, stack: [(top = { indent, block: newList(item) })], items: [] };
         const it = {};
         top.block.items.push(it);
-        list.items.push({ item: it, raw: text.slice(item[0].length), indent, block: top.block });
+        list.items.push((top.p = { item: it, raw: text.slice(item[0].length), indent, block: top.block }));
       } else if (term) {
         closePara(), closeList();
         spend(c, 2 * CELL_WORK);

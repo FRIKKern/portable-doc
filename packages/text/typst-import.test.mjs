@@ -219,3 +219,24 @@ test('a heading whose words end in <word> reads back with them, as an escaped < 
   assert.deepEqual(notices, []);
   assert.deepEqual(got.blocks[0], { type: 'heading', level: 1, id: 'x', content: [t(`a${'\\'.repeat(n / 2)}`)] });
 });
+
+test('an item holding a paragraph and a list, or code with item lines, reads back with them in order', () => {
+  // An item line after an item's paragraph started a list before that paragraph, and code holding - or +
+  // lines read them as lists; a line indented past a list's parent item, not its own, closed the whole list.
+  const p = (value) => ({ type: 'paragraph', content: [t(value)] });
+  const ul = (...items) => ({ type: 'list', ordered: false, items: items.map((value) => ({ content: [t(value)] })) });
+  const doc = [
+    { type: 'list', ordered: false, items: [{ content: [t('a')], children: [p('first'), ul('x')] }] },
+    { type: 'paragraph', content: [t('Code:')] },
+    { type: 'list', ordered: false, items: [{ content: [t('b')], children: [{ type: 'code', value: '- z\n+ w' }] }] },
+    { type: 'paragraph', content: [t('Then:')] },
+    { type: 'list', ordered: true, items: [{ content: [t('c')], children: [ul('y'), p('after'), ul('v')] }, { content: [t('d')] }] },
+  ];
+  const typst = toTypst(doc);
+  assert.equal(typst, '- a\n\n  first\n  - x\n\nCode:\n\n- b\n\n  ```\n  - z\n  + w\n  ```\n\nThen:\n\n+ c\n  - y\n\n  after\n  - v\n+ d\n');
+  assert.deepEqual(fromTypst(typst).doc, { blocks: doc });
+  // A line under a nested item, as deep as its marker, goes on the item that holds that list.
+  assert.deepEqual(fromTypst('- a\n  - x\n  more\n- b\n').doc.blocks, [
+    { type: 'list', ordered: false, items: [{ content: [t('a')], children: [ul('x'), p('more')] }, { content: [t('b')] }] },
+  ]);
+});
