@@ -141,7 +141,7 @@ function runs(nodes) {
 }
 
 const NAMED = /&[A-Za-z][A-Za-z\d]{0,31};/y;
-const OPEN_NAME = /&[A-Za-z\d]{0,31}$/;
+const OPEN_NAME = /&[A-Za-z\d]{0,32}$/;
 /**
  * Written inline pieces as one string. A piece that ends in a bare & and the start of a name, which the
  * pieces after it complete into a named reference (a mark that writes nothing between, like underline),

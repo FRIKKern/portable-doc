@@ -179,3 +179,13 @@ test('many seams that each end in & read in linear time', () => {
   const out = underBudget(1000, () => toMarkua([p(...content)]));
   assert.equal(out, `${'\\&amp;'.repeat(20_000)}\n`);
 });
+
+test('a seam after the longest name a reference may have (32 characters) is escaped as the joined text would be', () => {
+  const name = 'a'.repeat(32);
+  const split = toMarkua([p(t(`&${name}`), t(';', 'underline'))]);
+  assert.equal(split, toMarkua([p(t(`&${name};`))]));
+  assert.equal(split, `\\&${name};\n`);
+  assert.deepEqual(fromMarkua(split).doc.blocks, [p(t(`&${name};`))]);
+  // One letter past it is no reference: nothing to escape either way.
+  assert.equal(toMarkua([p(t(`&a${name}`), t(';', 'underline'))]), `&a${name};\n`);
+});
