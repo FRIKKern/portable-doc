@@ -194,6 +194,20 @@ test('lists inside items nest as deep as validate allows, then the deeper items 
   assert.deepEqual(doc.blocks[0].items.at(-1), [t('last')]);
 });
 
+test('an item of another kind past the deepest list joins it, and the lists around it stay one', () => {
+  const src = `${'.IP "*" 4\nw\n.RS\n'.repeat(MAX_DEPTH)}.IP "1." 4\ninner\n${'.RE\n'.repeat(MAX_DEPTH)}.IP "*" 4\nlast\n`;
+  const { doc, notices } = fromMan(src);
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(notices, []);
+  assert.equal(doc.blocks.length, 1);
+  assert.deepEqual(doc.blocks[0].items.at(-1), [t('last')]);
+  let lists = 1;
+  let at = doc.blocks[0];
+  for (; !Array.isArray(at.items[0]); at = at.items[0].children[0]) lists++;
+  assert.equal(lists, MAX_DEPTH);
+  assert.deepEqual(at, { type: 'list', ordered: false, items: [[t('w')], [t('inner')]] });
+});
+
 test('a ragged tbl table is charged every padded cell, so a wide row beside many short ones is cut, not squared', () => {
   const cellsOf = (doc) => doc.blocks.filter((x) => x.type === 'table').reduce((n, x) => n + [x.head ?? [], ...x.rows].reduce((m, r) => m + r.length, 0), 0);
   const wide = (n) => `${'a\t'.repeat(n)}a`;

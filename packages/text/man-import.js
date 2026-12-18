@@ -259,14 +259,16 @@ export function fromMan(src, limits, { beside } = {}) {
     into = Array.isArray(last) ? last : last.content;
   }
   // A tagged paragraph: a row of the open table, or an item of the open list. A bullet or number
-  // inside an item's .RS opens a list in that item, as many lists deep as validate's MAX_DEPTH.
+  // inside an item's .RS opens a list in that item, as many lists deep as validate's MAX_DEPTH;
+  // deeper, it is one more item of the deepest list, of whichever kind.
   function item(tag) {
     flush();
     const t = plain(tag).trim();
     const kind = /^[\u2022*o\u00B7-]$/.test(t) ? 'ul' : /^\d{1,9}[.)]$/.test(t) ? 'ol' : 'table';
     while (group?.up && (depth < group.depth || (depth === group.depth && group.kind !== kind))) rise();
-    const nest = kind !== 'table' && group !== null && group.kind !== 'table' && depth > group.depth && group.lists < MAX_DEPTH;
-    if (nest || group?.kind !== kind) {
+    const inside = kind !== 'table' && group !== null && group.kind !== 'table' && depth > group.depth;
+    const nest = inside && group.lists < MAX_DEPTH;
+    if (nest || (!inside && group?.kind !== kind)) {
       const up = nest ? group : null;
       if (!nest) endGroup();
       const start = kind === 'ol' ? parseInt(t, 10) : 1;
