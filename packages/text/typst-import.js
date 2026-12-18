@@ -4,6 +4,7 @@
 //   *strong* _emph_ `raw`           marks and inline code; $x$ among words is inline code of its source
 //   #link("url")[words], https://…  links (safeUrl); #link(<label>)[words] a link to that heading
 //   #strike[…] #underline[…]        marks; #text, #box, #align, #block and #[…] keep their content
+//   #super[…] #sub[…]               text raised (sup) or lowered (sub), the innermost of the two kept
 //   - item, + item, 1. item         lists nested by indent; ☐ and ☒ make a checklist
 //   / Term: description             a two-column table
 //   #table(columns: n, table.header(…), […], …)    a table, its header the head row
@@ -31,7 +32,7 @@ const NAME = /(?:[A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)*)?/y;
 const LABEL = /[ \t]*<([\p{L}\p{N}_:.-]+)>/uy;
 const URL = /https?:\/\/[^\s<>[\]()"]+/y;
 const ITEM = /^(?:([-+])|(\d{1,9})\.)(?:[ \t]+|$)/;
-const QUIET = new Set(['', 'text', 'box', 'block', 'align', 'pad', 'emph', 'strong', 'smallcaps', 'highlight', 'overline', 'sub', 'super', 'h', 'v', 'linebreak', 'pagebreak', 'colbreak', 'parbreak', 'outline']);
+const QUIET = new Set(['', 'text', 'box', 'block', 'align', 'pad', 'emph', 'strong', 'smallcaps', 'highlight', 'overline', 'h', 'v', 'linebreak', 'pagebreak', 'colbreak', 'parbreak', 'outline']);
 const BLOCK = new Set(['set', 'let', 'show', 'import', 'include', 'eval', 'table', 'figure', 'image', 'line', 'quote', 'block', 'align', 'pagebreak', 'outline', '']);
 const KEYWORD = new Set(['let', 'show', 'set', 'import', 'include']);
 // The match of the sticky `re` at s[i], else null.
@@ -59,7 +60,7 @@ function labelOf(text) {
   while (index > 0 && (text[index - 1] === ' ' || text[index - 1] === '\t')) index--;
   return { id: label[1], index };
 }
-const same = (a, b) => !a.code && !b.code && a.b === b.b && a.i === b.i && a.s === b.s && a.u === b.u && a.href === b.href;
+const same = (a, b) => !a.code && !b.code && a.b === b.b && a.i === b.i && a.s === b.s && a.u === b.u && a.sup === b.sup && a.sub === b.sub && a.href === b.href;
 const spend = (c, n) => {
   if (!c.meter.spend(n)) throw CUT;
 };
@@ -138,7 +139,7 @@ function maths(c, src) {
 // strong. Empty code is no piece: it holds no words, and the text on each side of it joins.
 const codePiece = (out, m, code) => code !== '' && out.push({ ...m, code });
 
-// Markup as pieces { text, b, i, s, u, href } or { code, b, i, s, u, href }, read with the marks `m` around it.
+// Markup as pieces { text, b, i, s, u, sup, sub, href } or { code, b, i, s, u, sup, sub, href }, read with the marks `m` around it.
 function inline(s, c, m = {}, out = [], depth = 0) {
   const add = (text, mm = m) => (out.length && same(out.at(-1), mm) ? (out.at(-1).text += text) : out.push({ ...mm, text }));
   if (depth > MAX_DEPTH / 4) return (add(s.replace(/[[\]#*_]/g, ' ')), out);
@@ -195,6 +196,7 @@ function code(x, s, c, m, out, depth, add) {
     if (x.bodies.length) body({ ...m, href: href ?? m.href });
     else add(string(to) ?? to, { ...m, href: href ?? m.href });
   } else if (x.name === 'strike' || x.name === 'underline') body({ ...m, [x.name[0]]: true });
+  else if (x.name === 'super' || x.name === 'sub') body({ ...m, sup: x.name === 'super', sub: x.name === 'sub' });
   else if (x.name === 'raw') codePiece(out, m, string(args[0]?.value) ?? '');
   else if (x.name === 'footnote') {
     const label = at(LABEL, s, x.end)?.[1];
@@ -216,7 +218,7 @@ function nodes(pieces) {
   const out = [];
   pieces.forEach((p, k) => {
     const text = p.code ?? (k === 0 ? p.text.trimStart() : p.text);
-    let node = p.code !== undefined ? { type: 'code', value: text } : { type: 'text', value: k === pieces.length - 1 ? text.trimEnd() : text };
+    let node = p.code !== undefined ? { type: 'code', value: text } : { type: 'text', value: k === pieces.length - 1 ? text.trimEnd() : text, ...(p.sup || p.sub ? { marks: [p.sup ? 'sup' : 'sub'] } : {}) };
     if (node.value === '') return;
     for (const [mark, type] of [['s', 'strikethrough'], ['u', 'underline'], ['i', 'em'], ['b', 'strong']]) if (p[mark]) node = { type, children: [node] };
     out.push(p.href ? { type: 'link', href: p.href, children: [node] } : node);

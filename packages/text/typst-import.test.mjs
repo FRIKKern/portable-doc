@@ -240,3 +240,32 @@ test('an item holding a paragraph and a list, or code with item lines, reads bac
     { type: 'list', ordered: false, items: [{ content: [t('a')], children: [ul('x'), p('more')] }, { content: [t('b')] }] },
   ]);
 });
+
+test('#super[…] and #sub[…] read back as text marked sup and sub, so H₂O and mc² keep their raised and lowered digits', () => {
+  // They were read as plain words: H#sub[2]O came back "H2O" and mc#super[2] "mc2".
+  const sup = (value) => ({ type: 'text', value, marks: ['sup'] });
+  const sub = (value) => ({ type: 'text', value, marks: ['sub'] });
+  const strong = (...children) => ({ type: 'strong', children });
+  const read = (typst) => {
+    const { doc, notices } = fromTypst(typst);
+    assert.ok(validate(doc).ok, typst);
+    assert.deepEqual(notices, [], typst);
+    return doc.blocks;
+  };
+  assert.deepEqual(read('H#sub[2]O and mc#super[2]\n'), [{ type: 'paragraph', content: [t('H'), sub('2'), t('O and mc'), sup('2')] }]);
+  // Marks and links round them stay, a sub inside a super is the inner one, and an empty one holds no words.
+  assert.deepEqual(read('1#super[st] #sub[*\\[i\\]*] #link("https://example.com")[x#sub[n]]\n'), [
+    {
+      type: 'paragraph',
+      content: [t('1'), sup('st'), t(' '), strong(sub('[i]')), t(' '), { type: 'link', href: 'https://example.com', children: [t('x')] }, { type: 'link', href: 'https://example.com', children: [sub('n')] }],
+    },
+  ]);
+  assert.deepEqual(read('#super[a #sub[b] c] d#super[]e\n'), [{ type: 'paragraph', content: [sup('a '), sub('b'), sup(' c'), t(' de')] }]);
+  // A long run of them reads in linear time, each its own mark.
+  const n = 50_000;
+  const { doc: got, notices } = underBudget(200, () => fromTypst(`x${'#super[2]#sub[3]'.repeat(n)}\n`));
+  assert.ok(validate(got).ok);
+  assert.deepEqual(notices, []);
+  assert.equal(got.blocks[0].content.length, 2 * n + 1);
+  assert.deepEqual(got.blocks[0].content.slice(0, 3), [t('x'), sup('2'), sub('3')]);
+});
