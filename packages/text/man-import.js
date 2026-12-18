@@ -7,7 +7,8 @@
 //   .TP tag / .IP tag / .TQ         a run of tagged paragraphs is a two-column table of tag and meaning;
 //                                   an .IP tag that is a bullet or a number is a list item instead
 //   .RS .RE                         nesting: words inside an item stay the item's, else they are a quote;
-//                                   a bullet or number inside an item's .RS is a list in that item
+//                                   a bullet or number inside an item's .RS is a list in that item; a
+//                                   quote's next paragraph that is one plain run "\(em name" is its cite
 //   .EX .EE .nf .fi (.Bd -literal .Ed .Dl)  code, its lines as written
 //   .B .I .BR .IR ... \fB \fI \fR .ft  strong and em
 //   \- \(em \[aq] \[u00E9] ...        named escapes as characters; strings and registers (\*x \nx) dropped
@@ -198,6 +199,7 @@ export function fromMan(src, limits, { beside } = {}) {
   let code = null; // { end, lines }
   let tbl = null;
   let skip = null; // the name of the line that ends a definition
+  let quote = null; // the quote this .RS run last added, while its cite may still follow
   let line = 0;
 
   const note = (kind, code = 'markup_kept_as_text', fix = 'a macro with no doc form keeps its words') => {
@@ -238,7 +240,12 @@ export function fromMan(src, limits, { beside } = {}) {
     if (into?.at(-1)?.type === 'text' && nodes[0].type === 'text') into[into.length - 1] = text(`${into.at(-1).value} ${nodes.shift().value}`);
     else if (into?.length) into.push(text(' '));
     if (into) for (const n of nodes) into.push(n);
-    else blocks.push(depth > 0 ? { type: 'blockquote', content: nodes } : { type: 'paragraph', content: nodes });
+    else if (depth === 0) blocks.push({ type: 'paragraph', content: nodes });
+    // toMan writes a quote's cite as the paragraph after its words: "\[em] name", plain.
+    else if (quote !== null && quote === blocks.at(-1) && nodes.length === 1 && nodes[0].type === 'text' && /^\u2014 \S/.test(nodes[0].value)) {
+      quote.cite = nodes[0].value.slice(2);
+      quote = null;
+    } else blocks.push((quote = { type: 'blockquote', content: nodes }));
   }
   function endGroup() {
     flush();
@@ -373,9 +380,10 @@ export function fromMan(src, limits, { beside } = {}) {
         const tag = decode(args[0] ?? '');
         return tag.replace(MARKS, '').trim() ? item(nodesOf([tag])) : flush();
       }
-      case 'RS': flush(); depth++; return;
+      case 'RS': flush(); depth++; quote = null; return;
       case 'RE':
         flush();
+        quote = null;
         depth = Math.max(0, depth - 1);
         while (group?.up && depth < group.depth) rise();
         if (group && depth < group.depth) endGroup();
