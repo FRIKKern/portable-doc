@@ -70,6 +70,9 @@ const comment = (l) => /^\/\/(?!\/\/)/.test(l);
 /* ── inline ── */
 
 const WORD = /[\p{L}\p{N}_]/u;
+// A single (constrained) mark opens after none of these, as in Asciidoctor and as toAsciiDoc writes it:
+// a word character, or ; : } (so a:*b* stays as written; a mark there is written double, a:**b**).
+const NO_OPEN = /[\p{L}\p{N}_;:}]/u;
 const XREF = /<<([\w:.#/-]+)(?:,[ \t]*([^>]*?))?>>/y;
 const MACRO_NAME = /(link|mailto|xref):/y;
 const MACRO_LINK = /(link|mailto|xref):([^\s[\]]+)\[((?:\\[\s\S]|[^\]\\])*)\]/y;
@@ -308,7 +311,7 @@ export function asciidocInline(s, meter = null, depth = 0) {
     // non-space, and closes after a non-space, before no word and no other #. One with no closer is text.
     const role = c === '[' && depth + roles.length + 1 < MAX_DEPTH ? at(ROLE, i) : null;
     const width = role && s[i + role[0].length + 1] === '#' ? 2 : 1;
-    if (role && (width === 2 || (!WORD.test(prev) && s[i + role[0].length + 1] && !/\s/.test(s[i + role[0].length + 1])))) {
+    if (role && (width === 2 || (!NO_OPEN.test(prev) && s[i + role[0].length + 1] && !/\s/.test(s[i + role[0].length + 1])))) {
       flush();
       const from = i + role[0].length + width;
       roles.push({ start: out.length, open: s.slice(i, from), type: role[1] === 'underline' ? 'underline' : 'strikethrough', width, from });
@@ -330,7 +333,7 @@ export function asciidocInline(s, meter = null, depth = 0) {
       let j = -1;
       let width = 1;
       if (pair > i + 2) [j, width] = [pair, 2];
-      else if (!WORD.test(prev) && s[i + 1] && !/\s/.test(s[i + 1])) j = find.closer(c, i + 1);
+      else if (!NO_OPEN.test(prev) && s[i + 1] && !/\s/.test(s[i + 1])) j = find.closer(c, i + 1);
       if (j > i + width) {
         const inner = s.slice(i + width, j);
         put(type === 'code' ? [{ type: 'code', value: literal(inner) }] : [{ type, children: asciidocInline(inner, meter, depth + roles.length + 1) }]);
