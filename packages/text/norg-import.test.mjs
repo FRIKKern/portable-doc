@@ -348,6 +348,12 @@ test('a mark right after a mark, a link or code that toNorg writes (/a//b/, {url
   }
   // A letter, or a sign no mark closed, before an opener still keeps it as text.
   assert.deepEqual(read('a/b/ x --c- y'), [t('a/b/ x --c- y')]);
+  // Before code too: a - or / that ends no mark is text, and code opens only after one that does.
+  assert.deepEqual(read('foo-`bar`'), [t('foo-`bar`')]);
+  assert.deepEqual(read('https://a/`x`'), [t('https://a/`x`')]);
+  assert.deepEqual(read('*a foo-`x* y`'), [{ type: 'strong', children: [t('a foo-`x')] }, t(' y`')]);
+  assert.deepEqual(read('/*a*/`b`'), [{ type: 'em', children: [mark('strong', 'a')] }, mark('code', 'b')]);
+  assert.deepEqual(read('a /b foo/`x`'), [t('a '), mark('em', 'b foo'), mark('code', 'x')]);
   // Many italic runs side by side: read in linear time.
   const n = 40_000;
   const doc = underBudget(1000, () => fromNorg(`x ${'/a/'.repeat(n)} end`));

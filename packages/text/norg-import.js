@@ -168,9 +168,28 @@ export function fromNorg(norg, limits) {
     const links = new Map();
     const ahead = search(null);
     const past = search(null);
+    // The marks open so far, each sign's opener (or -1), as read below would open and close them; an opener
+    // right after another opener leads, as it is the first of that mark's words. A sign that ends one is a real
+    // closer, and what follows it may open: /a/`b` and /*a*/`b` are a mark then code, foo-`bar` is text.
+    const open = { '*': -1, '/': -1, _: -1, '-': -1, '^': -1 };
+    const opener = new Uint8Array(s.length + 1);
+    const sign = (j) => {
+      const c = s[j];
+      const at = open[c];
+      if (at !== -1 && !SPACE.test(s[j - 1]) && !WORD.test(s[j + 1] ?? '')) {
+        // A mark's words hold the marks opened in them: one still open there can no longer close.
+        for (const m in open) if (open[m] > at) open[m] = -1;
+        open[c] = -1;
+        after[j + 1] = 1;
+      } else if (opens(j, c, 0, s.length, leads(j) || opener[j - 1] === 1)) {
+        open[c] = j;
+        opener[j] = 1;
+      }
+    };
     for (let j = 0; j < s.length; j++) {
       let stop = -1;
       if (s[j] === '\\' && escaped[j + 1]) j++;
+      else if (Object.hasOwn(open, s[j])) sign(j);
       else if (s[j] === '{') {
         const link = linkAt(j, ahead);
         if (link !== null) {
@@ -182,12 +201,10 @@ export function fromNorg(norg, limits) {
         // most one of each (a second would close the first), and each must close past the code, as each then
         // opens in the words of the one before it, so /-`x`-/ is em strikethrough code.
         let t = j;
-        while (t > 0 && j - t < 3 && MARKS[s[t - 1]] && !BEFORE.test(s[t - 1]) && !escaped[t - 1]) t--;
-        // Led by a word or other text, those signs close the marks before them instead (/a/`b`, toNorg's italic
-        // run then code), so the code opens after them as after any mark.
-        const closes = t < j && !leads(t);
-        const chain = closes ? '' : s.slice(t, j);
-        const lead = closes || (leads(t) && new Set(chain).size === chain.length);
+        // A sign that closed a mark ends the chain: the code opens after it, as after any mark.
+        while (t > 0 && j - t < 3 && MARKS[s[t - 1]] && !BEFORE.test(s[t - 1]) && !escaped[t - 1] && after[t] !== 1) t--;
+        const chain = s.slice(t, j);
+        const lead = leads(t) && new Set(chain).size === chain.length;
         // `|a`b|` is code in free form, as toNorg writes code that holds a backtick: it runs to the first |`.
         // Only when its words hold a ` and that first ` closes no plain code (a space before it, or a letter or
         // digit after it): `|a|` and `||` are plain code, bars and all, and `|a`. `b|` two codes.
