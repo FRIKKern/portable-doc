@@ -100,3 +100,17 @@ test('one big attachment named many times is read once, in linear time', () => {
   assert.equal(out.doc.blocks.length, 8000);
   assert.deepEqual(out.images, [{ name: 'r-cell-1-b.png', base64: line.trim().repeat(8000) }]);
 });
+
+test('an error whose traceback is close to its "name: value" line is read in linear time, the line added only when missing', () => {
+  const error = (ename, evalue, traceback) => readNotebook(notebook([{ cell_type: 'code', source: '', outputs: [{ output_type: 'error', ename, evalue, traceback }] }])).doc.blocks;
+  const shell = (title, value) => [{ type: 'terminal', title, children: [{ type: 'code', lang: 'text', value }] }];
+  assert.deepEqual(error('E', 'v', ['x', 'E: v']), shell('E', 'x\nE: v'));
+  assert.deepEqual(error('aa', 'a', ['aaa: aa: aaa']), shell('aa', 'aaa: aa: aaa'));
+  assert.deepEqual(error('aa', 'aa', ['aaa: a']), shell('aa', 'aaa: a\naa: aa'));
+  assert.deepEqual(error('😀', '\ud800', ['😀: \ud800']), shell('😀', '😀: \ud800'));
+  assert.deepEqual(error('E', '\ude00', ['E: 😀']), shell('E', 'E: 😀\nE: \ude00'));
+  const n = 80_000;
+  const text = notebook([{ cell_type: 'code', source: '', outputs: [{ output_type: 'error', ename: 'a'.repeat(n), evalue: 'a'.repeat(n), traceback: ['a'.repeat(4 * n)] }] }]);
+  const out = underBudget(250, () => readNotebook(text));
+  assert.deepEqual(out.doc.blocks, shell('a'.repeat(n), `${'a'.repeat(4 * n)}\n${'a'.repeat(n)}: ${'a'.repeat(n)}`));
+});

@@ -18,6 +18,25 @@ const trimEnd = (s) => {
   while (end > 0 && s.charCodeAt(end - 1) === 10) end--;
   return end === s.length ? s : s.slice(0, end);
 };
+// Whether `text` holds `part`, in UTF-16 code units as includes reads them, in one walk (Knuth-Morris-Pratt):
+// includes can try a long near-match again from each place, a square on a traceback much like its last line.
+function holds(text, part) {
+  const m = part.length;
+  if (m === 0) return true;
+  if (m > text.length) return false;
+  const back = new Int32Array(m);
+  for (let i = 1, k = 0; i < m; i++) {
+    while (k > 0 && part.charCodeAt(i) !== part.charCodeAt(k)) k = back[k - 1];
+    if (part.charCodeAt(i) === part.charCodeAt(k)) k++;
+    back[i] = k;
+  }
+  for (let i = 0, k = 0; i < text.length; i++) {
+    while (k > 0 && text.charCodeAt(i) !== part.charCodeAt(k)) k = back[k - 1];
+    if (text.charCodeAt(i) === part.charCodeAt(k)) k++;
+    if (k === m) return true;
+  }
+  return false;
+}
 const inlineText = (nodes) => (Array.isArray(nodes) ? nodes.map((n) => (typeof n?.value === 'string' ? n.value : typeof n?.text === 'string' ? n.text : inlineText(n?.content ?? n?.children))).join('') : '');
 const shell = (title, text) => ({ type: 'terminal', ...(title ? { title } : {}), children: [{ type: 'code', lang: 'text', value: text }] });
 
@@ -159,7 +178,7 @@ export function readNotebook(text, { images: stem, inline, allCells = false } = 
       } else if (out?.output_type === 'error') {
         const head = `${plainText(String(out.ename ?? 'Error'))}: ${plainText(String(out.evalue ?? ''))}`;
         const trace = trimEnd(plainText((Array.isArray(out.traceback) ? out.traceback : []).join('\n')));
-        into.push(shell(plainText(String(out.ename ?? 'Error')), trace.includes(head) ? trace : trace ? `${trace}\n${head}` : head));
+        into.push(shell(plainText(String(out.ename ?? 'Error')), holds(trace, head) ? trace : trace ? `${trace}\n${head}` : head));
       } else if (out?.output_type === 'execute_result' || out?.output_type === 'display_data') {
         const data = out.data ?? {};
         const image = IMAGES.find(([type]) => data[type]);
