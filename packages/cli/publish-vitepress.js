@@ -76,19 +76,83 @@ export function vitepressText(md) {
       fence = { lead: open[1], pad: open[1].replace(/[-*+]|\d+[.)]/g, (s) => ' '.repeat(s.length)), ticks: open[2].length, lines: [line] };
       continue;
     }
-    out.push(
-      line
-        .replace(/(`+)([\s\S]*?)(?<!`)\1(?!`)|\\[\s\S]/g, (m, ticks, code) => {
-          if (ticks === undefined) return m === '\\<' ? '&lt;' : m;
-          if (!INCLUDE.test(code)) return m;
-          return `<code>${html(code.length > 2 && code.startsWith(' ') && code.endsWith(' ') ? code.slice(1, -1) : code)}</code>`;
-        })
-        .replace(new RegExp(`${LEAD}(:{3}|<{3})`), (m, lead, run) => `${lead}\\${run}`),
-    );
+    out.push(codeSpans(line).replace(new RegExp(`${LEAD}(:{3}|<{3})`), (m, lead, run) => `${lead}\\${run}`));
   }
   // A fence left open runs to the end of the page.
   if (fence !== null) flush(false);
   return out.join('\n');
+}
+
+// A line's code spans and escapes, read left to right: \x as written (\< as &lt;), and a run of backticks with the
+// first later run of the same length, the longest such opener first, as written, or as a <code> element when it
+// holds an include. Runs and their lengths are indexed once, so a long run with no closer is not read again for
+// each shorter opener and each start inside it.
+function codeSpans(line) {
+  const runs = [];
+  for (let i = 0; i < line.length; ) {
+    if (line[i] !== '`') {
+      i++;
+      continue;
+    }
+    const start = i;
+    while (i < line.length && line[i] === '`') i++;
+    runs.push({ start, end: i });
+  }
+  // Each length's runs in order, and the first of them not yet passed by the run being read.
+  const byLength = new Map();
+  for (let r = 0; r < runs.length; r++) {
+    const len = runs[r].end - runs[r].start;
+    if (!byLength.has(len)) byLength.set(len, { at: [], next: 0 });
+    byLength.get(len).at.push(r);
+  }
+  const lengths = [...byLength.keys()].sort((a, b) => b - a);
+  const out = [];
+  let from = 0;
+  let r = 0;
+  for (let p = 0; p < line.length; ) {
+    const c = line[p];
+    if (c === '\\' && p + 1 < line.length) {
+      const m = line.slice(p, p + 2);
+      out.push(line.slice(from, p), m === '\\<' ? '&lt;' : m);
+      from = p += 2;
+      continue;
+    }
+    if (c !== '`') {
+      p++;
+      continue;
+    }
+    while (runs[r].end <= p) r++;
+    const end = runs[r].end;
+    // The longest opener from p with a run of its length after this one: that length's first run past r closes it.
+    let close;
+    for (const len of lengths) {
+      if (len > end - p) continue;
+      const of = byLength.get(len);
+      while (of.next < of.at.length && of.at[of.next] <= r) of.next++;
+      if (of.next < of.at.length) {
+        close = runs[of.at[of.next]];
+        break;
+      }
+    }
+    // No opener from p closes, so none from a later tick of this run does: each has the same runs after it.
+    if (close === undefined) {
+      p = end;
+      continue;
+    }
+    const ticks = close.end - close.start;
+    const code = line.slice(p + ticks, close.start);
+    out.push(line.slice(from, p), INCLUDE.test(code) ? `<code>${html(code.length > 2 && code.startsWith(' ') && code.endsWith(' ') ? code.slice(1, -1) : code)}</code>` : line.slice(p, close.end));
+    from = p = close.end;
+  }
+  out.push(line.slice(from));
+  return out.join('');
+}
+
+// Text less its trailing line ends, read back from the end, so a long inner run of them is not read again from each.
+function trimLineEnds(s) {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end--;
+  return s.slice(0, end);
 }
 
 // A container around `inner`, its colons more than any container's inside, so its close is not taken for theirs.
@@ -118,7 +182,7 @@ export function vitepressMarkdown(blocks) {
 }
 
 function vitepressBlock(b) {
-  const body = (list) => vitepressMarkdown(list).replace(/\n+$/, '');
+  const body = (list) => trimLineEnds(vitepressMarkdown(list));
   const words = (s) => body([{ type: 'paragraph', content: text(oneLine(s)) }]);
   const titled = (kind, title) => (oneLine(title) === '' ? kind : `${kind} ${words(title)}`);
   if (b.type === 'callout') {
@@ -148,5 +212,5 @@ export function vitepressDoc(doc, title) {
   const top = isMap(blocks[0]) && blocks[0].type === 'heading' && blocks[0].level === 1 ? blocks : [{ type: 'heading', level: 1, content: text(title) }, ...blocks];
   const front = [`title: ${yaml(title)}`];
   if (oneLine(meta.description) !== '') front.push(`description: ${yaml(oneLine(meta.description))}`);
-  return `---\n${front.join('\n')}\n---\n\n${container('v-pre', vitepressMarkdown(top).replace(/\n+$/, ''))}\n`;
+  return `---\n${front.join('\n')}\n---\n\n${container('v-pre', trimLineEnds(vitepressMarkdown(top)))}\n`;
 }

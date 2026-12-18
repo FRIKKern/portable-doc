@@ -7,7 +7,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { fromMarkdown } from '@portable-doc/text';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { main } from './index.js';
+import { vitepressDoc, vitepressText } from './publish-vitepress.js';
 
 const text = (value, href) => [{ type: 'text', value, ...(href ? { marks: [{ type: 'link', href }] } : {}) }];
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
@@ -121,4 +123,22 @@ test('an image by ../ or through a symlink out of the folder is not copied, nor 
   assert.match(r.stderr, /image \.\/link\.png at \/blocks\/1 is not a file in the folder; not copied/);
   assert.match(r.stderr, /image \.\/page\.md at \/blocks\/2 is not an image file \(VitePress could build it as a page or run it\); not copied/);
   assert.equal(fs.existsSync(path.join(dir, 'site/public')), false);
+});
+
+test('a long run of backticks with no closer of its length is read once, not again for each shorter opener and start', () => {
+  const ticks = '`'.repeat(25_000);
+  const open = `x \\< ${ticks}${'a'.repeat(25_000)}`;
+  assert.equal(underBudget(250, () => vitepressText(open)), `x &lt; ${ticks}${'a'.repeat(25_000)}`);
+  // The longest opener a later run closes: one backtick here, so the rest of the run is the span's code.
+  const closed = `x ${ticks}<!--@include: y-->\` \\<`;
+  assert.equal(underBudget(250, () => vitepressText(closed)), `x <code>${ticks.slice(1)}&#60;!--@include: y--&#62;</code> &lt;`);
+});
+
+test('code holding a long run of blank lines, in a callout or at the top, is written in linear time', () => {
+  const lines = '\n'.repeat(50_000);
+  const doc = { blocks: [{ type: 'callout', tone: 'tip', content: [], slots: { body: [{ type: 'code', value: `a${lines}b` }] } }, { type: 'code', value: `c${lines}d` }] };
+  assert.equal(
+    underBudget(250, () => vitepressDoc(doc, 'T')),
+    `---\ntitle: "T"\n---\n\n:::: v-pre\n\n# T\n\n::: tip\n\n\`\`\`\na${lines}b\n\`\`\`\n\n:::\n\n\`\`\`\nc${lines}d\n\`\`\`\n\n::::\n`,
+  );
 });
