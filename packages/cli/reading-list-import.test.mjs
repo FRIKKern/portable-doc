@@ -133,3 +133,40 @@ test('hostile exports finish under 1 s: 100,000 links, 100,000 nested folders, a
   assert.ok(huge.notices.some((n) => n.code === 'import_work_spent'), 'the meter cut the field');
   assert.deepEqual(underBudget(1000, () => readReadingList(`<!DOCTYPE NETSCAPE-Bookmark-file-1>${'<a x="'.repeat(500_000)}`, { kind: 'bookmarks' })).docs[0].doc.blocks, []);
 });
+
+const LINK_X = { type: 'link', href: 'https://x.example/', children: [{ type: 'text', value: 'x' }] };
+const blocksOf = (text, kind) => readReadingList(text, { kind }).docs[0].doc.blocks;
+
+test('a tag name left open, tags ending in /, and a wide CSV header read as before', () => {
+  assert.deepEqual(blocksOf(`<${'a'.repeat(5)}<A HREF="https://x.example/">x</A>`, 'bookmarks'), [{ type: 'list', ordered: false, items: [{ content: [LINK_X] }] }]);
+  assert.deepEqual(blocksOf('<A HREF="https://x.example/" TAGS="sea///,a/b//,///,//c">x</A>', 'bookmarks'), [
+    { type: 'list', ordered: false, items: [{ content: [LINK_X, { type: 'text', value: ' ' }, { type: 'tag', name: 'sea' }, { type: 'text', value: ' ' }, { type: 'tag', name: 'a/b' }, { type: 'text', value: ' #//c' }] }] },
+  ]);
+  // A name twice in the header: its first column is read, as head.indexOf did.
+  const doc = readReadingList('URL,Title,Folder,folder,url,x\nhttps://a.example/,A,F1,F2,https://b.example/,y\n', { kind: 'csv' }).docs[0].doc;
+  assert.equal(doc.title, 'Pocket');
+  assert.deepEqual(doc.blocks, [
+    { type: 'heading', level: 2, content: [{ type: 'text', value: 'F1' }] },
+    { type: 'list', ordered: false, items: [{ content: [{ type: 'link', href: 'https://a.example/', children: [{ type: 'text', value: 'A' }] }] }] },
+  ]);
+});
+
+test('a long tag name left open is read in linear time', () => {
+  assert.deepEqual(underBudget(250, () => blocksOf(`<${'a'.repeat(100_000)}<A HREF="https://x.example/">x</A>`, 'bookmarks')), [{ type: 'list', ordered: false, items: [{ content: [LINK_X] }] }]);
+  assert.deepEqual(underBudget(250, () => blocksOf(`</${'a'.repeat(100_000)}<A HREF="https://x.example/">x</A>`, 'bookmarks')), [{ type: 'list', ordered: false, items: [{ content: [LINK_X] }] }]);
+});
+
+test('a tag holding a long run of / is read in linear time', () => {
+  assert.deepEqual(underBudget(250, () => blocksOf(`<A HREF="https://x.example/" TAGS="${'/'.repeat(100_000)}a///">x</A>`, 'bookmarks')), [
+    { type: 'list', ordered: false, items: [{ content: [LINK_X, { type: 'text', value: ` #${'/'.repeat(100_000)}a` }] }] },
+  ]);
+});
+
+test('a CSV header of many columns is read once, not once per row', () => {
+  const wide = `URL,Title,Selection,Folder,Timestamp${',x'.repeat(50_000)}\n${'https://a.example/\n'.repeat(50_000)}`;
+  const got = underBudget(250, () => readReadingList(wide, { kind: 'csv' })).docs[0].doc;
+  assert.equal(got.title, 'Instapaper');
+  assert.equal(got.blocks.length, 1);
+  assert.equal(got.blocks[0].items.length, 50_000);
+  assert.deepEqual(got.blocks[0].items.at(-1), { content: [{ type: 'link', href: 'https://a.example/', children: [{ type: 'text', value: 'https://a.example/' }] }] });
+});
