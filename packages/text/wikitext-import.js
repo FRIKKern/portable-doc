@@ -29,6 +29,11 @@ const decode = (s) =>
     const c = d ? Number(d) : x ? parseInt(x, 16) : undefined;
     return c !== undefined ? (c > 0 && c <= 0x10ffff ? String.fromCodePoint(c) : m) : ENTITY[n.toLowerCase()] ?? m;
   });
+// An address as MediaWiki's Sanitizer::cleanUrl makes it: its entities read, then what they made that
+// no address holds (a space, a control character, a quote, < > [ ] |) written as %XX.
+const address = (s) => decode(s).replace(/[\][<>"\x00-\x20\x7f|]/g, (c) => encodeURIComponent(c));
+// An entity at an address's end, whose ; the address keeps though a ; ending one is the sentence's.
+const TAIL_ENTITY = /^&(?:[a-z]+|#x[\da-f]+|#\d+)$/i;
 const text = (value) => ({ type: 'text', value });
 const blank = (l) => /^[ \t]*$/.test(l);
 const lines = (s) => '\n'.repeat((s.match(/\n/g) ?? []).length);
@@ -240,7 +245,12 @@ function inlineMatches(s) {
       if (firstIn(']', every(']'), i) !== -1) return sticky(EXTERNAL, i, 6);
       return null;
     }
-    if (c === 'h' || c === 'f') return sticky(BARE, i, 8);
+    if (c === 'h' || c === 'f') {
+      const r = sticky(BARE, i, 8);
+      // A ; that ends an entity is the address's (?a=1&amp; ends in &), as MediaWiki keeps it.
+      if (r && s[r.end] === ';' && TAIL_ENTITY.test(r.m[8].slice(r.m[8].lastIndexOf('&')))) return match(i, `${r.m[0]};`, [[8, `${r.m[8]};`]]);
+      return r;
+    }
     if (c === '<') {
       const tag = s.startsWith('<code>', i) ? 'code' : s.startsWith('<tt>', i) ? 'tt' : null;
       if (tag) {
@@ -425,7 +435,9 @@ export function fromWikitext(wikitext, limits) {
       out.push(text(decode(s.slice(at, m.index))));
       at = r.end;
       const isLink = m[4] !== undefined || m[6] !== undefined || m[8] !== undefined;
-      if (linked && isLink) out.push(text(plainText(m[0])));
+      // A bare address's entities read as MediaWiki reads them (&amp; is &), as in the text around it.
+      const bare = m[8] === undefined ? undefined : address(m[8]);
+      if (linked && isLink) out.push(text(bare ?? plainText(m[0])));
       else if (m[1] !== undefined) out.push({ type: 'strong', children: [{ type: 'em', children: unfile(inline(m[1], linked)) }] });
       else if (m[2] !== undefined) out.push({ type: 'strong', children: unfile(inline(m[2], linked)) });
       else if (m[3] !== undefined) out.push({ type: 'em', children: unfile(inline(m[3], linked)) });
@@ -436,12 +448,17 @@ export function fromWikitext(wikitext, limits) {
         for (const node of nodes) out.push(node);
       } else if (m[6] !== undefined) {
         // Its words read first, held pieces put back: words that come to nothing show the address.
-        const href = safeUrl(m[6]);
+        const url = address(m[6]);
+        const href = safeUrl(url);
         const words = m[7]?.trim() ? unfile(inline(m[7].trim(), true)) : [];
-        const shown = words.length ? words : [text(m[6])];
+        const shown = words.length ? words : [text(url)];
         if (href === null) for (const node of shown) out.push(node);
         else out.push({ type: 'link', href, children: shown });
-      } else if (m[8] !== undefined) out.push({ type: 'link', href: m[8], children: [text(m[8])] });
+      } else if (bare !== undefined) {
+        // Through safeUrl, as [url words] is: an address it drops (ftp:) is its words.
+        const href = safeUrl(bare);
+        out.push(href === null ? text(bare) : { type: 'link', href, children: [text(bare)] });
+      }
       else if (m[9] !== undefined) out.push({ type: 'code', value: plain(inline(m[10], true)) });
       else if (m[11] !== undefined) out.push(text(kept[Number(m[11])] ?? ''));
       else if (m[12] !== undefined) out.push(text(`[${m[12]}]`));
