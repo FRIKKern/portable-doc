@@ -5,7 +5,7 @@
 // $ … $ maths from the TeX; #figure(image(…)) for a file beside the doc; #footnote at each [n]
 // marker; callouts and cards as a stroked #block; a field-image as its label and image. Each field is read as the plain-text
 // writer reads it, as toJira does, so the word test holds this writer to the same words. Text Typst
-// would read as markup gets a backslash (\ # * _ ` $ @ < [ ] ~ ", a // or /*, -- -? and a - before
+// would read as markup gets a backslash (\ # * _ ` $ @ < [ ] ~ ", a // or /* (a / before a mark's * too), -- -? and a - before
 // a digit, ..., a ( or . that opens a run, and a line opening with = - + / or 1.); a string escapes
 // \ and ". Nothing is fetched or read: an image is a path Typst reads from the doc's own folder.
 
@@ -32,12 +32,21 @@ const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
 const lines = (s) => join(s.split(/\n[ \t]*\n\s*/).map((p) => p.split('\n').map((l) => atStart(l.trim())).filter(Boolean).join(' \\\n')));
 // Inline markup on one line, as a heading, an item, a cell or a content block holds it.
 const line = (s) => atStart(oneLine(s));
+// Whether s ends with a / no backslash escapes: a * or / written right after it would open a comment.
+function slashEnd(s) {
+  if (!s.endsWith('/')) return false;
+  let k = s.length - 2;
+  while (k >= 0 && s[k] === '\\') k--;
+  return (s.length - 2 - k) % 2 === 0;
+}
+// s with such a last / escaped, when what comes next is a * or /.
+const beforeMark = (s, next) => (/^[*/]/.test(next) && slashEnd(s) ? `${s.slice(0, -1)}\\/` : s);
 // A text effect: its marks hug the words, the spaces around them stay outside.
 function effect(open, s, close = open) {
   const core = s.trim();
   if (core === '') return s;
   const lead = s.length - s.trimStart().length;
-  return `${s.slice(0, lead)}${open}${atStart(core.replace(/\n\s*\n/g, '\n'))}${close}${s.slice(lead + core.length)}`;
+  return `${s.slice(0, lead)}${open}${beforeMark(atStart(core.replace(/\n\s*\n/g, '\n')), close)}${close}${s.slice(lead + core.length)}`;
 }
 
 /* ── maths ── */
@@ -130,13 +139,20 @@ function markEnd(s) {
 }
 // Inline pieces joined. A * or _ between two letters is no markup to Typst, nor are two raw spans
 // side by side, so #"" (an empty string) parts them.
+// Each piece is looked at only beside the one before it, and joined once at the end, so many pieces join in linear time.
 function runs(parts) {
-  let out = '';
+  const out = [];
   for (const p of parts) {
-    const glue = p !== '' && ((/^[*_]/.test(p) && WORDY.test(out.slice(-2))) || (markEnd(out) && /^[\p{L}\p{N}]/u.test(p)) || (p[0] === '`' && out.endsWith('`')));
-    out += glue ? `#""${p}` : p;
+    if (p === '') continue;
+    const last = out.at(-1) ?? '';
+    const glue = (/^[*_]/.test(p) && WORDY.test(last)) || (markEnd(last) && /^[\p{L}\p{N}]/u.test(p)) || (p[0] === '`' && last.endsWith('`'));
+    if (glue) out.push(`#""${p}`);
+    else {
+      if (out.length) out[out.length - 1] = beforeMark(last, p);
+      out.push(p);
+    }
   }
-  return out;
+  return out.join('');
 }
 
 // Plain words, each [n] that names a note of the doc's footnote block as that note: #footnote[…]
