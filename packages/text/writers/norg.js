@@ -88,12 +88,21 @@ function link(href, label) {
   if (target === '') return esc(words, 'piece');
   return words === '' ? `{${target}}` : `{${target}}[${esc(words, 'piece')}]`;
 }
-// `code`; with a backtick in it, `|code|`; with both, its words escaped. An empty code mark writes nothing.
+// Whether fromNorg reads `|code|` back in free form: only where the code's first ` closes no plain code
+// (a space before it, or a letter or digit after it), and no odd run of \ at its end escapes the closing |.
+const freeForm = (s) => {
+  const k = s.indexOf('`');
+  let end = s.length;
+  while (end > 0 && s[end - 1] === '\\') end--;
+  return (/\s/.test(k === 0 ? '|' : s[k - 1]) || /[\p{L}\p{N}]/u.test(s[k + 1] ?? '|')) && (s.length - end) % 2 === 0;
+};
+// `code`; with a backtick in it, `|code|`; with |` in it, or a ` that would close it early, its words escaped.
+// An empty code mark writes nothing.
 const mono = (v) => {
   const s = oneLine(v);
   if (s === '') return v === '' ? '' : ' ';
   if (!s.includes('`')) return `\`${s}\``;
-  return s.includes('|`') ? esc(s, 'piece') : `\`|${s}|\``;
+  return s.includes('|`') || !freeForm(s) ? esc(s, 'piece') : `\`|${s}|\``;
 };
 
 const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');

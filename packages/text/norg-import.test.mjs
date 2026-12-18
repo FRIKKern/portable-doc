@@ -198,6 +198,56 @@ test('a mark closes past the code or link it holds, so marked code with its own 
   assert.deepEqual(fromNorg(toNorg(nested, { body: true })), { doc: nested, notices: [] });
 });
 
+test('code holding a backtick, which toNorg writes in free form as `|a`b|`, reads back as written, and `|a|` stays code |a|', () => {
+  const code = (value) => ({ type: 'code', value });
+  const doc = {
+    blocks: [
+      { type: 'paragraph', content: [t('run '), code('echo `date`'), t(' now')] },
+      { type: 'paragraph', content: [code('`x'), t(' and '), code('x `y\\\\'), t(' and '), code('a `|')] },
+      { type: 'paragraph', content: [{ type: 'strong', children: [code('a`b* c')] }] },
+    ],
+  };
+  const norg = toNorg(doc, { body: true });
+  assert.equal(norg, 'run `|echo `date`|` now\n\n`|`x|` and `|x `y\\\\|` and `|a `||`\n\n*`|a`b* c|`*\n');
+  assert.equal(fromNorg(norg).doc.blocks[0].content[1].value, 'echo `date`');
+  assert.deepEqual(fromNorg(norg), { doc, notices: [] });
+  const read = (s) => fromNorg(s).doc.blocks[0].content;
+  // Free form runs to the first |`, past a ` in its words; words with no ` are plain code, bars and all.
+  assert.deepEqual(read('`||` and `|a`b|`'), [code('||'), t(' and '), code('a`b')]);
+  assert.deepEqual(read('`|a|` and `|||`'), [code('|a|'), t(' and '), code('|||')]);
+  // A first ` that only opens (a space before it) closes nothing, so the words run on to |`.
+  assert.deepEqual(read('`|a `b` c|`'), [code('a `b` c')]);
+  // A ` with a space after it closes plain code first: these are two codes, or code then text, as before.
+  assert.deepEqual(read('`|foo` og `bar|`'), [code('|foo'), t(' og '), code('bar|')]);
+  assert.deepEqual(read('`|a` b`|` c'), [code('|a'), t(' b`|` c')]);
+  // A first ` that closes plain code, before a space or a stop, ends it there: two codes, as on main.
+  const stops = { blocks: [{ type: 'paragraph', content: [code('|a'), t('. '), code('b|')] }] };
+  assert.equal(toNorg(stops, { body: true }), '`|a`. `b|`\n');
+  assert.deepEqual(fromNorg(toNorg(stops, { body: true })), { doc: stops, notices: [] });
+  // A |` whose | a \ escapes closes no free form (\\| still does), so toNorg's \| stays text.
+  const barred = { blocks: [{ type: 'paragraph', content: [code('|a'), t('.|'), code('x')] }] };
+  assert.equal(toNorg(barred, { body: true }), '`|a`.\\|`x`\n');
+  assert.deepEqual(read(toNorg(barred, { body: true })), [code('|a'), t('.|`x`')]);
+  assert.deepEqual(read('`|a`b\\|` x|`'), [code('a`b\\|` x')]);
+  assert.deepEqual(read('`|a`b\\\\|`'), [code('a`b\\\\')]);
+  // With no |` after it, `| is the plain code it always was.
+  assert.deepEqual(read('`|a` b'), [code('|a'), t(' b')]);
+  // Code toNorg writes with bars at its ends and no ` reads back with its bars.
+  const bars = { blocks: [{ type: 'paragraph', content: [t('pipe '), code('|a|'), t(' and '), code('||')] }] };
+  assert.equal(toNorg(bars, { body: true }), 'pipe `|a|` and `||`\n');
+  assert.deepEqual(fromNorg(toNorg(bars, { body: true })), { doc: bars, notices: [] });
+  // Code whose first ` would close plain code, or whose last \ would escape the closing |, is written as
+  // escaped words, never as free form that reads back as other code.
+  const early = { blocks: [{ type: 'paragraph', content: [code('|foo` og `bar|'), t(' '), code('a`'), t(' '), code('a`b\\')] }] };
+  assert.equal(toNorg(early, { body: true }), '\\|foo` og \\`bar\\| a` a`b\\\\\n');
+  assert.deepEqual(fromNorg(toNorg(early, { body: true })).doc.blocks[0].content, [t('|foo` og `bar| a` a`b\\')]);
+  // Free forms that never close each search for |` once: 300 kB reads in under 1 s.
+  for (const unit of ['`|a ', '`|', '`|x`| ', '`|a` ', '`|a|` ', '`|a`b\\|` ']) {
+    const { doc: big } = underBudget(1000, () => fromNorg(unit.repeat(Math.ceil(300_000 / unit.length))));
+    assert.equal(validate(big).ok, true, unit);
+  }
+});
+
 test('the format file reads its sample as import, convert, MCP and the playground do', () => {
   const { doc, notices } = format.read(format.sample);
   assert.deepEqual(notices, []);
