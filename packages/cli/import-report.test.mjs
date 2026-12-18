@@ -197,3 +197,23 @@ test('many hunks and many notices find their notice in one sweep, not a walk of 
   assert.deepEqual(report.hunks.slice(0, 2), [{ line: 3, before: 'p1', after: 'q1', notice: 'hit' }, { line: 7, before: 'p3', after: 'q3', notice: null }]);
   assert.equal(report.hunks.filter((h) => h.notice).length, 1);
 });
+
+test('one hunk and many notices all touching it: the first is found without reading every notice or sorting them', () => {
+  const notices = Array.from({ length: 200_000 }, (_, i) => ({ code: `n${i}`, line: 1, lines: i + 1 }));
+  const doc = readMarkdown('b\n');
+  assert.deepEqual(underBudget(250, () => noteReport('a\n', doc, notices)), { same: false, hunks: [{ line: 1, before: 'a', after: 'b', notice: 'n0' }] });
+  // The same notices in reverse: each one touches the hunk, the first of them in order is still the one named.
+  assert.deepEqual(underBudget(250, () => noteReport('a\n', doc, notices.slice().reverse())).hunks[0].notice, 'n199999');
+});
+
+test('hunks past 1024, and notices running over many of them, each get the first notice that touches them', () => {
+  const text = `${Array.from({ length: 6000 }, (_, i) => `p${i}`).join('\n\n')}\n`;
+  const doc = readMarkdown(`${Array.from({ length: 6000 }, (_, i) => (i % 2 ? `q${i}` : `p${i}`)).join('\n\n')}\n`);
+  // Hunk k is source line 4k + 3. Notice a covers hunks 1000 to 2999; b, earlier in the list, hunks 2000 to 2099.
+  const notices = [{ code: 'b', line: 8003, lines: 397 }, { code: 'a', line: 4003, lines: 8000 }, { code: 'none', line: 2 }];
+  const report = underBudget(250, () => noteReport(text, doc, notices));
+  assert.equal(report.hunks.length, 3000);
+  const named = (k) => report.hunks[k].notice;
+  assert.deepEqual([named(0), named(999), named(1000), named(1999), named(2000), named(2099), named(2100), named(2999)], [null, null, 'a', 'a', 'b', 'b', 'a', 'a']);
+  assert.deepEqual([report.hunks[1000].line, report.hunks[2999].line], [4003, 11_999]);
+});

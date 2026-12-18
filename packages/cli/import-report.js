@@ -282,70 +282,111 @@ export function noteReport(text, doc, notices) {
 }
 
 /**
+ * The positions 0 to size - 1, each taken at most once, and the first not yet taken from any position, in a
+ * tree of 32-bit words: a word per 32 positions, a word per 32 words above it, and so on. A hunk count is at most
+ * MAX_LINES + 1, under 32 ** 3, so a look or a take is at most three words up and three down.
+ */
+function freeSlots(size) {
+  const levels = [];
+  for (let n = size; ; n = Math.ceil(n / 32)) {
+    const words = new Uint32Array(Math.ceil(n / 32));
+    words.fill(0xffffffff);
+    if (n % 32) words[words.length - 1] = 2 ** (n % 32) - 1;
+    levels.push(words);
+    if (words.length <= 1) break;
+  }
+  const lowest = (m) => 31 - Math.clz32(m & -m);
+  return {
+    /** The first position at or after `at` not taken, else -1. */
+    first(at) {
+      let level = 0;
+      let pos = at;
+      for (;;) {
+        if (level === levels.length) return -1;
+        const word = pos >>> 5;
+        if (word >= levels[level].length) return -1;
+        const m = levels[level][word] & (~0 << (pos & 31));
+        if (m) {
+          pos = (word << 5) + lowest(m);
+          break;
+        }
+        pos = word + 1;
+        level++;
+      }
+      while (level > 0) pos = (pos << 5) + lowest(levels[--level][pos]);
+      return pos;
+    },
+    take(pos) {
+      for (let level = 0; level < levels.length; level++) {
+        const word = pos >>> 5;
+        levels[level][word] &= ~(1 << (pos & 31));
+        if (levels[level][word]) return;
+        pos = word;
+      }
+    },
+  };
+}
+
+/**
  * For each hunk { line, last }, the index of the first of `notices` whose lines (from its line, `lines` of
- * them, at least 1) touch line to last, else -1: what notices.find gives, for all hunks in one sweep, not a
- * pass over every notice per hunk. Hunks in order of last take in the notices that start by it; a Fenwick
- * tree over where each notice ends keeps the first one ending at or after a line.
+ * them, at least 1) touch line to last, else -1: what notices.find gives, without a pass over every notice
+ * per hunk. noteReport's hunks come in source order, each after the one before: unitsOf's units do not
+ * overlap and come in order, and two hunks have an unchanged unit between them. So the
+ * hunks a notice touches are one run of them, looked up by line in two tables as long as the lines the hunks
+ * span. Each notice, first to last, takes the hunks of its run no notice before it took, so each hunk is taken
+ * once, and the notices stop once every hunk has one, as find stops at the first.
  */
 function firstNotices(hunks, notices) {
+  const count = hunks.length;
   const first = hunks.map(() => -1);
-  if (!hunks.length) return first;
-  const spans = [];
-  for (let k = 0; k < notices.length; k++) {
-    const n = notices[k];
-    // A notice notices.find cannot read throws for each hunk it reaches: kept as one that touches every
-    // line it can, read again when it is the first, so it throws there as find did.
-    if (n === null || n === undefined) {
-      spans.push({ k, line: -Infinity, end: Infinity, bad: true });
-      continue;
-    }
-    if (!Number.isInteger(n.line)) continue;
-    let end;
-    try {
-      end = n.line + Math.max(1, n.lines ?? 1) - 1;
-    } catch {
-      spans.push({ k, line: n.line, end: Infinity, bad: true });
-      continue;
-    }
-    if (!Number.isNaN(end)) spans.push({ k, line: n.line, end });
+  if (!count) return first;
+  // For each line from the first hunk's to the last hunk's last (no more than the note's lines): the first
+  // hunk ending at or after it, and the last hunk starting at or before it.
+  const low = hunks[0].line;
+  const high = hunks[count - 1].last;
+  const endsBy = new Int32Array(Math.max(0, high - low + 1));
+  const startsBy = new Int32Array(endsBy.length);
+  for (let v = low, a = 0, b = -1; v <= high; v++) {
+    while (hunks[a].last < v) a++;
+    while (b + 1 < count && hunks[b + 1].line <= v) b++;
+    endsBy[v - low] = a;
+    startsBy[v - low] = b;
   }
-  const bad = new Set(spans.filter((x) => x.bad).map((x) => x.k));
-  // Ends, highest first: a notice ending at or after a line is one of a prefix of them.
-  const ends = [...new Set(spans.map((x) => x.end))].sort((a, b) => b - a);
-  const slot = new Map(ends.map((e, i) => [e, i + 1]));
-  const tree = new Array(ends.length + 1).fill(Infinity);
-  const put = (i, k) => {
-    for (; i < tree.length; i += i & -i) if (k < tree[i]) tree[i] = k;
-  };
-  const least = (i) => {
-    let k = Infinity;
-    for (; i > 0; i -= i & -i) if (tree[i] < k) k = tree[i];
-    return k;
-  };
-  // How many ends are at or after `line`.
-  const reach = (line) => {
-    let lo = 0;
-    let hi = ends.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (ends[mid] >= line) lo = mid + 1;
-      else hi = mid;
+  // The run of hunks a notice from `line` to `end` touches: those whose last is at or after line and whose line is at or before end.
+  const from = (line) => (line <= hunks[0].last ? 0 : line > high ? count : endsBy[line - low]);
+  const to = (end) => (end < low ? -1 : end >= hunks[count - 1].line ? count - 1 : startsBy[Math.floor(end) - low]);
+  const free = freeSlots(count);
+  const bad = new Set();
+  let left = count;
+  for (let k = 0; k < notices.length && left; k++) {
+    const n = notices[k];
+    let line;
+    let end;
+    // A notice notices.find cannot read throws for each hunk it reaches: kept as one that touches every
+    // line it can, read again below when it is a hunk's first, so it throws there as find did.
+    if (n === null || n === undefined) (line = -Infinity), (end = Infinity), bad.add(k);
+    else {
+      if (!Number.isInteger(n.line)) continue;
+      line = n.line;
+      try {
+        end = n.line + Math.max(1, n.lines ?? 1) - 1;
+      } catch {
+        (end = Infinity), bad.add(k);
+      }
+      if (Number.isNaN(end)) continue;
     }
-    return lo;
-  };
-  const byLine = spans.slice().sort((a, b) => a.line - b.line);
-  const order = hunks.map((_, k) => k).sort((a, b) => hunks[a].last - hunks[b].last);
-  let s = 0;
-  for (const k of order) {
-    const { line, last } = hunks[k];
-    for (; s < byLine.length && byLine[s].line <= last; s++) put(slot.get(byLine[s].end), byLine[s].k);
-    const got = least(reach(line));
-    if (got === Infinity) continue;
-    if (bad.has(got)) {
-      const n = notices[got];
-      void (n.line + Math.max(1, n.lines ?? 1));
+    const last = to(end);
+    for (let at = free.first(from(line)); at !== -1 && at <= last; at = free.first(at + 1)) {
+      first[at] = k;
+      free.take(at);
+      left--;
     }
-    first[k] = got;
+  }
+  // The first hunk, in order, whose first notice cannot be read throws as find threw there.
+  for (let k = 0; k < count; k++) {
+    if (!bad.has(first[k])) continue;
+    const n = notices[first[k]];
+    void (n.line + Math.max(1, n.lines ?? 1));
   }
   return first;
 }
