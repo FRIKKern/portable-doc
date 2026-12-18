@@ -249,3 +249,35 @@ test('many adjacent marked text runs and code spans are written in linear time',
     `\`${'b'.repeat(20_000)}\`\n`,
   );
 });
+
+test('a span that writes nothing at any depth does not keep two spans or code apart', () => {
+  const em = (...children) => ({ type: 'em', children });
+  const strong = (...children) => ({ type: 'strong', children });
+  const code = (value) => ({ type: 'code', value });
+  const input = p(em(t('a')), strong(em(t(''))), em(t('b')));
+  assert.equal(toMarkua([input]), '*ab*\n');
+  assert.deepEqual(fromMarkua(toMarkua([input])).doc.blocks, [p(em(t('ab')))]);
+  assert.equal(toMarkua([p(code('a'), em(strong(t(''))), code('b'))]), '`ab`\n');
+  assert.equal(toMarkua([p(code('a'), em(strong(em(t('', 'em')), t('', 'code'))), code('b'))]), '`ab`\n');
+  // A span with words anywhere in it is written.
+  assert.equal(toMarkua([p(code('a'), em(strong(t('')), t('x')), code('b'))]), '`a`*x*`b`\n');
+});
+
+test('empty text with a mark that writes words of its own, like a tag or link, is still written', () => {
+  const em = (...children) => ({ type: 'em', children });
+  assert.equal(toMarkua([p(t('', { type: 'tag', name: 'x' }))]), '\\#x\n');
+  assert.equal(toMarkua([p(t('', { type: 'link', href: 'https://example.com/a' }))]), '[https://example.com/a](https://example.com/a)\n');
+  // Between two italic spans it keeps them apart, as the words it writes stand between them.
+  assert.equal(toMarkua([p(em(t('a')), t('', { type: 'tag', name: 'x' }), em(t('b')))]), '*a*\\#x*b*\n');
+});
+
+test('deeply nested empty spans are looked through in linear time', () => {
+  let deep = { type: 'text', value: '' };
+  for (let i = 0; i < 900; i++) deep = { type: i % 2 ? 'em' : 'strong', children: [deep] };
+  const content = [];
+  for (let i = 0; i < 2_000; i++) content.push({ type: 'em', children: [t('a')] }, deep);
+  assert.equal(
+    underBudget(1000, () => toMarkua([p(...content)])),
+    `*${'a'.repeat(2_000)}*\n`,
+  );
+});

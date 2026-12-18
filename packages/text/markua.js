@@ -141,9 +141,24 @@ function leafKind(n) {
 }
 /** An inline code node with nothing on it but its code. */
 const codeNode = (n) => isMap(n) && n.type === 'code' && typeof n.value === 'string' && only(n, ['type', 'value']);
-/** Whether a node writes nothing: '' as a string, text or code, or a bold/italic span of only those. */
-const blankLeaf = (n) => n === '' || (isMap(n) && (n.type === 'text' || codeNode(n)) && only(n, ['type', 'value', 'marks']) && str(n.value) === '');
-const blank = (n) => blankLeaf(n) || (spanKind(n) !== '' && n.children.every(blankLeaf));
+/** Marks that write nothing around no words: bold, italic and code. A link, tag, wikilink, blockref or valueref writes words of its own. */
+const silentMark = (m) => {
+  const name = typeof m === 'string' ? m : isMap(m) && only(m, ['type']) ? str(m.type) : '';
+  return Object.hasOwn(EMPHASIS, name) || name === 'code';
+};
+/** Whether a leaf writes nothing: '', or empty text or code with no marks but silent ones. */
+const blankLeaf = (n) =>
+  n === '' || (isMap(n) && (n.type === 'text' || codeNode(n)) && only(n, ['type', 'value', 'marks']) && str(n.value) === '' && asList(n.marks).every(silentMark));
+// What blank decided for each span, kept for one toMarkua call, so a span is looked through once however deep it sits.
+let blankSpans = new WeakMap();
+/** Whether a node writes nothing: a blank leaf, or a bold/italic span of only such nodes at any depth (to MAX_VALUE_DEPTH). */
+function blank(n, depth = 0) {
+  if (blankLeaf(n)) return true;
+  if (spanKind(n) === '' || depth >= MAX_VALUE_DEPTH) return false;
+  let seen = blankSpans.get(n);
+  if (seen === undefined) blankSpans.set(n, (seen = n.children.every((c) => blank(c, depth + 1))));
+  return seen;
+}
 /**
  * Adjacent unmarked text runs (and bare strings) as one text node, so esc reads across their edge: an & ending one and amp; opening the next is &amp;.
  * Adjacent bold (or italic) spans, text runs with the same bold/italic marks, and code, as one: written apart, *a**b* reads back as one span
@@ -394,6 +409,7 @@ const blocks = (list, c) => join(asList(list).map((b) => block(b, c)));
  * footnote block stands.
  */
 export function toMarkua(doc) {
+  blankSpans = new WeakMap();
   const all = Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : [];
   const meta = isMap(doc) && isMap(doc.meta) ? doc.meta : {};
   const book = str(meta.kind).trim().toLowerCase() === 'book';
