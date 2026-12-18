@@ -110,3 +110,50 @@ test('a 2 MB doc of markup, headings, lists and footnote markers is written in u
   assert.equal(out.match(/w\d+\[1\]/g).length, (blocks.length - 1) / 3, 'each marker naming the note is kept, so Redmine links it');
   assert.ok(!/[*{}|[\]_"!@%^~+-]/.test(out.replace(/^(?:h[1-6]\. |\* |fn1\. )/gm, '').replace(/\[1\]/g, '')), 'every markup character of the text is escaped');
 });
+
+test('code, a displayed equation, a diff or a code tab holding a long run of line ends is written in linear time', () => {
+  // /\n+$/ tried every run of line ends inside the code and failed at the first other character: 100,000 took
+  // seconds. The run stays as written, the ones at the end go, and a \u0001 after them goes only after that.
+  const run = '\n'.repeat(100_000);
+  const code = (value, lang) => [{ type: 'code', code: value, ...(lang ? { lang } : {}) }];
+  assert.equal(underBudget(250, () => toTextile(code(`${run}x`))), `<pre>\n${run}x</pre>\n`);
+  assert.equal(underBudget(250, () => toTextile(code(`x${run}\r`, 'js'))), `<pre><code class="js">x${run}\r</code></pre>\n`);
+  assert.equal(underBudget(250, () => toTextile(code(`x${run}\u0001`))), `<pre>x${run}</pre>\n`);
+  assert.equal(underBudget(250, () => toTextile(code(`x${run} y${run}`))), `<pre>x${run} y</pre>\n`);
+  assert.equal(underBudget(250, () => toTextile([{ type: 'equation', tex: `x${run}y`, display: true }])), `<pre>x${run}y</pre>\n`);
+  assert.equal(underBudget(250, () => toTextile([{ type: 'diff', diff: `-a${run}+b` }])), `<pre><code class="diff">-a${run}+b</code></pre>\n`);
+  assert.equal(underBudget(250, () => toTextile([{ type: 'code-tabs', tabs: [{ label: 'a', code: `x${run}y`, language: 'sh' }] }])), `*a*\n\n<pre><code class="sh">x${run}y</code></pre>\n`);
+  // Short and empty sources come out as before.
+  assert.equal(toTextile(code('')), '');
+  assert.equal(toTextile(code('\n\n')), '');
+  assert.equal(toTextile(code('x\n\n')), 'bc. x\n');
+  assert.equal(toTextile(code('x\r\n')), 'bc. x\n');
+  assert.equal(toTextile(code('\u2028x\u2029\n')), '<pre>\u2028x\u2029</pre>\n');
+});
+
+const para = (value) => [{ type: 'paragraph', content: [t(value)] }];
+const item = (value) => [{ type: 'list', items: [{ content: [t('item')], children: para(value) }] }];
+
+test('a paragraph opening with fn and a long run of digits is written in linear time', () => {
+  // SIGNATURE's fn\d+ handed the digits back and forth with the [^\s.]* after it when no dot followed: 50,000
+  // took over a second. A line that opens a block still opens with p.
+  const digits = '1'.repeat(50_000);
+  assert.equal(underBudget(250, () => toTextile(para(`fn${digits}`))), `fn${digits}\n`);
+  assert.equal(underBudget(250, () => toTextile(para(`fn${digits}\rx`))), `fn${digits}\rx\n`);
+  assert.equal(underBudget(250, () => toTextile(para(`fn${digits}. x`))), `p. fn${digits}. x\n`);
+  assert.equal(toTextile(para('fn1. x')), 'p. fn1. x\n');
+  assert.equal(toTextile(para('fn12x.. y')), 'p. fn12x.. y\n');
+  assert.equal(toTextile(para('fn. x')), 'fn. x\n');
+});
+
+test('a list item holding a long word is written in linear time', () => {
+  // BLOCKISH's [a-z]+\d* split a long word every way against the [^\s.]* after it when no dot followed: 50,000
+  // took over a second. A block that opens with a signature still goes under the list.
+  const word = 'a'.repeat(50_000);
+  const digits = '1'.repeat(50_000);
+  assert.equal(underBudget(250, () => toTextile(item(word))), `* item ${word}\n`);
+  assert.equal(underBudget(250, () => toTextile(item(`a${digits}x`))), `* item a${digits}x\n`);
+  assert.equal(underBudget(250, () => toTextile(item(`${word}. b`))), `* item\n\n${word}. b\n`);
+  assert.equal(toTextile(item('ab1. c')), '* item\n\nab1. c\n');
+  assert.equal(toTextile(item('ab1 c')), '* item ab1 c\n');
+});
