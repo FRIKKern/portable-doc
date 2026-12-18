@@ -320,7 +320,9 @@ export function renderInline(nodes, md, { oneLine = false, lineStart = false, br
   const esc = myst ? mystLineStart : jekyll ? jekyllLineStart : gitlab ? gitlabLineStart : notion ? notionLineStart : escLineStart;
   const s = emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, myst, jekyll, gitlab, notion, marks).replace(/\r\n?/g, '\n');
   if (oneLine) {
-    const flat = s.trim().replace(/\s*\n\s*/g, breaks ? '\n' : ' ');
+    // Each white-space run holding a break becomes one break or space. Matched as whole runs: /\s*\n\s*/
+    // retries every start in a long run of spaces with no break, a square in the run's length.
+    const flat = s.trim().replace(/\s+/g, (run) => (run.includes('\n') ? (breaks ? '\n' : ' ') : run));
     return md && lineStart ? esc(flat) : flat;
   }
   if (!md) return s.trim();
