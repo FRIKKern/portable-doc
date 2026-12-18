@@ -60,7 +60,9 @@ function labelOf(text) {
   while (index > 0 && (text[index - 1] === ' ' || text[index - 1] === '\t')) index--;
   return { id: label[1], index };
 }
-const same = (a, b) => !a.code && !b.code && a.b === b.b && a.i === b.i && a.s === b.s && a.u === b.u && a.sup === b.sup && a.sub === b.sub && a.href === b.href;
+// A mark turned off (false) is the same as one never on (undefined), so the words on each side of an empty
+// ** or __ join into one piece.
+const same = (a, b) => !a.code && !b.code && ['b', 'i', 's', 'u', 'sup', 'sub'].every((k) => !a[k] === !b[k]) && a.href === b.href;
 const spend = (c, n) => {
   if (!c.meter.spend(n)) throw CUT;
 };
