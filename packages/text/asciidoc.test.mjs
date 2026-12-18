@@ -165,3 +165,28 @@ test('long runs of newlines, spaces, macro names, << [[ (( and [ are written in 
     ].join('\n\n') + '\n',
   );
 });
+
+test('a doubled mark character of the doc\'s own, ** __ `` ##, that a mark could close after reads back as its words, unmarked', () => {
+  // A pair was written as is, or \** when another pair followed: a **b c* d read back as bold "*b c",
+  // and x **b** y as *, bold b, *. The pair is now two character references, which no mark reads.
+  assert.equal(toAsciiDoc([p(t('a **b c* d'))]), 'a &#42;&#42;b c* d\n');
+  assert.equal(toAsciiDoc([p(t('x **b** y'))]), 'x &#42;&#42;b** y\n');
+  // A pair no mark could close after is written as it stands.
+  assert.equal(toAsciiDoc([p(t('x **b y'))]), 'x **b y\n');
+  assert.equal(toAsciiDoc([p(t('a**b*c'))]), 'a**b*c\n');
+  const words = [];
+  for (const c of '*_`#') words.push(`a ${c}${c}b c${c} d`, `x ${c}${c}b${c}${c} y`, `${c}${c}a${c}${c} ${c}${c}b${c}${c}`, `a ${c}${c}${c}b${c} c`);
+  for (const w of words) {
+    const back = fromAsciiDoc(toAsciiDoc([p(t(w))])).doc.blocks[0].content;
+    assert.equal(inlineText(back), w, w);
+    assert.deepEqual(back.map((n) => [n.type, n.marks ?? []]), [['text', []]], w);
+  }
+});
+
+test('a long run of doubled mark characters is written in linear time, each kept', () => {
+  const N = 50_000;
+  const words = `${'**b '.repeat(N)}c*`;
+  const out = underBudget(250, () => toAsciiDoc([p(t(words))]));
+  assert.equal(out, `${'&#42;&#42;b '.repeat(N)}c*\n`);
+  assert.equal(inlineText(fromAsciiDoc(out).doc.blocks[0].content), words);
+});
