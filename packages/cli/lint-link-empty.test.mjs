@@ -13,7 +13,7 @@ import { LINT_FIXABLE } from './check-sarif.js';
 import { main } from './index.js';
 import { RULES, lint } from './lint-core.js';
 import { fixDoc } from './lint-fix-core.js';
-import { fixEmptyLinks } from './lint-link-empty.js';
+import { fixEmptyLinks, linkEmptyProblems } from './lint-link-empty.js';
 
 const text = (value, marks) => ({ type: 'text', value, ...(marks ? { marks } : {}) });
 const para = (...content) => ({ type: 'paragraph', content });
@@ -150,4 +150,61 @@ test('the fix unwraps many links, and a link of many children, in time linear in
   assert.deepEqual(underBudget(250, () => fixEmptyLinks(wide)), [{ rule: 'link-empty', path: '/blocks/0', message: 'link to # -> plain text' }]);
   assert.equal(wide[0].content.length, 200_002);
   assert.deepEqual([wide[0].content[0], wide[0].content[1], wide[0].content[200_000], wide[0].content[200_001]], [text('before'), text('c0'), text('c199999'), text('after')]);
+});
+
+// What one splice at a time gives, with a hole or an array in two places: the fix keeps the splices then.
+const fixOne = (content) => fixEmptyLinks([{ type: 'paragraph', content }]);
+
+test('the fix keeps a hole in a list a hole', () => {
+  const holed = [, link('#', 'x')];
+  assert.equal(fixOne(holed).length, 1);
+  assert.equal(holed.length, 2);
+  assert.equal(0 in holed, false);
+  assert.deepEqual(holed[1], text('x'));
+});
+
+test('the fix takes a mark off first when a leaf\'s marks are a link\'s children too', () => {
+  const shared = ['link'];
+  const both = [{ ...text('a'), marks: shared }, { type: 'link', href: '#', children: shared }];
+  assert.equal(fixOne(both).length, 2);
+  assert.deepEqual(both, [text('a'), 'link']);
+  assert.deepEqual(shared, []);
+});
+
+test('the fix unwraps a later link before it throws on a leaf met twice', () => {
+  const twice = text('m', ['link']);
+  const thrown = [twice, twice, link('#', 'x')];
+  assert.throws(() => fixOne(thrown), TypeError);
+  assert.deepEqual(thrown, [text('m'), text('m'), text('x')]);
+});
+
+test('the fix reads a run before taking its mark off when a leaf\'s marks are the list itself', () => {
+  const a = text('a');
+  const b = text('m', ['link']);
+  const own = [{ type: 'link', href: '', children: [] }, a, b];
+  a.marks = own;
+  assert.equal(fixOne(own).length, 1);
+  assert.equal(own.length, 2);
+  assert.equal(a.marks, own);
+  assert.deepEqual(b, text('m'));
+});
+
+test('a run of marked leaves after one leaf of many marks is read in time linear in its marks', () => {
+  const n = 40_000;
+  const build = () => {
+    const first = { ...text('a'), marks: [...Array(n).fill('bold'), 'link'] };
+    const content = [first];
+    for (let i = 0; i < n; i++) content.push(text('m', ['link']));
+    return { first, content };
+  };
+  const told = build();
+  const problems = underBudget(250, () => linkEmptyProblems([{ type: 'paragraph', content: told.content }]));
+  assert.equal(problems.length, 1);
+  assert.equal(problems[0].message, `the link "a${'m'.repeat(n)}" goes to (no address), a placeholder that leads nowhere; give it its address or remove the link`);
+  const fixed = build();
+  assert.deepEqual(underBudget(250, () => fixEmptyLinks([{ type: 'paragraph', content: fixed.content }])), [{ rule: 'link-empty', path: '/blocks/0', message: 'link to (no address) -> plain text' }]);
+  assert.equal(fixed.first.marks.length, n);
+  assert.ok(fixed.first.marks.every((m) => m === 'bold'));
+  assert.deepEqual(fixed.content.slice(1, 3), [text('m'), text('m')]);
+  assert.deepEqual(fixed.content.at(-1), text('m'));
 });

@@ -47,10 +47,12 @@ function eachLink(blocks, visit) {
           if (paths.has(`${at}/${i}`)) continue;
           if (isMap(x) && x.type === 'link') visit({ path, href: hrefOf(x), words: flat(x.children), image: hasAlt(x.children), list: v, from: i, to: i, node: x });
           else if (marked(x)) {
+            // The run's address once: a leaf may carry any number of marks before its link.
+            const href = markHref(x);
             let to = i;
-            while (marked(v[to + 1]) && markHref(v[to + 1]) === markHref(x)) to++;
+            while (marked(v[to + 1]) && markHref(v[to + 1]) === href) to++;
             const run = v.slice(i, to + 1);
-            visit({ path, href: markHref(x), words: flat(run), image: hasAlt(run), list: v, from: i, to });
+            visit({ path, href, words: flat(run), image: hasAlt(run), list: v, from: i, to });
             i = to;
           } else walk(x, `${at}/${i}`, depth + 1);
         }
@@ -84,6 +86,31 @@ export function linkEmptyProblems(blocks, show = String) {
   return out;
 }
 
+// Does rebuilding each list once give what the splices give: each list's links in reading order with none
+// overlapping, the list open to growth and with no holes when a link in it is unwrapped, each marked leaf met once,
+// and no leaf's marks the same array as a list or a link's children, nor a link's children a list. Then no unwrap
+// or mark taken off sees another, and nothing can throw part way. A doc read from JSON always passes.
+function onePass(found, lists) {
+  const kids = new Set();
+  for (const l of found) if (l.node) kids.add(l.node.children);
+  for (const [list, links] of lists) {
+    if (kids.has(list)) return false;
+    for (let i = 1; i < links.length; i++) if (links[i - 1].to >= links[i].from) return false;
+    if (!links.some((l) => l.node)) continue;
+    if (!Object.isExtensible(list)) return false;
+    for (let i = 0; i < list.length; i++) if (!(i in list)) return false;
+  }
+  const leaves = new Set();
+  for (const l of found)
+    if (!l.node)
+      for (let k = l.from; k <= l.to; k++) {
+        const leaf = l.list[k];
+        if (leaves.has(leaf) || lists.has(leaf.marks) || kids.has(leaf.marks)) return false;
+        leaves.add(leaf);
+      }
+  return true;
+}
+
 /**
  * link-empty's fix, in place: each link node or link-marked run with a placeholder address and words to show (or an
  * image with alt) is unwrapped, its words left as plain text with their other marks. A link node with marks of its own,
@@ -96,18 +123,15 @@ export function fixEmptyLinks(blocks) {
     if (l.node && (!Array.isArray(l.node.children) || (Array.isArray(l.node.marks) && l.node.marks.length))) return;
     found.push(l);
   });
-  // Each list's links in reading order, none overlapping: then each list is built again once, not spliced once per
-  // link and per child, which costs its length each time. A list met twice (one array in two places, or a link's
-  // own children) keeps the splices.
   const lists = new Map();
-  let once = true;
   for (const l of found) {
-    const prev = lists.get(l.list);
-    if (prev && prev.at(-1).to >= l.from) once = false;
-    if (prev) prev.push(l);
+    const links = lists.get(l.list);
+    if (links) links.push(l);
     else lists.set(l.list, [l]);
   }
-  if (found.some((l) => l.node && lists.has(l.node.children))) once = false;
+  // One pass per list, not a splice per link and per child (each costs the list's length), when it gives what the
+  // splices give: else the splices stay.
+  const once = onePass(found, lists);
   // Last first, so unwrapping one leaves the places of the ones before it in its list as they were.
   for (const l of [...found].reverse()) {
     if (l.node) {
@@ -116,8 +140,7 @@ export function fixEmptyLinks(blocks) {
       l.list.splice(l.from, 1);
       for (let k = l.node.children.length - 1; k >= 0; k--) l.list.splice(l.from, 0, l.node.children[k]);
     } else
-      for (let k = l.from; k <= l.to && k < l.list.length; k++) {
-        const leaf = l.list[k];
+      for (const leaf of l.list.slice(l.from, l.to + 1)) {
         leaf.marks.splice(leaf.marks.findIndex(isLinkMark), 1);
         if (!leaf.marks.length) delete leaf.marks;
       }
