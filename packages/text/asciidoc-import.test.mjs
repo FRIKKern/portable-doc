@@ -98,7 +98,7 @@ test('an AsciiDoc page reads as a valid doc: title and meta, sections with ids, 
   assert.ok(r.ok, JSON.stringify(r.errors));
 });
 
-test('an author line, [start=N], a titled [TIP] block, a quote kept as its words, a literal block and xref: and link: macros', () => {
+test('an author line, [start=N], a titled [TIP] block, a quote block, a literal block and xref: and link: macros', () => {
   const adoc = [
     '= Notes',
     'Ann Writer',
@@ -145,7 +145,7 @@ test('an author line, [start=N], a titled [TIP] block, a quote kept as its words
         content: [t('Water '), strong('early'), t('.')],
         slots: { body: [{ type: 'list', ordered: false, items: [[t('Morning')]] }] },
       },
-      { type: 'paragraph', content: [t('Less is more.')] },
+      { type: 'blockquote', content: [t('Less is more.')] },
       { type: 'code', value: 'raw  text' },
       {
         type: 'paragraph',
@@ -158,10 +158,7 @@ test('an author line, [start=N], a titled [TIP] block, a quote kept as its words
       },
     ],
   });
-  assert.deepEqual(
-    notices.map(({ code, kind, path, line }) => ({ code, kind, path, line })),
-    [{ code: 'asciidoc_kept_as_text', kind: 'quote block', path: '/blocks/2', line: 18 }],
-  );
+  assert.deepEqual(notices, []);
   const r = validate(doc);
   assert.ok(r.ok, JSON.stringify(r.errors));
 });
@@ -395,4 +392,48 @@ test('role spans nested past validate\'s depth stay a valid doc, and 100,000 #s 
   for (let k = 1; k < 90; k++) span = { type: 'underline', children: [t('a '), span, t(' b')] };
   assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [span, t(` ${'b# '.repeat(100_000 - 90).trimEnd()}`)] }]);
   assert.equal(validate(doc).ok, true);
+});
+
+test('a blockquote toAsciiDoc writes as [quote,name] ____ reads back as that quote with its cite', () => {
+  const quote = (content, cite) => ({ type: 'blockquote', content, ...(cite ? { cite } : {}) });
+  for (const blocks of [
+    [quote([t('Words here.')], 'Ada Lovelace')],
+    // A cite holding a comma, a quote, a ] or a {name} is written in double quotes or escaped.
+    [quote([t('Less is more.')], 'Ludwig Mies van der Rohe, 1947')],
+    [quote([t('Say "when".')], 'A "B" C [x] {y}')],
+    [quote([t('No cite.')])],
+    [quote([], 'Only a name')],
+    [quote([t('a '), strong('b')], 'Cy'), { type: 'paragraph', content: [t('After.')] }],
+  ]) {
+    const adoc = toAsciiDoc({ blocks });
+    const { doc, notices } = fromAsciiDoc(adoc);
+    assert.deepEqual(doc.blocks, blocks, adoc);
+    assert.deepEqual(notices, [], adoc);
+    assert.equal(validate(doc).ok, true, adoc);
+  }
+  // As Asciidoctor reads it: [quote, attribution, citetitle] or named, the paragraphs a line apart,
+  // [verse] a quote too; another block in the quote follows it, an unstyled ____ is a quote with no cite.
+  const read = (adoc) => fromAsciiDoc(adoc).doc.blocks;
+  assert.deepEqual(read('[quote, Abe, Speech]\n____\nOne.\n\nTwo.\n\n* item\n____\n'), [
+    quote([t('One.\nTwo.')], 'Abe, Speech'),
+    { type: 'list', ordered: false, items: [[t('item')]] },
+  ]);
+  assert.deepEqual(read('[quote,attribution="Abe, Lincoln"]\n____\nOne.\n____\n'), [quote([t('One.')], 'Abe, Lincoln')]);
+  assert.deepEqual(read('[verse,Poet]\n____\nRoses\n____\n'), [quote([t('Roses')], 'Poet')]);
+  assert.deepEqual(read('____\nPlain.\n____\n'), [quote([t('Plain.')])]);
+  // A quote inside a quote follows it, as its own quote.
+  assert.deepEqual(read('[quote,Out]\n____\nA.\n\n[quote,In]\n_____\nB.\n_____\n____\n'), [quote([t('A.')], 'Out'), quote([t('B.')], 'In')]);
+});
+
+test('a quote block of 50,000 paragraphs, and 20,000 quote blocks, read in linear time: under 1 s', () => {
+  const long = `[quote,Name]\n____\n${'Words *here*.\n\n'.repeat(50_000)}____\n`;
+  const one = underBudget(1000, () => fromAsciiDoc(long));
+  assert.equal(one.doc.blocks.length, 1);
+  assert.equal(one.doc.blocks[0].cite, 'Name');
+  // Each paragraph its strong mark and the text before it (a period, the line end and the next words one
+  // text), then the last period.
+  assert.equal(one.doc.blocks[0].content.length, 50_000 * 2 + 1);
+  const many = underBudget(1000, () => fromAsciiDoc('[quote,Name]\n____\nWords.\n____\n\n'.repeat(20_000)));
+  assert.equal(many.doc.blocks.length, 20_000);
+  assert.ok(many.doc.blocks.every((b) => b.type === 'blockquote' && b.cite === 'Name'));
 });
