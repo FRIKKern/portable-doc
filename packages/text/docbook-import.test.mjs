@@ -278,3 +278,41 @@ test('a checklist of 50,000 items, words or empty, is read in linear time', () =
     assert.ok(doc.blocks[0].items.every((i) => i.checked === true && i.content.length === (words ? 1 : 0)));
   }
 });
+
+test('marked runs side by side, as toDocBook writes two runs of one mark, read back as their words, no * or ` added', () => {
+  const t = (value, marks) => ({ type: 'text', value, marks });
+  const words = (value) => [{ type: 'text', value }];
+  const as = { italic: { type: 'em', children: words('abcd') }, bold: { type: 'strong', children: words('abcd') }, code: { type: 'code', value: 'abcd' } };
+  for (const mark of ['italic', 'bold', 'code']) {
+    const blocks = [{ type: 'paragraph', content: [t('ab', [mark]), t('cd', [mark]), t(' end', [])] }];
+    const { doc } = fromDocBook(toDocBook({ title: 'Runs', blocks }));
+    assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [as[mark], { type: 'text', value: ' end' }] }]);
+  }
+  const { doc } = fromDocBook('<article><section><title><literal>q</literal><code>r</code></title><para><emphasis role="bold">x</emphasis><emphasis role="strong">y</emphasis><emphasis>z</emphasis><literal>q</literal><code>r</code></para></section></article>');
+  assert.deepEqual(doc.blocks, [
+    { type: 'heading', level: 2, content: [{ type: 'code', value: 'qr' }] },
+    { type: 'paragraph', content: [{ type: 'strong', children: words('xy') }, { type: 'em', children: words('z') }, { type: 'code', value: 'qr' }] },
+  ]);
+});
+
+test('50,000 marked runs side by side are read in linear time, as one run', () => {
+  const { doc } = underBudget(3000, () => fromDocBook(`<article><para>${'<emphasis>a</emphasis>'.repeat(50_000)}</para></article>`));
+  assert.ok(validate(doc).ok);
+  const [run, ...more] = doc.blocks[0].content;
+  assert.equal(more.length, 0);
+  assert.equal(run.type, 'em');
+  assert.equal(run.children.length, 1);
+  assert.ok(run.children[0].value === 'a'.repeat(50_000), 'one run of 50,000 a, no * among them');
+});
+
+test('marked runs side by side that hold code side by side read back as one code run, no ` added', () => {
+  const read = (para) => fromDocBook(`<article><para>${para}</para></article>`).doc.blocks;
+  const code = (value) => ({ type: 'code', value });
+  assert.deepEqual(read('<emphasis><literal>a</literal></emphasis><emphasis><literal>b</literal></emphasis>'), [{ type: 'paragraph', content: [{ type: 'em', children: [code('ab')] }] }]);
+  assert.deepEqual(read('<emphasis role="bold"><emphasis><code>a</code></emphasis></emphasis><emphasis role="bold"><emphasis><code>b</code></emphasis></emphasis>'), [
+    { type: 'paragraph', content: [{ type: 'em', children: [{ type: 'strong', children: [code('ab')] }] }] },
+  ]);
+  const t = (value) => ({ type: 'text', value, marks: ['italic', 'code'] });
+  const { doc } = fromDocBook(toDocBook({ title: 'Runs', blocks: [{ type: 'paragraph', content: [t('a'), t('b')] }] }));
+  assert.equal(JSON.stringify(doc.blocks).includes('`'), false);
+});

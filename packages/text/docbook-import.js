@@ -53,6 +53,7 @@ const HOLD = '\uffff';
 const HOLD_REF = /&#(?:0*65535|x0*ffff);/i;
 
 const squash = (s) => s.replace(/\s+/g, ' ').trim();
+const strong = (n) => /^(?:strong|bold)$/i.test(n.attrs.get('role') ?? '');
 const esc = (s) => s.replace(PUNCT, '\\$&');
 const newlines = (s, from, to) => {
   let n = 0;
@@ -233,8 +234,28 @@ export function fromDocBook(text, limits) {
     return noteIds.get(id);
   };
 
-  // An element's children as one line of Markdown.
-  const inline = (n) => n.kids.map((k) => (typeof k === 'string' ? esc(k) : mark(k))).join('');
+  // An element's children as one line of Markdown. Kids of one mark side by side, as <emphasis>a</emphasis><emphasis>b</emphasis>,
+  // are one run: written apart they touch as *a**b* or `a``b`, and Markdown reads those markers as words.
+  const runOf = (k) => (typeof k === 'string' ? '' : k.name === 'emphasis' ? (strong(k) ? '**' : '*') : CODE.has(k.name) ? '`' : '');
+  const wordsOf = (kids) => {
+    const out = [];
+    for (let i = 0; i < kids.length; ) {
+      const k = kids[i];
+      const run = runOf(k);
+      let j = i + 1;
+      while (run && j < kids.length && runOf(kids[j]) === run) j++;
+      if (j - i === 1) out.push(typeof k === 'string' ? esc(k) : mark(k));
+      else if (run === '`') out.push(codeSpan(kids.slice(i, j).map(textOf).join('')));
+      else {
+        // Their kids as one row, read once, so kids of one mark inside them join too: *`ab`*, not *`a``b`*.
+        const said = squash(wordsOf(kids.slice(i, j).flatMap((e) => e.kids)));
+        if (said) out.push(`${run}${said}${run}`);
+      }
+      i = j;
+    }
+    return out.join('');
+  };
+  const inline = (n) => wordsOf(n.kids);
   function mark(n) {
     const words = () => squash(inline(n));
     const href = n.attrs.get('xlink:href') ?? n.attrs.get('url') ?? '';
@@ -242,7 +263,7 @@ export function fromDocBook(text, limits) {
     if (SKIP.has(n.name)) return '';
     if (n.name === 'emphasis') {
       const said = words(); // once: a second read would double each level's work, and its footnotes
-      return said && (/^(?:strong|bold)$/i.test(n.attrs.get('role') ?? '') ? `**${said}**` : `*${said}*`);
+      return said && (strong(n) ? `**${said}**` : `*${said}*`);
     }
     if (CODE.has(n.name)) return codeSpan(textOf(n));
     if ((n.name === 'link' || n.name === 'ulink' || n.name === 'xref') && (href || end) && !/[<>\s]/.test(href || end)) return `[${words() || esc(href || end)}](<${href || `#${end}`}>)`;
@@ -270,13 +291,13 @@ export function fromDocBook(text, limits) {
     let run = [];
     let at = 1;
     const flush = () => {
-      add(out, para(run.join(''), at));
+      add(out, para(wordsOf(run), at));
       run = [];
     };
     for (const n of kids) {
       if (typeof n === 'string' || WORDS.has(n.name) || CODE.has(n.name) || SKIP.has(n.name) || (!BLOCKS.has(n.name) && !holdsBlock(n))) {
         if (!run.length) at = n.line ?? at;
-        run.push(typeof n === 'string' ? esc(n) : mark(n));
+        run.push(n);
         continue;
       }
       flush();
