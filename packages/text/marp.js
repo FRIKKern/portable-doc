@@ -125,8 +125,13 @@ function pieces(b) {
   if (!LISTS.has(b.type) || items.length <= MAX_ITEMS) return [b];
   const ordered = b.ordered === true || b.type === 'ordered-list' || b.type === 'numbered_list';
   const start = Number.isInteger(b.start) ? b.start : 1;
+  // Each piece takes only the fields a list is written from (blocks-prose.js list: its type, ordered, task,
+  // start and items), each as { ...b } would copy it: copying the whole block for every piece was a square
+  // on a long list that also holds many other fields.
+  const own = (k) => (Object.prototype.propertyIsEnumerable.call(b, k) ? b[k] : undefined);
+  const [type, given, task, at] = [own('type'), own('ordered'), own('task'), own('start')];
   const out = [];
-  for (let k = 0; k < items.length; k += MAX_ITEMS) out.push({ ...b, items: items.slice(k, k + MAX_ITEMS), ...(ordered ? { start: start + k } : {}) });
+  for (let k = 0; k < items.length; k += MAX_ITEMS) out.push({ type, ordered: given, task, start: ordered ? start + k : at, items: items.slice(k, k + MAX_ITEMS) });
   return out;
 }
 
