@@ -87,13 +87,17 @@ function attrsOf(t) {
 
 /**
  * The feed's elements as a tree, { root, cut }: each element { name (lowercased), attrs, kids, text,
- * from, to }, `text` its own text and CDATA decoded, `from`..`to` its inner markup in `s`. `cut` the
- * line (from 1) where the meter ran out, else 0. A root other than <rss> or <feed> stops the read.
+ * from, to }, `text` its own text and CDATA decoded, `from`..`to` its inner markup in `s` (one left open
+ * ends where the element around it closes, else at the end of `s`). `cut` the line (from 1) where the
+ * meter ran out, else 0. A root other than <rss> or <feed> stops the read.
  * The one loop, every step charged on `meter`.
  */
 export function parseFeed(s, meter) {
   const top = { name: '#doc', attrs: new Map(), kids: [], text: '', from: 0, to: s.length };
   const stack = [top];
+  // How many open elements have each name: a closing tag none of them has is passed over without a walk
+  // down the stack (n of them under n open elements took a square).
+  const open = new Map();
   let cut = 0;
   let i = 0;
   while (i < s.length) {
@@ -131,9 +135,14 @@ export function parseFeed(s, meter) {
     if (!m) continue; // <?xml?>, <!DOCTYPE>, a comment or a stray <
     const name = m[2].toLowerCase();
     if (m[1]) {
-      const k = stack.findLastIndex((e) => e.name === name);
+      const k = open.get(name) ? stack.findLastIndex((e) => e.name === name) : -1;
       if (k > 0) {
-        stack[k].to = lt;
+        // The element ends here, and so does each one left open inside it: kept to the end of `s`, each of
+        // n misnested <title type="xhtml"> read the rest of the feed as its words (a square, in time and size).
+        for (let e = stack.length - 1; e >= k; e--) {
+          stack[e].to = lt;
+          open.set(stack[e].name, open.get(stack[e].name) - 1);
+        }
         stack.length = k;
       }
       if (stack.length === 1) break; // the root closed
@@ -143,8 +152,10 @@ export function parseFeed(s, meter) {
     const node = { name, attrs, kids: [], text: '', from: end, to: s.length };
     here.kids.push(node);
     if (stack.length === 1 && name !== 'rss' && name !== 'feed') break;
-    if (!/\/\s*>$/.test(tag)) stack.push(node);
-    else node.to = end;
+    if (!/\/\s*>$/.test(tag)) {
+      stack.push(node);
+      open.set(name, (open.get(name) ?? 0) + 1);
+    } else node.to = end;
   }
   return { root: top.kids[0] ?? null, cut };
 }

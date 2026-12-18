@@ -166,3 +166,23 @@ test('a tag with a 100,000-character run of name letters, or an unclosed value f
   assert.equal(cut, 0);
   assert.deepEqual([...root.kids[0].attrs], [['scheme', 's']]);
 });
+
+test('20,000 closing tags no open element has, under 20,000 open ones, are passed over without a walk down the stack', () => {
+  // Before, each one walked the whole stack: about 2 s here, with a budget raised past the default.
+  const feed = `<rss><channel><item><title>Kept</title>${'<a>'.repeat(20_000)}${'</b>'.repeat(20_000)}</item></channel></rss>`;
+  const got = underBudget(250, () => readFeed(feed, { budget: 1e12 }));
+  assert.deepEqual(got.docs.map((d) => [d.name, d.doc.title]), [['kept', 'Kept']]);
+  assert.deepEqual(got.notices, []);
+});
+
+test('an xhtml title left open ends where its entry closes, not at the end of the feed', () => {
+  const two = readFeed('<feed><entry><title type="xhtml"><b>One</b></entry><entry><title>Two</title></entry></feed>');
+  assert.deepEqual(two.docs.map((d) => d.doc.title), ['One', 'Two']);
+
+  // Before, each of 10,000 read the rest of the feed as its title: about 5 s, and titles 20,000 long.
+  const feed = `<feed>${'<entry><title type="xhtml">x</entry>'.repeat(10_000)}</feed>`;
+  const got = underBudget(250, () => readFeed(feed));
+  assert.equal(got.docs.length, 10_000);
+  assert.deepEqual(got.docs.map((d) => d.doc.title), Array(10_000).fill('x'));
+  assert.deepEqual(got.notices, []);
+});
