@@ -101,11 +101,13 @@ export function fromBBCode(text, limits) {
       para.worded = true; // the paragraph has words: kept as it grows, so no test reads its pieces again
     }
   };
-  // A line all in bold, one size, no link or code, at the top or in a spoiler: a heading.
+  // A line all in bold, one size, at the top or in a spoiler: a heading. In a [size=] it may hold a
+  // link or code, as toBBCode writes a heading's; bold alone may not, so a bold link stays a link.
   const boldLine = () => {
     if (para.lines || !['root', 'spoiler'].includes(box().name)) return false;
     const words = para.pieces.filter((p) => /\S/.test(p.text));
-    return words.length > 0 && words.every((p) => p.b && !p.code && !p.href && p.size === words[0].size);
+    const sized = words[0]?.size != null;
+    return words.length > 0 && words.every((p) => p.b && (sized || (!p.code && !p.href)) && p.size === words[0].size);
   };
   function endPara() {
     const bold = !para.level && boldLine();
