@@ -143,9 +143,10 @@ test('a config of 16 kB of blank lines is read once: the code and YAML checks do
     assert.equal(blanks.doc, null, JSON.stringify(ch));
     assert.match(blanks.failure?.message ?? '', /not JSON/, JSON.stringify(ch));
   }
-  // After the run, a code or YAML config is still told by its first word, indented or not.
+  // After the run, a code or YAML config is still told by its first word, indented or not, by any space but a
+  // line break (a no-break space, a vertical tab, a form feed).
   const pad = '\n'.repeat(8_000);
-  for (const [text, what] of [[`${pad}module.exports = {};`, 'code'], [`${pad}  const x = 1;`, 'code'], [`${pad}semi: false`, 'YAML'], [`${pad}\t"semi": false`, 'YAML']]) {
+  for (const [text, what] of [[`${pad}module.exports = {};`, 'code'], [`${pad}  const x = 1;`, 'code'], [`${pad}semi: false`, 'YAML'], [`${pad}\t"semi": false`, 'YAML'], ['\u00a0export default {};', 'code'], ['\vmodule.exports = {};', 'code'], ['\u00a0semi: false', 'YAML'], [`${pad}\u00a0export default {};`, 'code'], [`${pad}\f\u00a0semi: false`, 'YAML']]) {
     const { doc, notices } = underBudget(20, () => fromPrettierrc(text));
     assert.ok(validate(doc).ok, what);
     assert.equal(notices[0]?.code, REFUSED, what);
