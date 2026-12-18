@@ -7,11 +7,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { callTool } from '../mcp/tools.js';
 import { LINT_FIXABLE } from './check-sarif.js';
 import { main } from './index.js';
 import { RULES, lint } from './lint-core.js';
 import { fixDoc } from './lint-fix-core.js';
+import { fixEmptyLinks } from './lint-link-empty.js';
 
 const text = (value, marks) => ({ type: 'text', value, ...(marks ? { marks } : {}) });
 const para = (...content) => ({ type: 'paragraph', content });
@@ -125,4 +127,27 @@ test('on by default in every profile, as a warning', async () => {
     assert.equal(rows.length, 4, profile);
     assert.ok(rows.every((p) => p.severity === 'warning'), profile);
   }
+});
+
+test('the fix unwraps many links, and a link of many children, in time linear in the list', () => {
+  const few = [para(text('a '), link('#', 'one'), text(' b '), link('x.html', 'two'), text(' '), link('#!', 'three'), text('.', [{ type: 'link', href: '' }]))];
+  assert.deepEqual(fixEmptyLinks(few).map((f) => f.message), ['link to # -> plain text', 'link to #! -> plain text', 'link to (no address) -> plain text']);
+  assert.deepEqual(few, [para(text('a '), text('one'), text(' b '), link('x.html', 'two'), text(' '), text('three'), text('.'))]);
+
+  const n = 60_000;
+  const content = [];
+  for (let i = 0; i < n; i++) content.push(link('#', `w${i}`), text(' '));
+  const many = [{ type: 'paragraph', content }];
+  const fixes = underBudget(250, () => fixEmptyLinks(many));
+  assert.equal(fixes.length, n);
+  assert.deepEqual(fixes[n - 1], { rule: 'link-empty', path: '/blocks/0', message: 'link to # -> plain text' });
+  assert.equal(many[0].content.length, 2 * n);
+  assert.deepEqual(many[0].content.slice(0, 4), [text('w0'), text(' '), text('w1'), text(' ')]);
+  assert.deepEqual(many[0].content.at(-2), text(`w${n - 1}`));
+
+  const children = Array.from({ length: 200_000 }, (_, i) => text(`c${i}`));
+  const wide = [para(text('before'), { type: 'link', href: '#', children }, text('after'))];
+  assert.deepEqual(underBudget(250, () => fixEmptyLinks(wide)), [{ rule: 'link-empty', path: '/blocks/0', message: 'link to # -> plain text' }]);
+  assert.equal(wide[0].content.length, 200_002);
+  assert.deepEqual([wide[0].content[0], wide[0].content[1], wide[0].content[200_000], wide[0].content[200_001]], [text('before'), text('c0'), text('c199999'), text('after')]);
 });

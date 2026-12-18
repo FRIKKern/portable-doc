@@ -96,17 +96,47 @@ export function fixEmptyLinks(blocks) {
     if (l.node && (!Array.isArray(l.node.children) || (Array.isArray(l.node.marks) && l.node.marks.length))) return;
     found.push(l);
   });
+  // Each list's links in reading order, none overlapping: then each list is built again once, not spliced once per
+  // link and per child, which costs its length each time. A list met twice (one array in two places, or a link's
+  // own children) keeps the splices.
+  const lists = new Map();
+  let once = true;
+  for (const l of found) {
+    const prev = lists.get(l.list);
+    if (prev && prev.at(-1).to >= l.from) once = false;
+    if (prev) prev.push(l);
+    else lists.set(l.list, [l]);
+  }
+  if (found.some((l) => l.node && lists.has(l.node.children))) once = false;
   // Last first, so unwrapping one leaves the places of the ones before it in its list as they were.
   for (const l of [...found].reverse()) {
     if (l.node) {
+      if (once) continue;
       // One at a time, last first, not spread into the call: a link may hold any number of children.
       l.list.splice(l.from, 1);
       for (let k = l.node.children.length - 1; k >= 0; k--) l.list.splice(l.from, 0, l.node.children[k]);
     } else
-      for (const leaf of l.list.slice(l.from, l.to + 1)) {
+      for (let k = l.from; k <= l.to && k < l.list.length; k++) {
+        const leaf = l.list[k];
         leaf.marks.splice(leaf.marks.findIndex(isLinkMark), 1);
         if (!leaf.marks.length) delete leaf.marks;
       }
   }
+  if (once)
+    for (const [list, links] of lists) {
+      if (!links.some((l) => l.node)) continue;
+      const next = [];
+      let at = 0;
+      for (const l of links) {
+        if (!l.node) continue;
+        while (at < l.from) next.push(list[at++]);
+        for (const child of l.node.children) next.push(child);
+        at = l.from + 1;
+      }
+      while (at < list.length) next.push(list[at++]);
+      // In place, one at a time: the list is the doc's own, and a link may hold any number of children.
+      list.length = 0;
+      for (const x of next) list.push(x);
+    }
   return found.map((l) => ({ rule: 'link-empty', path: l.path, message: `link to ${l.href.trim() || '(no address)'} -> plain text` }));
 }
