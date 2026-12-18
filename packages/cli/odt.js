@@ -42,6 +42,13 @@ const bodyOf = (b) => (Array.isArray(b.content) && b.content.length ? b.content 
 // Text as ODF holds it: escaped, a line break and a tab as elements, and runs of spaces kept as text:s.
 const chars = (s) =>
   s.split(/\r\n?|\n/).map((line) => line.split('\t').map((t) => esc(t).replace(/^ +| {2,}/g, (sp, at) => (at === 0 ? `<text:s text:c="${sp.length}"/>` : ` <text:s text:c="${sp.length - 1}"/>`))).join('<text:tab/>')).join('<text:line-break/>');
+// The text with its line ends at the close cut off, in one walk back from the end: /\n+$/ tries again from every
+// newline of a long run that something follows, a square in the run's length.
+const trimEndNewlines = (s) => {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end--;
+  return s.slice(0, end);
+};
 const p = (style, inner) => (inner ? `<text:p text:style-name="${style}">${inner}</text:p>` : '');
 const cm = (n) => `${n.toFixed(3)}cm`;
 
@@ -205,7 +212,7 @@ export function toOdt(doc, { base = '.', files = true } = {}) {
         out = p('Quotations', run(label, { bold: true }) + (words && `<text:line-break/>${words}`)) + kids(isMap(b.slots) ? b.slots.body : []);
         break;
       }
-      case 'code': out = p('Code', run(pick(b.value, b.code, b.content, b.text).replace(/\n+$/, ''), { code: true })); break;
+      case 'code': out = p('Code', run(trimEndNewlines(pick(b.value, b.code, b.content, b.text)), { code: true })); break;
       case 'divider': return '<text:p text:style-name="Rule"/>';
       case 'image': out = str(b.src).trim() ? image(b) : p('Standard', run(str(b.alt), {})); break;
       case 'figure': out = block(b.child, depth + 1) + p('Caption', run(str(b.caption), {})); break;
