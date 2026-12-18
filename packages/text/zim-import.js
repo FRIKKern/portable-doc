@@ -78,7 +78,7 @@ export function fromZim(zim, limits, { page } = {}) {
   const blocks = [];
   const starts = [];
   const notices = [];
-  const tags = [];
+  const tags = new Set();
   const kinds = new Set();
   const meta = {};
   let title;
@@ -125,7 +125,7 @@ export function fromZim(zim, limits, { page } = {}) {
       const tok = m[0];
       if (!(tok in CLOSE)) {
         const tag = tok.startsWith('@') ? tok.slice(1) : null;
-        if (tag && !tags.includes(tag)) tags.push(tag);
+        if (tag) tags.add(tag);
         const href = tag || linked ? null : safeUrl(tok);
         out.push(text(s.slice(at, m.index)), tag ? { type: 'tag', name: tag } : href ? { type: 'link', href, children: [text(tok)] } : text(tok));
         at = re.lastIndex;
@@ -286,7 +286,7 @@ export function fromZim(zim, limits, { page } = {}) {
     }
   }
   if (cut) notices.push(cut);
-  if (tags.length) meta.tags = tags;
+  if (tags.size) meta.tags = [...tags];
   const doc = importMeta({ ...(title ? { title } : {}), ...(Object.keys(meta).length ? { meta } : {}), blocks });
   return { doc, notices };
 }

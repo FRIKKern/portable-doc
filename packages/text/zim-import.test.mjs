@@ -209,3 +209,12 @@ test('a quote\'s last line "— name", which toZim writes for its cite, reads ba
   const spaces = `${HEAD}\n\tKeep out.\n\t—${' '.repeat(1_000_000)}\n`;
   assert.equal(underBudget(1000, () => fromZim(spaces)).doc.blocks[0].cite, undefined);
 });
+
+test('a page holding 100,000 different @tags, in a quote cite or a paragraph, reads in linear time, each tag once in meta.tags', () => {
+  const many = Array.from({ length: 100_000 }, (_, i) => `@t${i}`).join(' ');
+  for (const page of [`${HEAD}\n\tOrd\n\t— ${many}\n`, `${HEAD}\n${many} @t0 @t99999\n`]) {
+    const { doc } = underBudget(1000, () => fromZim(page));
+    assert.equal(doc.meta.tags.length, 100_000);
+    assert.deepEqual([doc.meta.tags[0], doc.meta.tags.at(-1)], ['t0', 't99999']);
+  }
+});
