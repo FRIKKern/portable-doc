@@ -7,6 +7,7 @@ import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { fromDjot } from './djot-import.js';
 import { format } from './formats/djot.js';
+import { toDjot } from './writers/djot.js';
 
 const t = (value) => ({ type: 'text', value });
 /** Every string a value holds but a node's type. */
@@ -204,4 +205,25 @@ test('anything at all reads without throwing, as a valid doc', () => {
   for (const s of [undefined, '', '#', '|', '||', '|-|', '```', '{', '{#}', '{#a}', '[^1]', '[^1]:', '> ', '::: ', ':::', '$`', '![](', '[]()', '- [ ]', '1.', '^ x', '***', '{=html}', '`x`{=html}', '\\', '*', '_ _']) {
     assert.equal(validate(fromDjot(s).doc).ok, true, JSON.stringify(s) ?? 'undefined');
   }
+});
+
+test("a link's address holds balanced ( ), so a link toDjot writes to a page like Mercury_(planet) reads back whole", () => {
+  const href = 'https://en.wikipedia.org/wiki/Mercury_(planet)';
+  const para = [t('See '), { type: 'link', href, children: [t('the planet')] }, t(' now.')];
+  assert.equal(toDjot([{ type: 'paragraph', content: para }]), `See [the planet](${href}) now.\n`);
+  assert.deepEqual(fromDjot(toDjot([{ type: 'paragraph', content: para }])).doc.blocks, [{ type: 'paragraph', content: para }]);
+  // Nested pairs, and a ( in the link's words, pair with their own ).
+  const link = (words, to) => ({ type: 'link', href: to, children: [t(words)] });
+  assert.deepEqual(fromDjot('[f (x](https://x.org/f((1))(2)) and [g](https://x.org/g)\n').doc.blocks, [
+    { type: 'paragraph', content: [link('f (x', 'https://x.org/f((1))(2)'), t(' and '), link('g', 'https://x.org/g')] },
+  ]);
+  // A ( that never closes makes no link, as in djot.js: its words stay words.
+  assert.deepEqual(fromDjot('[a](https://x.org/b(c) d\n').doc.blocks, [{ type: 'paragraph', content: [t('[a](https://x.org/b(c) d')] }]);
+  // Pairs are found in one pass: 300 kB of open ( and of links reads in linear time, every word exact.
+  const open = '[a]((b '.repeat(40_000);
+  assert.deepEqual(underBudget(1000, () => fromDjot(open)).doc.blocks, [{ type: 'paragraph', content: [t(open.trim())] }]);
+  const many = '[a](b(c)) '.repeat(30_000);
+  const read = underBudget(1000, () => fromDjot(many)).doc.blocks;
+  assert.equal(read.length, 1);
+  assert.equal(read[0].content.filter((n) => n.type === 'link' && n.href === './b(c)').length, 30_000);
 });

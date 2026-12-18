@@ -15,7 +15,7 @@
 // Every line is charged to the import's work meter (import-work.js) before it is read, times the divs and
 // quote marks it sits in plus one, and every inline run and table cell as it is read; past the budget the
 // rest is one plain paragraph with the budget's notice. Each closer is searched for once from where the
-// last search for it stopped.
+// last search for it stopped; a link's address, which holds balanced ( ), ends where one pass pairs them.
 
 import { MAX_DEPTH, MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { TONE_ALIASES, TONE_LABELS, calloutTone } from './callout-tone.js';
@@ -171,6 +171,21 @@ export function fromDjot(djot, limits) {
     };
     // A code span closes on the next run of exactly as many backticks as opened it.
     const ticks = tickRuns(s);
+    // Where the ( at each place closes: a link's address holds balanced ( ), as djot.js reads it, so
+    // [words](https://w.org/a_(b)) ends at the last ). The pairs are found in one pass, on the first look.
+    let pairs = null;
+    const shut = (at) => {
+      if (!pairs) {
+        pairs = new Map();
+        const open = [];
+        for (let k = 0; k < s.length; k++) {
+          if (s[k] === '\\') k++;
+          else if (s[k] === '(') open.push(k);
+          else if (s[k] === ')' && open.length) pairs.set(open.pop(), k);
+        }
+      }
+      return pairs.get(at) ?? -1;
+    };
     const out = [];
     let from = 0;
     const put = (i, end, nodes) => {
@@ -234,7 +249,7 @@ export function fromDjot(djot, limits) {
         let target = null;
         let after = end + 1;
         if (s[after] === '(') {
-          const close = closer(')', after + 1, free);
+          const close = shut(after);
           if (close !== -1) (target = s.slice(after + 1, close)), (after = close + 1);
         } else if (s[after] === '[') {
           const close = closer(']', after + 1, free);
