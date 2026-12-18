@@ -7,6 +7,7 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { readPptx } from './pptx-import.js';
+import { toPptx } from './pptx.js';
 import { ENTRY_CAP_MB, zip } from './zip.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -122,4 +123,15 @@ test('a slide nested 100,000 groups deep is read in one pass, under 1 s', () => 
   const deep = slide(`${'<p:grpSp>'.repeat(100_000)}${title('Deep')}${'</p:grpSp>'.repeat(100_000)}`);
   const got = underBudget(1000, () => readPptx(deck({ 'ppt/slides/slide1.xml': deep }, [1])));
   assert.deepEqual(got.doc.blocks, [{ type: 'heading', level: 2, content: [text('Deep')] }]);
+});
+
+test('a numbered list toPptx writes from 3 reads back from 3, its nested one and a list from 1 with no start', () => {
+  const blocks = [
+    { type: 'heading', level: 2, content: [text('Steps')] },
+    { type: 'list', ordered: true, start: 3, items: [{ content: [text('Third')], children: [{ type: 'list', ordered: true, start: 7, items: [{ content: [text('Seventh')] }] }] }, { content: [text('Fourth')] }] },
+    { type: 'heading', level: 2, content: [text('More')] },
+    { type: 'list', ordered: true, items: [{ content: [text('First')] }, { content: [text('Second')] }] },
+  ];
+  const got = readPptx(toPptx({ blocks }, { files: false }).data);
+  assert.deepEqual(got.doc.blocks, blocks);
 });

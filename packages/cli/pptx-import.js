@@ -81,6 +81,7 @@ function inline(pieces) {
 const words = (para) => para.pieces.map((p) => p.text).join('').trim();
 
 // A text frame's paragraphs as blocks: a bulleted one (by default in a body placeholder, `listed`) an item at its level, else a paragraph.
+// A numbered list starts at its first paragraph's startAt, as toPptx writes it.
 function textBlocks(paras, listed) {
   const blocks = [];
   const open = [];
@@ -95,7 +96,7 @@ function textBlocks(paras, listed) {
     if (open.length && open.at(-1).lvl === para.lvl && open.at(-1).kind !== kind) open.pop();
     let top = open.at(-1);
     if (!top || top.lvl < para.lvl) {
-      const list = { type: 'list', ...(kind === 'ordered' ? { ordered: true } : {}), items: [] };
+      const list = { type: 'list', ...(kind === 'ordered' ? { ordered: true, ...(para.start > 1 ? { start: para.start } : {}) } : {}), items: [] };
       (top ? (top.list.items.at(-1).children ??= []) : blocks).push(list);
       open.push((top = { lvl: para.lvl, kind, list }));
     }
@@ -163,7 +164,11 @@ function readSlide(xml, rels, ctx, meter, notes = false) {
       para = t.close || t.self ? null : { lvl: 0, bullet: undefined, pieces: [] };
     } else if (!para) continue;
     else if (t.name === 'pPr' && !t.close && !run) para.lvl = Math.min(Number(a.lvl) || 0, 8);
-    else if ((t.name === 'buAutoNum' || t.name === 'buNone' || t.name === 'buChar') && !t.close && !run) para.bullet = { buAutoNum: 'ordered', buNone: 'none', buChar: 'bullet' }[t.name];
+    else if ((t.name === 'buAutoNum' || t.name === 'buNone' || t.name === 'buChar') && !t.close && !run) {
+      para.bullet = { buAutoNum: 'ordered', buNone: 'none', buChar: 'bullet' }[t.name];
+      // A numbered paragraph's startAt is the number it shows; the list it opens starts there.
+      para.start = t.name === 'buAutoNum' && /^\d{1,9}$/.test(a.startAt ?? '') ? Number(a.startAt) : undefined;
+    }
     else if (t.name === 'r' || t.name === 'fld') run = t.close || t.self ? null : {};
     else if (t.name === 'rPr' && run) {
       if (!t.close) Object.assign(run, { bold: on(a.b), italic: on(a.i) });
