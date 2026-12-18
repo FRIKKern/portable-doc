@@ -119,3 +119,12 @@ test('code holding a long run of line ends is written in linear time, the ones a
   const run = '\n'.repeat(120000);
   assert.equal(preOf(underBudget(250, () => toMjml([{ type: 'code', value: `x${run}x${run}` }]))), `x${run}x`);
 });
+
+test('text holding a long run of marks is written in linear time, each mark a tag round its words and the spaces left outside', () => {
+  const n = 80000;
+  const blank = [p(t(' '.repeat(n), Array(n).fill('bold')))];
+  assert.equal(underBudget(250, () => toMjml(blank)), toMjml([]), 'blank text in any number of marks writes nothing');
+  const word = [p(t(`${' '.repeat(n)}x${' '.repeat(n)}`, Array.from({ length: n / 2 }, (_, i) => (i % 2 ? 'em' : 'bold'))))];
+  assert.equal(paraOf(underBudget(250, () => toMjml(word))), `${'<strong><em>'.repeat(n / 4)}x${'</em></strong>'.repeat(n / 4)}`);
+  assert.equal(paraOf(toMjml([p(t('a'), t(' b ', ['bold', 'italic', 'underline', 'strike']), t('c'))])), 'a <strong><em><u><s>b</s></u></em></strong> c');
+});

@@ -73,6 +73,19 @@ const markAttr = (m, k) => (isMap(m) ? str((isMap(m.attrs) ? m.attrs[k] : undefi
 const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.content) && n.content.length ? n.content : [n]));
 const tag = (name) => (s) => wrap(s, `<${name}>`, `</${name}>`);
 const TAGS = { strong: tag('strong'), em: tag('em'), s: tag('s'), u: tag('u') };
+/**
+ * `s` in each named tag, the first innermost, as wrapping it in one tag after another gives it: the spaces round
+ * its words are found once. Each tag in turn trimmed the whole text again, so a long run of marks took time squared.
+ */
+function wrapEach(s, names) {
+  if (names.length === 0) return s;
+  const core = s.trim();
+  if (core === '') return s;
+  const lead = s.length - s.trimStart().length;
+  const open = names.map((name) => `<${name}>`).reverse().join('');
+  const close = names.map((name) => `</${name}>`).join('');
+  return `${s.slice(0, lead)}${open}${core}${close}${s.slice(lead + core.length)}`;
+}
 
 function leaf(n, linked) {
   let text = leafValue(n);
@@ -98,8 +111,7 @@ function leaf(n, linked) {
       default: break;
     }
   }
-  let out = code ? mono(text) : esc(text);
-  for (const w of wraps) out = TAGS[w](out);
+  const out = wrapEach(code ? mono(text) : esc(text), wraps);
   return url === undefined ? out : link(url, out);
 }
 
