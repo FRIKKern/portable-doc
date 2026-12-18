@@ -121,7 +121,14 @@ function callout(b, c) {
 
 // Lines as written, not filled: .nf/.fi inside .EX/.EE, which groff and mandoc set as an example.
 const lines = (s) => s.split('\n').map((l) => (/^[.']/.test(l) ? `\\&${esc(l)}` : esc(l))).join('\n');
-const example = (s) => (s.trim() === '' ? '' : `.PP\n.EX\n.nf\n${lines(s.replace(/\n+$/, ''))}\n.fi\n.EE`);
+// The text with its closing line ends dropped, by a walk back from the end: /\n+$/ would retry its run from each
+// line end in it, a square of the run's length.
+const dropEnds = (s) => {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end--;
+  return s.slice(0, end);
+};
+const example = (s) => (s.trim() === '' ? '' : `.PP\n.EX\n.nf\n${lines(dropEnds(s))}\n.fi\n.EE`);
 
 function quote(b, cite = nonblank(fieldOf(b, 'cite'))) {
   const t = join([para(inline(body(b))), cite && para(`\\[em] ${esc(cite)}`)]);
