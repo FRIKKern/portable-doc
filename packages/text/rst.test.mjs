@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { toRst } from './index.js';
 
 const t = (value, marks) => (marks ? { type: 'text', value, marks } : { type: 'text', value });
@@ -74,6 +75,16 @@ test('a mark rst cannot nest is written as its words, with a line in lost', () =
   const lost = [];
   assert.equal(toRst([p(t('x', ['bold', { type: 'link', attrs: { href: 'https://example.com/' } }]))], { lost }), '`x <https://example.com/>`__\n');
   assert.deepEqual(lost, ['a mark inside a link is written as its words']);
+});
+
+test('a run holding 100,000 spaces between its words, plain or bold, is written in linear time', () => {
+  // Each run's white space at its ends was cut with /^(\s*)([\s\S]*?)(\s*)$/, which tried every space inside the
+  // run against the rest of it: seconds here. The spaces fold to one, as in any paragraph.
+  const gap = ' '.repeat(100_000);
+  const plain = underBudget(150, () => toRst([p(t(`a${gap}b`))]));
+  const bold = underBudget(150, () => toRst([p(t('a '), t(` x${gap}\t\ny${gap}`, ['bold']), t(' b'))]));
+  assert.equal(plain, 'a b\n');
+  assert.equal(bold, 'a **x y** b\n');
 });
 
 test('render --format rst prints the doc as reStructuredText', () => {
