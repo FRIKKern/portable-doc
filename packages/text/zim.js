@@ -38,8 +38,25 @@ function glue(parts) {
   }
   return out;
 }
+// The marks the words being written sit in, as their closers' first chars: ** // ~~ __ as * / ~ _. Zim closes a
+// mark at the first closer after it, one in ''verbatim'' too, so a verbatim run inside a mark parts each pair of
+// its closer's char with a zero-width space: bold a**b is **a''*(ZWSP)*''b**, not **a''**''b**, which reads as bold a''.
+let within = '';
+const PAIRED = /([*/~_])(?=\1)/g;
+const part = (s) => (within === '' ? s : s.replace(PAIRED, (c) => (within.includes(c) ? c + ZWSP : c)));
+const CLOSER = { strong: '*', em: '/', s: '~', u: '_' };
+// write() run with the marks of `ws` around it.
+function inMarks(ws, write) {
+  const was = within;
+  for (const w of ws) if (CLOSER[w] && !within.includes(CLOSER[w])) within += CLOSER[w];
+  try {
+    return write();
+  } finally {
+    within = was;
+  }
+}
 const escRun = (s) => {
-  const out = s.replace(/'(?=')/g, `'${ZWSP}`).replace(RISK, (m) => `''${m}''`);
+  const out = s.replace(/'(?=')/g, `'${ZWSP}`).replace(RISK, (m) => `''${part(m)}''`);
   return inCell ? out.replace(/\|/g, '\\|') : out;
 };
 // A web address in text stays as written, so Zim links it, unless it holds marks of its own.
@@ -118,7 +135,7 @@ const wrapMark = (w, s) => effect(MARKS[w][0], s, MARKS[w][1]);
 function mono(v) {
   const s = oneLine(str(v));
   if (s === '') return v === '' ? '' : ' ';
-  return s.includes("''") || s.startsWith("'") || s.endsWith("'") ? esc(s) : `''${s}''`;
+  return s.includes("''") || s.startsWith("'") || s.endsWith("'") ? esc(s) : `''${part(s)}''`;
 }
 
 function leaf(n, linked) {
@@ -147,7 +164,7 @@ function leaf(n, linked) {
       default: break;
     }
   }
-  let out = href !== undefined ? link(href, text) : code ? mono(text) : esc(text);
+  let out = inMarks(wraps, () => (href !== undefined ? link(href, text) : code ? mono(text) : esc(text)));
   for (const w of wraps) out = wrapMark(w, out);
   return out;
 }
@@ -162,10 +179,10 @@ function inline(nodes, depth = 0, linked = false) {
   const kids = () => inline(asList(n.children), depth + 1, linked);
   switch (str(n.type)) {
     case 'text': return leaf(n, linked);
-    case 'strong': case 'bold': return wrapMark('strong', kids());
-    case 'em': case 'italic': return wrapMark('em', kids());
-    case 'strike': case 's': case 'strikethrough': return wrapMark('s', kids());
-    case 'underline': case 'highlight': return wrapMark('u', kids());
+    case 'strong': case 'bold': return wrapMark('strong', inMarks(['strong'], kids));
+    case 'em': case 'italic': return wrapMark('em', inMarks(['em'], kids));
+    case 'strike': case 's': case 'strikethrough': return wrapMark('s', inMarks(['s'], kids));
+    case 'underline': case 'highlight': return wrapMark('u', inMarks(['u'], kids));
     case 'code': return mono(codeValue(n));
     case 'link': return linked ? kids() : link(n.href, inlineText(asList(n.children)));
     case 'wikilink': return esc((str(n.alias) || inlineText(n.children) || str(n.target)).trim());

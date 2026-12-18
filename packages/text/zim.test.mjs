@@ -113,6 +113,45 @@ test('doc text Zim reads as markup stays text: ** and @tag, links, images, marks
   assert.equal(toZim([{ type: 'code', value: "a\n'''\nb" }]), `${HEAD}\n\n{{{code:\na\n'''\nb\n}}}\n`);
 });
 
+test("a mark's own closer in its words, kept in ''verbatim'', is parted, so the mark reads back over all of them", () => {
+  // Zim closes a mark at the next closer, one inside ''verbatim'' too: bold a**b was **a''**''b**, read as bold a''.
+  const back = (doc) => fromZim(toZim(doc, { body: true })).doc.blocks[0].content;
+  const SAID = { strong: 'strong', em: 'em', strike: 'strike' };
+  for (const [mark, words] of [['strong', 'a**b'], ['em', 'a//b'], ['strike', 'a~~b'], ['strong', 'a***b c**']]) {
+    // As a mark on the text, and as a node around it.
+    for (const doc of [[para(t(words, mark))], [para({ type: mark, children: [t(words)] })]]) {
+      const read = back(doc);
+      assert.equal(read.length, 1, `${mark} ${words}: ${JSON.stringify(read)}`);
+      assert.equal(read[0].type, SAID[mark]);
+      assert.equal(plain(read[0].children), words);
+    }
+  }
+  // Highlight reads back as one marked run of the same words.
+  const hi = back([para(t('a__b', 'highlight'))]);
+  assert.deepEqual(hi.map((n) => [n.value.replaceAll('\u200b', ''), n.marks]), [['a__b', ['highlight']]]);
+  // Bold and italic both: the inner closer and the outer one are parted.
+  for (const words of ['a**b', 'a//b']) {
+    const read = back([para(t(words, 'strong', 'em'))]);
+    assert.equal(read.length, 1, `${words}: ${JSON.stringify(read)}`);
+    assert.equal(plain(read[0].children[0]?.children ?? read[0].children), words);
+  }
+  // Code inside bold holding ** is parted too; outside a mark the same words are written as before.
+  const code = back([para(t('a**b', 'code', 'strong'))]);
+  assert.equal(code.length, 1, JSON.stringify(code));
+  assert.equal(plain(code[0].children), 'a**b');
+  assert.equal(toZim([para(t('a**b'))], { body: true }), "a''**''b\n");
+  assert.equal(toZim([para(t('a**b', 'em'))], { body: true }), "//a''**''b//\n");
+});
+
+test('a long run of mark closers inside bold italic writes in linear time and reads back as its words', () => {
+  const words = `a${'**//~~__'.repeat(12_500)}b`;
+  const out = underBudget(500, () => toZim([para(t(words, 'strong', 'em', 'strike'))], { body: true }));
+  const read = fromZim(out).doc.blocks[0].content;
+  assert.equal(read.length, 1);
+  const flat = (nodes) => nodes.map((n) => (n.children ? flat(n.children) : n.value)).join('').replaceAll('\u200b', '');
+  assert.equal(flat(read), words);
+});
+
 test('a hostile doc of every markup run, 2,000 blocks, writes in under 1 s', () => {
   const run = "**//__''~~[[{{^{_{@x = * 1. [ ] |\\ ";
   const blocks = Array.from({ length: 2000 }, (_, i) => (i % 3 ? para(t(run.repeat(20)), linked(run, `https://example.com/${i}`)) : { type: 'table', rows: [[[t(run)], [t('|')]]] }));
