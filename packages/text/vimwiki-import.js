@@ -377,16 +377,14 @@ export function fromVimwiki(wiki, limits) {
       for (; k < all.length && pay(k) && quoted(all[k]); k++) words.push(all[k].replace(QUOTE, ''));
       const content = flat(inline(words.join(' ')));
       // toVimwiki writes a quote's source after a blank line, as a quoted line of its own, "— name": its cite.
-      // The blank lines are looked at once here and once more by the loop when no cite follows them.
+      // The blank lines after the quote are passed here, cite or not, so the loop never looks at them again.
       let cite = '';
       if (content.length) {
         let j = k;
         while (j < all.length && pay(j) && BLANK.test(all[j])) j++;
         const by = j > k && j < all.length && pay(j) && quoted(all[j]) ? /^—[ \t]+(\S.*)$/.exec(all[j].replace(QUOTE, '').trimEnd()) : null;
-        if (by && !(j + 1 < all.length && pay(j + 1) && quoted(all[j + 1]))) {
-          cite = plain(unblock(inline(by[1]))).trim();
-          if (cite) k = j + 1;
-        }
+        if (by && !(j + 1 < all.length && pay(j + 1) && quoted(all[j + 1]))) cite = plain(unblock(inline(by[1]))).trim();
+        k = cite ? j + 1 : j;
       }
       if (content.length) own({ type: 'blockquote', content, ...(cite ? { cite } : {}) });
     } else if (define(l) >= 0) {

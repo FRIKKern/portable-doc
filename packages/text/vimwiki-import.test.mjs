@@ -216,6 +216,10 @@ test('a quote\'s last line "— name", which toVimwiki writes for its cite, read
   assert.deepEqual(read('    Words.\n\n    — Ada\n    more\n'), [quote([t('Words.')]), quote([t('— Ada more')])]);
   assert.deepEqual(read('    Words.\n\n— Ada\n'), [quote([t('Words.')]), { type: 'paragraph', content: [t('— Ada')] }]);
   assert.deepEqual(read('    Words.\n\n    —\n'), [quote([t('Words.')]), quote([t('—')])]);
+  // Blank lines after a quote, spaces in them or not, with no cite after them, part it from what follows as before.
+  assert.deepEqual(read('> a\n    \nx\n'), [quote([t('a')]), { type: 'paragraph', content: [t('x')] }]);
+  assert.deepEqual(read('    a\n\n \t\n\n- b\n'), [quote([t('a')]), { type: 'list', ordered: false, items: [[t('b')]] }]);
+  assert.deepEqual(read('> a\n\n'), [quote([t('a')])]);
 });
 
 test('blank lines after a quote, looked at for a cite, read in linear time', () => {
