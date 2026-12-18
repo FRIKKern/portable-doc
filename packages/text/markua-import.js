@@ -31,7 +31,9 @@ const TONES = { A: 'neutral', B: 'neutral', W: 'warning', T: 'tip', E: 'error', 
 const NO_TONE = new Set(['Q', 'D', 'X']);
 const ATTR_LINE = /^\{(.*)\}[ \t]*$/;
 const ATTR = /[ \t]*([A-Za-z][\w-]*)[ \t]*(?::[ \t]*("[^"\\]*(?:\\.[^"\\]*)*"|'[^']*'|[^,]*))?[ \t]*(?:,|$)/y;
-const IMAGE = /^!\[([^\]\n]*)\]\(([^)\s]+)(?:[ \t]+"[^"\n]*")?\)[ \t]*$/;
+// The alt may hold backslash escapes (toMarkua writes a [ or ] in it as \[ \]); each one reads as its character.
+const IMAGE = /^!\[((?:[^\]\\\n]|\\.)*)\]\(([^)\s]+)(?:[ \t]+"[^"\n]*")?\)[ \t]*$/;
+const unescapeAlt = (s) => s.replace(/\\([!-\/:-@[-`{-~])/g, '$1');
 const OPEN = /^[ \t]{0,3}(`{3,}|~{3,})(.*)$/;
 const CLOSE = /^[ \t]{0,3}(`{3,}|~{3,})[ \t]*$/;
 const FIGURED = new Set(['image', 'table', 'code']);
@@ -256,7 +258,8 @@ export function fromMarkua(text, limits) {
     attrs = null;
     const image = IMAGE.exec(line);
     if (image) {
-      const [, alt, rawAddr] = image;
+      const [, rawAlt, rawAddr] = image;
+      const alt = unescapeAlt(rawAlt);
       const address = rawAddr.startsWith('<') && rawAddr.endsWith('>') ? rawAddr.slice(1, -1) : rawAddr;
       const src = inFolder(address) ? safeImageUrl(address) : address;
       mark({ block: { type: 'image', src, ...(alt.trim() ? { alt: alt.trim() } : {}) }, line: at }, at);
