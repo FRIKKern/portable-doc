@@ -3,6 +3,7 @@
 // Read line by line, the common subset:
 //   = Title = to ====== Six ======            headings, the level the = count; a lone = heading first the doc's title
 //   ''i'' '''b''' '''''both''''' <code>       em, strong, both, code
+//   <s>…</s> <u>…</u>                         strikethrough and underline, as toWikitext writes them
 //   [[Page]] [[Page|words]]s                  wikilinks (links --check and graph follow them)
 //   [[File:x.png|thumb|caption]]              an image, a figure when framed with a caption
 //   [https://x words], a bare URL             links
@@ -170,9 +171,10 @@ function templates(s, meter, expand) {
 }
 
 // INLINE's alternatives, tried at each place in its order: ''''' ''' '' marks, [[ ]], [url words],
-// a bare URL, <code> and <tt>, <br>, held text and magic words. The ones that may scan far for a
-// closer that never comes (a mark's quotes, a [url's ], a <code>'s close) find it from lists made in
-// one pass over the run; the rest are sticky regexes whose scans stop at the next bracket or space.
+// a bare URL, <code> <tt> <s> and <u>, <br>, held text and magic words. The ones that may scan far
+// for a closer that never comes (a mark's quotes, a [url's ], a <code>'s or <s>'s close) find it
+// from lists made in one pass over the run; the rest are sticky regexes whose scans stop at the
+// next bracket or space.
 const WIKILINK = /\[\[((?:[^[\]]|\[\[[^[\]]*\]\]|\[[^[\]]*\])+)\]\]([a-z]*)/y;
 // An address ends at a held piece (<nowiki>, a ref, code), as MediaWiki's ends at its strip
 // marker; in [url words] the words may then follow it with no space.
@@ -252,10 +254,11 @@ function inlineMatches(s) {
       return r;
     }
     if (c === '<') {
-      const tag = s.startsWith('<code>', i) ? 'code' : s.startsWith('<tt>', i) ? 'tt' : null;
+      const tag = ['code', 'tt', 's', 'u'].find((name) => s.startsWith(`<${name}>`, i));
       if (tag) {
         const j = firstIn(`</${tag}>`, every(`</${tag}>`), i + tag.length + 2);
-        if (j !== -1) return match(i, s.slice(i, j + tag.length + 3), [[9, tag], [10, s.slice(i + tag.length + 2, j)]]);
+        const group = tag === 's' || tag === 'u' ? 14 : 9;
+        if (j !== -1) return match(i, s.slice(i, j + tag.length + 3), [[group, tag], [group + 1, s.slice(i + tag.length + 2, j)]]);
       }
       return sticky(BR, i, 99);
     }
@@ -421,9 +424,9 @@ export function fromWikitext(wikitext, limits) {
     .join('');
   src = replacePaired(src, /<(references)\b/gi, /<\/(references)\s*>/gi, (m) => `${NOTES}${lines(m)}`, (i, gt) => (src[gt - 1] === '/' && gt - 1 >= i + 11 ? `${NOTES}${lines(src.slice(i, gt + 1))}` : null));
 
-  // ''''' ''' '' (an edge ' left for the outer run), [[ ]] with one level of [[ ]] or [ ] inside, [url words], a bare URL, <code>, <br>, held text, magic words.
+  // ''''' ''' '' (an edge ' left for the outer run), [[ ]] with one level of [[ ]] or [ ] inside, [url words], a bare URL, <code>, <s> and <u>, <br>, held text, magic words.
   // INLINE, read by inlineMatches without its scans for a closer that never comes:
-  // /'''''(?!')(.+?)(?<!')'''''(?!')|'''(?!')(.+?)(?<!')'''(?!')|''(?!')(.+?)(?<!')''(?!')|\[\[((?:[^[\]]|\[\[[^[\]]*\]\]|\[[^[\]]*\])+)\]\]([a-z]*)|\[((?:https?|ftp|mailto):[^\s\]\uE001-\uE004]+)(?:[ \t]*([^\]]*))?\]|((?:https?|ftp):\/\/[^\s<>[\]{}|"\uE001-\uE004]*[^\s<>[\]{}|"'.,;:!?)\uE001-\uE004])|<(code|tt)>([\s\S]*?)<\/\9>|<br\s*\/?>|\uE001(\d+)\uE001|\uE002(\d+)\uE002|\uE003(\d+)\uE003|\uE004|__[A-Z]+__/g
+  // /'''''(?!')(.+?)(?<!')'''''(?!')|'''(?!')(.+?)(?<!')'''(?!')|''(?!')(.+?)(?<!')''(?!')|\[\[((?:[^[\]]|\[\[[^[\]]*\]\]|\[[^[\]]*\])+)\]\]([a-z]*)|\[((?:https?|ftp|mailto):[^\s\]\uE001-\uE004]+)(?:[ \t]*([^\]]*))?\]|((?:https?|ftp):\/\/[^\s<>[\]{}|"\uE001-\uE004]*[^\s<>[\]{}|"'.,;:!?)\uE001-\uE004])|<(code|tt)>([\s\S]*?)<\/\9>|<br\s*\/?>|\uE001(\d+)\uE001|\uE002(\d+)\uE002|\uE003(\d+)\uE003|\uE004|__[A-Z]+__|<(s|u)>([\s\S]*?)<\/\14>/g
 
   function inline(s, linked = false) {
     if (!meter.spend(s.length + 1)) return s ? [text(decode(plainText(s)))] : [];
@@ -463,6 +466,11 @@ export function fromWikitext(wikitext, limits) {
       else if (m[11] !== undefined) out.push(text(kept[Number(m[11])] ?? ''));
       else if (m[12] !== undefined) out.push(text(`[${m[12]}]`));
       else if (m[13] !== undefined) out.push({ type: 'code', value: code[Number(m[13])]?.value ?? '' });
+      else if (m[14] !== undefined) {
+        // Its line ends are spaces, as in the paragraph around it; an empty pair marks nothing.
+        const kids = unfile(inline(m[15], linked)).map((n) => (n.type === 'text' ? text(n.value.replace(/[ \t\n]+/g, ' ')) : n));
+        if (kids.length) out.push({ type: m[14] === 's' ? 'strikethrough' : 'underline', children: kids });
+      }
       else out.push(text(m[0].startsWith('<br') ? ' ' : ''));
     }
     out.push(text(decode(s.slice(at))));

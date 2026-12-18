@@ -298,3 +298,27 @@ test("an address keeps the ; of an entity at its end, and what an entity makes t
   // A bare address goes through safeUrl as [url words] does: one it drops is its words.
   assert.deepEqual(read('ftp://example.com/a'), para(t('ftp://example.com/a')));
 });
+
+test('<s> and <u>, which toWikitext writes for strikethrough and underline, read back as those marks, not as words holding their tags', () => {
+  const read = (s) => {
+    const { doc } = fromWikitext(s);
+    assert.equal(validate(doc).ok, true, s);
+    return doc.blocks;
+  };
+  const para = (...content) => [{ type: 'paragraph', content }];
+  const s = (...children) => ({ type: 'strikethrough', children });
+  const u = (...children) => ({ type: 'underline', children });
+  assert.deepEqual(read('a <s>gone</s> and <u>under</u> z'), para(t('a '), s(t('gone')), t(' and '), u(t('under')), t(' z')));
+  assert.deepEqual(read("<s>'''b''' <code>c</code></s>"), para(s({ type: 'strong', children: [t('b')] }, t(' '), { type: 'code', value: 'c' })));
+  assert.deepEqual(read('[https://example.com/ <u>words</u>]'), para({ type: 'link', href: 'https://example.com/', children: [u(t('words'))] }));
+  // What toWikitext writes, the marks nested, comes back as it was.
+  const blocks = para(t('a '), s(t('gone')), t(' '), u({ type: 'em', children: [t('both')] }), t(' '), s(u(t('two'))));
+  assert.deepEqual(read(toWikitext({ blocks })), blocks);
+  // A tag never closed, an empty pair, and words toWikitext escaped stay as they read before.
+  assert.deepEqual(read('a <s>never closed'), para(t('a <s>never closed')));
+  assert.deepEqual(read('a <s></s>b'), para(t('a b')));
+  assert.deepEqual(read('a <u>one\ntwo</u>'), para(t('a '), u(t('one two'))));
+  assert.deepEqual(read(toWikitext({ blocks: para(t('<s>x</s> <u>y</u>')) })), para(t('<s>x</s> <u>y</u>')));
+  // Many opened and one close, or none, read in one pass.
+  for (const unit of ['<s>', '<u>', '<s>a</s>']) underBudget(1000, () => fromWikitext(`${unit.repeat(40_000)}a</s>`));
+});
