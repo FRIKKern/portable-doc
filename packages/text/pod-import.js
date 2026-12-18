@@ -3,7 +3,10 @@
 // Read paragraph by paragraph, a paragraph being lines up to a blank one:
 //   =head1 to =head4                   headings, levels 1 to 4; they close any open list
 //   =over =item =back                  lists: =item * a bullet, =item 1. numbered, any other =item a term in
-//                                      bold; the paragraphs under an item are its own, nested =over by depth
+//                                      bold; the paragraphs under an item are its own, nested =over by depth.
+//                                      An =over of paragraphs alone, no =item, is a quote, as toPod writes
+//                                      one; its last paragraph "— name" the quote's cite. One opening with
+//                                      a paragraph all in B<> is toPod's callout: its paragraphs stay
 //   a line led by a space or a tab     verbatim: a code block, its least indent removed (a tab to the next stop of
 //                                      8) and the tabs past it kept, verbatim runs joined
 //   B<> I<> C<> F<> S<> E<> X<> Z<> L<>  strong, em, code, code, words, a character, dropped, nothing, a link;
@@ -83,7 +86,7 @@ export function fromPod(src, limits) {
   const blocks = [];
   const notices = [];
   const kinds = new Map();
-  const frames = []; // open =over lists: { list, item }
+  const frames = []; // open =over lists: { list, item, host, from }: host and from where its blocks start
   let flatOvers = 0; // =over past MOST_LISTS, read as the deepest list
   let line = 0;
   let pod = false;
@@ -243,6 +246,21 @@ export function fromPod(src, limits) {
       it.term = false;
     } else target().push({ type: 'paragraph', content: nodes });
   }
+  // An =over closed with no =item in it: when all it holds is paragraphs, they are one quote, each after a
+  // blank line as toPod parts them, and a last one "— name" after another is its cite. Only the =over's own
+  // blocks are looked at, once: a nested one already closed is a single block here.
+  function quote(f) {
+    if (!f || f.list) return;
+    const paras = f.host.slice(f.from);
+    if (!paras.length || !paras.every((p) => p.type === 'paragraph')) return;
+    const first = paras[0].content;
+    if (first.length === 1 && first[0].type === 'strong') return;
+    const last = paras.at(-1).content;
+    const by = paras.length > 1 && last.length === 1 && last[0].type === 'text' ? /^—[ \t]+(\S.*)$/.exec(last[0].value) : null;
+    if (by) paras.pop();
+    const content = flat(paras.flatMap((p, i) => (i ? [text('\n\n'), ...p.content] : p.content)));
+    f.host.splice(f.from, Infinity, { type: 'blockquote', content, ...(by ? { cite: by[1] } : {}) });
+  }
   // The least indent of the verbatim's lines comes off each, counted in columns with a tab stop every 8, as
   // perlpodspec reads it; a tab past that indent stays a tab, so a Makefile or Go block keeps its own.
   function endVerbatim() {
@@ -263,10 +281,13 @@ export function fromPod(src, limits) {
       if (content.length) blocks.push({ type: 'heading', level: Number(name[4]), content });
     } else if (name === 'over') {
       if (frames.length >= MOST_LISTS) flatOvers++;
-      else frames.push({ list: null, item: null });
+      else {
+        const host = target();
+        frames.push({ list: null, item: null, host, from: host.length });
+      }
     } else if (name === 'back') {
       if (flatOvers) flatOvers--;
-      else frames.pop();
+      else quote(frames.pop());
     } else if (name === 'item') item(rest);
     else if (name === 'begin' || name === 'for') {
       const fmt = /^\S*/.exec(rest)[0];
