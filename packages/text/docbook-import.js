@@ -247,7 +247,8 @@ export function fromDocBook(text, limits) {
       if (j - i === 1) out.push(typeof k === 'string' ? esc(k) : mark(k));
       else if (run === '`') out.push(codeSpan(kids.slice(i, j).map(textOf).join('')));
       else {
-        const said = squash(kids.slice(i, j).map(inline).join(''));
+        // Their kids as one row, read once, so kids of one mark inside them join too: *`ab`*, not *`a``b`*.
+        const said = squash(wordsOf(kids.slice(i, j).flatMap((e) => e.kids)));
         if (said) out.push(`${run}${said}${run}`);
       }
       i = j;

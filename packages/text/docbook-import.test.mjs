@@ -304,3 +304,15 @@ test('50,000 marked runs side by side are read in linear time, as one run', () =
   assert.equal(run.children.length, 1);
   assert.ok(run.children[0].value === 'a'.repeat(50_000), 'one run of 50,000 a, no * among them');
 });
+
+test('marked runs side by side that hold code side by side read back as one code run, no ` added', () => {
+  const read = (para) => fromDocBook(`<article><para>${para}</para></article>`).doc.blocks;
+  const code = (value) => ({ type: 'code', value });
+  assert.deepEqual(read('<emphasis><literal>a</literal></emphasis><emphasis><literal>b</literal></emphasis>'), [{ type: 'paragraph', content: [{ type: 'em', children: [code('ab')] }] }]);
+  assert.deepEqual(read('<emphasis role="bold"><emphasis><code>a</code></emphasis></emphasis><emphasis role="bold"><emphasis><code>b</code></emphasis></emphasis>'), [
+    { type: 'paragraph', content: [{ type: 'em', children: [{ type: 'strong', children: [code('ab')] }] }] },
+  ]);
+  const t = (value) => ({ type: 'text', value, marks: ['italic', 'code'] });
+  const { doc } = fromDocBook(toDocBook({ title: 'Runs', blocks: [{ type: 'paragraph', content: [t('a'), t('b')] }] }));
+  assert.equal(JSON.stringify(doc.blocks).includes('`'), false);
+});
