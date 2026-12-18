@@ -242,6 +242,20 @@ test('100,000 marks over code holding their closer read in linear time', () => {
   assert.ok(strong.every((n, i) => n.children[0].type === 'code' && n.children[0].value === `a${i}* b`));
 });
 
+test('link words holding a long run of white space read in linear time, a (title) after it cut as before', () => {
+  const a = (value) => ({ type: 'link', href: 'https://example.com/a', children: [t(value)] });
+  // A run with no ( after it: each of its spaces once, not the run again from each.
+  for (const gap of [' ', ' \t']) {
+    const run = gap.repeat(100_000 / gap.length);
+    const { doc } = underBudget(1000, () => fromTextile(`"a${run}b":https://example.com/a\n`));
+    assert.equal(validate(doc).ok, true, JSON.stringify(gap));
+    assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [a(`a${run}b`)] }], JSON.stringify(gap));
+  }
+  // A title after the run is cut with the white space before it.
+  const { doc } = underBudget(1000, () => fromTextile(`"a${' '.repeat(100_000)}(home)":https://example.com/a\n`));
+  assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [a('a')] }]);
+});
+
 test('hostile inputs end with the budget notice in under 1 s, every word kept', () => {
   const hostile = [
     ['60,000 nested list markers', `* top\n${'*'.repeat(60_000)} word\n${Array.from({ length: 60_000 }, (_, i) => `${'*'.repeat(1 + (i % 100))} word`).join('\n')}`, undefined, 'word'],
