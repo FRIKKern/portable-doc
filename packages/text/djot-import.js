@@ -189,7 +189,8 @@ export function fromDjot(djot, limits) {
     };
     // The places a mark cannot close: inside a code span and inside a link's ( ) address, both read as written,
     // so *[l](https://w.org/a*b)* is a strong link, not strong "[l](https://w.org/a". Found in one pass, on the
-    // first look, the way the loop below reads code spans and addresses: a ( ) is one only after a [ ].
+    // first look, the way the loop below reads code spans and addresses: a ( ) is one only after a [ ], and a
+    // note's [^ ] opens no link.
     let hidden = null;
     const shown = (at) => {
       if (!hidden) {
@@ -206,7 +207,11 @@ export function fromDjot(djot, limits) {
             const stop = end === -1 ? s.length : end;
             hidden.fill(1, j, stop);
             k = end === -1 ? s.length : end + (j - k) - 1;
-          } else if (s[k] === '[') opens++;
+          } else if (s[k] === '{' && !(MARKS[s[k + 1]] && s[k + 2] !== '}')) {
+            // Attributes are skipped whole, as the loop skips them: a ` in {title="`"} opens no code span.
+            ATTRS.lastIndex = k;
+            if (ATTRS.exec(s)) k = ATTRS.lastIndex - 1;
+          } else if (s[k] === '[' && s[k + 1] !== '^') opens++;
           else if (s[k] === ']' && opens > 0) {
             opens--;
             const close = s[k + 1] === '(' ? shut(k + 1) : -1;

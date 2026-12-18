@@ -280,10 +280,13 @@ test("a * or _ in a link's address or in code ends no mark, so a marked link toD
   // A ( ) with no [ ] before it is words, and a * in it still ends the mark.
   assert.deepEqual(read('*a](b*c) d*\n'), [para({ type: 'strong', children: [t('a](b')] }, t('c) d*'))]);
   assert.deepEqual(read('*a [x] (b*c) d*\n'), [para({ type: 'strong', children: [t('a [x] (b')] }, t('c) d*'))]);
+  // A note's [^ ] opens no link, so a ( ) after it is words; a ` in attributes opens no code span.
+  assert.deepEqual(read('*a[^1](b*c)\n\n[^1]: Note\n')[0], para({ type: 'strong', children: [t('a[1](b')] }, t('c)')));
+  assert.deepEqual(read('word{title="`"} *bold*\n'), [para(t('word '), { type: 'strong', children: [t('bold')] })]);
 });
 
 test('marks around many links and code spans read in linear time', () => {
-  for (const unit of ['*a [l](https://x.org/b*c) ', '_`a_` ', '[x](y*', '*[', '`*` ']) {
+  for (const unit of ['*a [l](https://x.org/b*c) ', '_`a_` ', '[x](y*', '*[', '`*` ', '*[^1](', '{a="`*', '*{#a{.b `']) {
     const { doc } = underBudget(1000, () => fromDjot(unit.repeat(Math.ceil(200_000 / unit.length))));
     assert.equal(validate(doc).ok, true);
   }
