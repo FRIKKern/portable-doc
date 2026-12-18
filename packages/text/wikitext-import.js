@@ -19,6 +19,7 @@
 
 import { budgetNotice, meterFor } from './import-work.js';
 import { safeImageUrl, safeUrl } from './util.js';
+import { MAX_DEPTH } from '@portable-doc/validate';
 
 const KEEP = '\uE001'; // <nowiki> text, by number
 const REF = '\uE002'; // a <ref>'s marker, by its note's number
@@ -191,9 +192,11 @@ const LINE_END = /[\n\r\u2028\u2029]/g;
 
 /**
  * The matches of INLINE in `s`, as INLINE.exec would give them from `from` on: exec(from) is
- * { m, end } (m as the regex's match, end its lastIndex) or null. `from` only grows.
+ * { m, end } (m as the regex's match, end its lastIndex) or null. `from` only grows. Two ways
+ * from INLINE: an <s> or <u> closes at the </s> or </u> that balances it, not the first, and with
+ * `marks` false neither is read (their tags are words).
  */
-function inlineMatches(s) {
+function inlineMatches(s, marks = true) {
   const lists = new Map();
   const at = new Map();
   const firstIn = (key, make, from) => {
@@ -217,6 +220,24 @@ function inlineMatches(s) {
     const out = [];
     for (let j = s.indexOf(needle); j !== -1; j = s.indexOf(needle, j + 1)) out.push(j);
     return out;
+  };
+  // Each <s> (or <u>) to the close that balances it, from one pass over the run's tags with a
+  // stack: an open never closed has none, and a close with nothing open is words.
+  const balanced = new Map();
+  const closeOf = (tag, i) => {
+    if (!balanced.has(tag)) {
+      const opens = every(`<${tag}>`)();
+      const closes = every(`</${tag}>`)();
+      const pairs = new Map();
+      const open = [];
+      for (let a = 0, b = 0; b < closes.length;) {
+        if (a < opens.length && opens[a] < closes[b]) open.push(opens[a++]);
+        else if (open.length) pairs.set(open.pop(), closes[b++]);
+        else b++;
+      }
+      balanced.set(tag, pairs);
+    }
+    return balanced.get(tag).get(i) ?? -1;
   };
   const match = (index, text, groups) => {
     const m = [text, ...Array(13).fill(undefined)];
@@ -254,10 +275,11 @@ function inlineMatches(s) {
       return r;
     }
     if (c === '<') {
-      const tag = ['code', 'tt', 's', 'u'].find((name) => s.startsWith(`<${name}>`, i));
+      const tag = (marks ? ['code', 'tt', 's', 'u'] : ['code', 'tt']).find((name) => s.startsWith(`<${name}>`, i));
       if (tag) {
-        const j = firstIn(`</${tag}>`, every(`</${tag}>`), i + tag.length + 2);
-        const group = tag === 's' || tag === 'u' ? 14 : 9;
+        const mark = tag === 's' || tag === 'u';
+        const j = mark ? closeOf(tag, i) : firstIn(`</${tag}>`, every(`</${tag}>`), i + tag.length + 2);
+        const group = mark ? 14 : 9;
         if (j !== -1) return match(i, s.slice(i, j + tag.length + 3), [[group, tag], [group + 1, s.slice(i + tag.length + 2, j)]]);
       }
       return sticky(BR, i, 99);
@@ -425,14 +447,18 @@ export function fromWikitext(wikitext, limits) {
   src = replacePaired(src, /<(references)\b/gi, /<\/(references)\s*>/gi, (m) => `${NOTES}${lines(m)}`, (i, gt) => (src[gt - 1] === '/' && gt - 1 >= i + 11 ? `${NOTES}${lines(src.slice(i, gt + 1))}` : null));
 
   // ''''' ''' '' (an edge ' left for the outer run), [[ ]] with one level of [[ ]] or [ ] inside, [url words], a bare URL, <code>, <s> and <u>, <br>, held text, magic words.
-  // INLINE, read by inlineMatches without its scans for a closer that never comes:
+  // INLINE, read by inlineMatches without its scans for a closer that never comes, and with an
+  // <s> or <u> closed where it balances (INLINE's lazy ([\s\S]*?) would take the first close):
   // /'''''(?!')(.+?)(?<!')'''''(?!')|'''(?!')(.+?)(?<!')'''(?!')|''(?!')(.+?)(?<!')''(?!')|\[\[((?:[^[\]]|\[\[[^[\]]*\]\]|\[[^[\]]*\])+)\]\]([a-z]*)|\[((?:https?|ftp|mailto):[^\s\]\uE001-\uE004]+)(?:[ \t]*([^\]]*))?\]|((?:https?|ftp):\/\/[^\s<>[\]{}|"\uE001-\uE004]*[^\s<>[\]{}|"'.,;:!?)\uE001-\uE004])|<(code|tt)>([\s\S]*?)<\/\9>|<br\s*\/?>|\uE001(\d+)\uE001|\uE002(\d+)\uE002|\uE003(\d+)\uE003|\uE004|__[A-Z]+__|<(s|u)>([\s\S]*?)<\/\14>/g
 
-  function inline(s, linked = false) {
+  // `depth` counts the runs this one is inside. From MAX_DEPTH on, as all through code, <s> and <u>
+  // are words: marks nest no deeper than validate allows, and each run inside is read once a level.
+  function inline(s, linked = false, depth = 0) {
     if (!meter.spend(s.length + 1)) return s ? [text(decode(plainText(s)))] : [];
     const out = [];
     let at = 0;
-    const matches = inlineMatches(s);
+    const matches = inlineMatches(s, depth < MAX_DEPTH);
+    const inner = (run, inLink = linked) => unfile(inline(run, inLink, depth + 1));
     for (let r; (r = matches.exec(at));) {
       const { m } = r;
       out.push(text(decode(s.slice(at, m.index))));
@@ -441,19 +467,19 @@ export function fromWikitext(wikitext, limits) {
       // A bare address's entities read as MediaWiki reads them (&amp; is &), as in the text around it.
       const bare = m[8] === undefined ? undefined : address(m[8]);
       if (linked && isLink) out.push(text(bare ?? plainText(m[0])));
-      else if (m[1] !== undefined) out.push({ type: 'strong', children: [{ type: 'em', children: unfile(inline(m[1], linked)) }] });
-      else if (m[2] !== undefined) out.push({ type: 'strong', children: unfile(inline(m[2], linked)) });
-      else if (m[3] !== undefined) out.push({ type: 'em', children: unfile(inline(m[3], linked)) });
+      else if (m[1] !== undefined) out.push({ type: 'strong', children: [{ type: 'em', children: inner(m[1]) }] });
+      else if (m[2] !== undefined) out.push({ type: 'strong', children: inner(m[2]) });
+      else if (m[3] !== undefined) out.push({ type: 'em', children: inner(m[3]) });
       else if (m[4] !== undefined) {
         // A page name holding a held piece is no page, as in MediaWiki: its [[ is text.
         const parts = pipes(m[4]);
-        const nodes = HOLDS.test(parts[0]) ? [text('[['), ...inline(`${m[4]}]]${m[5]}`, linked)] : wiki(parts, m[5]);
+        const nodes = HOLDS.test(parts[0]) ? [text('[['), ...inline(`${m[4]}]]${m[5]}`, linked, depth + 1)] : wiki(parts, m[5], depth + 1);
         for (const node of nodes) out.push(node);
       } else if (m[6] !== undefined) {
         // Its words read first, held pieces put back: words that come to nothing show the address.
         const url = address(m[6]);
         const href = safeUrl(url);
-        const words = m[7]?.trim() ? unfile(inline(m[7].trim(), true)) : [];
+        const words = m[7]?.trim() ? inner(m[7].trim(), true) : [];
         const shown = words.length ? words : [text(url)];
         if (href === null) for (const node of shown) out.push(node);
         else out.push({ type: 'link', href, children: shown });
@@ -462,13 +488,14 @@ export function fromWikitext(wikitext, limits) {
         const href = safeUrl(bare);
         out.push(href === null ? text(bare) : { type: 'link', href, children: [text(bare)] });
       }
-      else if (m[9] !== undefined) out.push({ type: 'code', value: plain(inline(m[10], true)) });
+      // In code, <s> and <u> stay its words (<code><s>x</s></code> is the code <s>x</s>), as before they were read.
+      else if (m[9] !== undefined) out.push({ type: 'code', value: plain(inline(m[10], true, MAX_DEPTH)) });
       else if (m[11] !== undefined) out.push(text(kept[Number(m[11])] ?? ''));
       else if (m[12] !== undefined) out.push(text(`[${m[12]}]`));
       else if (m[13] !== undefined) out.push({ type: 'code', value: code[Number(m[13])]?.value ?? '' });
       else if (m[14] !== undefined) {
         // Its line ends are spaces, as in the paragraph around it; an empty pair marks nothing.
-        const kids = unfile(inline(m[15], linked)).map((n) => (n.type === 'text' ? text(n.value.replace(/[ \t\n]+/g, ' ')) : n));
+        const kids = inner(m[15]).map((n) => (n.type === 'text' ? text(n.value.replace(/[ \t\n]+/g, ' ')) : n));
         if (kids.length) out.push({ type: m[14] === 's' ? 'strikethrough' : 'underline', children: kids });
       }
       else out.push(text(m[0].startsWith('<br') ? ' ' : ''));
@@ -478,7 +505,7 @@ export function fromWikitext(wikitext, limits) {
   }
 
   /** [[…]]'s parts as nodes: a category a tag (no node), a file one { type: 'file' } node, else a wikilink. */
-  function wiki([first, ...rest], trail) {
+  function wiki([first, ...rest], trail, depth = 0) {
     const target = first.trim();
     if (/^(?:Category):/i.test(target)) {
       const tag = target.replace(/^[^:]*:/, '').trim();
@@ -488,7 +515,7 @@ export function fromWikitext(wikitext, limits) {
     if (/^(?:File|Image):/i.test(target)) {
       const src = safeImageUrl(target.replace(/^[^:]*:/, '').trim().replace(/ /g, '_'));
       const opts = rest.map((o) => o.trim());
-      const caption = tidy(inline(opts.filter((o) => o !== '' && !FILE_OPT.test(o)).at(-1) ?? ''));
+      const caption = tidy(inline(opts.filter((o) => o !== '' && !FILE_OPT.test(o)).at(-1) ?? '', false, depth));
       const alt = plainText(opts.find((o) => /^alt\s*=/i.test(o))?.replace(/^alt\s*=\s*/i, '') ?? '');
       const size = /^(\d*)(?:x(\d+))?\s*px$/i.exec(opts.find((o) => /^\d*(?:x\d+)?\s*px$/i.test(o)) ?? '');
       if (src === null) return caption;
@@ -497,7 +524,7 @@ export function fromWikitext(wikitext, limits) {
     }
     const page = target.replace(/^:/, '');
     const words = rest.length && rest.join('|').trim() !== '' ? rest.join('|') : page;
-    return page === '' ? [text(`[[${first}]]`)] : [{ type: 'wikilink', target: page, children: unfile(inline(`${words}${trail}`, true)) }];
+    return page === '' ? [text(`[[${first}]]`)] : [{ type: 'wikilink', target: page, children: unfile(inline(`${words}${trail}`, true, depth)) }];
   }
 
   const all = src.split('\n');
