@@ -5,6 +5,7 @@
 // one escape, so txt2tags marks in it stay text in "" raw marks, and { } < > stay text.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { fromTxt2tags } from './txt2tags-import.js';
 import { keeps, toTxt2tags, writer } from './writers/txt2tags.js';
 
 const t = (value, marks) => (marks ? { type: 'text', value, marks } : { type: 'text', value });
@@ -127,4 +128,29 @@ test('the registry row writes the body alone; keeps hold this one writer; empty 
   assert.equal(toTxt2tags([h(7, 'Deep'), { type: 'list', items: [{ content: [t('One')], children: [h(2, 'Inner')] }] }]), '\n===== Deep =====\n\n- One\n  **Inner**\n-\n');
   // An image address txt2tags cannot show as an image is a link, its alt as the words.
   assert.equal(toTxt2tags([{ type: 'image', src: 'https://example.com/x.png', alt: 'X' }]), '\n[X https://example.com/x.png]\n');
+});
+
+test('a mark next to one copy of its own sign keeps it: the copy goes in "" raw marks, and the doc reads back as written', () => {
+  const r = (s) => `""${s}""`;
+  const back = (content) => fromTxt2tags(toTxt2tags([p(...content)])).doc.blocks[0].content;
+  const cases = [
+    // Words that start with the mark's sign: txt2tags reads no mark whose words start with it.
+    [[t('see '), t('/usr/bin', ['em'])], `see //${r('/')}usr/bin//`, [t('see '), { type: 'em', children: [t('/usr/bin')] }]],
+    [[t('*a', ['strong'])], `**${r('*')}a**`, [{ type: 'strong', children: [t('*a')] }]],
+    [[t('-5 degrees', ['strike'])], `--${r('-')}5 degrees--`, [{ type: 'strikethrough', children: [t('-5 degrees')] }]],
+    [[t('_init', ['underline'])], `__${r('_')}init__`, [{ type: 'underline', children: [t('_init')] }]],
+    [[{ type: 'strong', children: [t('*')] }], `**${r('*')}**`, [{ type: 'strong', children: [t('*')] }]],
+    // The sign in the text just before or after the mark: a run of three, no mark or the wrong words.
+    [[t('x*'), t('y', ['strong'])], `x${r('*')}**y**`, [t('x*'), { type: 'strong', children: [t('y')] }]],
+    [[t('y', ['strong']), t('*z')], `**y**${r('*')}z`, [{ type: 'strong', children: [t('y')] }, t('*z')]],
+    [[t('a', ['em']), t('/b')], `//a//${r('/')}b`, [{ type: 'em', children: [t('a')] }, t('/b')]],
+    [[t('a-'), t('b', ['strike']), t('-c')], `a${r('-')}--b--${r('-')}c`, [t('a-'), { type: 'strikethrough', children: [t('b')] }, t('-c')]],
+    [[t('_', ['em']), t('_u', ['underline'])], `//_//__${r('_')}u__`, [{ type: 'em', children: [t('_')] }, { type: 'underline', children: [t('_u')] }]],
+  ];
+  for (const [content, line, read] of cases) {
+    assert.equal(toTxt2tags([p(...content)]), `\n${line}\n`);
+    assert.deepEqual(back(content), read, line);
+  }
+  // A sign that touches no mark of its own is written as it was.
+  assert.equal(toTxt2tags([p(t('a*'), t('b', ['em']), t('/c'), t('d', ['strong']))]), `\na*//b//${r('/')}c**d**\n`);
 });

@@ -42,11 +42,30 @@ const para = (s) => starts(s.split('\n').map((l) => l.trim()).filter(Boolean).jo
 const lines = (s) => join(s.split(/\n[ \t]*\n\s*/).map(para));
 const indent = (s, pad) => s.replace(/^(?=.)/gm, pad);
 // A mark around the words, never around the spaces at their ends (txt2tags needs marks glued on).
+// Words that start with one copy of the mark's sign have it in "" raw marks: txt2tags reads no mark
+// whose words start with its sign, so ///usr/bin// would show as written.
 function wrap(mark, s) {
   const core = s.trim();
   if (!mark || core === '') return s;
   const lead = s.length - s.trimStart().length;
-  return `${s.slice(0, lead)}${mark}${core}${mark}${s.slice(lead + core.length)}`;
+  const words = core[0] === mark[0] && core[1] !== mark[0] ? raw(core[0]) + core.slice(1) : core;
+  return `${s.slice(0, lead)}${mark}${words}${mark}${s.slice(lead + core.length)}`;
+}
+// The signs of the marks wrap writes. Next to a mark, one copy of its sign in the text beside it would
+// make a run of three that txt2tags reads as no mark (x***y**) or as the mark's last words (**y***z).
+const SIGN = new Set(['*', '/', '_', '-']);
+// Inline pieces written one after another; where two meet on one sign and one side is a single copy of
+// it (text, as every run of two or more in text is already raw), that copy goes in "" raw marks.
+function glue(parts) {
+  for (let i = 1; i < parts.length; i++) {
+    const a = parts[i - 1];
+    const b = parts[i];
+    const c = b[0];
+    if (!SIGN.has(c) || a.at(-1) !== c) continue;
+    if (b[1] !== c) parts[i] = raw(c) + b.slice(1);
+    else if (a.at(-2) !== c) parts[i - 1] = a.slice(0, -1) + raw(c);
+  }
+  return parts.join('');
 }
 const bold = (s) => (nonblank(s) ? `**${esc(oneLine(s), 'piece')}**` : '');
 // An address as txt2tags reads one: what its link pattern has no place for, percent-encoded.
@@ -100,7 +119,7 @@ function leaf(n, linked) {
 function inline(nodes, depth = 0, linked = false) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP, 'piece');
   if (typeof nodes === 'string' || typeof nodes === 'number') return esc(str(nodes), 'piece');
-  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, depth + 1, linked)).join('');
+  if (Array.isArray(nodes)) return glue(unwrap(nodes).map((n) => inline(n, depth + 1, linked)));
   if (!isMap(nodes)) return '';
   const n = nodes;
   const kids = () => inline(asList(n.children), depth + 1, linked);
