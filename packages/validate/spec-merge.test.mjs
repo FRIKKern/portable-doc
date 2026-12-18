@@ -103,3 +103,28 @@ test('a spec path ending in a long run of slashes reads in linear time', () => {
   });
   assert.ok(['ENAMETOOLONG', 'ENOENT'].includes(error?.code), String(error));
 });
+
+test('core groups that share one object part at the first touch, as a sort each touch parted them', () => {
+  const shared = {};
+  const out = mergeBlockSchema({ definitions: { blocks: shared, aliases: shared } }, [['p.schema.json', { definitions: { blocks: {}, aliases: { x: {} } } }]]);
+  same(out.definitions, { blocks: {}, aliases: { x: {} } });
+  assert.notEqual(out.definitions.blocks, out.definitions.aliases);
+  const kept = { a: 1 };
+  const many = mergeBlockSchema({ definitions: { blocks: kept, marks: kept } }, [
+    ['p.schema.json', { definitions: { blocks: { c: 1 } } }],
+    ['q.schema.json', { definitions: { blocks: { b: 1 } } }],
+  ]);
+  same(many.definitions, { blocks: { a: 1, b: 1, c: 1 }, marks: { a: 1, c: 1 } });
+});
+
+test('a spec URL with a long query and fragment reads its packs in linear time', () => {
+  const dir = path.join(tmp, 'long-url');
+  fs.mkdirSync(path.join(dir, 'packs'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'core.schema.json'), JSON.stringify({ definitions: { blocks: {} } }));
+  const n = 400;
+  for (let i = 0; i < n; i++) fs.writeFileSync(path.join(dir, 'packs', `p${String(i).padStart(3, '0')}.schema.json`), JSON.stringify({ definitions: { blocks: { [`t${i}`]: {} } } }));
+  const spec = new URL(`file://${dir}/?${'q'.repeat(2_000_000)}#${'x'.repeat(2_000_000)}`);
+  const out = underBudget(250, () => readBlockSchema(spec));
+  assert.equal(Object.keys(out.definitions.blocks).length, n);
+  same(readBlockSchema(new URL(`file://${dir}/`)), out);
+});

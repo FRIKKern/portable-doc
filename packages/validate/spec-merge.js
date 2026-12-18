@@ -58,7 +58,9 @@ export function mergeBlockSchema(core, packs) {
         if (Object.hasOwn(into, name)) throw new Error(`spec/packs/${file}: definitions.${group}.${name} is already defined`);
         into[name] = structuredClone(def);
       }
-      out.definitions[group] = into;
+      // The first touch puts a copy in place, as a sort did each touch before: core's object, which other
+      // groups may share, takes the pack's names, and the group then holds its own object from here on.
+      out.definitions[group] = touched.has(group) ? into : Object.fromEntries(Object.entries(into));
       touched.add(group);
     }
     for (const name of pack.properties?.type?.enum ?? []) {
@@ -89,7 +91,15 @@ export function readBlockSchema(spec) {
     while (end > 0 && (base[end - 1] === '/' || base[end - 1] === '\\')) end--;
     base = base.slice(0, end);
   }
-  const at = (name) => (spec instanceof URL ? new URL(name, spec) : `${base}/${name}`);
+  // A URL's query and fragment play no part in where a name resolves against it, so they go once here:
+  // each name resolved against the URL as given would read them anew, a square in a long one.
+  let root = spec;
+  if (spec instanceof URL && URL.canParse('a', spec)) {
+    root = new URL(spec);
+    root.search = '';
+    root.hash = '';
+  }
+  const at = (name) => (spec instanceof URL ? new URL(name, root) : `${base}/${name}`);
   const read = (name) => JSON.parse(fs.readFileSync(at(name), 'utf8'));
   if (!fs.existsSync(at('core.schema.json'))) return read('blocks.schema.json');
   const packs = fs.existsSync(at('packs/'))
