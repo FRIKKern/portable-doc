@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { changeLine, readBack } from './read-back.js';
 
 const bin = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
@@ -55,4 +56,23 @@ test('a block nothing came back for is not found, with all its words lost', () =
   const changed = readBack({ blocks: [para('only', 'Pack water.')] }, 'markdown', '');
   assert.deepEqual(changed, [{ path: '/blocks/0', from: 'paragraph', to: null, lost: 2 }]);
   assert.equal(changeLine(changed[0]), '/blocks/0: paragraph -> not found, 2 words lost');
+});
+
+test('a word is counted by its letters and numbers, the punctuation at its ends set aside', () => {
+  assert.deepEqual(readBack({ blocks: [para('p', '¡Pack! water… — 3rd')] }, 'markdown', '"Pack" water. 3rd!'), []);
+  assert.deepEqual(readBack({ blocks: [para('p', '«Pack» water!! (rope)… 𝒜b!')] }, 'markdown', 'Pack water rope'), [
+    { path: '/blocks/0', from: 'paragraph', to: 'paragraph', lost: 1 },
+  ]);
+});
+
+test('a word holding a long run of punctuation is counted in linear time, in the doc and in what came back', () => {
+  const word = `a${'!'.repeat(100_000)}a`;
+  assert.deepEqual(
+    underBudget(250, () => readBack({ blocks: [para('p', word)] }, 'markdown', '')),
+    [{ path: '/blocks/0', from: 'paragraph', to: null, lost: 1 }],
+  );
+  assert.deepEqual(
+    underBudget(250, () => readBack({ blocks: [para('p', 'Pack')] }, 'text', `Pack ${word}`)),
+    [],
+  );
 });
