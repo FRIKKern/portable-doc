@@ -11,6 +11,7 @@
 //   image::src[alt,width,height]               an image
 //   *b* **b** _i_ `c`, link:url[words],
 //   https://url[words], <<id,words>>           marks, links and cross references (#id)
+//   [.underline]#u# [.line-through]#s#         underline and strikethrough, ## where a word touches them
 // Anything else keeps its words as a paragraph (an example, sidebar or quote block its blocks), one notice per kind.
 
 import { MAX_DEPTH } from '@portable-doc/validate';
@@ -73,6 +74,8 @@ const MACRO_NAME = /(link|mailto|xref):/y;
 const MACRO_LINK = /(link|mailto|xref):([^\s[\]]+)\[((?:\\[\s\S]|[^\]\\])*)\]/y;
 const BARE_URL = /(?:https?|ftp|irc):\/\/[^\s[\]<>]*[^\s[\]<>.,;:!?)'"]/y;
 const BRACKET = /\[((?:\\[\s\S]|[^\]\\])*)\]/y;
+// The two roles toAsciiDoc writes on a # mark: [.underline]#u# and [.line-through]#s#.
+const ROLE = /\[\.(underline|line-through)\](?=#)/y;
 // A numeric character reference, in the forms Asciidoctor passes to the page as one: &#43; (what
 // toAsciiDoc writes for a line's closing " +"), &#8212;, &#x2014;.
 const CHAR_REF = /&#(?:(\d{2,6})|x([\da-fA-F]{2,5}));/y;
@@ -113,8 +116,9 @@ const literal = (inner) => {
 /**
  * Where, in `s`, each construct that needs a closer can find one, each found in one pass over `s`,
  * so an opener never walks the rest of the run looking for its closer:
- * - closer(c, from): the first `c` at `from` or after that can close a mark (`*`, `_` or a
- *   backtick: no space before it and no word character after it), else -1;
+ * - closer(c, from): the first `c` at `from` or after that can close a mark (`*`, `_`, `#` or a
+ *   backtick: no space before it and no word character after it), else -1; a # before another #
+ *   opens or closes a ## pair, so only the last # of a run can close a single one;
  * - closes(k): whether a `]` no backslash escapes comes at `k` or after;
  * - next(ch, from): indexOf, its answer kept while `from` only grows;
  * - targetEnd(t): where a link macro's target from `t` ends (a space, `[` or `]`);
@@ -135,7 +139,7 @@ function closers(s) {
     closer(c, from) {
       if (!lists.has(c)) {
         const list = [];
-        for (let j = s.indexOf(c); j !== -1; j = s.indexOf(c, j + 1)) if (j > 0 && !/\s/.test(s[j - 1]) && !WORD.test(s[j + 1] ?? '')) list.push(j);
+        for (let j = s.indexOf(c); j !== -1; j = s.indexOf(c, j + 1)) if (j > 0 && !/\s/.test(s[j - 1]) && !WORD.test(s[j + 1] ?? '') && !(c === '#' && s[j + 1] === '#')) list.push(j);
         lists.set(c, list);
         at.set(c, 0);
       }
@@ -294,6 +298,21 @@ export function asciidocInline(s, meter = null, depth = 0) {
       put([{ type: 'code', value: lit.value }]);
       i = lit.end;
       continue;
+    }
+    // [.underline]#u# and [.line-through]#s#: a single # as * is, or ## to the first ## after it.
+    const role = c === '[' ? at(ROLE, i) : null;
+    if (role) {
+      const p = i + role[0].length;
+      const pair = s[p + 1] === '#' ? find.next('##', p + 2) : -1;
+      let j = -1;
+      let width = 1;
+      if (pair > p + 2) [j, width] = [pair, 2];
+      else if (!WORD.test(prev) && s[p + 1] && !/\s/.test(s[p + 1])) j = find.closer('#', p + 1);
+      if (j > p + width) {
+        put([{ type: role[1] === 'underline' ? 'underline' : 'strikethrough', children: asciidocInline(s.slice(p + width, j), meter, depth + 1) }]);
+        i = j + width;
+        continue;
+      }
     }
     if (c === '*' || c === '_' || c === '`') {
       const type = c === '*' ? 'strong' : c === '_' ? 'em' : 'code';

@@ -321,3 +321,40 @@ test('character references by the hundred thousand, and & runs that are none, ar
   const none = '&#4'.repeat(100_000);
   assert.deepEqual(underBudget(1000, () => fromAsciiDoc(`${none}\n`)).doc.blocks, [{ type: 'paragraph', content: [t(none)] }]);
 });
+
+test('underline and strikethrough read from the [.underline]#u# and [.line-through]#s# roles toAsciiDoc writes, ## where a word touches them', () => {
+  const u = (...children) => ({ type: 'underline', children });
+  const s = (...children) => ({ type: 'strikethrough', children });
+  const para = (...content) => ({ type: 'paragraph', content });
+  const cases = [
+    [para(t('a '), u(t('under')), t(' b'))], '[.underline]#under#',
+    [para(t('a '), s(t('gone')), t(' b'))], '[.line-through]#gone#',
+    [para(t('in'), u(t('si')), t('de'))], 'in[.underline]##si##de',
+    [para({ type: 'strong', children: [u(t('both'))] })], '*[.underline]#both#*',
+    [para(u(t('a'), s(t('b'))))], '[.underline]#a[.line-through]##b###',
+    [para(u(t('a#b')))], '[.underline]#a#b#',
+    [para(t('see '), u({ type: 'link', href: 'https://x.io/', children: [t('site')] }))], '[.underline]#link:https://x.io/[site]#',
+  ];
+  for (let k = 0; k < cases.length; k += 2) {
+    const adoc = toAsciiDoc({ blocks: cases[k] });
+    assert.ok(adoc.includes(cases[k + 1]), adoc);
+    const { doc } = fromAsciiDoc(adoc);
+    assert.deepEqual(doc.blocks, cases[k], adoc);
+    assert.equal(validate(doc).ok, true, adoc);
+  }
+  // The doc's own words that look like the role stay words: toAsciiDoc escapes their #.
+  for (const value of ['[.underline]#x#', 'a [.line-through]##b## c', '[.underline]# x #', '[.underline]#', '[.big]#x#']) {
+    const adoc = toAsciiDoc({ blocks: [para(t(value))] });
+    assert.deepEqual(fromAsciiDoc(adoc).doc.blocks, [para(t(value))], adoc);
+  }
+  // A single # opens away from a word and closes before none; another role is its words.
+  assert.deepEqual(fromAsciiDoc('a[.underline]#b# [.line-through]#c#d# [.big]#f#\n').doc.blocks, [para(t('a[.underline]#b# '), s(t('c#d')), t(' [.big]#f#'))]);
+});
+
+test('[.underline]# openers with no closer, by the ten thousand, are read in one pass: under 1 s', () => {
+  for (const unit of ['[.underline]#a ', 'x [.line-through]#a#b ']) {
+    const page = unit.repeat(50_000);
+    const { doc } = underBudget(1000, () => fromAsciiDoc(`${page}\n`));
+    assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [t(page.trim())] }], unit);
+  }
+});
