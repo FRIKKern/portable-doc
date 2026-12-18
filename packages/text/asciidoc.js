@@ -113,30 +113,38 @@ function finish(raw) {
       t.n = n;
     }
   });
-  let out = '';
+  const parts = [];
+  // Whether the last token written was a pair as references: the ; they end in is no word to a reader.
+  let refs = false;
   for (let i = 0; i < toks.length; i++) {
     const t = toks[i];
-    if (t.k === LIT) out += t.s;
-    else if (t.k === OPEN) out += `${MARK[t.key][1] ? `[.${MARK[t.key][1]}]` : ''}${MARK[t.key][0].repeat(t.n ?? 1)}`;
-    else if (t.k === CLOSE) out += MARK[t.key][0].repeat(t.n ?? 1);
-    else if (!USER.includes(t.ch)) out += t.ch;
+    const afterRefs = refs;
+    refs = false;
+    if (t.k === LIT) parts.push(t.s);
+    else if (t.k === OPEN) parts.push(`${MARK[t.key][1] ? `[.${MARK[t.key][1]}]` : ''}${MARK[t.key][0].repeat(t.n ?? 1)}`);
+    else if (t.k === CLOSE) parts.push(MARK[t.key][0].repeat(t.n ?? 1));
+    else if (!USER.includes(t.ch)) parts.push(t.ch);
     else {
       const ch = t.ch;
       const next = first(toks[i + 1]);
-      if (next === '' || /\s/.test(next)) out += ch;
+      if (next === '' || /\s/.test(next)) parts.push(ch);
       else if (toks[i + 1].k === '' && next === ch) {
-        // A pair of the doc's own: escaped when another pair follows, both written here.
-        out += (pairAt[ch] ?? -1) > i + 1 ? `\\${ch}${ch}` : `${ch}${ch}`;
+        // A pair of the doc's own, both written here: as two character references when a pair or a
+        // single mark could close after it. A backslash keeps neither: \** opens *…* at its second *,
+        // and Asciidoctor reads the pair it lets through again as a single mark.
+        const ref = `&#${ch.codePointAt(0)};`;
+        refs = Math.max(pairAt[ch] ?? -1, closeAt[ch] ?? -1) > i + 1;
+        parts.push(refs ? ref + ref : ch + ch);
         i++;
       } else if (ch === '^' || ch === '~') {
         // ^x^ and ~x~ need no word edge, only no space between.
         let j = i + 1;
         while (j < toks.length && !/\s/.test(first(toks[j])) && !has(toks[j], ch)) j++;
-        out += j < toks.length && has(toks[j], ch) ? `\\${ch}` : ch;
-      } else out += !BEFORE.test(last(toks[i - 1])) && (closeAt[ch] ?? -1) > i + 1 ? `\\${ch}` : ch;
+        parts.push(j < toks.length && has(toks[j], ch) ? `\\${ch}` : ch);
+      } else parts.push((afterRefs || !BEFORE.test(last(toks[i - 1]))) && (closeAt[ch] ?? -1) > i + 1 ? `\\${ch}` : ch);
     }
   }
-  return out;
+  return parts.join('');
 }
 
 /** Words between a mark pair, unless the mark is on already: the run's own edge spaces go outside it. */
