@@ -227,6 +227,22 @@ test('a run reads its first leaf\'s address again when a getter on a neighbour c
   assert.deepEqual(a, text('a', [{ type: 'link', href: 'ok' }]));
 });
 
+test('the fix unwraps a later link before a getter on a leaf\'s mark type reads the list', () => {
+  const seen = [];
+  const list = [];
+  const mark = {
+    get type() {
+      seen.push(list[1]?.type);
+      return 'link';
+    },
+  };
+  list.push(text('m', [mark]), link('#', 'x'));
+  assert.equal(fixOne(list).length, 2);
+  assert.deepEqual(list, [text('m'), text('x')]);
+  // The walk reads it twice with the link still there; the fix takes the mark off after the link is unwrapped.
+  assert.deepEqual(seen, ['link', 'link', 'text']);
+});
+
 test('a run of marked leaves after one leaf of many marks is read in time linear in its marks', () => {
   const n = 40_000;
   const build = () => {

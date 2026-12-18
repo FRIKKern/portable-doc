@@ -136,7 +136,8 @@ function onePass(found, lists) {
     if (!l.node)
       for (let k = l.from; k <= l.to; k++) {
         const leaf = l.list[k];
-        if (leaves.has(leaf) || !plain(leaf, 'marks') || !items(leaf.marks, true) || lists.has(leaf.marks) || kids.has(leaf.marks)) return false;
+        // steady: taking the mark off reads each mark's type up to the link one, and a getter there would see the list.
+        if (leaves.has(leaf) || !plain(leaf, 'marks') || !items(leaf.marks, true) || !steady(leaf) || lists.has(leaf.marks) || kids.has(leaf.marks)) return false;
         leaves.add(leaf);
       }
   return true;
