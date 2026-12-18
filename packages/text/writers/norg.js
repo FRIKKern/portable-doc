@@ -37,8 +37,11 @@ function esc(s, where = 'line') {
     const ch = t[i];
     const prev = t[i - 1] ?? '';
     const next = t[i + 1] ?? '';
-    const opens = MODS.test(ch) && !WORD.test(prev) && next !== '' && !SPACE.test(next);
-    const closes = CLOSERS.test(ch) && prev !== '' && !SPACE.test(prev) && !WORD.test(next);
+    // A piece's last character is followed by whatever the line puts after it (a mark, a link, more
+    // words), so there a modifier is escaped as if it could open or close.
+    const open = where === 'piece' && next === '';
+    const opens = MODS.test(ch) && !WORD.test(prev) && (open || (next !== '' && !SPACE.test(next)));
+    const closes = CLOSERS.test(ch) && prev !== '' && !SPACE.test(prev) && (open || !WORD.test(next));
     out += ALWAYS.test(ch) || (where !== 'meta' && (opens || closes)) ? `\\${ch}` : ch;
   }
   return where === 'line' ? starts(out) : out;
