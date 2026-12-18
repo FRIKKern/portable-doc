@@ -116,6 +116,9 @@ export function fromRdoc(rdoc, limits) {
     // Before `plain`, a word starts inside a run of words with no word[address] after it: a_b_c tried once, not
     // once a word, which read the run to its end from each and took a square in its length.
     let plain = 0;
+    // Before `addressed`, a word starts inside an address RDoc read and did not link: each later start in it would read
+    // the same run to its end again, a square, so the whole run is text, as RDoc reads it as one address.
+    let addressed = 0;
     const put = (i, end, nodes) => {
       out.push(text(s.slice(from, i)));
       for (const n of nodes) out.push(n);
@@ -142,8 +145,9 @@ export function fromRdoc(rdoc, limits) {
         const kids = words.trim() ? flat(inline(words, true, depth + 1)) : [text(m[1])];
         const href = linked ? null : address(m[1]);
         i = put(i, end + 1 + m[0].length, href === null ? kids : [{ type: 'link', href, children: kids }]);
-      } else if (!linked && start && (c === 'h' || c === 'l') && (m = at(c === 'h' ? WEB : LINK_TO, i))) {
+      } else if (!linked && start && i >= addressed && (c === 'h' || c === 'l') && (m = at(c === 'h' ? WEB : LINK_TO, i))) {
         const url = urlEnd(m[0]);
+        addressed = i + url.length;
         if (url.length <= (c === 'h' ? url.indexOf('://') + 3 : 5)) continue;
         const img = IMAGE.test(url) ? image(url) : null;
         const href = img ? null : address(url);
