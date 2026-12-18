@@ -284,7 +284,7 @@ function content(nodes) {
 const hollow = (nodes) => nodes.every((n) => (n.type === 'text' ? n.value.trim() === '' : n.type !== 'link' && Array.isArray(n.children) && hollow(n.children)));
 
 // A closed <video> or <iframe> as the Markdown import reads it raw (media-import.js), from its
-// source: [video], [embed] or a captioned figure of one. An iframe that is no YouTube or Vimeo
+// source: [video] or a captioned figure of one. An iframe that is no YouTube or Vimeo
 // player is left out, [] and one IFRAME_NOT_EMBEDDED notice naming its host; nothing is fetched.
 // Anything else (a refused address, an unclosed tag) gives null and reads as before.
 function media(node, ctx) {
@@ -677,7 +677,7 @@ function withPaths(blocks, named) {
 /**
  * An HTML page as { blocks, notices, title? }: headings, paragraphs, lists (a leading checkbox makes
  * a checklist), quotes, code, dividers, images, figures, tables, <details> as expandables and alert
- * boxes as callouts, a <video> or YouTube or Vimeo <iframe> as a video or embed block (media-import.js),
+ * boxes as callouts, a <video> or YouTube or Vimeo <iframe> as a video block (media-import.js),
  * with bold, italic, strikethrough, code and links inline. Headings keep their HTML ids or associated
  * legacy anchors. Only the page's article is read (from-html-content.js), and one PAGE_PARTS_LEFT_OUT
  * notice counts what was left out. `{ wholePage: true }` reads all of it. `title` is the page's <title>, or the article's

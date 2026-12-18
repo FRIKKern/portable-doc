@@ -1,5 +1,5 @@
-// A Hugo site's shortcodes import as blocks: a figure as a figure or image, youtube and vimeo as an
-// embed of the player's address, highlight as a code block, notice and its kin as a callout. Any
+// A Hugo site's shortcodes import as blocks: a figure as a figure or image, youtube and vimeo as a
+// video of the player's address, highlight as a code block, notice and its kin as a callout. Any
 // other shortcode stays as written with a notice naming it, and in a fence nothing changes.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -35,12 +35,12 @@ const NOTE = [
   '{{< gist spf13 7896402 >}}',
 ].join('\n');
 
-test('a figure, a youtube, a highlight go block and a notice warning: a figure, an embed of the player, a go code block and a warning callout; a gist stays text with its notice', () => {
+test('a figure, a youtube, a highlight go block and a notice warning: a figure, a video of the player, a go code block and a warning callout; a gist stays text with its notice', () => {
   const { blocks, notices } = read(NOTE);
   assert.deepEqual(blocks, [
     { type: 'heading', level: 1, content: [t('Trip')] },
     { type: 'figure', child: { type: 'image', src: '/img/cat.png', alt: 'A cat' }, caption: 'Our cat' },
-    { type: 'embed', target: 'https://www.youtube.com/embed/w7Ft2ymGmfc' },
+    { type: 'video', src: 'https://www.youtube.com/embed/w7Ft2ymGmfc' },
     { type: 'code', value: 'package main\n\nfunc main() {}', lang: 'go' },
     { type: 'callout', tone: 'warning', content: [t('Mind the step.')] },
     p('{{< gist spf13 7896402 >}}'),
@@ -65,10 +65,10 @@ test('an alert over paragraphs: its title and color, its first paragraph the con
   assert.deepEqual(notices, []);
 });
 
-test('vimeo by a named id with a title is a captioned embed; a figure with no caption is an image, its bare src beside the page and its link named as dropped', () => {
+test('vimeo by a named id with a title is a captioned video; a figure with no caption is an image, its bare src beside the page and its link named as dropped', () => {
   const { blocks, notices } = read('{{< vimeo id="146022717" title="A tour" >}}\n\n{{< figure src="a.png" width="640" link="/big.png" >}}');
   assert.deepEqual(blocks, [
-    { type: 'figure', child: { type: 'embed', target: 'https://player.vimeo.com/video/146022717' }, caption: 'A tour' },
+    { type: 'figure', child: { type: 'video', src: 'https://player.vimeo.com/video/146022717' }, caption: 'A tour' },
     { type: 'image', src: './a.png', width: 640 },
   ]);
   assert.deepEqual(notices, [{ code: SHORTCODE_OPTIONS_DROPPED, path: '/blocks/1', line: 3, lines: 1, name: 'figure', options: 'link=/big.png' }]);

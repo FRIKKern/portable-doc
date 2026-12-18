@@ -6,7 +6,7 @@
 //   {% tabs %}{% tab title="npm" %} … {% endtab %}…    `=== "npm"` each, the body four columns in: a tabs block
 //   {% code title="a.js" %} a fence {% endcode %}     the fence with title="a.js": its block's filename
 //   {% embed url="…" %}                                a YouTube or Vimeo address as {{< youtube id >}}
-//                                                      or {{< vimeo id >}} (an embed, never fetched), else <url>
+//                                                      or {{< vimeo id >}} (a video, never fetched), else <url>
 //   {% include image.html src= alt= caption= %}        {{< figure … >}}: an image, in a figure when captioned
 //   a quote with {: .note } on the line after or before   `> [!note]`: a callout of that tone
 //   a # heading with {: #id } on the line under it    the heading with ` {#id}`: its id
@@ -95,7 +95,7 @@ function tagsOf(s) {
   };
 }
 
-/** A YouTube or Vimeo address as the Hugo shortcode the import reads as an embed, else null. */
+/** A YouTube or Vimeo address as the Hugo shortcode the import reads as a video, else null. */
 function player(url) {
   let u;
   try {

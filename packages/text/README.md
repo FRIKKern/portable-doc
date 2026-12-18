@@ -990,8 +990,8 @@ its `src`, else its first `<source>` the import takes, its `poster`, `loop`,
 and each captions or subtitles `<track>` as `{ lang, src }` in `captions`; the
 block has no field for `controls` or a track's `label`. One `<iframe>` whose
 `src` is a YouTube or youtube-nocookie `/embed/<id>` or a Vimeo
-`player.vimeo.com/video/<id>` address is an `embed` block, that address its
-`target`, in a `figure` captioned with its `title` when it has one. Any other
+`player.vimeo.com/video/<id>` address is a `video` block, that address its
+`src`, in a `figure` captioned with its `title` when it has one. Any other
 `<iframe>` with a web address reads as before, with one notice
 `{ code: 'iframe_not_embedded', path, line, lines, host }`
 (`IFRAME_NOT_EMBEDDED`) naming its host. Every address goes through the
@@ -1028,7 +1028,7 @@ Hugo shortcodes, `{{< name args >}}` or `{{% name args %}}` with quoted or
 bare, positional or named arguments, are read too. A paragraph that is one
 `figure` is an `image` of its `src` (a bare `a.png` as `./a.png`), `alt`,
 `width` and `height`, in a `figure` captioned with its `title` and `caption`
-when it has either; one `youtube` or `vimeo` (its id, or `id=`) is an `embed`
+when it has either; one `youtube` or `vimeo` (its id, or `id=`) is a `video`
 of the player's address, in a figure captioned with its `title` when given.
 `{{< highlight go "opts" >}}` up to `{{< /highlight >}}` is a `code` block of
 the lines between, as typed. `notice`, `alert`, `hint`, `callout` and
@@ -1047,8 +1047,8 @@ inline code: `{% highlight ruby linenos %}` up to `{% endhighlight %}` is a
 `{% endhint %}` a callout of that tone; `{% tabs %}` with `{% tab title="npm" %}`
 up to `{% endtab %}` a `tabs` block, each tab's Markdown its blocks;
 `{% code title="a.js" %}` around a fence gives its `code` block
-`filename: 'a.js'`, as a fence's own `title="a.js"` does; `{% embed url %}` an
-`embed` for a YouTube or Vimeo address (never fetched), else a link;
+`filename: 'a.js'`, as a fence's own `title="a.js"` does; `{% embed url %}` a
+`video` of the player for a YouTube or Vimeo address (never fetched), else a link;
 `{% include image.html src alt caption %}` (an include named image, img,
 figure or picture) an `image`, in a `figure` when captioned. A quote with
 kramdown's `{: .note }` (`.warning`, `.important`, `.highlight`) on the line

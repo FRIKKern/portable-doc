@@ -74,7 +74,11 @@ describe('F03 over SDK stdio', () => {
   test('the cases are all there: each fixture, each value-depth case and each code', () => {
     assert.equal(broken.length, 34, 'the signed-off replay refused 34 broken fixtures');
     assert.ok(broken.every((f) => f.expect.length > 0), 'a broken fixture expects no error');
-    assert.equal(valid.length, 120, 'the signed-off replay accepted 120 controls');
+    // ADR 0014's approved split takes goldens/blocks from 80 goldens to the 46 of the public core and its
+    // packs. The replay's other 40 controls (11 valid fixtures, the nested list, 14 ops before and after) stay.
+    const goldens = jsonIn('goldens/blocks/').length;
+    assert.ok([80, 46].includes(goldens), `${goldens} goldens: the replay counted 80, ADR 0014's core and packs 46`);
+    assert.equal(valid.length, 40 + goldens, `the signed-off replay accepted 40 controls and ${goldens} block inputs`);
     assert.equal(depth.maxValueDepth, MAX_VALUE_DEPTH);
     assert.ok(depth.cases.some((c) => c.expect.length === 0) && depth.cases.some((c) => c.expect.length > 0), 'a value-depth case at the limit and one past it');
     assert.deepEqual([...new Set(refused.flatMap((c) => c.expect.map((e) => e.code)))].sort(), [...CODES].sort());

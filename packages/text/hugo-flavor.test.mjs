@@ -11,8 +11,8 @@ const para = (value) => ({ type: 'paragraph', content: text(value) });
 // What fromMarkdown reads back as the same blocks.
 const BLOCKS = [
   { type: 'figure', caption: 'The map', child: { type: 'image', src: './map.png', alt: 'A "big" map', width: 640 } },
-  { type: 'embed', target: 'https://www.youtube.com/embed/abc123' },
-  { type: 'embed', target: 'https://player.vimeo.com/video/76979871' },
+  { type: 'video', src: 'https://www.youtube.com/embed/abc123' },
+  { type: 'video', src: 'https://player.vimeo.com/video/76979871' },
   { type: 'callout', tone: 'warning', title: 'Careful', content: text('Back up first.'), slots: { body: [para('Then run it.')] } },
   para('The end.'),
 ];
@@ -44,8 +44,8 @@ test('a YouTube or Vimeo video block, and a figure of one, are its player shortc
   ], HUGO);
   assert.equal(md, '{{< youtube abc123 >}}\n\n{{< vimeo id="76979871" title="A talk" >}}\n\n[Video](https://example.com/clip.mp4)\n');
   assert.deepEqual(fromMarkdown(md).slice(0, 2), [
-    { type: 'embed', target: 'https://www.youtube.com/embed/abc123' },
-    { type: 'figure', caption: 'A talk', child: { type: 'embed', target: 'https://player.vimeo.com/video/76979871' } },
+    { type: 'video', src: 'https://www.youtube.com/embed/abc123' },
+    { type: 'figure', caption: 'A talk', child: { type: 'video', src: 'https://player.vimeo.com/video/76979871' } },
   ]);
 });
 

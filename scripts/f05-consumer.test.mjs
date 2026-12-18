@@ -203,7 +203,8 @@ process.stdout.write(JSON.stringify(out));
 test("the example's render.mjs, copied alone, renders every golden input as the repo's renderer does", async () => {
   const { renderPortableDocument } = await import(at('packages/react/dist/index.mjs'));
   const entries = goldenDocs();
-  assert.equal(entries.length, 80, `goldens/blocks has ${entries.length} golden inputs; the F05 sign-off counts 80`);
+  // ADR 0014's approved split takes goldens/blocks from 80 goldens to the 46 of the public core and its packs.
+  assert.ok([80, 46].includes(entries.length), `goldens/blocks has ${entries.length} golden inputs; the F05 sign-off counts 80, ADR 0014's core and packs 46`);
   const html = new Map();
   const queue = [...entries];
   await Promise.all(

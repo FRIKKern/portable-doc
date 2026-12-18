@@ -108,9 +108,9 @@ test("a {% or {{ in the words reads back from toMarkdown's jekyll flavor as writ
   }
 });
 
-test('an embed of a YouTube address is an embed of its player, never fetched; another address is a link', () => {
+test('a {% embed %} of a YouTube address is a video of its player, never fetched; another address is a link', () => {
   const { blocks } = read('{% embed url="https://www.youtube.com/watch?v=abc123" %}\n\n{% embed url="https://example.com/page" %}');
-  assert.deepEqual(blocks[0], { type: 'embed', target: 'https://www.youtube.com/embed/abc123' });
+  assert.deepEqual(blocks[0], { type: 'video', src: 'https://www.youtube.com/embed/abc123' });
   assert.equal(blocks[1].type, 'paragraph');
   assert.equal(blocks[1].content[0].type, 'link');
   assert.equal(blocks[1].content[0].href, 'https://example.com/page');

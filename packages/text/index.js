@@ -496,7 +496,7 @@ export const toMarkdown = (doc, options) => {
     const front = flavor === 'jekyll' ? jekyllFront(doc, options.jekyllLayout) : doc;
     return withFront ? frontMatterOf(front, withFront === true ? undefined : withFront).text + out : out;
   }
-  // Import reads the shortcodes back, but not as every block (a video comes back an embed).
+  // Import reads the shortcodes back, but not as every block (a video's watch address comes back as its player's).
   if (flavor) throw new TypeError(`toMarkdown: round-trip mode cannot take flavor: '${flavor}'`);
   // Deeper headings would not read back as the same levels.
   if (offset) throw new TypeError('toMarkdown: round-trip mode cannot take a headingOffset');
