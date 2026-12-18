@@ -7,8 +7,9 @@
 //   A> W> T> E> I> B>           a callout: a note an aside, a warning, tip, error or info its blurb, another tone a plain blurb
 //   > quote  - item  1. item  * * *  [^n] / [^n]: note
 // Doc text goes through esc, the one escape: every character Markua reads as markup ({ } < > [ ] * _ `
-// # ~ ^ | \ and the rest) and a line start that would open a block is led by a backslash, and an
-// attribute value is quoted with its " escaped, so no doc text becomes an attribute, a span or a block.
+// # ~ ^ | \, the & of &amp; and the rest) and a line start that would open a block is led by a backslash,
+// and an attribute value is quoted with its " escaped, so no doc text becomes an attribute, a span, a
+// character or a block.
 // Every address passes safeUrl. Nothing is fetched or read; the same doc writes the same text.
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
@@ -26,13 +27,14 @@ let used = new Set();
 const word = (c) => c !== undefined && /[\p{L}\p{N}]/u.test(c);
 /**
  * Text as Markua shows it as written: each character Markua reads as markup led by a backslash (an _
- * inside a word, a lone % and a $ past the start stay as they are), and a line start that would open a
+ * inside a word, a lone % and a $ past the start stay as they are; an & only where it opens a named
+ * character reference like &amp;, which a reader would decode), and a line start that would open a
  * heading, list, quote, blurb, attribute or break escaped too. `quoted`: one line, its " escaped, for an
  * attribute's "value".
  */
 function esc(s, quoted = false) {
   const t = quoted ? str(s).replace(/\s+/g, ' ').trim() : str(s);
-  const out = t.replace(/[\\`*{}[\]<>#~^|!"]|_|%(?=%)|(?<=%)%|^\$/g, (c, i) => {
+  const out = t.replace(/[\\`*{}[\]<>#~^|!"]|_|%(?=%)|(?<=%)%|^\$|&(?=[A-Za-z][A-Za-z\d]{0,31};)/g, (c, i) => {
     if (c === '_') return word(t[i - 1]) && word(t[i + 1]) ? c : '\\_';
     if (c === '"') return quoted ? '\\"' : c;
     if (c === '!') return t[i + 1] === '[' ? '\\!' : c;
@@ -118,11 +120,66 @@ function leaf(n, linked) {
   return out;
 }
 
+/** Adjacent unmarked text runs (and bare strings) as one text node, so esc reads across their edge: an & ending one and amp; opening the next is &amp;. */
+function runs(nodes) {
+  const out = [];
+  let words = null;
+  const flush = () => {
+    if (words) out.push({ type: 'text', value: words.join('') });
+    words = null;
+  };
+  for (const n of nodes) {
+    if (typeof n === 'string') (words ??= []).push(n);
+    else if (isMap(n) && n.type === 'text' && asList(n.marks).length === 0) (words ??= []).push(leafValue(n));
+    else {
+      flush();
+      out.push(n);
+    }
+  }
+  flush();
+  return out;
+}
+
+const NAMED = /&[A-Za-z][A-Za-z\d]{0,31};/y;
+const OPEN_NAME = /&[A-Za-z\d]{0,32}$/;
+/**
+ * Written inline pieces as one string. A piece that ends in a bare & and the start of a name, which the
+ * pieces after it complete into a named reference (a mark that writes nothing between, like underline),
+ * gets its & escaped there; nowhere else, so AT&T stays as written. Each seam looks back and ahead a
+ * bounded stretch, so the join stays linear.
+ */
+function joined(pieces) {
+  const full = pieces.join('');
+  const at = [];
+  let seam = 0;
+  let last = -1;
+  for (let i = 0; i < pieces.length - 1; i++) {
+    seam += pieces[i].length;
+    const from = Math.max(0, seam - 33);
+    const m = OPEN_NAME.exec(full.slice(from, seam));
+    if (!m || from + m.index === last) continue;
+    const amp = (last = from + m.index);
+    NAMED.lastIndex = amp;
+    if (!NAMED.test(full)) continue;
+    let k = amp;
+    while (k > 0 && full[k - 1] === '\\') k--;
+    if ((amp - k) % 2 === 0) at.push(amp);
+  }
+  if (!at.length) return full;
+  let out = '';
+  let from = 0;
+  for (const a of at) {
+    out += `${full.slice(from, a)}\\`;
+    from = a;
+  }
+  return out + full.slice(from);
+}
+
 /** Inline content as Markua, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
 function inline(nodes, depth = 0, linked = false) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
   if (typeof nodes === 'string' || typeof nodes === 'number') return text(str(nodes));
-  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, depth + 1, linked)).join('');
+  if (Array.isArray(nodes)) return joined(runs(unwrap(nodes)).map((n) => inline(n, depth + 1, linked)));
   if (!isMap(nodes)) return '';
   const n = nodes;
   const kids = () => inline(asList(n.children), depth + 1, linked);

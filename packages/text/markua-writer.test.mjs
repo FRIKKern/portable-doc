@@ -3,6 +3,8 @@
 // its writer file's row (writers/markua.js).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { fromMarkua } from './markua-import.js';
 import { keeps, toMarkua, writer } from './writers/markua.js';
 
 const t = (value, ...marks) => ({ type: 'text', value, ...(marks.length ? { marks } : {}) });
@@ -116,4 +118,74 @@ test('the writer file is render --format markua and the Markua registry writer, 
   assert.equal(writer.format.write(DOC), EXPECTED);
   assert.deepEqual(writer.registry.map((w) => [w.name, w.writes, w.write(DOC.blocks).output]), [['Markua', 'markua', toMarkua(DOC.blocks)]]);
   assert.deepEqual(Object.keys(keeps), ['Markua']);
+});
+
+test('an & that opens a character reference like &amp; is escaped, so the text reads back as written', () => {
+  const words = 'Write &amp; or &copy; for & and ©, AT&T, &#43; and &CounterClockwiseContourIntegral; stay text';
+  const out = toMarkua([p(t(words))]);
+  assert.equal(out, 'Write \\&amp; or \\&copy; for & and ©, AT&T, &\\#43; and \\&CounterClockwiseContourIntegral; stay text\n');
+  const back = fromMarkua(out);
+  assert.deepEqual(back.doc.blocks, [p(t(words))]);
+  // In a heading, a table cell, a callout and an attribute's "value" too.
+  const doc = [
+    { type: 'heading', level: 2, content: [t('Q&amp;A')] },
+    { type: 'table', head: ['&lt;tag&gt;'], rows: [['a &nbsp; b']] },
+    { type: 'figure', caption: 'x &amp; y', child: { type: 'image', src: 'resources/a.png', alt: '&quot;a&quot;' } },
+  ];
+  const read = fromMarkua(toMarkua(doc)).doc.blocks;
+  assert.equal(read[0].content[0].value, 'Q&amp;A');
+  assert.deepEqual([read[1].head[0][0].value, read[1].rows[0][0][0].value], ['&lt;tag&gt;', 'a &nbsp; b']);
+  assert.deepEqual([read[2].caption, read[2].child.alt], ['x &amp; y', '&quot;a&quot;']);
+});
+
+test('a character reference split over two text runs is escaped too, so it reads back as written', () => {
+  for (const [parts, written] of [
+    [['&', 'amp;'], '\\&amp;'],
+    [['a &', 'copy; b'], 'a \\&copy; b'],
+    [['&am', 'p;', ' and ', '&lt;'], '\\&amp; and \\&lt;'],
+  ]) {
+    const out = toMarkua([p(...parts.map((v) => t(v)))]);
+    assert.equal(out, `${written}\n`);
+    assert.deepEqual(fromMarkua(out).doc.blocks, [p(t(parts.join('')))]);
+  }
+  // A mark between the & and its name keeps them apart: nothing to escape, and the words read back.
+  const marked = toMarkua([p(t('&'), t('amp;', 'strong'))]);
+  assert.equal(marked, '&**amp;**\n');
+  assert.deepEqual(fromMarkua(marked).doc.blocks[0].content, [t('&'), { type: 'strong', children: [t('amp;')] }]);
+});
+
+test('a reference split by a mark that writes nothing, like underline, is escaped at the seam; AT&T stays bare', () => {
+  for (const content of [
+    [t('&'), t('amp;', 'underline')],
+    [t('&'), { type: 'underline', children: [t('amp;')] }],
+    [t('&'), t('a', 'underline'), t('mp;')],
+    [t('&'), t('amp;', { type: 'link', href: 'javascript:alert(1)' })],
+  ]) {
+    const out = toMarkua([p(...content)]);
+    assert.equal(out, '\\&amp;\n');
+    assert.deepEqual(fromMarkua(out).doc.blocks, [p(t('&amp;'))]);
+  }
+  // A \ the text holds before the & is its own escape: the & still gets one.
+  const slash = toMarkua([p(t('\\&'), t('amp;', 'underline'))]);
+  assert.equal(slash, '\\\\\\&amp;\n');
+  assert.deepEqual(fromMarkua(slash).doc.blocks, [p(t('\\&amp;'))]);
+  // Nothing to escape where the name is not completed, or a code span sits between.
+  assert.equal(toMarkua([p(t('AT&T'), t(' ok', 'underline'))]), 'AT&T ok\n');
+  assert.equal(toMarkua([p(t('&'), t('amp;', 'code'))]), '&`amp;`\n');
+});
+
+test('many seams that each end in & read in linear time', () => {
+  const content = Array.from({ length: 40_000 }, (_, i) => (i % 2 ? t('amp;', 'underline') : t('&')));
+  const out = underBudget(1000, () => toMarkua([p(...content)]));
+  assert.equal(out, `${'\\&amp;'.repeat(20_000)}\n`);
+});
+
+test('a seam after the longest name a reference may have (32 characters) is escaped as the joined text would be', () => {
+  const name = 'a'.repeat(32);
+  const split = toMarkua([p(t(`&${name}`), t(';', 'underline'))]);
+  assert.equal(split, toMarkua([p(t(`&${name};`))]));
+  assert.equal(split, `\\&${name};\n`);
+  assert.deepEqual(fromMarkua(split).doc.blocks, [p(t(`&${name};`))]);
+  // One letter past it is no reference: nothing to escape either way.
+  assert.equal(toMarkua([p(t(`&a${name}`), t(';', 'underline'))]), `&a${name};\n`);
 });
