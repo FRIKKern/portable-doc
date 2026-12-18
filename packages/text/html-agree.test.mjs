@@ -18,6 +18,8 @@ import { renderPortableDocument } from '@portable-doc/react';
 import { embedBlocks } from '@portable-doc/react/embed';
 import { fieldBlocks } from '@portable-doc/react/field-blocks';
 import { validate } from '@portable-doc/validate';
+import { movedOut } from '../../scripts/lib/app-pack-types.mjs';
+import { readBlockSchema } from '../validate/spec-schema.js';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
 import { toEmailHtml } from './index.js';
 import { isMap } from './util.js';
@@ -39,11 +41,14 @@ const INTENDED = [
 // What the email writer does not write yet, each with why: the page's items it covers, as in INTENDED.
 const GAPS = [
   { what: 'a card', why: 'the email shows the card as text, without a clickable action or an inline image', within: 'bp-card' },
-  { what: 'a field block', why: 'the email shows a field image as its label and address in text', within: 'bp-field' },
+  { what: 'a field block', why: 'the email shows a field image as its label and address in text', within: 'bp-field', types: ['field-image'] },
   { what: 'a lineage', why: 'the email shows the lineage as text, without clickable source links', within: 'bp-lineage' },
   { what: 'a heading at level 4 to 6', why: "the page's heading is the twin of Barkpark's (compose.ex), which writes h1 to h3 and any other level as h2; the email keeps h4 to h6, the same words", level: true },
 ];
-const ROWS = [...INTENDED, ...GAPS];
+// A row about block types Barkpark moved to an app pack (its `types`, scripts/lib/app-pack-types.mjs) holds only
+// while the spec has one of them: after the split no case holds such a block, so no case needs the row.
+const SPEC = readBlockSchema();
+const ROWS = [...INTENDED, ...GAPS].filter((r) => !r.types?.every((type) => movedOut(type, SPEC)));
 
 const t = (value, marks) => ({ type: 'text', value, ...(marks ? { marks } : {}) });
 const linked = (value, href) => t(value, [{ type: 'link', attrs: { href } }]);

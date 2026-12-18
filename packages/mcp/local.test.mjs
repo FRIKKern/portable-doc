@@ -11,6 +11,7 @@ import { toMarkdown, toPlainText } from '@portable-doc/text';
 import { FAKE_TOKEN, readerHtml, startFakeReader } from './test/fake-reader.mjs';
 import { READER_WAIT, REQUEST } from './test/request.mjs';
 import { readBlockSchema } from '../validate/spec-schema.js';
+import { MIN_BLOCK_GOLDENS } from '../../scripts/lib/pack.mjs';
 
 const BIN = fileURLToPath(new URL('bin/portable-doc-mcp.mjs', import.meta.url));
 const spec = readBlockSchema().definitions;
@@ -51,7 +52,7 @@ describe('with no Barkpark server', () => {
   test('local html is byte-equal to the reader golden for every block type, field and embed blocks included', async () => {
     const dir = new URL('../../goldens/blocks/', import.meta.url);
     const goldens = fs.readdirSync(dir).filter((f) => f.endsWith('.golden.json')).sort();
-    assert.ok(goldens.length >= 80, `${goldens.length} goldens`);
+    assert.ok(goldens.length >= MIN_BLOCK_GOLDENS, `${goldens.length} goldens`);
     const wrong = [];
     for (const f of goldens) {
       const g = JSON.parse(fs.readFileSync(new URL(f, dir), 'utf8'));

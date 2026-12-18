@@ -9,6 +9,8 @@ import { toMarkdown, toPlainText } from '@portable-doc/text';
 import { main } from './index.js';
 import { BUILT_IN, COMMAND_FILE, MANIFEST, loadCommands } from './registry.js';
 import { writeWords } from './shared.js';
+import { readBlockSchema } from '../validate/spec-schema.js';
+import { movedOut } from '../../scripts/lib/app-pack-types.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..', '..');
@@ -203,10 +205,24 @@ test('render --round-trip words a block holding an old field name and its curren
 });
 
 test('render html is the React renderer\'s markup, field and embed blocks included', () => {
-  const doc = [{ type: 'heading', level: 2, text: 'Hello' }, { type: 'field-color', label: 'Accent', value: '#1e5347' }, { type: 'embed', target: 'Notes' }];
+  // field-color and embed while the spec has them; Barkpark's split moves both to an app pack
+  // (scripts/lib/app-pack-types.mjs), and a doc holding a type the spec does not have is not rendered.
+  const spec = readBlockSchema();
+  const has = (type) => Object.hasOwn(spec.definitions.blocks, type);
+  for (const type of ['field-color', 'embed']) assert.ok(has(type) || movedOut(type, spec), `${type} is in the spec or moved to an app pack`);
+  const doc = [
+    { type: 'heading', level: 2, text: 'Hello' },
+    ...(has('field-color') ? [{ type: 'field-color', label: 'Accent', value: '#1e5347' }] : []),
+    ...(has('embed') ? [{ type: 'embed', target: 'Notes' }] : []),
+  ];
   const r = run(['render', '--format', 'html'], JSON.stringify(doc));
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /^<div class="bp-paper-surface"><h2>Hello<\/h2><div class="bp-field"><span class="bp-field__l">Accent<\/span>.*background:#1e5347.*data-embed="Notes">↪ Notes<\/section><\/div>\n$/s);
+  const want = [
+    '<h2>Hello<\\/h2>',
+    has('field-color') && '<div class="bp-field"><span class="bp-field__l">Accent<\\/span>.*background:#1e5347',
+    has('embed') && '.*data-embed="Notes">↪ Notes<\\/section>',
+  ].filter(Boolean).join('');
+  assert.match(r.stdout, new RegExp(`^<div class="bp-paper-surface">${want}<\\/div>\\n$`, 's'));
   assert.doesNotMatch(r.stdout, /Unsupported block|invalid block/);
 });
 

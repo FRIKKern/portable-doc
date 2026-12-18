@@ -7,6 +7,7 @@ import { canon } from './golden-reads.mjs';
 import { toMarkdown, toPlainText } from './index.js';
 import { aliasTable, currentWhitespaceWins, holds, namesOf, readField, readItem, typesOf } from './read-aliases.js';
 import { readBlockSchema } from '../validate/spec-schema.js';
+import { APP_PACK_TYPES } from '../../scripts/lib/app-pack-types.mjs';
 
 const blockSchema = readBlockSchema();
 
@@ -126,13 +127,19 @@ test('UNTYPED holds only names of aliased fields the schema types none of the na
 });
 
 test('the UNTYPED guard fires when the schema types a mapped name: on an item, and on an inline node through definitions.inline', () => {
+  // The item: the first UNTYPED "<type>.<list>[].<name>" on a block type of the public spec, so the same one
+  // before and after Barkpark's split (scripts/lib/app-pack-types.mjs).
+  const item = Object.keys(UNTYPED).map((key) => [key, key.match(/^([^.:]+)\.([^.[\]]+)\[\]\.([^.[\]]+)$/)])
+    .find(([, m]) => m && Object.hasOwn(blockSchema.definitions.blocks, m[1]) && !APP_PACK_TYPES.has(m[1]));
+  assert.ok(item, 'UNTYPED has an item key on a block type the spec has');
+  const [key, [, type, list, name]] = item;
   const plant = structuredClone(blockSchema);
   plant.definitions.inline.properties.text = { type: 'string' };
-  plant.definitions.blocks['task-detail'].properties.criteria = { type: 'array', items: { type: 'object', properties: { criterion: { type: 'string' } } } };
+  plant.definitions.blocks[type].properties[list] = { type: 'array', items: { type: 'object', properties: { [name]: { type: 'string' } } } };
   const was = setSchema(plant);
   try {
     assert.deepEqual(ownerProperties('inline:text').text, { type: 'string' });
-    assert.deepEqual(untypedButTyped(), ['inline:text.text', 'task-detail.criteria[].criterion']);
+    assert.deepEqual(untypedButTyped(), Object.keys(UNTYPED).filter((k) => k === 'inline:text.text' || k === key));
   } finally {
     setSchema(was);
   }

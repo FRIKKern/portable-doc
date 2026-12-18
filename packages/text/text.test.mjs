@@ -5,6 +5,8 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { BLOCK_TYPES, FENCE_TYPES, fromMarkdown, toMarkdown, toPlainText } from './index.js';
 import { readBlockSchema } from '../validate/spec-schema.js';
+import { MIN_BLOCK_GOLDENS } from '../../scripts/lib/pack.mjs';
+import { movedOut } from '../../scripts/lib/app-pack-types.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..', '..');
@@ -16,7 +18,8 @@ const asDoc = (input) => (Array.isArray(input) || Array.isArray(input?.blocks) ?
 test('every block type and alias in the spec has its own text handler', () => {
   const specTypes = [...Object.keys(spec.definitions.blocks), ...Object.keys(spec.definitions.aliases)].sort();
   assert.deepEqual(specTypes.filter((t) => !BLOCK_TYPES.includes(t)), [], 'spec types with no handler');
-  assert.deepEqual(BLOCK_TYPES.filter((t) => !specTypes.includes(t)), [], 'handlers for types the spec does not name');
+  // A handler for a type Barkpark moved to an app pack (scripts/lib/app-pack-types.mjs) stays while docs may hold it.
+  assert.deepEqual(BLOCK_TYPES.filter((t) => !specTypes.includes(t) && !movedOut(t, spec)), [], 'handlers for types the spec does not name');
   // An alias renders exactly as its type with the fields the spelling forces.
   for (const [alias, def] of Object.entries(spec.definitions.aliases)) {
     const target = def['x-alias-of'];
@@ -47,7 +50,11 @@ const docs = [
 ];
 
 test('every golden and valid doc renders to clean, non-empty, deterministic text', () => {
-  assert.ok(docs.length >= 140, `only ${docs.length} docs`);
+  // Every block golden, at least MIN_BLOCK_GOLDENS of them, and at least 60 other docs (140 with 80 goldens
+  // before Barkpark's split).
+  const goldens = jsonIn('goldens/blocks').length;
+  assert.ok(goldens >= MIN_BLOCK_GOLDENS, `only ${goldens} block goldens`);
+  assert.ok(docs.length >= goldens + 60, `only ${docs.length} docs`);
   for (const { file, doc } of docs) {
     for (const render of [toMarkdown, toPlainText]) {
       const out = render(doc);

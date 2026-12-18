@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { makeDocSchema } from '../packages/cli/doc-schema.js';
 import { jsonText } from '../packages/cli/json.js';
+import { readBlockSchema } from '../packages/validate/spec-merge.js';
 import { draw } from './lib/heatmap.mjs';
 import { BARKPARK_EDITOR, copyEditor, editorErrors, editorHashes, prefixed } from './lib/editor.mjs';
 import { BARKPARK_PACK, BARKPARK_REPO, PACK_DIRS, VSCODE_SCHEMA, checkPack, diff, hashes, sha256, stampId } from './lib/pack.mjs';
@@ -31,7 +32,8 @@ if (sourceErrors.length) {
 
 const commit = execFileSync('git', ['-C', barkpark, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 const schemaFile = path.join(root, VSCODE_SCHEMA);
-const blockSchema = JSON.parse(fs.readFileSync(path.join(source, 'spec/blocks.schema.json'), 'utf8'));
+// Core and its packs where Barkpark's spec is split (its decision 0014), so no pack's types drop out of the schema.
+const blockSchema = readBlockSchema(path.join(source, 'spec'));
 const schema = Buffer.from(jsonText(makeDocSchema(blockSchema)));
 const all = () => ({
   ...hashes(root),

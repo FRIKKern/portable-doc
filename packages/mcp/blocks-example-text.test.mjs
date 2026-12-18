@@ -31,11 +31,18 @@ test('an alias gives the Markdown and text of the type it is an alias of', async
 });
 
 test('a type with no golden gives markdown null and text null', async () => {
-  assert.equal(fs.existsSync(new URL('../../goldens/blocks/master-ref.golden.json', import.meta.url)), false);
-  const got = await detail('master-ref');
+  // A catalog type with no example, so the case is there whatever the pack holds (after Barkpark's split every
+  // block type in the spec has a golden).
+  const got = blockDetail({ blocks: { lone: { type: 'object' } }, aliases: {}, examples: new Map() }, 'lone');
   assert.equal(got.example, null);
   assert.equal(got.markdown, null);
   assert.equal(got.text, null);
+  // And each type of the real catalog with no golden (master-ref, before the split), through the tool.
+  const { blocks } = (await callTool({}, 'blocks', {})).structuredContent;
+  for (const { type } of blocks.filter((b) => !fs.existsSync(new URL(`../../goldens/blocks/${b.type}.golden.json`, import.meta.url)))) {
+    const real = await detail(type);
+    assert.deepEqual([real.example, real.markdown, real.text], [null, null, null], type);
+  }
 });
 
 test('a writer that throws gives null for that field only', () => {

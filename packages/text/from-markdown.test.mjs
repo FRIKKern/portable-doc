@@ -493,16 +493,19 @@ test('hostile Markdown never throws, and what it gives validates and links only 
 });
 
 const fenceOf = (blocks) => `\`\`\`portabledoc\n${JSON.stringify(blocks)}\n\`\`\``;
-const field = { type: 'field-string', label: 'x', value: 'y' };
+// A valid block of a type outside the fence allowlist, of the public spec before and after Barkpark's split
+// (field-string was the one here; the split moves it to an app pack).
+const field = golden('action');
 const FENCE_TYPES = [...ROUND_TRIP.filter((type) => type !== 'blockquote'), ...FENCE_ONLY];
 
-test('a field-string in a list item\'s children keeps the fence as code', () => {
+test('a block of a type outside the allowlist in a list item\'s children keeps the fence as code', () => {
+  assert.equal(FENCE_TYPES.includes(field.type), false);
   const md = fenceOf([{ type: 'list', ordered: false, items: [{ content: [t('a')], children: [field] }] }]);
   assert.equal(validate([{ type: 'list', ordered: false, items: [{ content: [t('a')], children: [field] }] }]).ok, true);
   assert.deepEqual(fromMarkdown(md), [{ type: 'code', value: md.split('\n')[1] }]);
 });
 
-test('a field-string in a callout\'s slots.body keeps the fence as code', () => {
+test('a block of a type outside the allowlist in a callout\'s slots.body keeps the fence as code', () => {
   const blocks = [{ type: 'callout', tone: 'info', content: [t('a')], slots: { body: [{ type: 'paragraph', text: 'ok' }, field] } }];
   assert.equal(validate(blocks).ok, true);
   assert.deepEqual(fromMarkdown(fenceOf(blocks)), [{ type: 'code', value: JSON.stringify(blocks) }]);

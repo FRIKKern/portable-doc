@@ -253,7 +253,9 @@ test('validate returns a well-formed result for any value put at any node of any
     return copy;
   };
   let runs = 0;
-  for (const file of jsonIn('goldens/blocks')) {
+  const goldens = jsonIn('goldens/blocks');
+  assert.ok(goldens.length >= MIN_BLOCK_GOLDENS, `${goldens.length} block goldens`);
+  for (const file of goldens) {
     const doc = { blocks: [read(file).input] };
     for (const at of nodes(doc)) {
       for (const x of odd) {
@@ -262,7 +264,9 @@ test('validate returns a well-formed result for any value put at any node of any
       }
     }
   }
-  assert.ok(runs > 10000, `${runs} runs`);
+  // At least 125 runs a golden on average (10000 over 80 goldens before Barkpark's split), so a walk that
+  // stops early fails however many goldens the pack has.
+  assert.ok(runs > 125 * goldens.length, `${runs} runs over ${goldens.length} goldens`);
 });
 
 test('validate returns a well-formed result for 2000 seeded random docs that reach every code', () => {
