@@ -63,6 +63,33 @@ test('an outline level makes a heading, a numbered marker an ordered list, and \
   ]);
 });
 
+test('an ordered list toRtf wrote reads back at its start: 0, 3, five digits and the largest safe number, 1 left out', () => {
+  for (const start of [0, 3, 12345, Number.MAX_SAFE_INTEGER]) {
+    const doc = [{ type: 'list', ordered: true, start, items: [t('first'), t('second')] }];
+    assert.deepEqual(fromRtf(toRtf(doc)), { doc: { blocks: doc }, notices: [] }, `start ${start}`);
+    assert.ok(validate({ blocks: doc }).ok);
+  }
+  const one = [{ type: 'list', ordered: true, items: [t('first'), t('second')] }];
+  assert.deepEqual(fromRtf(toRtf([{ ...one[0], start: 1 }])), { doc: { blocks: one }, notices: [] });
+  // A number past the safe ones, a letter or a roman numeral still makes an ordered list, with no start.
+  const { doc } = fromRtf(rtf`{\rtf1 {\listtext 9007199254740993.\tab}big\par
+\pard then\par {\listtext (c)\tab}see\par
+{\listtext iv.\tab}four\par}`);
+  assert.deepEqual(doc.blocks, [
+    { type: 'list', ordered: true, items: [t('big')] },
+    { type: 'paragraph', content: t('then') },
+    { type: 'list', ordered: true, items: [t('see'), t('four')] },
+  ]);
+});
+
+test('a list marker holding a million digits or a million spaces reads in linear time, under 1 s', () => {
+  const digits = underBudget(1000, () => fromRtf(`{${B}rtf1 {${B}listtext ${'7'.repeat(1_000_000)}.}item${B}par}`));
+  assert.deepEqual(digits.doc.blocks, [{ type: 'list', ordered: true, items: [t('item')] }]);
+  const spaces = underBudget(1000, () => fromRtf(`{${B}rtf1 {${B}listtext x${' '.repeat(1_000_000)}}item${B}par}`));
+  assert.deepEqual(spaces.doc.blocks, [{ type: 'list', ordered: false, items: [t('item')] }]);
+  for (const out of [digits, spaces]) assert.ok(validate(out.doc).ok);
+});
+
 test('a \\chftn and its {\\footnote} read as a [n] marker and a footnote block, the paragraph keeping its style', () => {
   // As Word writes a note: its \pard and \s inside the note shape the note, not the heading the marker sits in.
   const { doc, notices } = fromRtf(rtf`{\rtf1{\stylesheet{\s0 Normal;}{\s1 heading 1;}{\s16 footnote text;}}

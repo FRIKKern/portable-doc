@@ -4,7 +4,7 @@
 //   \par, \line                  end a paragraph, break a line
 //   \b \i \strike \ul (0 off)    strong, em, strikethrough and underline marks
 //   \sN, \outlinelevelN          a paragraph in a style named heading 1 to 6, or at outline level 0 to 5, is a heading
-//   {\pntext …} {\listtext …}    the paragraph is a list item (ordered when the marker is a number)
+//   {\pntext …} {\listtext …}    the paragraph is a list item (ordered when the marker is a number, starting at the first one's)
 //   \trowd … \cell … \row        table rows, \trhdr a head row
 //   {\field{\*\fldinst HYPERLINK "url"}{\fldrslt words}}   a link (the address kept, never fetched)
 //   \chftn {\footnote …}           a [n] marker, the note's words in a footnote block at the end
@@ -31,6 +31,9 @@ const PAGES = { 932: 'shift_jis', 936: 'gbk', 949: 'euc-kr', 950: 'big5', 10000:
 const LINK = /^\s*HYPERLINK\s+(?:\\l\s+"([^"]*)"|"([^"]*)"|(\S+))/i;
 const isLetter = (c) => (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
 const isDigit = (c) => c >= 48 && c <= 57;
+// A list marker's number, any count of digits (toRtf writes 12345. as readily as 3.), and a letter or roman one.
+const NUMBERED = /^\s*\(?([0-9]+)[.)]/;
+const LETTERED = /^\s*\(?[0-9a-z]{1,4}[.)]/i;
 
 function decoderFor(page) {
   for (const label of [PAGES[page] ?? `windows-${page}`, 'windows-1252']) {
@@ -154,9 +157,12 @@ export function fromRtf(text, limits) {
       closeList();
       blocks.push({ type: 'heading', level, content });
     } else if (marker !== null) {
-      const ordered = /^\s*\(?[0-9a-z]{1,4}[.)]/i.test(marker);
+      const number = NUMBERED.exec(marker);
+      const ordered = number !== null || LETTERED.test(marker);
       if (list?.ordered !== ordered) closeList();
-      (list ??= { type: 'list', ordered, items: [] }).items.push(content);
+      // A list starts at its first item's number, so the start toRtf writes reads back; 1 is the default and left out.
+      const start = number === null ? 1 : Number(number[1]);
+      (list ??= { type: 'list', ordered, ...(Number.isSafeInteger(start) && start !== 1 ? { start } : {}), items: [] }).items.push(content);
     } else {
       closeList();
       blocks.push({ type: 'paragraph', content });
