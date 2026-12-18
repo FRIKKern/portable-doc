@@ -107,7 +107,9 @@ function link(href, words, fallback, meter, depth) {
   // Words holding = come in double quotes, a \" inside them a quote.
   const quoted = words.includes('=') ? /^"([\s\S]*)"$/.exec(words.trim()) : null;
   const label = (quoted ? quoted[1].replace(/\\"/g, '"') : words.replace(/\^$/, '')).trim();
-  const children = label ? asciidocInline(label, meter, depth + 1) : [text(fallback)];
+  // A link holds no link: an address or macro in its words is their text (toAsciiDoc writes a link
+  // whose words are its address as link:https://x[https://x]).
+  const children = label ? asciidocInline(label, meter, depth + 1, true) : [text(fallback)];
   return href === null ? children : [{ type: 'link', href, children }];
 }
 
@@ -220,9 +222,10 @@ function passthrough(s, i, prev, find) {
 /**
  * One run of AsciiDoc text, attributes already replaced, as inline nodes. `meter` is the import's
  * (import-work.js): each run is charged its length, and past the budget a run is its text as written.
- * Marks and link words nested past validate's MAX_DEPTH are their text.
+ * Marks and link words nested past validate's MAX_DEPTH are their text. In a link's words (`linked`)
+ * an xref, link macro or bare address is its text, as a link holds no link.
  */
-export function asciidocInline(s, meter = null, depth = 0) {
+export function asciidocInline(s, meter = null, depth = 0, linked = false) {
   if ((meter && !meter.spend(s.length + 1)) || depth >= MAX_DEPTH) return s ? [text(s)] : [];
   const find = closers(s);
   const out = [];
@@ -270,7 +273,7 @@ export function asciidocInline(s, meter = null, depth = 0) {
       continue;
     }
     // An xref's >> is at the first > after it (its words hold none), so with none there it is no xref.
-    const gt = c === '<' && s[i + 1] === '<' ? find.next('>', i + 2) : -1;
+    const gt = !linked && c === '<' && s[i + 1] === '<' ? find.next('>', i + 2) : -1;
     const x = gt !== -1 && s[gt + 1] === '>' ? at(XREF, i) : null;
     if (x) {
       const id = x[1].replace(/^#/, '');
@@ -280,7 +283,7 @@ export function asciidocInline(s, meter = null, depth = 0) {
       continue;
     }
     // A link macro's target runs to its [, and its words to a ] no backslash escapes: without both it is no macro.
-    const name = WORD.test(prev) ? null : at(MACRO_NAME, i);
+    const name = linked || WORD.test(prev) ? null : at(MACRO_NAME, i);
     const t = name ? i + name[0].length : -1;
     const open = name ? find.targetEnd(t) : -1;
     const m = open > t && s[open] === '[' && find.closes(open) ? at(MACRO_LINK, i) : null;
@@ -289,7 +292,7 @@ export function asciidocInline(s, meter = null, depth = 0) {
       i += m[0].length;
       continue;
     }
-    const url = WORD.test(prev) || name ? null : at(BARE_URL, i);
+    const url = linked || WORD.test(prev) || name ? null : at(BARE_URL, i);
     if (url) {
       const end = i + url[0].length;
       const words = s[end] === '[' && find.closes(end) ? at(BRACKET, end) : null;
@@ -336,7 +339,7 @@ export function asciidocInline(s, meter = null, depth = 0) {
       else if (!NO_OPEN.test(prev) && s[i + 1] && !/\s/.test(s[i + 1])) j = find.closer(c, i + 1);
       if (j > i + width) {
         const inner = s.slice(i + width, j);
-        put(type === 'code' ? [{ type: 'code', value: literal(inner) }] : [{ type, children: asciidocInline(inner, meter, depth + roles.length + 1) }]);
+        put(type === 'code' ? [{ type: 'code', value: literal(inner) }] : [{ type, children: asciidocInline(inner, meter, depth + roles.length + 1, linked) }]);
         i = j + width;
         continue;
       }
