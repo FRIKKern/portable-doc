@@ -120,10 +120,31 @@ function leaf(n, linked) {
   return out;
 }
 
-/** Adjacent unmarked text runs (and bare strings) as one text node, so esc reads across their edge: an & ending one and amp; opening the next is &amp;. */
+const EMPHASIS = { strong: 'strong', bold: 'strong', em: 'em', italic: 'em' };
+/** A bold or italic span with nothing on it but its words, as `strong`/`em`; else ''. */
+const spanKind = (n) => (isMap(n) && Object.hasOwn(EMPHASIS, n.type) && Array.isArray(n.children) && Object.keys(n).every((k) => k === 'type' || k === 'children') ? EMPHASIS[n.type] : '');
+/** A text run marked only bold and/or italic (marks with nothing on them), as its marks in order, `em+strong`; else ''. */
+function leafKind(n) {
+  if (!isMap(n) || n.type !== 'text' || !Object.keys(n).every((k) => k === 'type' || k === 'value' || k === 'marks')) return '';
+  const marks = asList(n.marks);
+  if (!marks.length) return '';
+  const names = [];
+  for (const m of marks) {
+    const name = typeof m === 'string' ? m : isMap(m) && Object.keys(m).every((k) => k === 'type') ? str(m.type) : '';
+    if (!Object.hasOwn(EMPHASIS, name)) return '';
+    names.push(EMPHASIS[name]);
+  }
+  return [...new Set(names)].sort().join('+');
+}
+/**
+ * Adjacent unmarked text runs (and bare strings) as one text node, so esc reads across their edge: an & ending one and amp; opening the next is &amp;.
+ * Adjacent bold (or italic) spans, and text runs with the same bold/italic marks, as one: written apart, *a**b* reads back as one span holding a literal **.
+ * Only spans with nothing else on them join; their words join before any is written, so the joined span is escaped as one.
+ */
 function runs(nodes) {
   const out = [];
   let words = null;
+  let kind = '';
   const flush = () => {
     if (words) out.push({ type: 'text', value: words.join('') });
     words = null;
@@ -133,8 +154,17 @@ function runs(nodes) {
     else if (isMap(n) && n.type === 'text' && asList(n.marks).length === 0) (words ??= []).push(leafValue(n));
     else {
       flush();
-      out.push(n);
+      const span = spanKind(n);
+      const marked = span ? '' : leafKind(n);
+      const now = span ? `span:${span}` : marked ? `leaf:${marked}` : '';
+      const prev = out[out.length - 1];
+      if (now && now === kind && span) for (const c of n.children) prev.children.push(c);
+      else if (now && now === kind) prev.value += leafValue(n);
+      else out.push(span ? { type: n.type, children: [...n.children] } : marked ? { type: 'text', value: leafValue(n), marks: n.marks } : n);
+      kind = now;
+      continue;
     }
+    kind = '';
   }
   flush();
   return out;

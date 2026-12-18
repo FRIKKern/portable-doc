@@ -189,3 +189,26 @@ test('a seam after the longest name a reference may have (32 characters) is esca
   // One letter past it is no reference: nothing to escape either way.
   assert.equal(toMarkua([p(t(`&a${name}`), t(';', 'underline'))]), `&a${name};\n`);
 });
+
+test('adjacent bold or italic spans are written as one span, so they read back as their words with no literal ** between', () => {
+  const em = (...children) => ({ type: 'em', children });
+  const strong = (...children) => ({ type: 'strong', children });
+  assert.equal(toMarkua([p(em(t('a')), em(t('b')))]), '*ab*\n');
+  assert.equal(toMarkua([p(strong(t('a')), { type: 'bold', children: [t('b')] })]), '**ab**\n');
+  assert.equal(toMarkua([p(t('a', 'em'), t('b', { type: 'italic' }))]), '*ab*\n');
+  assert.deepEqual(fromMarkua(toMarkua([p(t('see '), em(t('one')), em(t('two')), t(' and '), strong(t('three')), strong(t('four')))])).doc.blocks, [
+    p(t('see '), em(t('onetwo')), t(' and '), strong(t('threefour'))),
+  ]);
+  assert.deepEqual(fromMarkua(toMarkua([p(em(strong(t('a'))), em(strong(t('b'))))])).doc.blocks, [p(em(strong(t('ab'))))]);
+  // The joined words are escaped as one: an & ending one span and amp; opening the next is \&amp;.
+  assert.equal(toMarkua([p(t('&', 'em'), t('amp;', 'em'))]), '*\\&amp;*\n');
+  // Spans that differ stay apart: bold after italic, and a span with more on it than its words.
+  assert.equal(toMarkua([p(em(t('a')), strong(t('b')))]), '*a***b**\n');
+  assert.deepEqual(fromMarkua(toMarkua([p(t('a', 'em'), t('b', 'strong'))])).doc.blocks, [p(em(t('a')), strong(t('b')))]);
+});
+
+test('many adjacent italic spans are written in linear time', () => {
+  const content = Array.from({ length: 40_000 }, (_, i) => ({ type: 'em', children: [t(i % 2 ? 'b' : 'a')] }));
+  const out = underBudget(1000, () => toMarkua([p(...content)]));
+  assert.equal(out, `*${'ab'.repeat(20_000)}*\n`);
+});
