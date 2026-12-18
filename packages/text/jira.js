@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // toJira: a PortableDoc document as Jira wiki markup, the text a Jira issue or comment takes.
-// h1. to h6. headings, *bold*, _italic_, {{monospace}}, [words|url] links, * and # lists,
+// h1. to h6. headings, *bold*, _italic_, {{monospace}}, ^sup^ and ~sub~, [words|url] links, * and # lists,
 // || head || cells, {code} and {noformat}, {info} {tip} {note} {warning} panels, !url! images,
 // ---- and the doc's notes as a numbered list at the end. Each field is read as the plain-text
 // writer reads it, as toWikitext and toConfluence do, so the word test (writers-keep-words.test.mjs)
@@ -76,6 +76,8 @@ const mono = (v) => effect('{{', esc(oneLine(v)), '}}') || (v === '' ? '' : ' ')
 function leaf(n, linked) {
   let text = leafValue(n);
   let code = false;
+  // ^ or ~ for text marked sup or sub, innermost, as fromJira reads a raised run as its plain words.
+  let raised = '';
   const wraps = [];
   let url;
   const raw = asList(n.marks);
@@ -89,6 +91,8 @@ function leaf(n, linked) {
       case 'strike': case 's': case 'strikethrough': wraps.push('s'); break;
       case 'underline': wraps.push('u'); break;
       case 'code': code = true; break;
+      case 'sup': case 'superscript': raised = '^'; break;
+      case 'sub': case 'subscript': raised = '~'; break;
       case 'link': if (i === firstLink && !linked) url = safeUrl(markAttr(m, 'href')); break;
       case 'wikilink': text = markAttr(m, 'alias') || text; break;
       case 'blockref': text = `^${markAttr(m, 'anchor')}`; break;
@@ -98,6 +102,7 @@ function leaf(n, linked) {
     }
   }
   let out = code ? mono(text) : esc(text);
+  if (raised && !code) out = effect(raised, out);
   for (const w of wraps) out = effect(MARKS[w], out);
   return url === undefined ? out : link(url, out);
 }
