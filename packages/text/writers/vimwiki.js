@@ -203,6 +203,21 @@ function leaf(n, linked, afterWord, endFree, open = []) {
   return out;
 }
 
+// Whether a node is written starting with a space or a line break, where the import ends an address: a
+// string or a text run whose marks are marks VimWiki writes round it (its first spaces stay before them).
+const spaceFirst = (n) =>
+  typeof n === 'string' ? /^\s/.test(n) : isMap(n) && str(n.type) === 'text' && asList(n.marks).every((m) => Object.hasOwn(MARK_OF, markName(m))) && /^\s/.test(leafValue(n));
+// Two pieces written side by side, so that a lone , or : at the end of one and the start of the other never
+// join into ,, (a subscript's mark) or :: (a definition's): the escape keeps a lone one as it stands. The
+// one that is not part of a mark goes in `code`; a mark's closer next to a mark's opener stays as it is.
+function apart(prev, part) {
+  const c = part[0];
+  if ((c !== ',' && c !== ':') || prev[prev.length - 1] !== c) return [prev, part];
+  if (part[1] !== c) return [prev, `${code(c)}${part.slice(1)}`];
+  if (prev[prev.length - 2] !== c) return [`${prev.slice(0, -1)}${code(c)}`, part];
+  return [prev, part];
+}
+
 /**
  * Inline content as VimWiki, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH.
  * `afterWord`: it is written right after a word character, so the import reads no address at its start.
@@ -214,14 +229,19 @@ function inline(nodes, depth = 0, linked = false, afterWord = false, endFree = f
   if (typeof nodes === 'string' || typeof nodes === 'number') return text(str(nodes), afterWord, endFree);
   if (Array.isArray(nodes)) {
     // Each node's last character, a code unit as the import reads it, tells the next one what stands
-    // before it; only the last node has what follows the run after it.
+    // before it; the last node has what follows the run after it, and a node before words that start
+    // with a space or a line break knows an address in it ends there.
     const parts = [];
     let after = afterWord;
+    let last = -1;
     const all = unwrap(nodes);
     for (let k = 0; k < all.length; k++) {
-      const part = inline(all[k], depth + 1, linked, after, k === all.length - 1 && endFree, open);
-      if (part !== '') after = WORD.test(part[part.length - 1]);
-      parts.push(part);
+      const free = k === all.length - 1 ? endFree : spaceFirst(all[k + 1]);
+      let part = inline(all[k], depth + 1, linked, after, free, open);
+      if (part === '') continue;
+      if (last !== -1) [parts[last], part] = apart(parts[last], part);
+      after = WORD.test(part[part.length - 1]);
+      last = parts.push(part) - 1;
     }
     return parts.join('');
   }

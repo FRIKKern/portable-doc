@@ -13,6 +13,8 @@ const t = (value, marks) => (marks ? { type: 'text', value, marks } : { type: 't
 const strong = (...children) => ({ type: 'strong', children });
 const em = (...children) => ({ type: 'em', children });
 const strike = (...children) => ({ type: 'strikethrough', children });
+const sub = (...children) => ({ type: 'sub', children });
+const link = (href) => ({ type: 'link', href, children: [t(href)] });
 const doc = (...content) => ({ type: 'doc', blocks: [{ type: 'paragraph', content }] });
 const back = (d) => fromVimwiki(toVimwiki(d)).doc.blocks[0].content;
 
@@ -39,6 +41,27 @@ test('other marks inside a mark still nest, and the words read back whole', () =
 test('a bold heading in a list writes a bold in its words once', () => {
   const listed = { type: 'doc', blocks: [{ type: 'list', items: [{ children: [{ type: 'heading', level: 2, content: [t('a '), strong(t('b'))] }] }] }] };
   assert.equal(toVimwiki(listed), '-\n  *a b*\n');
+});
+
+test('an address in a mark dropped as already open, or before words that start with a space, stays whole', () => {
+  const url = 'https://example.org/a_b';
+  assert.equal(toVimwiki(doc(strong(strong(t(url)), t(' now')))), `*${url} now*\n`);
+  assert.deepEqual(back(doc(strong(strong(t(url)), t(' now')))), [strong(link(url), t(' now'))]);
+  assert.deepEqual(back(doc(strong(t(url, ['strong']), t(' now')))), [strong(link(url), t(' now'))]);
+  assert.deepEqual(back(doc(strong(t(url), t(' now')))), [strong(link(url), t(' now'))]);
+});
+
+test('a lone , or : at the end of one run and the start of the next never join into ,, or ::', () => {
+  assert.equal(toVimwiki(doc(sub(t('a,'), sub(t(',b'))))), ',,a,`,`b,,\n');
+  assert.deepEqual(back(doc(sub(t('a,'), sub(t(',b'))))), [t('a,,b', ['sub'])]);
+  assert.deepEqual(back(doc(sub(t('a,'), t(',b')))), [t('a,,b', ['sub'])]);
+  assert.deepEqual(back(doc(t('a,'), sub(t('b')))), [t('a'), { type: 'code', value: ',' }, t('b', ['sub'])]);
+  assert.equal(toVimwiki(doc(t('term:'), t(':b'))), 'term:`:`b\n');
+  // A ~ is escaped on its own, so a strike's ~ and its inner strike's ~ never join into ~~.
+  const struck = doc(strike(t('a~'), strike(t('~b'))));
+  assert.equal(toVimwiki(struck), '~~a`~``~`b~~\n');
+  assert.equal(toPlainText(fromVimwiki(toVimwiki(struck)).doc).trim(), 'a~~b');
+  assert.equal(back(struck).length, 1);
 });
 
 test('a long run of marks nested in themselves is written in linear time', () => {
