@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // toKanban writes a text run under a code mark as a code span holding its words as they are, as it
 // writes a code node: no \{ \} \> and no @{date} inside the backticks, where Markdown shows each backslash.
+// Its markers are private-use characters no string in the card holds, so no field's own private-use
+// characters (U+E000 to U+E005 among them) are dropped, rewritten or read as a marker.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { writer } from './writers/kanban.js';
@@ -28,27 +30,41 @@ test('plain text around it is still escaped and dated', () => {
   assert.equal(card(out), '- [ ] due @{2024-01-02} \\{x\\} `{y}`');
 });
 
-// The writer's own stand-ins (U+E000 to U+E005) inside code stay code's words and pair with nothing outside it.
-test('a stand-in inside a code-marked run leaves a later plain date alone', () => {
+test('a private-use character inside a code-marked run leaves a later plain date alone', () => {
   for (const mark of ['code', { type: 'code' }]) {
     const out = write([{ type: 'text', value: 'x', marks: [mark] }, { type: 'text', value: ' due 2024-01-02' }]);
     assert.equal(card(out), '- [ ] `x` due @{2024-01-02}');
   }
 });
 
-test('a code node keeps each stand-in, and plain text around it is still dated and escaped', () => {
+test('a code node keeps each private-use character, and plain text around it is still dated and escaped', () => {
   const value = 'a';
   const out = write([{ type: 'code', value }, { type: 'text', value: ' 2024-01-02 {z}' }]);
   assert.equal(card(out), `- [ ] \`${value}\` @{2024-01-02} \\{z\\}`);
 });
 
-test('a stand-in in plain text is still dropped', () => {
-  assert.equal(card(write([{ type: 'text', value: 'abc' }])), '- [ ] abc');
+test('a private-use character in plain text is kept, and the date beside it still marked', () => {
+  assert.equal(card(write([{ type: 'text', value: 'abc 2024-01-02 ' }])), '- [ ] abc @{2024-01-02} ');
 });
 
-test("a link's address keeps its stand-ins and pairs with no later date", () => {
+test("a link's address keeps its private-use characters and pairs with no later date", () => {
   const node = write([{ type: 'link', href: 'https://x.test/', children: ['go'] }, { type: 'text', value: ' 2024-01-02' }]);
   assert.equal(card(node), '- [ ] [go](https://x.test/) @{2024-01-02}');
   const mark = write([{ type: 'text', value: 'go', marks: [{ type: 'link', href: 'https://x.test/a' }] }]);
   assert.equal(card(mark), '- [ ] [go](https://x.test/a)');
+});
+
+test("a chip's text, a wikilink's target and a blockref's anchor keep their private-use characters", () => {
+  assert.equal(card(write([{ type: 'chip', text: 'ca' }])), '- [ ] ca');
+  assert.equal(card(write([{ type: 'blockref', anchor: 'kb' }])), '- [ ] ^kb');
+  const wiki = card(write([{ type: 'wikilink', target: 'Ta' }]));
+  assert.ok(wiki.includes('Ta'), wiki);
+  assert.ok(!/[-]/.test(wiki), wiki);
+});
+
+test('a card holding every private-use character still marks its date and escapes its braces', () => {
+  const all = [];
+  for (const [lo, hi] of [[0xe000, 0xf8ff], [0xf0000, 0xffffd], [0x100000, 0x10fffd]]) for (let cp = lo; cp <= hi; cp++) all.push(String.fromCodePoint(cp));
+  const out = card(write([{ type: 'code', value: all.join('') }, { type: 'text', value: ' 2024-01-02 {z}' }]));
+  assert.ok(out.endsWith(' @{2024-01-02} \\{z\\}'), out.slice(-40));
 });

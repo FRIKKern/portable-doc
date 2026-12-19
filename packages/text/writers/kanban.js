@@ -15,23 +15,44 @@
 // the registry's writers to every word, and a board keeps only its tasks.
 import { LIST_TYPES, body } from '../blocks-prose.js';
 import { itemContent } from '../confluence.js';
-import { codeValue, renderInline } from '../inline.js';
+import { renderInline } from '../inline.js';
 import { asList, isMap, isTagName, nonblank, str } from '../util.js';
 
 const RANKS = { h1: 1, h2: 2, h3: 3 };
 const isHeading = (type) => type === 'heading' || Object.hasOwn(RANKS, type);
 
-// A doc's own text never holds these: they stand for what is written after the inline writer, so
-// its escapes leave them alone. DATE wraps a date, and the rest are { } > to escape. KEPT, then a
-// letter a to f, stands for one of these six characters where code holds it as its own.
-const [DATE_OPEN, DATE_CLOSE, CURLY_OPEN, CURLY_CLOSE, GREATER, KEPT] = ['\uE000', '\uE001', '\uE002', '\uE003', '\uE004', '\uE005'];
-const OWN = /[\uE000-\uE005]/g;
-/** Code's own words with each stand-in character as KEPT and a letter, so none is read as a mark. */
-const keep = (s) => s.replace(OWN, (c) => `${KEPT}${'abcdef'[c.charCodeAt(0) - 0xe000]}`);
-/** Each KEPT and letter back as the character code held. */
-const unkeep = (s) => s.replace(/\uE005([a-f])/g, (_, l) => String.fromCharCode(0xe000 + l.charCodeAt(0) - 0x61));
+// Markers for what is written after the inline writer, so its escapes leave them alone: DATE wraps a
+// date, and the rest stand for { } > to escape. Each card picks five private-use characters that no
+// string in its inline tree holds, so no word, code, address or other field is read as a marker and
+// none is dropped. Only a card that holds every private-use character (some 137,000 of them) has its
+// markers taken from its text, as earlier versions did with U+E000 to U+E004.
 const DATE = /(?<![\p{N}{-])(\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]))(?![\p{N}-])/gu;
 const TAG = /(^|\s)#([\p{L}\p{N}_-][\p{L}\p{N}_\-/]*)/gu;
+const PRIVATE = /[-\u{F0000}-\u{FFFFD}\u{100000}-\u{10FFFD}]/gu;
+const PRIVATE_RANGES = [[0xe000, 0xf8ff], [0xf0000, 0xffffd], [0x100000, 0x10fffd]];
+
+/** Five private-use characters no string in `content` holds: every string, at any depth, under any name. */
+function markersFor(content) {
+  const used = new Set();
+  const seen = new Set();
+  const stack = [content];
+  while (stack.length) {
+    const x = stack.pop();
+    if (typeof x === 'string') {
+      for (const m of x.matchAll(PRIVATE)) used.add(m[0].codePointAt(0));
+    } else if (x && typeof x === 'object' && !seen.has(x)) {
+      seen.add(x);
+      for (const v of Object.values(x)) stack.push(v);
+    }
+  }
+  const free = [];
+  for (const [lo, hi] of PRIVATE_RANGES) {
+    for (let cp = lo; cp <= hi && free.length < 5; cp++) if (!used.has(cp)) free.push(String.fromCodePoint(cp));
+  }
+  const taken = free.length < 5;
+  const [open, close, curlyOpen, curlyClose, greater] = taken ? ['', '', '', '', ''] : free;
+  return { open, close, curlyOpen, curlyClose, greater, taken };
+}
 
 /** A tag's name without the / it ends in: a walk back from the end, since /\/+$/ on a long run of / not at the end is quadratic. */
 function trimSlashes(name) {
@@ -41,11 +62,11 @@ function trimSlashes(name) {
 }
 
 /** A text value split into text and tag nodes, a date and each { } > marked for after the inline writer. */
-function textNodes(n, value) {
-  const marked = value
-    .replace(OWN, '')
-    .replace(DATE, `${DATE_OPEN}$1${DATE_CLOSE}`)
-    .replace(/[{}>]/g, (c) => (c === '{' ? CURLY_OPEN : c === '}' ? CURLY_CLOSE : GREATER));
+function textNodes(n, value, k) {
+  const own = k.taken ? value.replace(/[-]/g, '') : value;
+  const marked = own
+    .replace(DATE, `${k.open}$1${k.close}`)
+    .replace(/[{}>]/g, (c) => (c === '{' ? k.curlyOpen : c === '}' ? k.curlyClose : k.greater));
   const out = [];
   let at = 0;
   for (const m of marked.matchAll(TAG)) {
@@ -62,57 +83,44 @@ function textNodes(n, value) {
 // A text run under a code mark is written as a code span, as a code node is: its words stay as they are.
 const isCodeRun = (n) => asList(n.marks).some((m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '') === 'code');
 
-/** A link mark with its address's stand-ins kept, under attrs or on the mark, as the inline writer reads it. */
-function keepHref(m) {
-  if (!isMap(m) || str(m.type) !== 'link') return m;
-  const out = typeof m.href === 'string' ? { ...m, href: keep(m.href) } : m;
-  return isMap(m.attrs) && typeof m.attrs.href === 'string' ? { ...out, attrs: { ...m.attrs, href: keep(m.attrs.href) } } : out;
-}
-
-/** Inline content with each text node's dates, tags and { } > marked; code, code-marked text and addresses as they are, their stand-ins kept. */
-function marked(nodes, depth = 0) {
-  if (typeof nodes === 'string') return textNodes({ type: 'text' }, nodes);
+/** Inline content with each text node's dates, tags and { } > marked; code, code-marked text and addresses as they are. */
+function marked(nodes, k, depth = 0) {
+  if (typeof nodes === 'string') return textNodes({ type: 'text' }, nodes, k);
   if (!Array.isArray(nodes) || depth > 64) return nodes;
   return nodes.flatMap((n) => {
-    if (typeof n === 'string') return textNodes({ type: 'text' }, n);
+    if (typeof n === 'string') return textNodes({ type: 'text' }, n, k);
     if (!isMap(n)) return [n];
-    if (n.type === 'text' && typeof n.value === 'string') {
-      const own = { ...n, marks: asList(n.marks).map(keepHref) };
-      return isCodeRun(n) ? [{ ...own, value: keep(n.value) }] : textNodes(own, n.value);
-    }
-    if (n.type === 'code') return [{ ...n, value: keep(codeValue(n)) }];
-    const linked = n.type === 'link' && typeof n.href === 'string' ? { ...n, href: keep(n.href) } : n;
-    return Array.isArray(n.children) ? [{ ...linked, children: marked(n.children, depth + 1) }] : [linked];
+    if (n.type === 'text' && typeof n.value === 'string') return isCodeRun(n) ? [n] : textNodes(n, n.value, k);
+    return Array.isArray(n.children) ? [{ ...n, children: marked(n.children, k, depth + 1) }] : [n];
   });
 }
 
 /**
- * Each date mark pair as @{…}: a DATE_OPEN up to the first DATE_CLOSE after it, as
- * /\uE000([^\uE001]*)\uE001/g reads them, in one walk. That regex starts again from each DATE_OPEN a
- * code span or an address holds with no DATE_CLOSE after it, quadratic in a long run of them.
+ * Each date marker pair as @{…}: an open marker up to the first close marker after it, in one walk,
+ * where a regex would start again from each open marker with no close after it, a square in a long run.
  */
-function dates(s) {
+function dates(s, k) {
   let out = '';
   let at = 0;
   for (;;) {
-    const open = s.indexOf(DATE_OPEN, at);
+    const open = s.indexOf(k.open, at);
     if (open === -1) break;
-    const close = s.indexOf(DATE_CLOSE, open + 1);
+    const close = s.indexOf(k.close, open + k.open.length);
     if (close === -1) break;
-    out += `${s.slice(at, open)}@{${s.slice(open + 1, close)}}`;
-    at = close + 1;
+    out += `${s.slice(at, open)}@{${s.slice(open + k.open.length, close)}}`;
+    at = close + k.close.length;
   }
   return out + s.slice(at);
 }
 
 /** Inline content as one line of card Markdown: the inline writer's escapes, then dates, { } and >. */
-const cardText = (content) =>
-  unkeep(
-    dates(renderInline(marked(content), true, { oneLine: true, lineStart: true }))
-      .replace(/\uE002/g, '\\{')
-      .replace(/\uE003/g, '\\}')
-      .replace(/\uE004/g, '\\>'),
-  );
+function cardText(content) {
+  const k = markersFor(content);
+  return dates(renderInline(marked(content, k), true, { oneLine: true, lineStart: true }), k)
+    .replaceAll(k.curlyOpen, '\\{')
+    .replaceAll(k.curlyClose, '\\}')
+    .replaceAll(k.greater, '\\>');
+}
 
 /** The cards of a list and the lists under its items: each task item a card, its parent item's words after ←. */
 function cardsOf(list, parent, out, depth = 0) {
