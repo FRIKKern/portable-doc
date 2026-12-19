@@ -176,11 +176,16 @@ function words(s, c) {
 }
 
 // A web or mail address is #link("url")[words]; a section of this doc #link(<id>)[words] when one
-// heading has that id (Typst stops on a label it cannot find), else its words.
+// heading has that id (Typst stops on a label it cannot find), else its words. As a text effect's
+// marks do, the link hugs its words: a space at their edge stays outside, so a, a link to " b" and c
+// reads back as a b c, not abc.
 function link(url, label, c) {
   if (url === null) return label;
-  if (url.startsWith('#')) return c.labels.has(url.slice(1)) ? `#link(<${url.slice(1)}>)[${line(label)}]` : label;
-  return `#link(${string(url)})${label.trim() === '' ? '' : `[${line(label)}]`}`;
+  const core = label.trim();
+  const lead = label.length - label.trimStart().length;
+  const around = (s) => (core === '' ? s : `${label.slice(0, lead)}${s}${label.slice(lead + core.length)}`);
+  if (url.startsWith('#')) return c.labels.has(url.slice(1)) ? around(`#link(<${url.slice(1)}>)[${line(core)}]`) : label;
+  return core === '' ? `#link(${string(url)})` : around(`#link(${string(url)})[${line(core)}]`);
 }
 
 const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');
