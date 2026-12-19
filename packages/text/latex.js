@@ -109,6 +109,7 @@ function leaf(n, c, linked) {
       case 'bold': case 'strong': wraps.push('\\textbf'); break;
       case 'italic': case 'em': wraps.push('\\emph'); break;
       case 'strike': case 's': case 'strikethrough': wraps.push('\\sout'); break;
+      case 'underline': wraps.push('\\uline'); break;
       case 'code': code = true; break;
       case 'link': if (i === firstLink && !linked) url = safeUrl(markAttr(m, 'href')); break;
       case 'wikilink': text = markAttr(m, 'alias') || text; break;
@@ -145,7 +146,7 @@ function inline(nodes, c, depth = 0, linked = false) {
     case 'strong': case 'bold': return wrap('\\textbf', kids());
     case 'em': case 'italic': return wrap('\\emph', kids());
     case 'strike': case 's': case 'strikethrough': return wrap('\\sout', kids());
-    case 'underline': return kids();
+    case 'underline': return wrap('\\uline', kids());
     case 'code': return cites(codeValue(n), c) ?? wrap('\\texttt', esc(codeValue(n)));
     case 'link': return linked ? kids() : href(safeUrl(str(n.href)), kids(true));
     case 'wikilink': return words((str(n.alias) || inlineText(n.children) || str(n.target)).trim(), c);
