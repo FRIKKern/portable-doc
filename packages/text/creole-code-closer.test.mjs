@@ -2,7 +2,7 @@
 // toCreole: inline code holding }}}, which would end a {{{ }}} early, is written as ##mono## with its
 // markup escaped, so it reads back as code, not as plain words. A # at either end of the code, or of the
 // words beside it, gets its ~ so no # run joins the ## marks; a line opening with ## is that code, not a
-// list. Written in linear time. Synthetic docs.
+// list. Its spaces and tabs are as written, its end spaces beside it. Written in linear time. Synthetic docs.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
@@ -56,6 +56,20 @@ test('code holding }}} in a heading, a list item, a table cell and after a line 
   assert.deepEqual(blocks[1].items, [[{ type: 'code', value: '#i}}}' }]]);
   assert.deepEqual(blocks[2].rows, [[[{ type: 'code', value: 'a|}}}' }]]]);
   assert.deepEqual(blocks[3].content.at(-1), { type: 'code', value: '}}}' });
+});
+
+test('code holding }}} keeps its spaces and tabs as written, its end spaces beside it and a line break as a space', () => {
+  const code = (value) => ({ type: 'code', value });
+  assert.deepEqual(back(p(t('a}}}  b', ['code']))), para(code('a}}}  b')));
+  assert.deepEqual(back(p(t('a}}}\tb', ['code']))), para(code('a}}}\tb')));
+  assert.deepEqual(back(p(t('x'), t('a}}} \t b', ['code']), t('y'))), para(t('x'), code('a}}} \t b'), t('y')));
+  // The import trims a mark's end spaces, so they are written beside the code, as words.
+  assert.equal(toCreole(p(t('x'), t(' a}}}b ', ['code']), t('y'))), 'x ##a~}~}~}b## y\n');
+  assert.deepEqual(back(p(t('x'), t(' a}}}b ', ['code']), t('y'))), para(t('x '), code('a}}}b'), t(' y')));
+  // Creole's inline code is one line: each line break in it is a space, the spaces and tabs round it kept.
+  assert.deepEqual(back(p(t('a}}}\nb', ['code']))), para(code('a}}} b')));
+  assert.deepEqual(back(p(t('a}}}\n\tb', ['code']))), para(code('a}}} \tb')));
+  assert.deepEqual(back(p(t('a}}}\r\n\nb', ['code']))), para(code('a}}}  b')));
 });
 
 test('a long run of code holding }}} and # is written in linear time', () => {

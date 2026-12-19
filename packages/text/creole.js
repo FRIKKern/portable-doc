@@ -140,13 +140,18 @@ const MARKS = { strong: '**', em: '//', u: '__', sup: '^^', sub: ',,' };
 const MARK_OF = { bold: 'strong', strong: 'strong', italic: 'em', em: 'em', underline: 'u', sup: 'sup', superscript: 'sup', sub: 'sub', subscript: 'sub' };
 // Inline code on one line in {{{ }}}, as written; code holding }}}, which would end it early, is
 // ##mono## with its markup escaped, a # at either end too, so it reads back as code, not plain words.
-// Code of only spaces is a space, so the words beside it stay apart.
+// Its spaces and tabs stay as written, each line break a space; the white space at either end, which
+// the import trims from a mark, goes outside it, as an effect's does. Code of only spaces is a space,
+// so the words beside it stay apart.
 function mono(v) {
   const s = oneLine(str(v));
   if (s === '') return v === '' ? '' : ' ';
   if (!s.includes('}}}')) return `{{{${s}}}}`;
-  const words = edge(escRun(s), '#');
-  return `##${words.startsWith('#') ? '~' : ''}${words}##`;
+  const line = str(v).replace(/\r\n?|\n/g, ' ');
+  const core = line.trim();
+  const lead = line.length - line.trimStart().length;
+  const words = edge(escRun(core), '#');
+  return `${line.slice(0, lead)}##${words.startsWith('#') ? '~' : ''}${words}##${line.slice(lead + core.length)}`;
 }
 
 function leaf(n, linked) {
