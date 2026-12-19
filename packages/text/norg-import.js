@@ -197,9 +197,10 @@ export function fromNorg(norg, limits) {
     const past = search(null);
     // Where each code or link the pass finds starts, left to right.
     const starts = [];
-    // The closing ` of code a / or - may end a mark right before (/a/`?`. `b`, toNorg's italic run then code
-    // ?): only reading the mark shows it is code, so here that ` opens code only by the rules without the sign
-    // before it, and the ` after the . is the code's opener, as the read finds. One place at a time, forward.
+    // Code a / or - may end a mark right before (/a/`?`. `b`, toNorg's italic run then code ?; /a/`|?`y|` with
+    // a ` in it): only reading the mark shows it is code, so here each ` up to and including its closing one
+    // opens code only by the rules without the sign before it, and the ` after the . is the next code's opener,
+    // as the read finds. It only moves forward, so a ` inside never pulls it back.
     let maybeCloses = -1;
     for (let j = 0; j < s.length; j++) {
       let stop = -1;
@@ -217,7 +218,7 @@ export function fromNorg(norg, limits) {
         let t = j;
         while (t > 0 && j - t < 3 && MARKS[s[t - 1]] && !BEFORE.test(s[t - 1]) && !escaped[t - 1]) t--;
         const chain = s.slice(t, j);
-        const lead = leads(t, 0, j !== maybeCloses) && new Set(chain).size === chain.length;
+        const lead = leads(t, 0, j > maybeCloses) && new Set(chain).size === chain.length;
         const code = opens(j, '`', 0, s.length, lead) ? codeAt(j, ahead, raw) : null;
         const end = code === null ? -1 : code[2] - 1;
         if (end !== -1 && [...chain].every((m) => past(m, end + 1) !== -1)) {
@@ -225,7 +226,7 @@ export function fromNorg(norg, limits) {
           stop = end + 1;
         } else if (chain !== '' && opens(j, '`', j, s.length, true)) {
           const later = codeAt(j, ahead, raw);
-          if (later !== null) maybeCloses = later[2] - 1;
+          if (later !== null && later[2] - 1 > maybeCloses) maybeCloses = later[2] - 1;
         }
       }
       if (stop !== -1) {

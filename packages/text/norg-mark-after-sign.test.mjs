@@ -86,3 +86,21 @@ test('many italic runs, each before code holding a sign, read in linear time', (
   assert.equal(content.filter((node) => node.type === 'em').length, n);
   assert.equal(content.filter((node) => node.type === 'code').length, 2 * n);
 });
+
+test('free-form code holding a ` right after a / or - mark reads back whole, and no ` inside it opens code (/a/`|?`y|`)', () => {
+  for (const type of ['em', 'strikethrough', 'strong', 'underline']) {
+    for (const value of ['?`y', 'x-`y` z', 'a/`b`/c']) {
+      const content = [mark(type, 'a'), mark('code', value), t('. '), mark('code', 'b')];
+      const norg = toNorg({ blocks: [{ type: 'paragraph', content }] }, { body: true });
+      assert.deepEqual(read(norg), content, `${type} then code ${value}: ${norg}`);
+    }
+  }
+  assert.deepEqual(read('/a/`|?`y|`'), [mark('em', 'a'), mark('code', '?`y')]);
+  assert.deepEqual(read('-a-`|?`y|`. `b`'), [mark('strikethrough', 'a'), mark('code', '?`y'), t('. '), mark('code', 'b')]);
+  // A ` after a - inside the code never pulls the guard back, so the code's own closer opens nothing.
+  assert.deepEqual(read('/a/`|x-`y` z|`. `b`'), [mark('em', 'a'), mark('code', 'x-`y` z'), t('. '), mark('code', 'b')]);
+  // As on main: a / or - that ends no mark leaves the code after it as text.
+  assert.deepEqual(read('foo-`bar`'), [t('foo-`bar`')]);
+  assert.deepEqual(read('https://a/`x`'), [t('https://a/`x`')]);
+  assert.deepEqual(read('foo-`|?`y|`. `b`'), [t('foo-`|?`y|`. '), mark('code', 'b')]);
+});
