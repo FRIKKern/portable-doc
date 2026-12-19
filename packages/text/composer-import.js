@@ -82,7 +82,7 @@ const namedValue = (depth) => (all, before, name, value) =>
   SECRET_NAME.test(name) ? `${before}${name}=${HIDDEN}` : depth > 0 && value.includes('=') ? `${before}${name}=${value.replace(NAME_VALUE, namedValue(depth - 1))}` : all;
 
 /**
- * `s` with a URL's user and password, a query value whose name holds KEY, TOKEN, SECRET or PASSWORD, and such a
+ * `s` with a URL's user and password (up to the last @ before the host, so a raw @ in a password stays hidden), a query value whose name holds KEY, TOKEN, SECRET or PASSWORD, and such a
  * NAME=value or --name=value (quoted, escaped or after a colon, as in //registry/:_authToken=) shown as (hidden).
  * With { code: true } (a script or command, never words), also an Authorization header's or a Bearer token's
  * credentials, a secret-named Header: value or JSON "key": "value", and a --password, --token or --api-key value.
@@ -90,7 +90,7 @@ const namedValue = (depth) => (all, before, name, value) =>
  */
 export function hideSecrets(s, { code = false } = {}) {
   const out = s
-    .replace(/\/\/[^\s/@]+@/g, `//${HIDDEN}@`)
+    .replace(/\/\/[^\s/@]+(?:@[^\s/@]+)*@/g, `//${HIDDEN}@`)
     .replace(/([?&][\w.-]+)=([^&#\s]*)/g, (all, name) => (SECRET.test(name) ? `${name}=${HIDDEN}` : all))
     .replace(BARE_JWT, HIDDEN)
     .replace(QUOTED_PAIR, (all, quote, name) => (SECRET_NAME.test(name) ? `${quote}${name}=${HIDDEN}${quote}` : all))
