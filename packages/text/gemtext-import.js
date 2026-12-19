@@ -7,7 +7,9 @@
 //                         .png .jpg .jpeg .gif .webp .svg or .avif is an image, its words the alt
 //   * words               a list item; a run of them one list
 //   > words               a quote; a run of them one blockquote
-//   ``` alt               opens and closes a preformatted block: code, the alt its lang when it is one word
+//   ``` alt               opens and closes a preformatted block: code, the alt its lang when it is one word.
+//                         A block whose every line is led by a space and that holds ``` once that space is
+//                         off is one toGemtext led so it could not close early: each line loses that space
 //   anything else         a paragraph; a blank line ends a run. A line toGemtext escaped (a zero-width
 //                         space before what would read as line syntax) loses that one space, so its
 //                         words read back as written
@@ -35,6 +37,14 @@ function address(url) {
   if (/^[a-z][a-z0-9+.-]*:/i.test(url)) return safeUrl(url);
   if (/^[/\\]{2}|[\x00-\x1f\x7f]/.test(url) || /(?:^|[/\\])\.\.(?:[/\\]|$)/.test(url)) return null;
   return url;
+}
+
+// toGemtext leads each line of code holding ``` with one space; that space comes off here, so the code reads
+// back as written. A block it did not lead never holds ``` with every line's first space off: it would have been led.
+function preCode(pre) {
+  const led = pre.lines.length > 0 && pre.lines.every((l) => l.startsWith(' '));
+  const unled = led ? pre.lines.map((l) => l.slice(1)).join('\n') : '';
+  return { type: 'code', value: led && unled.includes('```') ? unled : pre.lines.join('\n'), ...(pre.lang ? { lang: pre.lang } : {}) };
 }
 
 const linkNode = ({ url, words }) => {
@@ -91,7 +101,7 @@ export function fromGemtext(gemtext, limits) {
     }
     if (pre) {
       if (line.startsWith('```')) {
-        blocks.push({ type: 'code', value: pre.lines.join('\n'), ...(pre.lang ? { lang: pre.lang } : {}) });
+        blocks.push(preCode(pre));
         pre = null;
       } else pre.lines.push(line);
       continue;
@@ -132,7 +142,7 @@ export function fromGemtext(gemtext, limits) {
     }
   }
   settle();
-  if (pre) blocks.push({ type: 'code', value: pre.lines.join('\n'), ...(pre.lang ? { lang: pre.lang } : {}) });
+  if (pre) blocks.push(preCode(pre));
   if (cut !== null) {
     const rest = lines.slice(cut, count).join('\n').trim();
     if (rest) blocks.push({ type: 'paragraph', content: [text(rest)] });
