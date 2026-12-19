@@ -17,9 +17,10 @@ test('a bare address right before an italic or underline is written [[address]],
   assert.deepEqual(back(t('see https://a.b/c'), t('x', 'em')), [t('see '), url('https://a.b/c'), em(t('x'))]);
   assert.deepEqual(back(t('https://a.b/'), em(t('x')), t(' after')), [url('https://a.b/'), em(t('x')), t(' after')]);
   assert.deepEqual(back(t('https://a.b/c'), t('z', 'underline')), [url('https://a.b/c'), { type: 'underline', children: [t('z')] }]);
-  // Any character an address goes on through, in the next node: ( ) ~ \ ^ and a lone % or *.
-  for (const next of ['(x)', '~y', '^z', '%q', '*q', 'a']) {
-    assert.deepEqual(back(t('see https://a.b/c'), t(next, 'strong')).slice(0, 2), [t('see '), url('https://a.b/c')], next);
+  // Any character an address goes on through, as the next node's plain words: ( ~ ^ \ and a lone % or *.
+  for (const next of ['(x)', '~y', '^z', '\\w', '%q', '*q', 'a', '/b']) {
+    assert.deepEqual(back(t('see https://a.b/c'), t(next)), [t('see '), url('https://a.b/c'), t(next)], next);
+    assert.deepEqual(back(t('https://a.b/c', 'em'), t(next)), [em(url('https://a.b/c')), t(next)], next);
   }
   // Code opens with '', which no address holds: as written.
   assert.equal(write(t('https://a.b/c'), { type: 'code', value: 'k' }), "https://a.b/c''%%k%%''\n");
@@ -31,6 +32,21 @@ test('an address at the end of an italic with words after it is written [[addres
   assert.deepEqual(back(t('a'), em(t('see https://a.b/c')), t('b')), [t('a'), em(t('see '), url('https://a.b/c')), t('b')]);
   // Nested: the address goes on through both closers to the b.
   assert.deepEqual(back(em({ type: 'underline', children: [t('https://a.b/c')] }), t('b')), [em({ type: 'underline', children: [url('https://a.b/c')] }), t('b')]);
+});
+
+test('an address held in [[ ]] keeps its trailing punctuation out and a [ before it as words', () => {
+  // Import leaves a bare address's trailing . , : ; ! ? out of it, so [[ ]] does too: the same href either way.
+  assert.equal(write(t('see https://a.b/c.'), t('x', 'em')), 'see [[https://a.b/c]].//x//\n');
+  assert.deepEqual(back(t('see https://a.b/c.'), t('x', 'em')), [t('see '), url('https://a.b/c'), t('.'), em(t('x'))]);
+  assert.deepEqual(back(t('https://a.b/c?!'), t('y')), [url('https://a.b/c'), t('?!y')]);
+  assert.deepEqual(back(t('a'), t('https://a.b/c,', 'em'), t('b')), [t('a'), em(url('https://a.b/c'), t(',')), t('b')]);
+  // A [ right before [[ would read as [[[, a page link to [https…: it is wrapped, words.
+  assert.equal(write(t('[https://a.b/c'), t('x', 'em')), '%%[%%[[https://a.b/c]]//x//\n');
+  assert.deepEqual(back(t('[https://a.b/c'), t('x', 'em')), [t('['), url('https://a.b/c'), em(t('x'))]);
+  assert.deepEqual(back(t('see [https://a.b/c.'), t('x')), [t('see ['), url('https://a.b/c'), t('.x')]);
+  // Punctuation only past the scheme is words to import, bare: its last character is wrapped so it stays words.
+  assert.deepEqual(back(t('https://...'), t('x', 'em')), [t('https://...'), em(t('x'))]);
+  assert.deepEqual(back(t('see https://...')), [t('see https://...')]);
 });
 
 test('an address with nothing an address holds after it is written as before, bare', () => {
