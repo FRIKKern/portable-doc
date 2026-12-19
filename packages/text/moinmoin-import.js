@@ -180,13 +180,16 @@ export function fromMoinMoin(moin, limits) {
         k = end - 1;
       }
     }
-    // A run of ' at `at` that closes `m`: exactly that many ', or twice that many, which closes the mark and
-    // opens it again (toMoinMoin writes two runs side by side so, '''a''''''b''', and MoinMoin reads it so).
+    // A run of ' at `at` that closes `m`: exactly that many ', or that many and then the '' ''' or ''''' that
+    // opens the next mark. toMoinMoin writes marks side by side so: '''a''''''b''' (bold twice), '''a'''''b''
+    // (bold, then italic), ''a'''''b''' and '''''a''''''''b''', and MoinMoin reads each run as the closer,
+    // then the opener.
     const closes = (m, at) => {
       if (s[at - 1] === "'") return false;
       let end = at + m.length;
-      while (s[end] === "'" && end - at <= 2 * m.length) end++;
-      return end - at === m.length || end - at === 2 * m.length;
+      while (s[end] === "'" && end - at <= m.length + 5) end++;
+      const rest = end - at - m.length;
+      return rest === 0 || rest === 2 || rest === 3 || rest === 5;
     };
     // The first place from `from` on where `m` closes; quotes as `closes` says. `from` only grows.
     const closer = (m, from) => {
