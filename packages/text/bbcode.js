@@ -8,7 +8,8 @@
 // is read as the plain-text writer reads it, as toTextile does, so the word test
 // (writers-keep-words.test.mjs) holds this writer to the same words. A [ of the doc's text that
 // could open a tag has a zero-width space after it, so no forum reads it as a tag, and code has
-// one in each [/code. A paragraph all in bold has one before it, so it reads back as no heading.
+// one in each [/code. A paragraph whose first line is all in bold has one before it, so it reads
+// back as no heading.
 // Nothing is fetched or read.
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
@@ -338,14 +339,17 @@ const footnote = (b, c) => (b === c.notesBlock ? '' : notesOf(b).map((t, i) => (
 const fallback = (b) => heldText(b, (t) => lines(esc(t)), mono);
 
 // fromBBCode reads a line all in bold, with no link or code, as a heading where it reads headings:
-// at the top of the post, in no [quote] or [list]. A paragraph there that would read so gets a
-// zero-width space before it, as a [ of the text gets one after it, and the reader drops it again.
-// Both read the line by one rule: one run of zero-width spaces at its very start, right before a
-// tag, is no word; every other word must be in [b], and no [url] or [code] be in the line.
+// at the top of the post, in no [quote] or [list]. A paragraph there whose first line would read so
+// gets a zero-width space before it, as a [ of the text gets one after it, and the reader drops it
+// again, the lines under it staying in the paragraph. Both read the line by one rule: one run of
+// zero-width spaces at its very start, right before a tag, is no word; every other word must be in
+// [b], and no [url] or [code] be in the line.
 const MARK_TAGS = /\[(\/?)(b|i|u|s|strike|url|code)(?:=[^\]]*)?\]|\s+|[^[\s]+|\[/gy;
 const LEAD_MARK = /^\u200b+(?=\[)/;
-function readsAsHeading(s) {
-  if (s === '' || s.includes('\n')) return false;
+function readsAsHeading(text) {
+  const nl = text.indexOf('\n');
+  const s = nl < 0 ? text : text.slice(0, nl);
+  if (s === '') return false;
   let b = 0;
   let worded = false;
   MARK_TAGS.lastIndex = LEAD_MARK.exec(s)?.[0].length ?? 0;
