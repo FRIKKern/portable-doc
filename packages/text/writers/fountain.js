@@ -6,7 +6,8 @@
 // paragraphs as action, a capitals line ending TO: as a > transition; a note callout as a = synopsis,
 // others as [[notes]]; dividers as ===. Other blocks have no Fountain form: their plain text is action.
 // Doc text goes through one escape, esc (\ before * _ \, a zero-width space in [[ ]] and longer runs); guard forces
-// with ! each action line that would read as other syntax. This file is the whole of the writer.
+// with ! each action line that would read as other syntax; apart puts a zero-width space between a / and a * side by side, so no
+// /* boneyard */ forms where a mark meets a /. This file is the whole of the writer.
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { codeValue, inlineText, leafValue, objectText, unknownRun } from '../inline.js';
 import { body } from '../blocks-prose.js';
@@ -291,6 +292,11 @@ function titlePage(doc) {
   return rows.filter(Boolean).join('\n');
 }
 
+// A / and a * side by side, past any zero-width spaces, get one zero-width space more between them, so
+// a / before a mark's * and a * after it before a / never meet in a /* or */ that reads as a boneyard and
+// drops the words between; fromFountain, taking that one space out, reads the doc's own spaces back as they were.
+const apart = (s) => s.replace(/\/(?=\u200b*\*)/g, '/\u200b').replace(/\*(?=\u200b*\/)/g, '*\u200b');
+
 /**
  * The document as a Fountain screenplay: the title page, a blank line, then the script. `body: true`
  * leaves the title page out, as Zim's body does: the script alone, for a writer that reads only the
@@ -306,7 +312,7 @@ export function toFountain(doc, { body: bare = false } = {}) {
   // With no title page before it, a first line that reads as Key: value would open one and take the
   // script's first block into the meta: it gets the ! that forces action, which fromFountain drops.
   const text = out === '' ? '' : `${!page && KEY_LINE.test(out) ? '!' : ''}${out}\n`;
-  return page ? `${page}\n\n${text}` : text;
+  return apart(page ? `${page}\n\n${text}` : text);
 }
 
 export const writer = {

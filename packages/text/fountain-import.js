@@ -12,7 +12,8 @@
 //   *i* **b** ***both*** _u_                  em, strong, both, underline
 //   ===                                       a page break: a divider
 //   [[notes]] /* boneyard */                  left out, one notice each; [\u200b[ and ]\u200b], as toFountain
-//                                             writes brackets in a doc's words, read as [[ and ]]
+//                                             writes brackets in a doc's words, read as [[ and ]], and
+//                                             /\u200b* and *\u200b/ as /* and */
 // Every line is charged to the import's work meter (import-work.js) before it is read, every inline run
 // and every note or boneyard dropped as it is read; where the work passes the budget the rest is one plain
 // paragraph with the budget's notice. Each closer is searched for once from where the last search stopped,
@@ -100,6 +101,8 @@ export function fromFountain(fountain, limits) {
   // The zero-width space toFountain writes after a [ or ] that the same bracket follows, past any more, taken
   // out once the notes are cut: a [[ in the doc's words reads back as [[, and its own zero-width spaces stay.
   src = src.replace(/([[\]])\u200b(?=\u200b*\1)/g, '$1');
+  // Likewise the one toFountain writes between a / and a * side by side, so no /* or */ it wrote is a boneyard.
+  src = src.replace(/\*\u200b(?=\u200b*\/)/g, '*').replace(/\/\u200b(?=\u200b*\*)/g, '/');
 
   const all = src.split('\n');
   if (all.at(-1) === '') all.pop();
