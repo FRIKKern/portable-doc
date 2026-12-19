@@ -33,10 +33,13 @@ const asHtml = (s) => s.replace(/<(?=\/?[A-Za-z])|&(?=[A-Za-z#][A-Za-z0-9]{1,31}
 /** Inline content as an outline's { text, url }: the url when its words hold exactly one link. */
 function said(content) {
   const urls = [];
-  // Plain text numbers each address it would write after a link's words: those are the links.
+  // Plain text numbers each address it would write after a link's words: those are the links. Each
+  // address's number is kept by address, so many links are counted in linear time: urls.indexOf
+  // looked through every address so far at each link, which took time square in their number.
+  const numbers = new Map();
   const ref = (url) => {
-    if (!urls.includes(url)) urls.push(url);
-    return urls.indexOf(url) + 1;
+    if (!numbers.has(url)) numbers.set(url, urls.push(url));
+    return numbers.get(url);
   };
   const counted = renderInline(content, false, { oneLine: true, ref });
   if (urls.length === 0) return { text: oneLine(counted), url: '' };
