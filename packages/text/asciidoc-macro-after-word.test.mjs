@@ -60,44 +60,64 @@ test("a doc's own macro words split across leaves or before a [n] are escaped in
   assert.equal(write(t('bli'), linked('nk')), `blilink:${href}[nk]\n`);
 });
 
-test("a mark's own characters just before a split name see its backslash, so they open no mark", () => {
-  const cases = [
-    [['_a_link:x[1]'], '\\_a_\\link:x[1]\n'],
-    [['*a*link:x[1]'], '\\*a*\\link:x[1]\n'],
-    [['`a`link:x[1]'], '\\`a`\\link:x[1]\n'],
-    [['*a*li', 'nk:x[y]'], '\\*a*\\link:x[y]\n'],
-  ];
-  for (const [leaves, want] of cases) {
-    const adoc = write(...leaves.map((v) => t(v)));
-    assert.equal(adoc, want, leaves.join('|'));
-    assert.deepEqual(back(adoc), [p(t(leaves.join('')))], leaves.join('|'));
-  }
-  // Written as the same name in one leaf is.
-  assert.equal(write(t('_a_link:x[y]')), '\\_a_\\link:x[y]\n');
-});
-
-test("a doc's own backslash just before a split name is &#92; and the name is still escaped after it", () => {
-  for (const leaves of [['b\\li', 'nk:x[y]'], ['b\\link:x[1]'], ['\\link:x[1]'], ['b\\', 'link:x[y]']]) {
-    const adoc = write(...leaves.map((v) => t(v)));
-    assert.match(adoc, /&#92;\\link:x\[/, leaves.join('|'));
-    assert.deepEqual(back(adoc), [p(t(leaves.join('')))], leaves.join('|'));
-  }
-  // The same as in one leaf.
-  assert.equal(write(t('b\\link:x[y]')), 'b&#92;\\link:x[y]\n');
-});
-
-test('a name inside a bare address is the address, never escaped, and a scheme escaped in its leaf keeps the doc backslash', () => {
-  // Italic address then [1]: the address import reads inside the italic stays whole, as main writes it.
-  const italic = write(t('https://e.com/blink:x', ['italic']), t('[1]'));
-  assert.equal(italic, '_https://e.com/blink:x_[1]\n');
-  assert.equal(back(italic)[0].content[0].children[0].href, 'https://e.com/blink:x');
-  // The doc's own backslash in words with a scheme and a [ ahead: the scheme is escaped, so there is no
-  // address, and the backslash is &#92; with the name after it escaped, as in one leaf with [y].
-  for (const value of ['https://e.com/b\\link:x[1]', 'https://e.com/b\\link:x[y]']) {
+test("a doc's own name after its own _ or a mark's closing _ is escaped, the _ before it kept", () => {
+  for (const value of ['_a_link:x[1]', '_a_link:x[y]']) {
     const adoc = write(t(value));
-    assert.equal(adoc, `\\https://e.com/b&#92;\\link:x[${value.at(-2)}]\n`, value);
+    assert.equal(adoc, `\\_a_\\link:x[${value.at(-2)}]\n`, value);
     assert.deepEqual(back(adoc), [p(t(value))], value);
   }
+  const adoc = write(t('a', ['italic']), t('link:x[y]'));
+  assert.equal(adoc, '_a_\\link:x[y]\n');
+  assert.deepEqual(back(adoc), [p({ type: 'em', children: [t('a')] }, t('link:x[y]'))]);
+});
+
+// The macros import read before this change, after no word, import still reads as it did, so the
+// writer leaves them as main writes them: a name after * ` a backslash or a space, an address's scheme.
+const AS_MAIN = [
+  [['*a*link:x[1]'], '*a*link:x[1]\n'],
+  [['*a*li', 'nk:x[y]'], '*a*link:x[y]\n'],
+  [['b\\li', 'nk:x[y]'], 'b&#92;link:x[y]\n'],
+  [['b\\link:x[1]'], 'b&#92;link:x[1]\n'],
+  [['\\link:x[1]'], '&#92;link:x[1]\n'],
+  [['b\\', 'link:x[y]'], 'b&#92;\\link:x[y]\n'],
+  [['https://e.com/b\\link:x[1]'], 'https://e.com/b\\link:x[1]\n'],
+  [['https://e.com/?next=https://x[1]'], 'https://e.com/?next=https://x[1]\n'],
+  [['ftp://', 'stem:[2]'], 'ftp://stem:[2]\n'],
+  [['see https://e.com/', 'link:x[2]'], 'see https://e.com/link:x[2]\n'],
+  [['see https://e.com/', 'link:x'], 'see https://e.com/link:x\n'],
+];
+
+test('a name after no word, and every scheme, are written as main writes them', () => {
+  for (const [leaves, want] of AS_MAIN) assert.equal(write(...leaves.map((v) => t(v))), want, leaves.join('|'));
+  // Inside an address import reads, a name is the address's: no backslash in its href.
+  assert.equal(back(write(t('see https://e.com/'), t('link:x')))[0].content[1].href, 'https://e.com/link:x');
+});
+
+test('a name or scheme beside a mark, in an address or on a term line is written and read back as on main', () => {
+  const cases = [
+    // A name after a mark's closing _ needs its backslash, as import now opens it there; the closer stays
+    // double where the name's own first letter would make it so, so no _ of its words closes it.
+    [[t('_#', ['italic']), t('xref:[1]')], '___#__\\xref:[1]\n', [{ type: 'em', children: [t('_#')] }, t('xref:[1]')]],
+    [[t('snake_^', ['italic']), t('mailto:'), t('[2]')], '__snake_^__\\mailto:[2]\n', [{ type: 'em', children: [t('snake_^')] }, t('mailto:[2]')]],
+    [[t('*/', ['bold']), t('link:[1]')], '***/**link:[1]\n', [{ type: 'strong', children: [t('*/')] }, t('link:[1]')]],
+    // A [ past the end of the mark the name is in gives it no words, so it needs no backslash.
+    [[t('snake__irc://xref:', ['italic']), t('[1]')], '_snake&#95;&#95;irc://xref:_[1]\n', [{ type: 'em', children: [t('snake__irc://xref:')] }, t('[1]')]],
+    // A term;; line import keeps as its words.
+    [[t('irc://'), t('[1]'), t(';;')], 'irc://[1];;\n', [t('irc://[1];;')]],
+    [[t('*', ['italic']), t('*ftp://[1]')], '_*_*ftp://[1]\n', null],
+    [[t('ftp://#', ['bold']), t('#ftp://[2]')], '*ftp://#*#ftp://[2]\n', null],
+    [[t('https://e.com/blink:x', ['bold']), t('[1]')], '*https://e.com/blink:x*[1]\n', null],
+    [[t('https://e.com/?next=https://x', ['italic']), t('[1]')], '_https://e.com/?next=https://x_[1]\n', null],
+    [[t('https://e.com/blink:x', ['italic']), t('[1]')], '_https://e.com/blink:x_[1]\n', null],
+  ];
+  for (const [content, want, read] of cases) {
+    const adoc = write(...content);
+    assert.equal(adoc, want, JSON.stringify(content));
+    if (read) assert.deepEqual(back(adoc), [p(...read)], want);
+  }
+  // The addresses in marks read back whole, with no backslash in their href.
+  assert.equal(back('*https://e.com/blink:x*[1]\n')[0].content[0].children[0].href, 'https://e.com/blink:x');
+  assert.equal(back('_https://e.com/?next=https://x_[1]\n')[0].content[0].children[0].href, 'https://e.com/?next=https://x');
 });
 
 test('the doc title, which import reads as is, keeps its macro words as written', () => {
@@ -122,37 +142,6 @@ test("a doc's own _ or * just before an escaped name, inside a mark written with
   // A name import reads no macro of (kbd:, stem:) is left as main writes it, so * then kbd:[2] in bold holds.
   assert.equal(write(t('*kbd:[2]', ['bold'])), '*\\*kbd:[2]*\n');
   assert.deepEqual(back(write(t('*kbd:[2]', ['bold']))), [p({ type: 'strong', children: [t('*kbd:[2]')] })]);
-});
-
-test('a name in a later leaf is escaped seeing the address before it: escaped with its scheme, or left to an address import reads', () => {
-  for (const leaves of [['ftp://', 'stem:[2]'], ['see https://e.com/', 'link:x[2]'], ['see https://e.com/', 'link:x[y]']]) {
-    const adoc = write(...leaves.map((v) => t(v)));
-    assert.doesNotMatch(adoc, /:\/\/\\/, leaves.join('|'));
-    assert.deepEqual(back(adoc), [p(t(leaves.join('')))], leaves.join('|'));
-  }
-  // Inside an address import reads, a name is the address's: no backslash in its href.
-  const adoc = write(t('see https://e.com/'), t('link:x'));
-  assert.equal(adoc, 'see https://e.com/link:x\n');
-  assert.equal(back(adoc)[0].content[1].href, 'https://e.com/link:x');
-});
-
-test('a scheme in a mark, or inside an address import reads, is left as main writes it, so the address reads back whole', () => {
-  // Bold address then [1]: import reads the address in the bold's own words, and the [1] after them is
-  // no link words of its, so its scheme stays as written and it reads back as that address.
-  const bold = write(t('https://e.com/blink:x', ['bold']), t('[1]'));
-  assert.equal(bold, '*https://e.com/blink:x*[1]\n');
-  assert.equal(back(bold)[0].content[0].children[0].href, 'https://e.com/blink:x');
-  // An address inside an address import reads is the outer one's: no backslash before it in the href.
-  const italic = write(t('https://e.com/?next=https://x', ['italic']), t('[1]'));
-  assert.equal(italic, '_https://e.com/?next=https://x_[1]\n');
-  assert.equal(back(italic)[0].content[0].children[0].href, 'https://e.com/?next=https://x');
-  // Not in a mark, with a [ after it, the outer scheme is escaped, and so the inner one as esc does in
-  // one leaf with [y]: the words read back as written.
-  for (const value of ['https://e.com/?next=https://x[1]', 'https://e.com/?next=https://x[y]']) {
-    const adoc = write(t(value));
-    assert.equal(adoc, `\\https://e.com/?next=\\https://x[${value.at(-2)}]\n`, value);
-    assert.deepEqual(back(adoc), [p(t(value))], value);
-  }
 });
 
 test("an image's .title, which import reads as is as its alt, keeps its macro words as written", () => {

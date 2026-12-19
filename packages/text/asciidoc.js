@@ -125,7 +125,7 @@ function inAddress(toks) {
     let part;
     if (t.k === OPEN) part = MARK[t.key][1] ? `[.${MARK[t.key][1]}]${MARK[t.key][0]}` : MARK[t.key][0];
     else if (t.k === CLOSE) part = MARK[t.key][0];
-    else if (t.k === '') part = t.esc ? `\\${t.ch}` : t.ch;
+    else if (t.k === '') part = t.ch;
     else if (t.s === '\\') part = SLASH_SEEN;
     else {
       part = t.s;
@@ -168,11 +168,8 @@ function inAddress(toks) {
     while (end < cap && !ADDRESS_STOP.test(seen[end])) end++;
     while (end > i + scheme.length && !ADDRESS_LAST.test(seen[end - 1])) end--;
     while (k < toks.length && at[k] < i) k++;
-    const start = k < toks.length && at[k] === i ? k : -1;
-    if (start !== -1) toks[start].addressStart = true;
     for (; k < toks.length && at[k] < end; k++) {
       toks[k].address = true;
-      toks[k].addressAt = start;
       if (toks[k].k === LIT && toks[k].s === '\\') toks[k].bare = true;
     }
     // Marks the address read through are no marks to import: their words are its.
@@ -186,24 +183,25 @@ function inAddress(toks) {
  * false for a line import reads as is (the doc's = title, an image's .title as its alt): there the
  * doc's own backslashes stay backslashes, as an &#92; would read back as those five characters.
  */
-// The macro names import reads (link: mailto: xref:) and the schemes of the addresses it reads.
-const READ_NAMES = /(?:link|mailto|xref|https?|ftp|irc):/g;
-const SCHEME = /^(?:https?|ftp|irc):$/;
+// The macro names import reads, and opens after a word too: link: mailto: xref:.
+const READ_NAMES = /(?:link|mailto|xref):/g;
 const NAME_WORD = /[\p{L}\p{N}_]/u;
+// A line import keeps as its words, read as a term:: or term;; line (asciidoc-import's DESCRIPTION).
+const KEPT_LINE = /\S(?::{2,4}|;;)(?:[ \t]|$)/;
 
 /**
- * The macro names and addresses fromAsciiDoc reads that esc, which sees one leaf at a time and opens a
- * name only away from a word, leaves as written: a name just after a word (blink:x[y], which import and
- * Asciidoctor read as b and a link), and a name or the [ after it in another leaf of the run (bli then
- * nk:x[y], blink:x then [1] split at a footnote marker's place). Read over the run as written, our own
- * syntax in place, each doc's own name with a [ before the next space and no backslash before it gets
- * one (`esc` on its first token):
- * - a scheme only away from a word, as an address opens there, and first, as once escaped there is
- *   no address after it;
- * - then the addresses import reads are found (inAddress), and link: mailto: xref: inside none of them
- *   escaped: in one, they are the address's.
- * A doc's own backslash (a LIT of one \) is written &#92;, which escapes nothing, so a name after it is
- * escaped as after any other character. Our own macros are literals, so they stay as written.
+ * The macro names fromAsciiDoc now reads just after a word, as Asciidoctor does (blink:x[y] is b and a
+ * link), which esc, as on main, leaves as written there: so main read them as words. Each one the doc
+ * holds gets a backslash (`esc` on its first token), so it still reads back as words, where import
+ * would read the macro and main did not:
+ * - link:, mailto: or xref:, all of it the doc's own words (our own macros are literals);
+ * - just after a word character: a letter, digit or _, the doc's own or a mark's closer (_a_link:x[y]),
+ *   never first in a mark's words, where import and main read it alike;
+ * - with a [ before the next space and before the end of the mark whose words it is in, as import
+ *   reads a * or _ mark's words as a run of their own (a [ past that edge gives it no words);
+ * - in no bare address import reads (there it is the address's), no code, and on no line import keeps
+ *   as its words (a term:: line).
+ * Everything else is left as esc writes it, as on main. One pass each way.
  */
 function escSplitMacros(toks) {
   let vis = '';
@@ -211,39 +209,57 @@ function escSplitMacros(toks) {
   for (let i = 0; i < toks.length; i++) {
     const t = toks[i];
     const v = t.k === LIT ? (t.s === '\\' ? SLASH_SEEN : t.s) : t.k === OPEN ? `${MARK[t.key][1] ? '[' : ''}${MARK[t.key][0]}` : t.k === CLOSE ? MARK[t.key][0] : t.ch;
-    for (let j = 0; j < v.length; j++) owner.push(t.k === '' ? i : -1);
+    for (let j = 0; j < v.length; j++) owner.push(i);
     vis += v;
   }
-  const ahead = bracketAhead(vis);
-  // For a scheme, a [ reached within its own words: import reads a mark's words as a run of their own, so
-  // an address there ends with them, and a [ past a mark's edge gives it no words.
-  const aheadInRun = bracketAhead(toks.map((t) => (t.k === OPEN || t.k === CLOSE ? ' '.repeat(t.k === OPEN && MARK[t.key][1] ? 2 : 1) : t.k === LIT ? (t.s === '\\' ? SLASH_SEEN : t.s) : t.ch)).join(''));
+  const n = vis.length;
+  // Where the * or _ mark whose words each place is in ends (n outside any), and whether a code mark holds it.
+  const runEnd = new Int32Array(n).fill(n);
+  const inCode = new Uint8Array(n);
+  const stack = [];
+  let code = 0;
+  for (let at = 0; at < n;) {
+    const t = toks[owner[at]];
+    const len = t.k === LIT ? t.s.length : t.k === OPEN && MARK[t.key][1] ? 2 : 1;
+    if (t.k === CLOSE && (t.key === '*' || t.key === '_')) {
+      const open = stack.pop();
+      if (open !== undefined) for (let k = open; k < at; k++) if (runEnd[k] === n) runEnd[k] = at;
+    }
+    if (t.k === CLOSE && t.key === 'C') code = Math.max(0, code - 1);
+    for (let k = at; k < at + len; k++) inCode[k] = code > 0 ? 1 : 0;
+    if (t.k === OPEN && (t.key === '*' || t.key === '_')) stack.push(at + len);
+    if (t.k === OPEN && t.key === 'C') code++;
+    at += len;
+  }
+  // The first [ and the first white space at each place or after it.
+  const bracket = new Int32Array(n + 1).fill(n);
+  const space = new Int32Array(n + 1).fill(n);
+  for (let k = n - 1; k >= 0; k--) {
+    bracket[k] = vis[k] === '[' ? k : bracket[k + 1];
+    space[k] = /\s/.test(vis[k]) ? k : space[k + 1];
+  }
+  // Where each line starts and whether import keeps it as its words.
+  const keptLine = new Uint8Array(n);
+  for (let from = 0; from < n;) {
+    const nl = vis.indexOf('\n', from);
+    const to = nl === -1 ? n : nl;
+    if (KEPT_LINE.test(vis.slice(from, to))) keptLine.fill(1, from, to);
+    from = to + 1;
+  }
   const names = [];
   READ_NAMES.lastIndex = 0;
   for (let m = READ_NAMES.exec(vis); m; m = READ_NAMES.exec(vis)) {
     const at = m.index;
     let own = true;
-    for (let k = at; k < at + m[0].length && own; k++) own = owner[k] !== -1;
-    const before = vis[at - 1] ?? '';
-    const scheme = SCHEME.test(m[0]);
-    if (own && (scheme ? aheadInRun : ahead)[at] && before !== '\\') names.push({ at, scheme, before });
+    for (let k = at; k < at + m[0].length && own; k++) own = toks[owner[k]].k === '';
+    const prev = at > 0 ? toks[owner[at - 1]] : null;
+    if (!own || !prev || prev.k === OPEN || !NAME_WORD.test(vis[at - 1])) continue;
+    if (!(bracket[at] < Math.min(space[at], runEnd[at])) || inCode[at] || keptLine[at]) continue;
+    names.push(owner[at]);
   }
-  // A scheme, away from a word, only where it starts an address import reads, or inside an address
-  // whose own scheme is escaped here (as esc escapes both in one leaf): never inside an address import
-  // still reads (italic https://e.com/?next=https://x then [1]).
+  // Bare addresses as main finds them (its backslashes stay as written there), and a name in one is the address's.
   inAddress(toks);
-  const escaped = new Set();
-  for (const n of names) {
-    const k = owner[n.at];
-    const t = toks[k];
-    if (!n.scheme || NAME_WORD.test(n.before) || !(t.addressStart || escaped.has(t.addressAt))) continue;
-    t.esc = true;
-    if (t.addressStart) escaped.add(k);
-  }
-  // The addresses import reads with those schemes escaped, and each other name inside none of them.
-  for (const t of toks) t.address = t.addressStart = t.bare = false;
-  inAddress(toks);
-  for (const n of names) if (!n.scheme && !toks[owner[n.at]].address) toks[owner[n.at]].esc = true;
+  for (const k of names) if (!toks[k].address) toks[k].esc = true;
 }
 
 function finish(raw, decoded = true) {
@@ -297,7 +313,9 @@ function finish(raw, decoded = true) {
     if (t.k === OPEN) stack.push(i);
     else if (t.k === CLOSE && stack.length) {
       const o = stack.pop();
-      const n = BEFORE.test(last(toks[o - 1])) || AFTER.test(first(toks[i + 1])) ? 2 : 1;
+      // From the doc's own character after it, not a backslash of ours before that: a mark written
+      // double there (__a_#__\xref:) closes on no _ of its words.
+      const n = BEFORE.test(last(toks[o - 1])) || AFTER.test(toks[i + 1]?.esc ? toks[i + 1].ch : first(toks[i + 1])) ? 2 : 1;
       toks[o].n = n;
       t.n = n;
     }
