@@ -20,9 +20,13 @@ const WORDY = /[\p{L}\p{N}]/u;
 /** Text as rst shows it as written: every \ and each * ` _ | not inside a word escaped. */
 const esc = (s) => str(s).replace(/\\|[*`_|]/g, (ch, i, all) => (ch === '\\' || !(WORDY.test(all[i - 1] ?? '') && WORDY.test(all[i + 1] ?? '')) ? `\\${ch}` : ch));
 // A line rst reads as a list, a field, a comment or directive, a doctest or a transition.
-const OPENS = /^(?:\.\.(?:\s|$)|[-+•‣⁃]|:|>>>|\(?(?:\d+|[A-Za-z]|[ivxlcdmIVXLCDM]+|#)[.)](?:\s|$)|([!"#$%&'()*+,\-./:;<=>?@[\]^_`{|}~])\1{3,}$)/;
-/** A line that would open a block shows its first character as written (a role we wrote stays); a closing :: is no literal block. */
-const atStart = (s) => (OPENS.test(s) && !/^:(?:ref|doc|math):`/.test(s) ? `\\${s}` : s).replace(/::$/, ':\\:');
+const OPENS = /^(?:\.\.(?:\s|$)|[-+•‣⁃]|:|>>>|\(?(?:\d+|[A-Za-z]|[ivxlcdmIVXLCDM]+|#)[.)](?:\s|$)|([!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~])\1{3,}$)/;
+/**
+ * A line that would open a block shows its first character as written (a role we wrote stays); a closing :: is no literal block.
+ * A line of backslashes only (text of \\ escaped) gets an escaped space in front, which rst reads as nothing: one more
+ * backslash would leave the line all backslashes, still a transition.
+ */
+const atStart = (s) => (OPENS.test(s) && !/^:(?:ref|doc|math):`/.test(s) ? `${s[0] === '\\' ? '\\ ' : '\\'}${s}` : s).replace(/::$/, ':\\:');
 const oneLine = (s) => str(s).replace(/\s+/g, ' ').trim();
 const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
 /** Text inside interpreted text (a link's words, a role's title): only \ ` < > are read there. */
