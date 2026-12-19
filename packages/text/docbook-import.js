@@ -53,7 +53,25 @@ const PUNCT = /[!-/:-@[-`{-~]/g;
 const HOLD = '\uffff';
 const HOLD_REF = /&#(?:0*65535|x0*ffff);/i;
 
-const squash = (s) => s.replace(/\s+/g, ' ').trim();
+// XML's whitespace is space, tab, CR and LF only: a no-break space (U+00A0) or any other Unicode space is a
+// character of the text, kept as written, never collapsed or trimmed as JavaScript's \s and trim() would.
+const squash = (s) => s.replace(/[ \t\r\n]+/g, ' ').replace(/^ | $/g, '');
+// Markdown trims every Unicode space at a line's edge, so a no-break space (or other non-XML space) at the
+// edge of words bound for a Markdown line is written as its character reference, which is read back as
+// that character. Each edge is walked once from its end, never rescanned.
+const UNI = /[^\S \t\r\n]/;
+const ref = (c) => `&#${c.codePointAt(0)};`;
+function edgeRefs(s) {
+  let a = 0;
+  while (a < s.length && UNI.test(s[a])) a++;
+  if (a === s.length) return Array.from(s, ref).join('');
+  let b = s.length;
+  while (b > a && UNI.test(s[b - 1])) b--;
+  return Array.from(s.slice(0, a), ref).join('') + s.slice(a, b) + Array.from(s.slice(b), ref).join('');
+}
+// Words for a Markdown line: squashed, a Unicode space at either edge kept as a reference. A footnote's text is
+// read as written, never as Markdown, so its edges are trimmed instead (Markdown would not read the note).
+const mdWords = (s) => edgeRefs(squash(s));
 // Words opening or closing on a code point that is not a letter, digit or mark: ** or * beside it need not flank.
 const EDGE_START = /^[^\p{L}\p{N}\p{M}]/u;
 const EDGE_END = /[^\p{L}\p{N}\p{M}]$/u;
@@ -263,9 +281,9 @@ export function fromDocBook(text, limits) {
     const raw = wordsOf(kids);
     striking--;
     const said = squash(raw);
-    const lead = /^\s/.test(raw) ? ' ' : '';
+    const lead = /^[ \t\r\n]/.test(raw) ? ' ' : '';
     if (!said) return lead;
-    return `${lead}<del>${said}</del>${/\s$/.test(raw) ? ' ' : ''}`;
+    return `${lead}<del>${said}</del>${/[ \t\r\n]$/.test(raw) ? ' ' : ''}`;
   };
   // A bold or italic whose words open or close on punctuation is written <strong> or <em>: ** or * between a letter
   // and punctuation (x**<del>a</del>**, a**/**b) is no mark, as ~~ beside punctuation is none. Tags pair wherever
@@ -274,7 +292,7 @@ export function fromDocBook(text, limits) {
   const wrap = (run, said) => (EDGE_START.test(said) || EDGE_END.test(said) ? `<${TAGS[run]}>${said}</${TAGS[run]}>` : `${run}${said}${run}`);
   // A bold or italic's words, its edge spaces kept outside it: a<emphasis> / </emphasis>b is a / b, with / marked.
   // Only the first and last characters are looked at, so a mark's words are not scanned again.
-  const SPACE = /\s/;
+  const SPACE = /[ \t\r\n]/;
   const edged = (run, raw) => {
     const said = squash(raw);
     const lead = raw && SPACE.test(raw[0]) ? ' ' : '';
@@ -343,7 +361,9 @@ export function fromDocBook(text, limits) {
   }
 
   // A block is { lines: [{ md, at }], list, para }; blocks are written with a blank line between.
-  const para = (md, at) => (squash(md) ? [{ lines: [{ md: squash(md), at }], para: true }] : []);
+  // Words that are only spaces, a no-break one too, are no paragraph: Markdown reads none, and drops a task item of
+  // them with its list, so a checklist item of only those is written as its held box, as an empty one is.
+  const para = (md, at) => (squash(md).trim() ? [{ lines: [{ md: mdWords(md), at }], para: true }] : []);
   const join = (blocks) => blocks.flatMap((b, k) => (k ? [{ md: '', at: b.lines[0]?.at ?? 1 }, ...b.lines] : b.lines));
   const indent = (lines, first, pad) => lines.map((l, k) => ({ md: k ? (l.md ? pad + l.md : '') : first + l.md, at: l.at }));
 
@@ -376,13 +396,13 @@ export function fromDocBook(text, limits) {
     if (SECTIONS.has(n.name)) {
       const title = titleOf(n);
       const id = n.attrs.get('xml:id') ?? n.attrs.get('id') ?? '';
-      const head = title ? squash(inline(title)) : '';
+      const head = title ? mdWords(inline(title)) : '';
       const heading = head ? [{ lines: [{ md: `${'#'.repeat(Math.min(level, 6))} ${head}${/^[^\s{}]+$/.test(id) ? ` {#${id}}` : ''}`, at: n.line }] }] : [];
       return [...heading, ...blocks(n.kids, level + 1)];
     }
     if (n.name === 'para' || n.name === 'simpara' || n.name === 'formalpara') {
       const title = kid(n, 'title');
-      return [...(title ? para(`**${squash(inline(title))}**`, n.line) : []), ...blocks(n.kids, level)];
+      return [...(title ? para(wrap('**', squash(inline(title))), n.line) : []), ...blocks(n.kids, level)];
     }
     if (n.name === 'itemizedlist' || n.name === 'orderedlist' || n.name === 'variablelist') {
       const ordered = n.name === 'orderedlist';
@@ -393,7 +413,7 @@ export function fromDocBook(text, limits) {
       const lines = items.flatMap((item) => {
         const marker = ordered ? `${num++}. ` : '- ';
         const term = item.name === 'varlistentry' ? squash(item.kids.filter((k) => k.name === 'term').map(inline).join(', ')) : '';
-        const read = item.name === 'varlistentry' ? [...(term ? para(`**${term}**`, item.line) : []), ...blocks(kid(item, ['listitem'])?.kids ?? [], 0)] : blocks(item.kids, 0);
+        const read = item.name === 'varlistentry' ? [...(term ? para(wrap('**', term), item.line) : []), ...blocks(kid(item, ['listitem'])?.kids ?? [], 0)] : blocks(item.kids, 0);
         const box = checklist ? (/^checked$/i.test(item.attrs.get('role') ?? '') ? '[x] ' : '[ ] ') : '';
         const body = join(read);
         const pad = ' '.repeat(marker.length);
@@ -406,14 +426,14 @@ export function fromDocBook(text, limits) {
         return body.length ? indent(body, marker, pad) : [{ md: marker.trim(), at: item.line }];
       });
       const title = kid(n, 'title');
-      return [...(title ? para(`**${squash(inline(title))}**`, n.line) : []), ...(lines.length ? [{ lines, list: true }] : [])];
+      return [...(title ? para(wrap('**', squash(inline(title))), n.line) : []), ...(lines.length ? [{ lines, list: true }] : [])];
     }
     if (n.name === 'table' || n.name === 'informaltable') {
       const head = [];
       const body = [];
       // Every | in a cell is escaped, one already escaped too: a GFM row takes one \ off each \| before
       // the cell is read, so a code span's own \| (grep a\|b) keeps its \, and escaped text reads as it did.
-      const cell = (c) => squash(inline(c)).replace(/\|/g, '\\|');
+      const cell = (c) => mdWords(inline(c)).replace(/\|/g, '\\|');
       const rows = (e, into) => {
         for (const k of e.kids) {
           if (typeof k === 'string') continue;
@@ -430,7 +450,7 @@ export function fromDocBook(text, limits) {
       const [first, ...rest] = all;
       const title = kid(n, 'title') ?? kid(n, 'caption');
       const lines = first ? [first, null, ...rest].map((r) => ({ md: r ? row(r) : `|${' --- |'.repeat(width)}`, at: n.line })) : [];
-      return [...(title ? para(`**${squash(inline(title))}**`, n.line) : []), ...(lines.length ? [{ lines }] : [])];
+      return [...(title ? para(wrap('**', squash(inline(title))), n.line) : []), ...(lines.length ? [{ lines }] : [])];
     }
     if (n.name === 'programlisting' || n.name === 'screen' || n.name === 'literallayout' || n.name === 'synopsis') {
       const code = textOf(n).replace(/\r\n?/g, '\n').replace(/^[ \t]*\n/, '').replace(/\s+$/, '');
@@ -465,7 +485,7 @@ export function fromDocBook(text, limits) {
           add(out, para(alt, p.line));
         }
       }
-      if (title && pics.length) add(out, para(`*${squash(inline(title))}*`, n.line));
+      if (title && pics.length) add(out, para(wrap('*', squash(inline(title))), n.line));
       return out.length ? out : para(alt, n.line);
     }
     if (n.name === 'blockquote' || n.name === 'epigraph') {
@@ -481,7 +501,7 @@ export function fromDocBook(text, limits) {
   const out = join(blocks(root.kids, 2));
   if (notes.length) {
     const at = out.at(-1)?.at ?? 1;
-    add(out, [{ md: '', at }, ...notes.map((t, k) => ({ md: `[^${k + 1}]: ${t || '-'}`, at }))]);
+    add(out, [{ md: '', at }, ...notes.map((t, k) => ({ md: `[^${k + 1}]: ${t.trim() || '-'}`, at }))]);
   }
   if (file.deep) notices.push({ code: 'nesting_flattened', importer: 'docbook', path: '/blocks', line: file.deep, fix: `elements nested past ${LIMIT} levels are read as their parent's; every word is kept` });
   if (file.doctype) notices.push({ code: 'docbook_doctype_ignored', path: '/blocks', line: file.doctype, fix: 'the DOCTYPE is never read: no entity it declares is expanded and nothing it names is fetched' });
