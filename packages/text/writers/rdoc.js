@@ -107,14 +107,23 @@ function leaf(n, linked) {
 // bold b is a<b>b</b>, not a*b*, which reads back as the words a*b*. Spaces a run keeps outside count as its edge.
 const WORD_RUN_FORM = /^(\s*)(?:\*([\p{L}\p{N}]+)\*|_([\p{L}\p{N}]+)_|\+([\p{L}\p{N}_.:/-]+)\+)(\s*)$/u;
 const WORDY = /[\p{L}\p{N}]/u;
+// A part's first and last character as whole code points, so a letter past U+FFFF (𐐀) is read as a letter.
+const firstChar = (s) => (s === '' ? '' : String.fromCodePoint(s.codePointAt(0)));
+function lastChar(s) {
+  const n = s.length;
+  if (n === 0) return '';
+  const low = s.charCodeAt(n - 1);
+  const high = n > 1 ? s.charCodeAt(n - 2) : 0;
+  return low >= 0xdc00 && low <= 0xdfff && high >= 0xd800 && high <= 0xdbff ? s.slice(n - 2) : s[n - 1];
+}
 function apart(parts) {
   for (let i = 0; i < parts.length; i++) {
     const m = WORD_RUN_FORM.exec(parts[i]);
     if (m === null) continue;
     let before = '';
-    for (let j = i - 1; j >= 0 && before === ''; j--) before = parts[j].slice(-1);
+    for (let j = i - 1; j >= 0 && before === ''; j--) before = lastChar(parts[j]);
     let after = '';
-    for (let j = i + 1; j < parts.length && after === ''; j++) after = parts[j].charAt(0);
+    for (let j = i + 1; j < parts.length && after === ''; j++) after = firstChar(parts[j]);
     if (!(m[1] === '' && WORDY.test(before)) && !(m[5] === '' && WORDY.test(after))) continue;
     const on = m[2] !== undefined ? `<b>${m[2]}</b>` : m[3] !== undefined ? `<em>${m[3]}</em>` : `<tt>${esc(m[4])}</tt>`;
     parts[i] = `${m[1]}${on}${m[5]}`;

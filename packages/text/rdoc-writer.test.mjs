@@ -130,6 +130,10 @@ test('a one-word bold, italic or code beside a letter or digit is written as its
     [[t('a'), t('b ', ['bold']), t('c')], 'a<b>b</b> c'],
     [[t('a'), { type: 'strong', children: [t('b')] }], 'a<b>b</b>'],
     [[t('a'), t(''), t(''), t('b', ['bold'])], 'a<b>b</b>'],
+    // A letter past U+FFFF, two UTF-16 units, is a letter on either side.
+    [[t('b', ['bold']), t('\u{10400}')], '<b>b</b>\u{10400}'],
+    [[t('\u{10400}'), t('b', ['bold'])], '\u{10400}<b>b</b>'],
+    [[t('x\u{10400}'), t('b', ['italic']), t('\u{1D7CE}y')], 'x\u{10400}<em>b</em>\u{1D7CE}y'],
   ];
   for (const [content, want] of cases) {
     const out = toRdoc([p(...content)]);
