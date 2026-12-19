@@ -357,3 +357,148 @@ test('<s> and <u> opened without end read in one pass, and nested without end st
     assert.ok(depthOf({ children: doc.blocks[0].content }) <= 101, `${n}`);
   }
 });
+
+test("<b> and <i>, which toWikitext writes for bold or italic words with an edge ', read back as those marks, so bold italic words come back whole", () => {
+  const read = (s) => {
+    const { doc } = fromWikitext(s);
+    assert.equal(validate(doc).ok, true, s);
+    return doc.blocks;
+  };
+  const para = (...content) => [{ type: 'paragraph', content }];
+  const b = (...children) => ({ type: 'strong', children });
+  const i = (...children) => ({ type: 'em', children });
+  // toWikitext writes these through <b> or <i>: a mark whose words start or end in another mark's quotes, as bold italic always does.
+  const cases = [
+    [para(t('a '), b(i(t('both'))), t(' z')), "a <b>''both''</b> z"],
+    [para(i(b(t('x'))), t(' '), b(t('y '), i(t('z')))), "<i>'''x'''</i> <b>y ''z''</b>"],
+    [para({ type: 'link', href: 'https://example.com/', children: [b(i(t('go')))] }), "[https://example.com/ <b>''go''</b>]"],
+    [para(t('a'), { type: 'text', value: 'bold italic', marks: ['bold', 'italic'] }, t('b')), "a<b>''bold italic''</b>b"],
+  ];
+  for (const [blocks, written] of cases) {
+    assert.equal(toWikitext({ blocks }), `${written}\n`);
+    const back = blocks[0].content.map((n) => (n.marks ? b(i(t(n.value))) : n));
+    assert.deepEqual(read(written), para(...back), written);
+  }
+  // Nested pairs close where they balance; a tag never closed, a close with nothing open, an empty pair and code stay as before.
+  assert.deepEqual(read('<b>a<b>b</b>c</b>'), para(b(t('a'), b(t('b')), t('c'))));
+  assert.deepEqual(read('<i>a <b>b</b></i>'), para(i(t('a '), b(t('b')))));
+  assert.deepEqual(read('a <b>never closed'), para(t('a <b>never closed')));
+  assert.deepEqual(read('a</i> <i>b</i>'), para(t('a</i> '), i(t('b'))));
+  assert.deepEqual(read('a <b></b>b'), para(t('a b')));
+  assert.deepEqual(read('a<br>b <br/>c'), para(t('a b c')));
+  assert.deepEqual(read('<code><b>x</b></code>'), para({ type: 'code', value: '<b>x</b>' }));
+  // Words holding the tags toWikitext escaped stay words.
+  assert.deepEqual(read(toWikitext({ blocks: para(t('<b>x</b> <i>y</i>')) })), para(t('<b>x</b> <i>y</i>')));
+  // Many opened and one close read in one pass.
+  for (const unit of ['<b>', '<i>', '<b>a</b>']) underBudget(1000, () => fromWikitext(`${unit.repeat(40_000)}a</b>`));
+});
+
+test('a close inside <code> or <tt> is the code\'s words, so it never ends a <b>, <i>, <s> or <u> opened before the code', () => {
+  const read = (s) => {
+    const { doc } = fromWikitext(s);
+    assert.equal(validate(doc).ok, true, s);
+    return doc.blocks;
+  };
+  const para = (...content) => [{ type: 'paragraph', content }];
+  const code = (value) => ({ type: 'code', value });
+  const types = { b: 'strong', i: 'em', s: 'strikethrough', u: 'underline' };
+  for (const [tag, type] of Object.entries(types)) {
+    for (const held of ['code', 'tt']) {
+      const src = `<${tag}>left <${held}></${tag}></${held}> right</${tag}>`;
+      assert.deepEqual(read(src), para({ type, children: [t('left '), code(`</${tag}>`), t(' right')] }), src);
+    }
+    // <nowiki> is held before marks are read: its close is words too.
+    assert.deepEqual(read(`<${tag}>left <nowiki></${tag}></nowiki> right</${tag}>`), para({ type, children: [t(`left </${tag}> right`)] }));
+  }
+  // An opener inside code is its words as well; a code tag never closed holds nothing, so a close after it still counts.
+  assert.deepEqual(read('<code><b></code>x</b>'), para(code('<b>'), t('x</b>')));
+  assert.deepEqual(read('<b>a <code>never</b>'), para({ type: 'strong', children: [t('a <code>never')] }));
+  assert.deepEqual(read('<code><tt></code></tt><b>z</b>'), para(code('<tt>'), t('</tt>'), { type: 'strong', children: [t('z')] }));
+  // Many code tags opened without end, or one close for all, read in one pass.
+  for (const unit of ['<code>', '<tt><code>', '<code></b>']) underBudget(1000, () => fromWikitext(`<b>${unit.repeat(40_000)}a</code></b>`));
+});
+
+test('a <code> that quotes or a link read as their words opens no code, so it never hides a <b>, <i>, <s> or <u> after it', () => {
+  const read = (s) => {
+    const { doc } = fromWikitext(s);
+    assert.equal(validate(doc).ok, true, s);
+    return doc.blocks;
+  };
+  const para = (...content) => [{ type: 'paragraph', content }];
+  const code = (value) => ({ type: 'code', value });
+  const em = (...children) => ({ type: 'em', children });
+  const types = { b: 'strong', i: 'em', s: 'strikethrough', u: 'underline' };
+  for (const [tag, type] of Object.entries(types)) {
+    const marked = { type, children: [t('y')] };
+    // The '' run takes <code>x as its words: the <code> holds nothing, and the mark after it reads.
+    assert.deepEqual(read(`''<code>x'' and <${tag}>y</${tag}> and <code>z</code>`), para(em(t('<code>x')), t(' and '), marked, t(' and '), code('z')));
+    // So does a link's words.
+    assert.deepEqual(read(`[https://x.org a <code>] <${tag}>y</${tag}> <code>z</code>`), para({ type: 'link', href: 'https://x.org', children: [t('a <code>')] }, t(' '), marked, t(' '), code('z')));
+  }
+  // Inside a mark too: the quotes hold the <code>, so the first </b> is the bold's close.
+  assert.deepEqual(read("<b>x ''<code>'' </b> y</code> z</b>"), para({ type: 'strong', children: [t('x '), em(t('<code>')), t(' ')] }, t(' y</code> z</b>')));
+  // A code whole inside quotes or a link's words still holds its close.
+  assert.deepEqual(read("<b>''a <code></b></code>''</b>"), para({ type: 'strong', children: [em(t('a '), code('</b>'))] }));
+  assert.deepEqual(read('<b>[https://x.org a <code></b></code>]</b>'), para({ type: 'strong', children: [{ type: 'link', href: 'https://x.org', children: [t('a '), code('</b>')] }] }));
+  // Addresses, links, code and quotes running past their run's close read in one pass.
+  for (const unit of ['http://', '[https:', '<code>', "'''a "]) underBudget(1000, () => fromWikitext(`<b>'' ${unit.repeat(30_000)}'' x]</code>'''</b>`));
+});
+
+test("a quote run's words are read for code as their own string: a [ with no ] before the run's close is a character, and a code after it still holds its close", () => {
+  const { doc } = fromWikitext("<b>''[https://x.org <code></b></code>'' ]</b>");
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [{ type: 'strong', children: [
+    { type: 'em', children: [t('['), { type: 'link', href: 'https://x.org', children: [t('https://x.org')] }, t(' '), { type: 'code', value: '</b>' }] },
+    t(' ]'),
+  ] }] }]);
+  // Many quote runs each holding a [ whose only ] is past them all read in one pass.
+  underBudget(300, () => fromWikitext(`<b>${"''[https:x'' ".repeat(40_000)}]</b>`));
+});
+
+test("a [[ ]]'s words are read for code as wiki() reads them, so a close in a <code> in a wikilink's words or a file's caption never ends a mark", () => {
+  const read = (s) => {
+    const { doc } = fromWikitext(s);
+    assert.equal(validate(doc).ok, true, s);
+    return doc.blocks;
+  };
+  const para = (...content) => [{ type: 'paragraph', content }];
+  const code = (value) => ({ type: 'code', value });
+  const wikilink = (target, ...children) => ({ type: 'wikilink', target, children });
+  assert.deepEqual(read('<b>[[Page|<code></b></code>]]</b>'), para({ type: 'strong', children: [wikilink('Page', code('</b>'))] }));
+  assert.deepEqual(read('<i>[[Page|a <tt></i></tt>]]s</i>'), para({ type: 'em', children: [wikilink('Page', t('a '), code('</i>'), t('s'))] }));
+  assert.deepEqual(read('<s>[[Page|<code></s></code>]]</s>'), para({ type: 'strikethrough', children: [wikilink('Page', code('</s>'))] }));
+  assert.deepEqual(read('<u>[[<code></u></code>]]</u>'), para({ type: 'underline', children: [wikilink('<code></u></code>', code('</u>'))] }));
+  // A file in a mark is its caption's words, the code's among them.
+  assert.deepEqual(read('<b>[[File:x.png|thumb|<code></b></code>]]</b>'), para({ type: 'strong', children: [t('</b>')] }));
+  assert.deepEqual(read('<b>[[File:x.png|thumb|left|cap <code></b></code>|200px]]</b>'), para({ type: 'strong', children: [t('cap </b>')] }));
+  assert.deepEqual(read("<b>''[[P|<code></b></code>]]''</b>"), para({ type: 'strong', children: [{ type: 'em', children: [wikilink('P', code('</b>'))] }] }));
+  // A <code> a wikilink's words swallow holds nothing past them.
+  assert.deepEqual(read('<b>[[P|<code>]] y</b> <code>z</code>'), para({ type: 'strong', children: [wikilink('P', t('<code>')), t(' y')] }, t(' '), code('z')));
+  for (const unit of ['[[P|a <code>]] ', '[[File:x.png|thumb|<tt>|b]] ']) underBudget(1000, () => fromWikitext(`<b>${unit.repeat(20_000)}</code></b>`));
+});
+
+test("a link in a link's words, and a [[ ]] with no page, are words as inline and wiki() read them, so no <code> in them hides a mark's close", () => {
+  const read = (s) => {
+    const { doc } = fromWikitext(s);
+    assert.equal(validate(doc).ok, true, s);
+    return doc.blocks;
+  };
+  const para = (...content) => [{ type: 'paragraph', content }];
+  const strong = (...children) => ({ type: 'strong', children });
+  // In a wikilink's words a [url words] link is its words: its <code> opens nothing, so the first </b> is the bold's.
+  assert.deepEqual(read('<b>[[Page|x [https://b.org <code></b></code>] y</b>]]'), para(
+    strong(t('[[Page|x ['), { type: 'link', href: 'https://b.org', children: [t('https://b.org')] }, t(' <code>')),
+    t('</code>] y</b>]]'),
+  ));
+  assert.deepEqual(read('<b>[[Page|x [[Q|<code></b></code>]] y</b>]]'), para(strong(t('[[Page|x [[Q|<code>')), t('</code>]] y</b>]]')));
+  // A [[ ]] with no page is written as words: nothing in it is read.
+  assert.deepEqual(read('<b>[[|<code></b></code>]]</b>'), para(strong(t('[[|<code>')), t('</code>]]</b>')));
+  assert.deepEqual(read('<b>[[:|<code></b></code>]]</b>'), para(strong(t('[[:|<code>')), t('</code>]]</b>')));
+  // A link's own words still read their code.
+  assert.deepEqual(read('<b>[https://a.org <code></b></code>]</b>'), para(strong({ type: 'link', href: 'https://a.org', children: [{ type: 'code', value: '</b>' }] })));
+});
+
+test('a file option of upright and many spaces with no number after them is read in linear time, and upright = 1.5 is still an option', () => {
+  underBudget(100, () => fromWikitext(`[[File:x.png|upright${' '.repeat(50_000)}x|cap]]`));
+  for (const opt of ['upright', 'upright=1.5', 'upright = 1.5', 'upright 2']) assert.deepEqual(fromWikitext(`[[File:x.png|${opt}|cap]]`).doc.blocks, [{ type: 'image', src: 'x.png', alt: 'cap' }], opt);
+});
