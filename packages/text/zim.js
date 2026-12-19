@@ -195,6 +195,9 @@ function bareBeforeMark(parts, nodes, linked) {
     let found = null;
     for (let j = i - 1; j >= 0 && found === null && plainLeaf(nodes[j], linked); j--) {
       const s = parts[j];
+      // glue() puts a zero-width space between two parts that would make a pair (https:/ then /a.b),
+      // and no address holds one: the words there end in no bare address.
+      if (next !== '' && s !== '' && JOINS.has(s.at(-1) + next)) break;
       let k = s.length - 1;
       for (; k >= 0; k--) {
         const c = s[k];
@@ -211,7 +214,9 @@ function bareBeforeMark(parts, nodes, linked) {
     }
     if (found === null) continue;
     const [j, at] = found;
-    parts[j] = `${parts[j].slice(0, at)}[[${parts[j].slice(at)}`;
+    // A [ of the words just before is parted from the [[, as glue() parts one across runs: [[[ would open the link early.
+    const before = parts[j].slice(0, at);
+    parts[j] = `${before}${before.endsWith('[') ? ZWSP : ''}[[${parts[j].slice(at)}`;
     parts[i - 1] += ']]';
   }
   return parts;

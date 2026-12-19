@@ -29,6 +29,17 @@ test('an address right before a mark is written in [[ ]] and reads back as the l
   assert.deepEqual(read({ type: 'em', children: [t('https://a.b/c'), t('x', 'strong')] }), [{ type: 'em', children: [link('https://a.b/c'), { type: 'strong', children: [{ type: 'text', value: 'x' }] }] }]);
   // An address whose words are two runs.
   assert.equal(write(t('go https://a.b/'), t('c'), t('x', 'em')), 'go [[https://a.b/c]]//x//\n');
+  // A [ just before the address is parted from its [[ by a zero-width space, so [[[ opens no link early.
+  assert.equal(write(t('[https://a.b/c'), t('x', 'em')), '[\u200b[[https://a.b/c]]//x//\n');
+  assert.deepEqual(read(t('[https://a.b/c'), t('x', 'em')), [{ type: 'text', value: '[\u200b' }, link('https://a.b/c'), { type: 'em', children: [{ type: 'text', value: 'x' }] }]);
+});
+
+test('a scheme split over two runs, which glue() parts with a zero-width space, is no bare address', () => {
+  const out = write(t('https:/'), t('/a.b'), t('x', 'em'));
+  assert.ok(!out.includes('[['), out);
+  const back = read(t('https:/'), t('/a.b'), t('x', 'em'));
+  assert.ok(!back.some((n) => n.type === 'link'), JSON.stringify(back));
+  assert.deepEqual(back.at(-1), { type: 'em', children: [{ type: 'text', value: 'x' }] });
 });
 
 test('words that end in no bare address are written as before', () => {
