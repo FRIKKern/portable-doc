@@ -48,6 +48,66 @@ const PUNCT = /[!-/:-@[-`{-~]/g;
 
 const squash = (s) => s.replace(/\s+/g, ' ').trim();
 const esc = (s) => s.replace(PUNCT, '\\$&');
+
+// Markdown reads a * or ~ run as a marker only where it flanks its words: a closer after punctuation
+// closes before a space or punctuation, never before a letter (a*.b*, *a.*b), and an opener before
+// punctuation opens only after one. Where written pieces meet so, the letter beside the run is written
+// as a character reference, which Markdown reads as punctuation for flanking and as the letter in the
+// words, so the marks read back. Text is escaped before this, so no & here is the file's own.
+const SPACE = /^[\s\p{Zs}]$/u;
+const PUNCT_CHAR = /^[\p{P}\p{S}]$/u;
+/** 'space', 'punct' or 'word': how Markdown classes a character for flanking; '' (an edge) is space. */
+const kind = (c) => (c === '' || SPACE.test(c) ? 'space' : PUNCT_CHAR.test(c) ? 'punct' : 'word');
+const isMarker = (c) => c === '*' || c === '~';
+const charRef = (c) => `&#${c.codePointAt(0)};`;
+/** The code point that ends at `end` in s: a whole surrogate pair, never half. */
+const pointBefore = (s, end) => {
+  if (end <= 0) return '';
+  const low = s.charCodeAt(end - 1);
+  return end >= 2 && low >= 0xdc00 && low <= 0xdfff && (s.charCodeAt(end - 2) & 0xfc00) === 0xd800 ? s.slice(end - 2, end) : s[end - 1];
+};
+const pointAt = (s, at) => (at < s.length ? String.fromCodePoint(s.codePointAt(at)) : '');
+/** How long the run of one marker character that ends s is; 0 when s ends in none. Read from the end only. */
+const trailRun = (s) => {
+  const c = s[s.length - 1];
+  if (!isMarker(c)) return 0;
+  let k = s.length - 1;
+  while (k > 0 && s[k - 1] === c) k--;
+  return s.length - k;
+};
+/** How long the run of one marker character that starts s is; 0 when s starts with none. */
+const leadRun = (s) => {
+  if (!isMarker(s[0])) return 0;
+  let k = 1;
+  while (k < s.length && s[k] === s[0]) k++;
+  return k;
+};
+/** Pieces of one line of Markdown joined, each meeting of a marker run with a word beside it made to flank. */
+function flanked(pieces) {
+  const out = pieces.filter((p) => p !== '');
+  for (let i = 1; i < out.length; i++) {
+    const a = out[i - 1];
+    const b = out[i];
+    const shut = trailRun(a);
+    const open = leadRun(b);
+    if (!shut && !open) continue;
+    const merged = shut && open && a[a.length - 1] === b[0];
+    // The characters on each side of the run, or of both runs where they are one: what Markdown reads.
+    const before = shut ? pointBefore(a, a.length - shut) : pointBefore(a, a.length);
+    const after = open ? pointAt(b, open) : pointAt(b, 0);
+    if (merged) {
+      // One run, as **x** then *y* make ***: it must both close and open, so a word beside punctuation goes.
+      if (kind(before) === 'word' && kind(after) === 'punct') out[i - 1] = a.slice(0, a.length - shut - before.length) + charRef(before) + a.slice(a.length - shut);
+      else if (kind(before) === 'punct' && kind(after) === 'word') out[i] = b.slice(0, open) + charRef(after) + b.slice(open + after.length);
+      continue;
+    }
+    if (shut && open) continue; // a * run against a ~ run: each is punctuation beside the other, so both flank
+    // A closer after punctuation, a word next: the word goes. An opener before punctuation, a word before it: that word goes.
+    if (shut && kind(before) === 'punct' && kind(after) === 'word') out[i] = charRef(after) + b.slice(after.length);
+    if (open && kind(after) === 'punct' && kind(before) === 'word') out[i - 1] = a.slice(0, a.length - before.length) + charRef(before);
+  }
+  return out.join('');
+}
 const isEl = (n) => typeof n !== 'string';
 // `md` with one space before or after where the words it frames, `s`, start or end with one.
 const edged = (s, md) => `${/^\s/.test(s) ? ' ' : ''}${md}${/\s/.test(s.slice(-1)) ? ' ' : ''}`;
@@ -144,7 +204,7 @@ export function fromDita(text, limits) {
       }
       i = j;
     }
-    return out.join('');
+    return flanked(out);
   };
   const inline = (n) => wordsOf(n.kids);
   function mark(n) {
