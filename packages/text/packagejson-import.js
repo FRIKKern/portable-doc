@@ -64,14 +64,16 @@ export function fromPackageJson(text, limits, { title } = {}) {
   if (!isObject(pkg)) return fail('its root is not an object');
 
   const blocks = [];
-  const words = (v) => (meter.spend(str(v).length) ? str(v).replace(/\s+/g, ' ').trim() : '');
+  // Every shown word through hideSecrets, as composer-import.js's words: a description, a license, a repository
+  // directory, the engines, os and cpu lines and the title hide a URL's password and a TOKEN=value too.
+  const words = (v) => (meter.spend(str(v).length) ? hideSecrets(str(v).replace(/\s+/g, ' ').trim()) : '');
   const cell = (v) => {
     const w = words(v);
     return w ? t(w) : [];
   };
   const code = (v) => (str(v) && meter.spend(str(v).length) ? [{ type: 'code', value: hideSecrets(str(v), { code: true }) }] : []);
   const link = (v) => {
-    const shown = hideSecrets(words(v));
+    const shown = words(v);
     const href = shown === str(v).trim() && /^https?:/i.test(shown) ? safeUrl(shown) : null;
     return href ? [{ type: 'link', href, children: t(shown) }] : shown ? t(shown) : [];
   };
