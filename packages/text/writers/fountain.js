@@ -192,7 +192,15 @@ function callout(b, c) {
     const line = [esc(oneLine(nonblank(b.title))), words].filter(Boolean).join(' — ');
     return join([line && `= ${line}`, rest]);
   }
-  return join([`[[${esc(calloutLabel(b))}${words && `: ${words}`}]]`, rest]);
+  const inside = `${esc(calloutLabel(b))}${words && `: ${words}`}`;
+  return join([`[[${inside}${endsInBracket(inside) ? ' ' : ''}]]`, rest]);
+}
+// Whether `s` ends in a ], past any zero-width spaces: a note's ]] right after it would read as one ] too
+// many, so a space goes between.
+function endsInBracket(s) {
+  let j = s.length - 1;
+  while (s[j] === '\u200b') j--;
+  return s[j] === ']';
 }
 
 // A block Fountain has no form for: its plain text as action, each equation in it as its TeX.

@@ -53,9 +53,12 @@ function unnumbered(s) {
 // A cue's name: the @ that forces it and the ^ of dual dialogue dropped, its extensions kept.
 const cueName = (s) => (s.endsWith('^') ? s.slice(0, -1).trimEnd() : s).replace(/^@/, '');
 
-// Whether the bracket at `at` ends a pair toFountain escaped: zero-width spaces, then the same bracket, before it.
+// Whether the [[ or ]] at `at` starts on the bracket that ends a pair toFountain escaped (zero-width spaces, then
+// the same bracket, before it) and the same bracket follows it, so the note's own [[ or ]] is the one after:
+// [\u200b[[[ opens at its last [[, ]\u200b]]] closes at its last ]], and ]\u200b]] still closes at its ]].
 // Each check walks back over the spaces just before one bracket, so the checks of a whole scan stay linear.
 function escapedAt(s, at) {
+  if (s[at + 2] !== s[at]) return false;
   let i = at - 1;
   if (s[i] !== '\u200b') return false;
   while (s[i] === '\u200b') i--;

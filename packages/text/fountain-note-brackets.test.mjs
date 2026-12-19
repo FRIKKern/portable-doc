@@ -75,3 +75,24 @@ test('a note just after escaped brackets is cut whole, and the brackets before o
   const { doc } = underBudget(500, () => fromFountain(many));
   assert.deepEqual(words(doc.blocks), [`${'['.repeat(50_001)}${']'.repeat(50_001)}`]);
 });
+
+test('a note whose words end in ] or ]\u200b closes at its own ]], so the words after it stay', () => {
+  for (const w of ['x]\u200b', 'x]', 'x]]', 'x]\u200b\u200b']) {
+    const doc = [{ type: 'callout', tone: 'tip', content: [t(w)] }, p(t('Para one')), { type: 'callout', tone: 'tip', content: [t('z')] }];
+    const out = toFountain(doc);
+    const { doc: read, notices } = fromFountain(out);
+    assert.deepEqual(words(read.blocks), ['Para one'], JSON.stringify(out));
+    assert.deepEqual(notices.map((n) => [n.code, n.count]), [['fountain_notes_dropped', 2]]);
+    const alone = fromFountain(toFountain([doc[0]]));
+    assert.deepEqual(words(alone.doc.blocks), []);
+  }
+  for (const [src, kept] of [['[[Tip: x]\u200b]]\n\nPara one\n\n[[Tip: z]]\n', ['Para one']], ['[[Tip: x]\u200b]]\n', []], ['[[note]\u200b]]\n', []], ['[[note]]]\u200b]\n', [']]']], ['[[Tip: a]\u200b]b]]\n', []]]) {
+    const { doc, notices } = fromFountain(src);
+    assert.deepEqual(words(doc.blocks), kept, JSON.stringify(src));
+    assert.equal(notices.length, 1);
+  }
+  const long = `[[Tip: ${']\u200b'.repeat(50_000)}]]\n\nPara one\n`;
+  assert.deepEqual(words(underBudget(500, () => fromFountain(long)).doc.blocks), ['Para one']);
+  const out = underBudget(500, () => toFountain([{ type: 'callout', tone: 'tip', content: [t(`x${']\u200b'.repeat(50_000)}`)] }]));
+  assert.deepEqual(words(fromFountain(out).doc.blocks), []);
+});
