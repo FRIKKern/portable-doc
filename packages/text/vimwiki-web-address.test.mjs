@@ -62,6 +62,44 @@ test('where the import reads no address, or a mark round it could close inside i
   assert.equal(toVimwiki([p(t('http:// and https://_'))]), 'http:// and https://`_`\n');
 });
 
+test('a mark round an address ending in its closer\'s character, or a marked run right after an address, keeps the mark and the address whole', () => {
+  const mark = (value, m) => t(value, [m]);
+  // A closer right after the address joins its last character: ~~ after a ~ ends the strike inside it.
+  for (const [value, m, type] of [
+    ['https://x/a_b~', 'strike', 'strikethrough'],
+    ['https://x/a_b~ ', 'strike', 'strikethrough'],
+    ['https://x/a_b,', 'sub', null],
+    ['https://x/a_b^', 'sup', null],
+    ['https://x/a_b*', 'strong', 'strong'],
+    ['https://x/a_b_', 'em', 'em'],
+  ]) {
+    const [para] = back([p(mark(value, m))]);
+    assert.equal(para.content.length, 1, value);
+    if (type) assert.equal(para.content[0].type, type, value);
+    else assert.deepEqual(para.content[0].marks, [m], value);
+    assert.equal(words(para.content), value.trimEnd(), value);
+  }
+  // A marked run written right after an address: the address read whole would take the run's mark in.
+  // (A * or _ right after a word opens no mark in the import, address or not: not checked here.)
+  for (const [m, type] of [['sup', null], ['sub', null], ['strike', 'strikethrough']]) {
+    const [para] = back([p(t('https://x/a_b'), mark('2', m))]);
+    const last = para.content.at(-1);
+    if (type) assert.deepEqual(last, { type, children: [t('2')] }, m);
+    else assert.deepEqual(last, { type: 'text', value: '2', marks: [m] }, m);
+    assert.equal(words(para.content), 'https://x/a_b2', m);
+  }
+  // A bare address that is a marked run's words, or ends one, stays whole before the mark's closer.
+  assert.equal(toVimwiki([p(t('https://x/a_b', ['strike']))]), '~~https://x/a_b~~\n');
+  assert.deepEqual(back([p(t('see '), t('https://x/a_b.', ['sub']), t(' ok'))]), [p(t('see '), { type: 'text', value: 'https://x/a_b.', marks: ['sub'] }, t(' ok'))]);
+  // Sub words ending in , (address or not): the last , no longer joins the ,, closer.
+  assert.equal(toVimwiki([p(t('a,', ['sub']))]), ',,a`,`,,\n');
+  assert.deepEqual(back([p(t('a,', ['sub']), t(' b'))]), [p(t('a,', ['sub']), t(' b'))]);
+  // A ` after an address is written as its look-alike, which an address holds: escaped, as before.
+  assert.equal(toVimwiki([p(t('https://x/a_b`c'))]), 'https://x/a`_`b\uff40c\n');
+  // An address that ends its run, with only spaces or the end after the paragraph, a cell or an item, stays whole.
+  assert.deepEqual(hrefs(back([p(t(`see ${WIKI}  `)), { type: 'table', head: [[t(`${WIKI} `)]], rows: [] }, { type: 'list', items: [[t('a '), t(WIKI)]] }])), [WIKI, WIKI, WIKI]);
+});
+
 test('long runs of addresses, refused addresses and http after a word are written in linear time', () => {
   // Refused addresses (an _ before /) back to back: each is skipped whole, never searched again from inside.
   const refused = 'https://a_/'.repeat(20_000);
