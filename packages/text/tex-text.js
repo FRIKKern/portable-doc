@@ -24,6 +24,8 @@ const SUB = charMap('0123456789+-=()aehijklmnoprstuvx', '₀₁₂₃₄₅₆�
 const wrap = (s) => (/[\s+\-=*/<>,±∓×÷·]/.test(s) ? `(${s})` : s);
 
 function script(s, map, mark) {
+  // A control space (\ before a space, a tab or a line break) is one token: its white space is the point.
+  if (/^\\\s$/u.test(s)) return mark + s;
   const tight = s.replace(/\s+/g, '');
   if (tight !== '' && [...tight].every((c) => map[c])) return [...tight].map((c) => map[c]).join('');
   return tight === '' ? '' : [...tight].length === 1 ? mark + tight : `${mark}(${s})`;

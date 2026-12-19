@@ -27,3 +27,12 @@ test('other control symbols and scripts after them keep their place', () => {
   assert.equal(texText('\\}^2'), '\\}²');
   assert.equal(texText('x\\'), 'x\\');
 });
+
+test('a control space after ^ or _ keeps its white space', () => {
+  assert.equal(texText('x^\\ y'), 'x^\\ y');
+  assert.equal(texText('x_\\ alpha'), 'x_\\ alpha');
+  assert.equal(plain('x^\\ y'), 'x^\\ y\n');
+  assert.equal(texText('x^\\\ty'), 'x^\\\ty');
+  assert.equal(texText('x_\\\ny'), 'x_\\\ny');
+  assert.equal(texText('x^{a\\ b}'), 'x^(a\\ b)');
+});
