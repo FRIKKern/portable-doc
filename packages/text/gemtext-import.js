@@ -81,7 +81,9 @@ export function fromGemtext(gemtext, limits) {
     for (const link of para.links) {
       // A => line with no words reads as its address (linkNode), as toGemtext writes a link whose words are it.
       const words = link.words || link.url;
-      const at = address(link.url) !== null && meter.spend(said.length - from + words.length) ? said.indexOf(words, from) : -1;
+      // Charged the span the search passes: to the match's end, or the rest of the words when none.
+      const found = address(link.url) !== null ? said.indexOf(words, from) : -1;
+      const at = meter.spend(found === -1 ? said.length - from : found + words.length - from) ? found : -1;
       if (at === -1) {
         open('links', { type: 'list', ordered: false, items: para.links.map((l) => [linkNode(l)]) });
         return void (para = null);

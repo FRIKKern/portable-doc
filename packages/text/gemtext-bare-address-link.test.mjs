@@ -37,3 +37,17 @@ test('a wordless => line with a refused address keeps the paragraph whole and li
     list(t('javascript:alert(1)')),
   ]);
 });
+
+test('a long paragraph of bare links is charged each span once: every link and the blocks after it stay', () => {
+  const url = 'https://example.com/a-page-of-the-capsule';
+  const n = 1250;
+  const gmi = `${Array(n).fill(url).join(' ')}\n${`=> ${url}\n`.repeat(n)}## After\n\nThe last words.\n`;
+  const blocks = fromGemtext(gmi).doc.blocks;
+  assert.equal(blocks.length, 3);
+  assert.equal(blocks[0].type, 'paragraph');
+  assert.equal(blocks[0].content.filter((x) => x.type === 'link').length, n);
+  assert.deepEqual(blocks.slice(1), [
+    { type: 'heading', level: 2, content: [t('After')] },
+    { type: 'paragraph', content: [t('The last words.')] },
+  ]);
+});
