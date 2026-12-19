@@ -196,7 +196,7 @@ function finish(raw, decoded = true) {
     } else toks.push({ k: '', ch });
   }
   const first = (t) => (!t ? '' : t.k === LIT ? (t.s[0] ?? '') : t.k === OPEN ? (MARK[t.key][1] ? '[' : MARK[t.key][0]) : t.k === CLOSE ? MARK[t.key][0] : t.ch);
-  const last = (t) => (!t ? '' : t.ref || t.hash ? ';' : t.k === LIT ? (t.s.at(-1) ?? '') : t.k === '' ? t.ch : MARK[t.key][0]);
+  const last = (t) => (!t ? '' : t.ref ? ';' : t.k === LIT ? (t.s.at(-1) ?? '') : t.k === '' ? t.ch : MARK[t.key][0]);
   // Whether `t` closes a mark written with `ch`.
   const closes = (t, ch) => t?.k === CLOSE && MARK[t.key][0] === ch;
   const has = (t, ch) => (t.k === LIT ? t.s.includes(ch) : first(t) === ch || last(t) === ch);
@@ -237,8 +237,9 @@ function finish(raw, decoded = true) {
       toks[o].n = n;
       toks[o].mate = t;
       t.n = n;
-      // The doc's own # just after a single # mark's closer: a character reference, as
-      // [.underline]#a#&#35;, since [.underline]#a## reads as a mark with no end.
+      // The doc's own # just after a single # mark's closer: escaped, as [.underline]#a#\#, since
+      // [.underline]#a## reads as a mark with no end. A backslash, not &#35;, whose ; would make a
+      // doc's own ; after it a ;; that starts a description list.
       if (n === 1 && MARK[t.key][0] === '#' && toks[i + 1]?.k === '' && toks[i + 1].ch === '#' && !toks[i + 1].address) toks[i + 1].hash = true;
     }
   });
@@ -262,11 +263,18 @@ function finish(raw, decoded = true) {
     }
     else if (t.k === OPEN) {
       // A mark just after a character reference of ours (a pair as &#35;&#35;, chosen only here): its ;
-      // is a word to the reader, so a single opener would stay its words. Written double, both ends.
-      if (t.mate && t.n === 1 && (parts.at(-1) ?? '').endsWith(';')) t.n = t.mate.n = 2;
+      // is a word to the reader, so a single * _ or # opener would stay its words. Written double, both
+      // ends. Inline code opens after a ; as it is, so it is left single.
+      if (t.mate && t.n === 1 && t.key !== 'C' && (parts.at(-1) ?? '').endsWith(';')) t.n = t.mate.n = 2;
       parts.push(`${MARK[t.key][1] ? `[.${MARK[t.key][1]}]` : ''}${MARK[t.key][0].repeat(t.n ?? 1)}`);
     }
     else if (t.k === CLOSE) parts.push(MARK[t.key][0].repeat(t.n ?? 1));
+    // The doc's own ; just after a character reference of ours: &#59;, since ;; before a space or the
+    // line's end starts a description list. It ends in a ; too, so a run of them is written alike.
+    else if (t.ch === ';' && afterRefs) {
+      parts.push('&#59;');
+      refs = true;
+    }
     else if (!USER.includes(t.ch)) parts.push(t.ch);
     // The doc's own ^ ~ + * _ ` # inside a bare address: import reads the address whole, escapes and
     // all, so a backslash or a character reference here would stay in its link (http://x.y\~a~).
@@ -274,10 +282,8 @@ function finish(raw, decoded = true) {
     else {
       const ch = t.ch;
       const next = first(toks[i + 1]);
-      if (t.hash) {
-        parts.push('&#35;');
-        refs = true;
-      } else if (next === '' || /\s/.test(next)) parts.push(ch);
+      if (t.hash) parts.push('\\#');
+      else if (next === '' || /\s/.test(next)) parts.push(ch);
       else if (toks[i + 1].k === '' && next === ch) {
         // A pair of the doc's own, both written here: as two character references when a pair or a
         // single mark could close after it. A backslash keeps neither: \** opens *…* at its second *,
