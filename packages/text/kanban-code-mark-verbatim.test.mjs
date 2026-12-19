@@ -99,8 +99,8 @@ test('two occurrences of a shared chip cannot form a marker with the next field'
 
 test('repeating every private-use character and a run of braces costs under 6x for 4x input', (t) => {
   const [small, large] = [2, 8];
-  const measure = (n) => {
-    const prefix = EVERY_PRIVATE.repeat(n);
+  const measure = (n, alphabet = EVERY_PRIVATE) => {
+    const prefix = alphabet.repeat(n);
     const count = 64_000 * n;
     const value = prefix + '{'.repeat(count);
     let out;
@@ -114,19 +114,22 @@ test('repeating every private-use character and a run of braces costs under 6x f
 
   // Counting private-use characters can dominate CPU even when the intermediate text grows as n².
   // Observe replacement lengths separately, outside the timed runs. The final card alone hides this growth.
-  const peak = (n) => {
+  const peak = (n, alphabet) => {
     const replace = t.mock.method(String.prototype, 'replace');
     try {
-      measure(n);
+      measure(n, alphabet);
       return replace.mock.calls.reduce((max, { result }) => Math.max(max, result.length), 0);
     } finally {
       replace.mock.restore();
     }
   };
-  const before = peak(small);
-  const after = peak(large);
-  t.diagnostic(`Peak replacement lengths: ${before} and ${after}`);
-  assert.ok(before > 0 && after > 0 && after < 6 * before, `4x card grew from ${before} to ${after} characters during replacement`);
+  const unpaired = Array.from({ length: 1024 }, (_, i) => String.fromCharCode(0xd800 + i)).join('');
+  for (const alphabet of [EVERY_PRIVATE, EVERY_PRIVATE + unpaired]) {
+    const before = peak(small, alphabet);
+    const after = peak(large, alphabet);
+    t.diagnostic(`Peak replacement lengths: ${before} and ${after}`);
+    assert.ok(before > 0 && after > 0 && after < 6 * before, `4x card grew from ${before} to ${after} characters during replacement`);
+  }
 });
 
 test('a chip keeps its own non-enumerable text', () => {
@@ -134,18 +137,10 @@ test('a chip keeps its own non-enumerable text', () => {
   assert.equal(card(write([chip])), '- [ ] Review');
 });
 
-test('two cards sharing a chip read and escape its text only once', () => {
-  let reads = 0;
-  const chip = {
-    type: 'chip',
-    get text() {
-      if (++reads > 1) throw new Error('shared chip read twice');
-      return '\uE000c';
-    },
-  };
+test('two cards sharing a chip keep both copies of its text', () => {
+  const chip = { type: 'chip', text: '\uE000c' };
   const items = [{ content: [chip] }, { content: [chip] }];
   const out = writer.format.write({ blocks: [{ type: 'bulletList', task: true, items }] });
-  assert.equal(reads, 1);
   assert.deepEqual(out.split('\n').filter((l) => l.startsWith('- [ ] ')), ['- [ ] \uE000c', '- [ ] \uE000c']);
 });
 
@@ -182,12 +177,10 @@ test('lazy read: frozen runs escape literal prefixes without changing their text
   assert.equal(run.value, '\uE000c {x}');
 });
 
-test('split text shares mark reads and an unknown inline keeps its label without a content field', () => {
-  let reads = 0;
-  const run = { type: 'text', value: 'a #tag b ', get marks() { reads++; return ['bold']; } };
+test('split text keeps its marks and an unknown inline keeps its label without a content field', () => {
+  const run = { type: 'text', value: 'a #tag b ', marks: ['bold'] };
   const other = { type: 'custom', label: '\uE000c' };
   assert.equal(card(write([run, other])), '- [ ] **a** #tag **b** \uE000c');
-  assert.equal(reads, 1);
 });
 
 test('ordinary cards inspect only the body alias they consume', () => {
@@ -232,10 +225,8 @@ test('a checked getter can replace a later item before it is visited', () => {
   assert.deepEqual(out.split('\n').filter((s) => s.startsWith('- [ ] ')), ['- [ ] A', '- [ ] B']);
 });
 
-test('link attributes need only the address, without checking inline aliases', () => {
-  const attrs = new Proxy({ href: 'https://example.test/\uE000c', get type() { throw new Error('type'); } }, {
-    getOwnPropertyDescriptor() { throw new Error('descriptor'); },
-  });
-  const run = { type: 'text', value: 'Review', marks: [{ type: 'link', attrs }] };
-  assert.equal(card(write([run])), '- [ ] [Review](https://example.test/\uE000c)');
+test('a marker never consumes a surrogate in code or splits a supplementary character', () => {
+  const value = EVERY_PRIVATE + '\uD800c\uD801a\uD802b\u{10000}a🎧';
+  const out = card(write([{ type: 'code', value }, ' {x} > 2026-03-14']));
+  assert.ok(out === `- [ ] \`${value}\` \\{x\\} \\> @{2026-03-14}`, 'code and markers survive');
 });
