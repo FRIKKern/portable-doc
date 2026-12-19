@@ -43,18 +43,40 @@ function escRun(s, last = false) {
 // A web address in text stays as written, so DokuWiki links it, unless it holds markup of its own.
 const URL_RUN = /https?:\/\/[^\s<>()[\]{}|"'\\*^~%]+/g;
 const plainUrl = (u) => !/\/\/.*\/\/|__|''/.test(u);
-function escText(t) {
+// What is written after a run of text: `close`, the closers of the marks it ends inside (innermost first), then
+// the first two characters of `next`, what follows them. A bare address is read on through // and __ closers
+// (each mark gives back the one at its very end) and through any character an address holds, so an address
+// that ends a run with such a character after its closers would take it: https://a.b/c//x// is one address,
+// the italic gone. Such an address is written [[address]] instead, which reads back as the same link.
+const NOTHING = { close: '', next: '' };
+const GOES_ON = /^(?:[^\s[\]{}|<>"'%*]|%(?!%)|\*(?!\*))/;
+const swallows = (after) => !/[^/_]/.test(after.close) && GOES_ON.test(after.next);
+// `after` for what comes before a run written as `out` that `after` follows.
+const before = (out, after) => (out === '' ? after : { close: '', next: out.length >= 2 ? out.slice(0, 2) : out + `${after.close}${after.next}`.slice(0, 1) });
+// An address ending a run that would take what follows, as import reads it bare: its trailing . , : ; ! ? stay
+// words after [[address]] (import leaves them out of a bare one too); one of punctuation only past the scheme,
+// which import reads as words, is wrapped whole instead, so its // opens no italic and it stays words.
+// A [ just before it is wrapped, so it and the [[ never read as [[[.
+function heldAddress(u, pre) {
+  let end = u.length;
+  while (end > 0 && /[.,:;!?]/.test(u[end - 1])) end--;
+  if (end <= u.indexOf('://') + 3) return `${pre}${wrap(u)}`;
+  return `${pre.endsWith('[') ? `${pre.slice(0, -1)}${wrap('[')}` : pre}[[${u.slice(0, end)}]]${u.slice(end)}`;
+}
+function escText(t, after = NOTHING) {
   let out = '';
   let at = 0;
   for (const m of t.matchAll(URL_RUN)) {
     if (!plainUrl(m[0])) continue;
-    out += escRun(t.slice(at, m.index)) + m[0];
-    at = m.index + m[0].length;
+    const end = m.index + m[0].length;
+    const pre = escRun(t.slice(at, m.index));
+    out += end === t.length && swallows(after) ? heldAddress(m[0], pre) : pre + m[0];
+    at = end;
   }
   return out + escRun(t.slice(at), true);
 }
-/** Text as DokuWiki shows it as written; a [n] after a word that names a note is that note, ((note)). */
-function esc(s) {
+/** Text as DokuWiki shows it as written; a [n] after a word that names a note is that note, ((note)). `after`: what follows it, as escText reads it. */
+function esc(s, after = NOTHING) {
   const parts = str(s).split(/(\[\d+\])/);
   let out = '';
   let last = '';
@@ -66,7 +88,7 @@ function esc(s) {
       inCell = false;
       out += `((${escText(notes[n - 1])}))`;
       inCell = cell;
-    } else out += escText(parts[i]);
+    } else out += escText(parts[i], i === parts.length - 1 ? after : { close: '', next: '[' });
     if (parts[i] !== '') last = parts[i].at(-1);
   }
   return out;
@@ -125,6 +147,8 @@ const markAttr = (m, k) => (isMap(m) ? str((isMap(m.attrs) ? m.attrs[k] : undefi
 const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.content) && n.content.length ? n.content : [n]));
 const MARKS = { strong: ['**'], em: ['//'], s: ['<del>', '</del>'], u: ['__'], sup: ['<sup>', '</sup>'], sub: ['<sub>', '</sub>'] };
 const wrapMark = (w, s) => effect(MARKS[w][0], s, MARKS[w][1]);
+// `after` inside mark `w`: its closer first.
+const inside = (w, after) => ({ close: (MARKS[w][1] ?? MARKS[w][0]) + after.close, next: after.next });
 // Code on one line, its words as written: ''%%code%%'', or in <nowiki> when it holds a %%.
 function mono(v) {
   const s = oneLine(str(v));
@@ -133,7 +157,7 @@ function mono(v) {
   return s.includes('</nowiki>') ? `''${escRun(s)}''` : `''<nowiki>${s}</nowiki>''`;
 }
 
-function leaf(n, linked) {
+function leaf(n, linked, after) {
   let text = leafValue(n);
   let code = false;
   const wraps = [];
@@ -159,36 +183,42 @@ function leaf(n, linked) {
       default: break;
     }
   }
-  let out = href !== undefined ? link(href, text) : code ? mono(text) : esc(text);
+  let out = href !== undefined ? link(href, text) : code ? mono(text) : esc(text, wraps.reduceRight((a, w) => inside(w, a), after));
   for (const w of wraps) out = wrapMark(w, out);
   return out;
 }
 
-/** Inline content as DokuWiki, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
-function inline(nodes, depth = 0, linked = false) {
-  if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
-  if (typeof nodes === 'string' || typeof nodes === 'number') return esc(str(nodes));
-  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, depth + 1, linked)).join('');
+/** Inline content as DokuWiki, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. `after`: what
+ * is written after it (see NOTHING); a run's pieces are written last to first, so each knows what follows it. */
+function inline(nodes, depth = 0, linked = false, after = NOTHING) {
+  if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP, after);
+  if (typeof nodes === 'string' || typeof nodes === 'number') return esc(str(nodes), after);
+  if (Array.isArray(nodes)) {
+    const run = unwrap(nodes);
+    const out = new Array(run.length);
+    for (let i = run.length - 1, next = after; i >= 0; i--) next = before((out[i] = inline(run[i], depth + 1, linked, next)), next);
+    return out.join('');
+  }
   if (!isMap(nodes)) return '';
   const n = nodes;
-  const kids = () => inline(asList(n.children), depth + 1, linked);
+  const kids = (w) => inline(asList(n.children), depth + 1, linked, w ? inside(w, after) : after);
   switch (str(n.type)) {
-    case 'text': return leaf(n, linked);
-    case 'strong': case 'bold': return wrapMark('strong', kids());
-    case 'em': case 'italic': return wrapMark('em', kids());
-    case 'strike': case 's': case 'strikethrough': return wrapMark('s', kids());
-    case 'underline': return wrapMark('u', kids());
+    case 'text': return leaf(n, linked, after);
+    case 'strong': case 'bold': return wrapMark('strong', kids('strong'));
+    case 'em': case 'italic': return wrapMark('em', kids('em'));
+    case 'strike': case 's': case 'strikethrough': return wrapMark('s', kids('s'));
+    case 'underline': return wrapMark('u', kids('u'));
     case 'code': return mono(codeValue(n));
     case 'link': return linked ? kids() : link(n.href, inlineText(asList(n.children)));
-    case 'wikilink': return esc((str(n.alias) || inlineText(n.children) || str(n.target)).trim());
-    case 'blockref': return esc(`^${str(n.anchor)}`);
-    case 'tag': return esc(`#${str(n.name)}`);
-    case 'chip': return esc([str(n.text), str(n.note)].filter(Boolean).join(' — '));
-    case 'valueref': return esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback));
+    case 'wikilink': return esc((str(n.alias) || inlineText(n.children) || str(n.target)).trim(), after);
+    case 'blockref': return esc(`^${str(n.anchor)}`, after);
+    case 'tag': return esc(`#${str(n.name)}`, after);
+    case 'chip': return esc([str(n.text), str(n.note)].filter(Boolean).join(' — '), after);
+    case 'valueref': return esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback), after);
     default: {
       // A node of a type no writer knows: every word it holds, read as the plain-text writer reads it.
       const run = unknownRun(n);
-      return run ? inline(run, depth + 1, linked) : esc(objectText(n));
+      return run ? inline(run, depth + 1, linked, after) : esc(objectText(n), after);
     }
   }
 }
