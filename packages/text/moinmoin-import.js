@@ -112,8 +112,10 @@ export function fromMoinMoin(moin, limits) {
     if (!meter.spend(s.length + 1) || depth >= MAX_VALUE_DEPTH) return [text(s)];
     const found = new Map();
     // Code as the loop below reads it: `{{{ }}}` and ` ` spans, read past links, macros, images and addresses as
-    // the loop reads past them. inCode[k] is the end of the span k stands in, 0 out of code; a mark's closer is
-    // never there, so ''a `b''c` d'' is one italic. Each opener's closer is searched for once from where it stopped.
+    // the loop reads past them, and in a link's or image's words as the loop reads those. inCode[k] is the end of
+    // the span k stands in, 0 out of code; a mark's closer is never there, so ''a `b''c` d'' is one italic. An
+    // address ends before a mark's closer in it (__ ,, )-- ^), as the loop reads it in that mark's words, so
+    // __https://e.com/x__`a` reads its ` ` as the loop does. Each token is searched for once from where it stopped.
     let inCode = null;
     if (s.includes('`') || s.includes('{{{')) {
       inCode = new Int32Array(s.length);
@@ -123,23 +125,55 @@ export function fromMoinMoin(moin, limits) {
         if (e === undefined || (e !== -1 && e < at)) seen.set(tok, (e = s.indexOf(tok, at)));
         return e;
       };
+      const SCHEME = /https?:\/\//y;
+      // In a link's words: where they end (`limit`) and where the scan goes on after the link (`resume`).
+      let limit = s.length;
+      let resume = -1;
+      let webEnd = -1;
       for (let k = 0; k < s.length; k++) {
+        if (k >= limit) {
+          [k, limit] = [resume - 1, s.length];
+          continue;
+        }
         let end = -1;
         let code = false;
+        const two = s.slice(k, k + 2);
         if (s.startsWith('{{{', k)) {
           const e = next('}}}', k + 3);
-          if (e === -1) k += 2;
+          if (e === -1 || e + 3 > limit) k += 2;
           else [end, code] = [e + 3, true];
         } else if (s[k] === '`') {
           const e = next('`', k + 1);
-          if (e > k + 1) [end, code] = [e + 1, true];
-        } else if (PAIRS[s.slice(k, k + 2)]) {
-          const e = next(PAIRS[s.slice(k, k + 2)], k + 2);
-          if (e !== -1) end = e + 2;
+          if (e > k + 1 && e + 1 <= limit) [end, code] = [e + 1, true];
+        } else if (PAIRS[two]) {
+          const e = next(PAIRS[two], k + 2);
+          if (e !== -1 && e + 2 <= limit) {
+            const bar = two === '<<' || limit < s.length ? -1 : next('|', k + 2);
+            if (bar !== -1 && bar < e) {
+              // The words, from the | to the next | or the closer, read for code as the loop reads them.
+              const after = next('|', bar + 1);
+              [limit, resume] = [after === -1 || after > e ? e : after, e + 2];
+              k = bar;
+              continue;
+            }
+            end = e + 2;
+          }
         } else if (s[k] === 'h' && !WEB_BEFORE.test(s.slice(Math.max(0, k - 2), k))) {
-          WEB.lastIndex = k;
-          const url = urlEnd(WEB.exec(s)?.[0] ?? '');
-          if (url.length > url.indexOf('://') + 3) end = k + url.length;
+          SCHEME.lastIndex = k;
+          const scheme = SCHEME.exec(s)?.[0].length ?? 0;
+          if (scheme && k + scheme >= webEnd) {
+            WEB.lastIndex = k;
+            webEnd = k + (WEB.exec(s)?.[0].length ?? 0);
+          }
+          if (scheme && k + scheme < webEnd) {
+            let cut = Math.min(webEnd, limit);
+            for (const m of ['__', ',,', ')--', '^']) {
+              const at = next(m, k);
+              if (at !== -1) cut = Math.min(cut, at);
+            }
+            const url = urlEnd(s.slice(k, cut));
+            if (url.length > scheme) end = k + url.length;
+          }
         }
         if (end === -1) continue;
         if (code) inCode.fill(end, k, end);
