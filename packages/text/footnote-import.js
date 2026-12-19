@@ -41,6 +41,27 @@ function definition(line) {
   return [line.slice(2, end), line.slice(i, stop)];
 }
 
+// A line that opens a block of its own (a list item, quote, heading, fence or HTML) once its indent is off.
+const OPENS_BLOCK = /^(?:[-*+](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|>|#{1,6}(?:[ \t]|$)|`{3}|~{3}|<)/u;
+
+/**
+ * A line that goes on a definition's note, as GitHub reads one: indented four columns or more (a tab
+ * to the next multiple of four), its words from a non-space character and opening no block, as those
+ * words without the blanks around them, nor a \r that ends the line. Null for any other line: a blank
+ * one, one less indented, or one holding a break `.` does not match.
+ */
+function continuation(line) {
+  let col = 0;
+  let i = 0;
+  for (; line[i] === ' ' || line[i] === '\t'; i++) col = line[i] === '\t' ? col + 4 - (col % 4) : col + 1;
+  if (col < 4) return null;
+  let stop = line.endsWith('\r') ? line.length - 1 : line.length;
+  for (let k = i; k < stop; k++) if (BREAKS.has(line[k])) return null;
+  while (stop > i && SPACE.test(line[stop - 1])) stop--;
+  const words = line.slice(i, stop);
+  return words === '' || SPACE.test(words[0]) || OPENS_BLOCK.test(words) ? null : words;
+}
+
 /**
  * `s` with each marker, [^name] (the name as a definition's), whose name `numbers` holds written
  * [n]: the leftmost first, as a global replace finds them. A [^ whose run ends in no ] has no
@@ -101,9 +122,15 @@ export function takeFootnotes(markdown) {
       if (line !== lines[i]) [lines[i], kept] = [line, true];
       continue;
     }
-    notes.push({ text: d[1] });
-    if (!numbers.has(d[0])) numbers.set(d[0], notes.length);
+    // GitHub reads each indented line right under a definition as more of its note's words.
+    let text = d[1];
     lines[i] = '';
+    for (let more; i + 1 < lines.length && (more = continuation(lines[i + 1])) !== null; ) {
+      text += ` ${more}`;
+      lines[++i] = '';
+    }
+    notes.push({ text });
+    if (!numbers.has(d[0])) numbers.set(d[0], notes.length);
   }
   return notes.length ? { markdown: lines.join('\n'), notes, numbers, kept } : { markdown, notes, numbers };
 }
