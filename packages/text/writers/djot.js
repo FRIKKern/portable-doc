@@ -39,11 +39,24 @@ const oneLine = (s) => s.replace(/\s+/g, ' ').trim();
 const tidy = (s) => s.replace(/^(?:[ \t]*\n)+/, '').trimEnd();
 const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
 const para = (s) => s.split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
+// A {- that opens on a key's characters and an = ({-a=b-}, {-_a=b_-}) reads as { } attributes when it is
+// alone on its line, a paragraph's whole words lost; its words' first such = is \=, which reads as =.
+const KEY = /[\w-]*=/y;
+function unkeyed(open, core) {
+  const k = open.lastIndexOf('{-');
+  if (k === -1) return core;
+  const rest = open.length - k - 2;
+  KEY.lastIndex = 0;
+  const m = KEY.exec(open.slice(k + 2) + core);
+  if (!m) return core;
+  const at = m[0].length - 1 - rest;
+  return `${core.slice(0, at)}\\${core.slice(at)}`;
+}
 function effect(open, s, close = open) {
   const core = s.trim();
   if (core === '') return s;
   const lead = s.length - s.trimStart().length;
-  return `${s.slice(0, lead)}${open}${core}${close}${s.slice(lead + core.length)}`;
+  return `${s.slice(0, lead)}${open}${unkeyed(open, core)}${close}${s.slice(lead + core.length)}`;
 }
 const strong = (s) => (nonblank(s) ? effect('*', esc(oneLine(str(s)))) : '');
 
@@ -71,7 +84,7 @@ function wrapAll(ws, s) {
   const lead = s.length - s.trimStart().length;
   const open = ws.map((w) => MARKS[w][0]).reverse().join('');
   const close = ws.map((w) => MARKS[w][1]).join('');
-  return `${s.slice(0, lead)}${open}${core}${close}${s.slice(lead + core.length)}`;
+  return `${s.slice(0, lead)}${open}${unkeyed(open, core)}${close}${s.slice(lead + core.length)}`;
 }
 const mono = (v) => (oneLine(str(v)) === '' ? (str(v) === '' ? '' : ' ') : codeSpan(oneLine(str(v))));
 
