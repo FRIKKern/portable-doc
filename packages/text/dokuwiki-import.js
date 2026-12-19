@@ -11,7 +11,8 @@
 //   two spaces then * or -                   list items, nested by indent (8 levels); two spaces else code
 //   ^ head ^ and | cell |                    table rows, a first row of ^ cells the head
 //   > quote, ----                            a blockquote, a divider; a last > line "— name" the quote's cite
-//   ~~NOTOC~~ and other ~~macros~~           dropped, one dokuwiki_macro_dropped notice per name
+//   ~~NOTOC~~ and other ~~macros~~           dropped, one dokuwiki_macro_dropped notice per name;
+//                                            one inside %% %% or <nowiki> is its words, as is a \\ break there
 // Every line is charged to the import's work meter (import-work.js) before it is read, and every inline run
 // and table cell as it is read; where the work passes the budget the rest is one plain paragraph with the
 // budget's notice. A link's, image's, %%'s or <nowiki>'s closer is searched once: one missing from a point is
@@ -48,6 +49,30 @@ function addressLength(tok) {
   let end = tok.length;
   while (end > body && TRAILING.test(tok[end - 1])) end--;
   return end > body ? end : 0;
+}
+/**
+ * `s` with `re` (a /g regex) replaced by `fn` only outside its %%…%% and <nowiki>…</nowiki> runs, which DokuWiki
+ * reads as written: so a ~~macro~~ or a \\ break inside one (toDokuWiki writes code as ''%%…%%'') is its words. A
+ * run ends at the first closer after its opener, as the inline reader reads it; an opener with no closer is words.
+ * Each closer is searched once (one missing from a point is missing from every later one): O(n).
+ */
+function outsideRaw(s, re, fn) {
+  const open = /%%|<nowiki>/g;
+  const missing = {};
+  let out = '';
+  let at = 0;
+  for (let m; (m = open.exec(s)); ) {
+    const close = m[0] === '%%' ? '%%' : '</nowiki>';
+    if (missing[close]) continue;
+    const end = s.indexOf(close, open.lastIndex);
+    if (end < 0) {
+      missing[close] = true;
+      continue;
+    }
+    out += s.slice(at, m.index).replace(re, fn) + s.slice(m.index, end + close.length);
+    at = open.lastIndex = end + close.length;
+  }
+  return out + s.slice(at).replace(re, fn);
 }
 const IMAGE = /\.(?:png|jpe?g|gif|svg|webp|avif|bmp|ico)$/i;
 const MOST_INDENTS = 8;
@@ -240,7 +265,7 @@ export function fromDokuWiki(dokuwiki, limits, { page } = {}) {
       const l = all[charged];
       const item = ITEM.exec(l);
       meter.spend((item ? Math.min(MOST_INDENTS, indent(item[1]) >> 1) + 1 : 1) * (l.length + 2));
-      all[charged] = l.replace(MACRO, (x, name) => (named.has(name) || (named.add(name), macros.push({ name, line: charged + 1 })), ''));
+      all[charged] = outsideRaw(l, MACRO, (x, name) => (named.has(name) || (named.add(name), macros.push({ name, line: charged + 1 })), ''));
     }
     return !meter.over;
   };
@@ -357,7 +382,7 @@ export function fromDokuWiki(dokuwiki, limits, { page } = {}) {
         if (content.length) own({ type: 'paragraph', content }, line);
         run = [];
       };
-      for (const n of inline(words.join('\n').replace(/\\\\(?=\s|$)/g, ' '))) {
+      for (const n of inline(outsideRaw(words.join('\n'), /\\\\(?=\s|$)/g, ' '))) {
         if (n.type !== 'file') run.push(n);
         else {
           flush();
