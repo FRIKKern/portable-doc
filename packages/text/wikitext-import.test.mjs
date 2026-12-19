@@ -392,3 +392,28 @@ test("<b> and <i>, which toWikitext writes for bold or italic words with an edge
   // Many opened and one close read in one pass.
   for (const unit of ['<b>', '<i>', '<b>a</b>']) underBudget(1000, () => fromWikitext(`${unit.repeat(40_000)}a</b>`));
 });
+
+test('a close inside <code> or <tt> is the code\'s words, so it never ends a <b>, <i>, <s> or <u> opened before the code', () => {
+  const read = (s) => {
+    const { doc } = fromWikitext(s);
+    assert.equal(validate(doc).ok, true, s);
+    return doc.blocks;
+  };
+  const para = (...content) => [{ type: 'paragraph', content }];
+  const code = (value) => ({ type: 'code', value });
+  const types = { b: 'strong', i: 'em', s: 'strikethrough', u: 'underline' };
+  for (const [tag, type] of Object.entries(types)) {
+    for (const held of ['code', 'tt']) {
+      const src = `<${tag}>left <${held}></${tag}></${held}> right</${tag}>`;
+      assert.deepEqual(read(src), para({ type, children: [t('left '), code(`</${tag}>`), t(' right')] }), src);
+    }
+    // <nowiki> is held before marks are read: its close is words too.
+    assert.deepEqual(read(`<${tag}>left <nowiki></${tag}></nowiki> right</${tag}>`), para({ type, children: [t(`left </${tag}> right`)] }));
+  }
+  // An opener inside code is its words as well; a code tag never closed holds nothing, so a close after it still counts.
+  assert.deepEqual(read('<code><b></code>x</b>'), para(code('<b>'), t('x</b>')));
+  assert.deepEqual(read('<b>a <code>never</b>'), para({ type: 'strong', children: [t('a <code>never')] }));
+  assert.deepEqual(read('<code><tt></code></tt><b>z</b>'), para(code('<tt>'), t('</tt>'), { type: 'strong', children: [t('z')] }));
+  // Many code tags opened without end, or one close for all, read in one pass.
+  for (const unit of ['<code>', '<tt><code>', '<code></b>']) underBudget(1000, () => fromWikitext(`<b>${unit.repeat(40_000)}a</code></b>`));
+});

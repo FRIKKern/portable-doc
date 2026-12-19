@@ -225,13 +225,47 @@ function inlineMatches(s, marks = true) {
     for (let j = s.indexOf(needle); j !== -1; j = s.indexOf(needle, j + 1)) out.push(j);
     return out;
   };
-  // Each <s> (or <u>) to the close that balances it, from one pass over the run's tags with a
-  // stack: an open never closed has none, and a close with nothing open is words.
+  // The <code>…</code> and <tt>…</tt> runs, as tryAt reads them from the left: each opens where no
+  // earlier one is open and runs to the first close of its kind. One pass, each list walked once.
+  let codeRuns;
+  const codeSpans = () => {
+    if (!codeRuns) {
+      codeRuns = [];
+      const kinds = ['code', 'tt'].map((name) => ({ name, opens: every(`<${name}>`)(), closes: every(`</${name}>`)(), a: 0, b: 0 }));
+      for (let from = 0; ;) {
+        let next = null;
+        for (const k of kinds) {
+          while (k.a < k.opens.length && k.opens[k.a] < from) k.a++;
+          if (k.a < k.opens.length && (!next || k.opens[k.a] < next.opens[next.a])) next = k;
+        }
+        if (!next) break;
+        const start = next.opens[next.a++];
+        while (next.b < next.closes.length && next.closes[next.b] < start + next.name.length + 2) next.b++;
+        if (next.b === next.closes.length) continue; // never closed: its tag is words
+        const end = next.closes[next.b] + next.name.length + 3;
+        codeRuns.push([start, end]);
+        from = end;
+      }
+    }
+    return codeRuns;
+  };
+  // Positions (in order) outside every code run: a tag inside one is the code's words.
+  const outsideCode = (positions) => {
+    const runs = codeSpans();
+    let r = 0;
+    return positions.filter((p) => {
+      while (r < runs.length && runs[r][1] <= p) r++;
+      return !(r < runs.length && runs[r][0] <= p);
+    });
+  };
+  // Each <s>, <u>, <b> or <i> to the close that balances it, from one pass over the run's tags with a
+  // stack: an open never closed has none, a close with nothing open is words, and neither counts
+  // inside <code> or <tt>, whose words they are.
   const balanced = new Map();
   const closeOf = (tag, i) => {
     if (!balanced.has(tag)) {
-      const opens = every(`<${tag}>`)();
-      const closes = every(`</${tag}>`)();
+      const opens = outsideCode(every(`<${tag}>`)());
+      const closes = outsideCode(every(`</${tag}>`)());
       const pairs = new Map();
       const open = [];
       for (let a = 0, b = 0; b < closes.length;) {
