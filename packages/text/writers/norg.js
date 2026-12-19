@@ -23,7 +23,9 @@ const CLOSERS = /[*/_\-^]/;
 const WORD = /[\p{L}\p{N}]/u;
 const SPACE = /\s/;
 // A heading, list, quote, definition, footnote, table or rule mark at a line's start, and a tag (@code, .image, |example, #name, +name).
-const LINE_MARK = /^([ \t]*)(?=[*\-~>$^:%_=]+(?:[ \t]|$)|[@.|#+=][^\s])/gm;
+// A mark is one sign repeated (**, ---, >>), as fromNorg reads one: a mixed run such as *~* is a bold ~,
+// not a mark, so it is left as written and reads back bold.
+const LINE_MARK = /^([ \t]*)(?=([*\-~>$^:%_=])\2*(?:[ \t]|$)|[@.|#+=][^\s])/gm;
 const starts = (s) => s.replace(LINE_MARK, '$1\\');
 /**
  * Text as Neorg shows it as written: the one escape every word of the doc goes through. Markup gets a \
