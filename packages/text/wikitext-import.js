@@ -225,26 +225,37 @@ function inlineMatches(s, marks = true) {
     for (let j = s.indexOf(needle); j !== -1; j = s.indexOf(needle, j + 1)) out.push(j);
     return out;
   };
-  // The <code>…</code> and <tt>…</tt> runs, as tryAt reads them from the left: each opens where no
-  // earlier one is open and runs to the first close of its kind. One pass, each list walked once.
+  // The <code>…</code> and <tt>…</tt> runs the reading opens: one pass of INLINE's matches with
+  // <s> <u> <b> and <i> as words (a mark's words are read as if in its place). A '' ''' or '''''
+  // run, or an [url words] link, is read on into its words, as inline reads them, and a match there
+  // that runs past its close is none, so a <code> swallowed by quotes or a link holds nothing.
   let codeRuns;
   const codeSpans = () => {
     if (!codeRuns) {
       codeRuns = [];
-      const kinds = ['code', 'tt'].map((name) => ({ name, opens: every(`<${name}>`)(), closes: every(`</${name}>`)(), a: 0, b: 0 }));
-      for (let from = 0; ;) {
-        let next = null;
-        for (const k of kinds) {
-          while (k.a < k.opens.length && k.opens[k.a] < from) k.a++;
-          if (k.a < k.opens.length && (!next || k.opens[k.a] < next.opens[next.a])) next = k;
+      const flat = inlineMatches(s, false);
+      const closers = []; // [start, end] of each enclosing run's close, innermost last
+      for (let from = 0, r; (r = flat.exec(from));) {
+        const { m } = r;
+        while (closers.length && closers.at(-1)[1] <= m.index) closers.pop();
+        if (closers.length && r.end > closers.at(-1)[0]) {
+          // Past its run's close. An address or link there is the run's words to the close (its scan
+          // is not run again from each character); anything else is words from the next one on.
+          const linkish = m[4] !== undefined || m[6] !== undefined || m[8] !== undefined;
+          from = linkish ? Math.max(m.index + 1, closers.at(-1)[0]) : m.index + 1;
+          continue;
         }
-        if (!next) break;
-        const start = next.opens[next.a++];
-        while (next.b < next.closes.length && next.closes[next.b] < start + next.name.length + 2) next.b++;
-        if (next.b === next.closes.length) continue; // never closed: its tag is words
-        const end = next.closes[next.b] + next.name.length + 3;
-        codeRuns.push([start, end]);
-        from = end;
+        const quotes = m[1] !== undefined ? 5 : m[2] !== undefined ? 3 : m[3] !== undefined ? 2 : 0;
+        if (quotes) {
+          closers.push([r.end - quotes, r.end]);
+          from = m.index + quotes;
+        } else if (m[6] !== undefined && m[7]) {
+          closers.push([r.end - 1, r.end]);
+          from = r.end - 1 - m[7].length;
+        } else {
+          if (m[9] !== undefined) codeRuns.push([m.index, r.end]);
+          from = r.end;
+        }
       }
     }
     return codeRuns;

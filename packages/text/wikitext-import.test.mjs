@@ -417,3 +417,29 @@ test('a close inside <code> or <tt> is the code\'s words, so it never ends a <b>
   // Many code tags opened without end, or one close for all, read in one pass.
   for (const unit of ['<code>', '<tt><code>', '<code></b>']) underBudget(1000, () => fromWikitext(`<b>${unit.repeat(40_000)}a</code></b>`));
 });
+
+test('a <code> that quotes or a link read as their words opens no code, so it never hides a <b>, <i>, <s> or <u> after it', () => {
+  const read = (s) => {
+    const { doc } = fromWikitext(s);
+    assert.equal(validate(doc).ok, true, s);
+    return doc.blocks;
+  };
+  const para = (...content) => [{ type: 'paragraph', content }];
+  const code = (value) => ({ type: 'code', value });
+  const em = (...children) => ({ type: 'em', children });
+  const types = { b: 'strong', i: 'em', s: 'strikethrough', u: 'underline' };
+  for (const [tag, type] of Object.entries(types)) {
+    const marked = { type, children: [t('y')] };
+    // The '' run takes <code>x as its words: the <code> holds nothing, and the mark after it reads.
+    assert.deepEqual(read(`''<code>x'' and <${tag}>y</${tag}> and <code>z</code>`), para(em(t('<code>x')), t(' and '), marked, t(' and '), code('z')));
+    // So does a link's words.
+    assert.deepEqual(read(`[https://x.org a <code>] <${tag}>y</${tag}> <code>z</code>`), para({ type: 'link', href: 'https://x.org', children: [t('a <code>')] }, t(' '), marked, t(' '), code('z')));
+  }
+  // Inside a mark too: the quotes hold the <code>, so the first </b> is the bold's close.
+  assert.deepEqual(read("<b>x ''<code>'' </b> y</code> z</b>"), para({ type: 'strong', children: [t('x '), em(t('<code>')), t(' ')] }, t(' y</code> z</b>')));
+  // A code whole inside quotes or a link's words still holds its close.
+  assert.deepEqual(read("<b>''a <code></b></code>''</b>"), para({ type: 'strong', children: [em(t('a '), code('</b>'))] }));
+  assert.deepEqual(read('<b>[https://x.org a <code></b></code>]</b>'), para({ type: 'strong', children: [{ type: 'link', href: 'https://x.org', children: [t('a '), code('</b>')] }] }));
+  // Addresses, links, code and quotes running past their run's close read in one pass.
+  for (const unit of ['http://', '[https:', '<code>', "'''a "]) underBudget(1000, () => fromWikitext(`<b>'' ${unit.repeat(30_000)}'' x]</code>'''</b>`));
+});
