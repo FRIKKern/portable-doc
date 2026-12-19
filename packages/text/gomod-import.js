@@ -78,8 +78,9 @@ const userAtHost = (text) =>
  * user part (so an @ in the password is hidden too). Each character is read once.
  */
 function hideUrls(text) {
-  // From each //: the first @ before the host's first / ends the user part (https://TOKEN@host/mod@v1 keeps its path);
-  // with none there, the last @ does when a : comes before that first / (a password holding / # ? or @).
+  // From each //: the last @ before the host's first / ends the user part (https://TOKEN@host/mod@v1 keeps its path, and
+  // https://u:p@ss@host hides p@ss whole); with none there, the last @ does when a : comes before that first / (a
+  // password holding / # ? or @).
   let out = '';
   let at = 0;
   for (let i = text.indexOf('//'); i !== -1; ) {
@@ -95,7 +96,7 @@ function hideUrls(text) {
       if (c === '/' && firstSlash === -1) firstSlash = j;
       else if (c === '@') {
         lastAt = j;
-        if (firstSlash === -1 && atBeforeSlash === -1) atBeforeSlash = j;
+        if (firstSlash === -1) atBeforeSlash = j;
       } else if (c === ':' && firstSlash === -1) colonBeforeSlash = true;
     }
     const end = atBeforeSlash !== -1 ? atBeforeSlash : colonBeforeSlash ? lastAt : -1;
