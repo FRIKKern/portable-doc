@@ -1,0 +1,96 @@
+// toAsciiDoc and the doc's own backslashes: fromAsciiDoc reads a \ before * _ ` < # + \ [ ] ~ ^ &,
+// before (( or before a macro name (link:, https:, footnote: …) as an escape and drops it. So a doc's
+// own \ written just before one of those, whether its next word, a mark's opener, inline code or a
+// link, is written &#92;, and reads back as that \ with the mark, code or link after it whole. A \
+// before anything else (C:\Users) stays as written.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { fromAsciiDoc } from './asciidoc-import.js';
+import { toAsciiDoc } from './asciidoc.js';
+
+const t = (value, marks) => (marks ? { type: 'text', value, marks } : { type: 'text', value });
+const p = (...content) => ({ type: 'paragraph', content });
+const write = (...content) => toAsciiDoc({ blocks: [p(...content)] });
+const back = (adoc) => fromAsciiDoc(adoc).doc.blocks;
+const words = (value) => [{ type: 'paragraph', content: [{ type: 'text', value }] }];
+
+test('a backslash before a character import reads as escaped is &#92;, and reads back as written', () => {
+  for (const ch of ['*', '_', '`', '<', '#', '+', '[', ']', '~', '^', '&', '((']) {
+    const value = `a\\${ch}b`;
+    const out = write(t(value));
+    assert.equal(out, `a&#92;${ch}b\n`, value);
+    assert.deepEqual(back(out), words(value), value);
+  }
+});
+
+test('a backslash before a macro name is &#92;, so \\link:x[y] and \\https://x.org[y] read back as their words', () => {
+  for (const value of ['a\\link:x[y]', 'a\\https://x.org[y]', 'see \\footnote:[n]', 'a\\((b))', 'x \\<<y>> z', 'a\\{name}']) {
+    const out = write(t(value));
+    assert.match(out, /&#92;/, value);
+    assert.deepEqual(back(out), words(value), value);
+  }
+});
+
+test('a run of backslashes reads back as the same run, each one written &#92; where the next would drop it', () => {
+  for (const value of ['a\\\\b', 'a\\\\\\<b', '\\\\\\\\', 'a\\\\\\&#42;b', 'C:\\\\server\\share']) {
+    assert.deepEqual(back(write(t(value))), words(value), value);
+  }
+  assert.equal(write(t('a\\\\b')), 'a&#92;\\b\n');
+});
+
+test('a backslash before anything else stays a backslash: C:\\Users, a\\ b, a trailing \\', () => {
+  for (const value of ['C:\\Users\\me', 'a\\ b', 'a\\', '\\', 'a\\nb', 'x\\y.txt']) {
+    const out = write(t(value));
+    assert.equal(out, `${value}\n`, value);
+    assert.deepEqual(back(out), words(value), value);
+  }
+});
+
+test('a backslash ending the words before bold, italic, code or a link keeps the mark, the code and the link', () => {
+  const link = [{ type: 'link', attrs: { href: 'https://example.com' } }];
+  const cases = [
+    // A single *b* cannot open after the ; of &#92;, so the mark is written double.
+    [[t('a\\'), t('b', ['bold'])], 'a&#92;**b**\n', [t('a\\'), { type: 'strong', children: [t('b')] }]],
+    [[t('a\\'), t('b', ['italic'])], 'a&#92;__b__\n', [t('a\\'), { type: 'em', children: [t('b')] }]],
+    [[t('C:\\'), t('pd', ['code'])], 'C:&#92;``++pd++``\n', [t('C:\\'), { type: 'code', value: 'pd' }]],
+    [[t('a\\'), t('b', link)], 'a&#92;link:https://example.com[b]\n', [t('a\\'), { type: 'link', href: 'https://example.com', children: [t('b')] }]],
+    [[t('x \\', ['bold']), t('y', ['italic'])], null, [{ type: 'strong', children: [t('x \\')] }, { type: 'em', children: [t('y')] }]],
+  ];
+  for (const [content, adoc, read] of cases) {
+    const out = write(...content);
+    if (adoc !== null) assert.equal(out, adoc);
+    assert.deepEqual(back(out), [{ type: 'paragraph', content: read }], JSON.stringify(content));
+  }
+});
+
+test('a backslash before a doc * that could open a mark, or before a pair written as references, reads back whole', () => {
+  for (const value of ['a\\*b* c', 'x\\**y** z', 'a \\_b_ c', 'a\\^b^']) {
+    assert.deepEqual(back(write(t(value))), words(value), value);
+  }
+});
+
+test('a backslash in a heading, a list item and a table cell reads back as written', () => {
+  const doc = {
+    blocks: [
+      { type: 'heading', level: 2, content: [t('Path C:\\'), t('bin', ['code'])] },
+      { type: 'list', items: [[t('a\\*b')], [t('c\\[d]')]] },
+      { type: 'table', head: [[t('k')]], rows: [[[t('v\\<w')]]] },
+    ],
+  };
+  const read = back(toAsciiDoc(doc));
+  assert.deepEqual(read[0].content, [t('Path C:\\'), { type: 'code', value: 'bin' }]);
+  assert.match(JSON.stringify(read[1]), /a\\\\\*b/);
+  assert.match(JSON.stringify(read[1]), /c\\\\\[d\]/);
+  assert.match(JSON.stringify(read[2]), /v\\\\<w/);
+});
+
+test('backslashes before marks, macros and each other are written in linear time', () => {
+  const N = 40_000;
+  const content = [];
+  for (let i = 0; i < N / 8; i++) content.push(t(`a\\\\\\link\\`), t('b', ['bold']));
+  const value = `${'\\'.repeat(N)}*${'\\<'.repeat(N / 2)}${'\\footnote'.repeat(N / 10)}`;
+  const out = underBudget(250, () => write(...content) + write(t(value)));
+  assert.ok(out.length > N);
+  assert.deepEqual(back(write(t(value))), words(value));
+});

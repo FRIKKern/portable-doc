@@ -27,6 +27,13 @@ const MARK = { '*': ['*', ''], _: ['_', ''], C: ['`', ''], S: ['#', 'line-throug
 const BEFORE = /[\p{L}\p{N}_;:}]/u;
 const AFTER = /[\p{L}\p{N}_]/u;
 const USER = '*_`#^~+';
+// The doc's own backslash, as a LIT token of its own, so finish can tell it from the ones esc writes.
+const SLASH = lit('\\');
+// What fromAsciiDoc reads a backslash before as an escape, dropping the backslash: one of these
+// characters, a (( or a macro name. A doc's own backslash just before one is written as &#92;.
+const ESCAPES = /^(?:[*_`<#+\\[\]~^&]|\(\(|(?:link|mailto|xref|image|icon|footnote|footnoteref|kbd|btn|menu|pass|stem|latexmath|asciimath|anchor|indexterm2?|https?|ftp|irc|file):)/;
+// The longest of those: footnoteref: is 12 characters.
+const ESCAPE_LOOK = 12;
 
 const oneLine = (s) => str(s).replace(/\s+/g, ' ').trim();
 const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
@@ -68,7 +75,7 @@ const escOpen = (s, open, close) =>
     .join('\n');
 /** The doc's words as AsciiDoc text: our placeholders out, and each macro, {name}, &entity;, <<, [[ and (( kept as written. */
 function esc(s) {
-  const words = escMacros(str(s).replace(/[\u0001-\u0004]/g, ''))
+  const words = escMacros(str(s).replace(/[\u0001-\u0004]/g, '').replace(/\\/g, SLASH))
     .replace(/\{(?=[\w-]+\})/g, '\\{')
     .replace(/&(?=(?:[a-zA-Z][a-zA-Z]+\d{0,2}|#\d{2,6}|#x[\da-fA-F]{2,5});)/g, '\\&');
   return escOpen(escOpen(escOpen(words, '<<', '>>'), '[[', ']]'), '((', '))')
@@ -91,7 +98,7 @@ function finish(raw) {
     } else toks.push({ k: '', ch });
   }
   const first = (t) => (!t ? '' : t.k === LIT ? (t.s[0] ?? '') : t.k === OPEN ? (MARK[t.key][1] ? '[' : MARK[t.key][0]) : t.k === CLOSE ? MARK[t.key][0] : t.ch);
-  const last = (t) => (!t ? '' : t.k === LIT ? (t.s.at(-1) ?? '') : t.k === '' ? t.ch : MARK[t.key][0]);
+  const last = (t) => (!t ? '' : t.ref ? ';' : t.k === LIT ? (t.s.at(-1) ?? '') : t.k === '' ? t.ch : MARK[t.key][0]);
   // Whether `t` closes a mark written with `ch`.
   const closes = (t, ch) => t?.k === CLOSE && MARK[t.key][0] === ch;
   const has = (t, ch) => (t.k === LIT ? t.s.includes(ch) : first(t) === ch || last(t) === ch);
@@ -105,6 +112,23 @@ function finish(raw) {
       if (t.k === LIT || first(toks[i + 1]) === ch) pairAt[ch] = i;
     }
   });
+  // The first characters written after token `i`, up to ESCAPE_LOOK of them: a mark's opener or closer
+  // starts with one ESCAPES holds, so the words stop there. Each token adds at least one character.
+  const ahead = (i) => {
+    let s = '';
+    for (let k = i + 1; k < toks.length && s.length < ESCAPE_LOOK; k++) {
+      const t = toks[k];
+      if (t.k === LIT) s += t.s.slice(0, ESCAPE_LOOK);
+      else if (t.k === '') s += t.ch;
+      else return s + first(t);
+    }
+    return s;
+  };
+  // The doc's own backslashes import would read as an escape and drop (a\ then *b* written a\*b*
+  // read as a*b*): each is written &#92;, read before the marks, as its ; is no word to a mark after it.
+  toks.forEach((t, i) => {
+    if (t.k === LIT && t.s === '\\' && ESCAPES.test(ahead(i))) t.ref = true;
+  });
   const stack = [];
   toks.forEach((t, i) => {
     if (t.k === OPEN) stack.push(i);
@@ -116,18 +140,17 @@ function finish(raw) {
     }
   });
   const parts = [];
-  // The doc's own backslashes just before a character reference written at token `i`, as &#92; each:
-  // \&#42; reads as the words &#42;, and a\\&#42; as a\&#42;. Each such backslash wrote one part.
-  const slashRefs = (i) => {
-    for (let k = i - 1, j = parts.length - 1; k >= 0 && toks[k].k === '' && toks[k].ch === '\\'; k--, j--) parts[j] = '&#92;';
-  };
   // Whether the last token written was a pair as references: the ; they end in is no word to a reader.
   let refs = false;
   for (let i = 0; i < toks.length; i++) {
     const t = toks[i];
     const afterRefs = refs;
     refs = false;
-    if (t.k === LIT) parts.push(t.s);
+    // The doc's own backslash as a reference where import would drop it, else as is: C:\Users stays.
+    if (t.ref) {
+      parts.push('&#92;');
+      refs = true;
+    } else if (t.k === LIT) parts.push(t.s);
     else if (t.k === OPEN) parts.push(`${MARK[t.key][1] ? `[.${MARK[t.key][1]}]` : ''}${MARK[t.key][0].repeat(t.n ?? 1)}`);
     else if (t.k === CLOSE) parts.push(MARK[t.key][0].repeat(t.n ?? 1));
     else if (!USER.includes(t.ch)) parts.push(t.ch);
@@ -141,13 +164,11 @@ function finish(raw) {
         // and Asciidoctor reads the pair it lets through again as a single mark.
         const ref = `&#${ch.codePointAt(0)};`;
         refs = Math.max(pairAt[ch] ?? -1, closeAt[ch] ?? -1) > i + 1 || closes(toks[i + 2], ch);
-        if (refs) slashRefs(i);
         parts.push(refs ? ref + ref : ch + ch);
         i++;
       } else if (closes(toks[i + 1], ch)) {
         // The doc's own * _ or # last in a mark written with it: a character reference, as *&#42;* and
         // *a&#42;*, since *** or *a** reads as a mark that closes on this one, or on none.
-        slashRefs(i);
         parts.push(`&#${ch.codePointAt(0)};`);
       } else if (ch === '^' || ch === '~') {
         // ^x^ and ~x~ need no word edge, only no space between.
