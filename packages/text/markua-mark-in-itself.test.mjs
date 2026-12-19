@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { fromMarkua } from './markua-import.js';
+import { inlineText } from './inline.js';
 import { toMarkua } from './markua.js';
 
 const t = (value, ...marks) => ({ type: 'text', value, ...(marks.length ? { marks } : {}) });
@@ -96,6 +97,19 @@ test('a span nested too deep cuts only its own words, not a shallow neighbour', 
   const out = toMarkua([p(strong(t('keep')), t(' '), deep)]);
   assert.equal(out, '**keep** u\n');
   assert.deepEqual(back(out), [strong(t('keep')), t(' u')]);
+});
+
+test('a deep bold joined to a shallow one keeps each child at its own depth, so the shallow words stay', () => {
+  for (const [n, words] of [[498, 'u'], [700, 'Nested too deep to show']]) {
+    let deep = strong(t('u'));
+    for (let i = 0; i < n; i++) deep = underline(deep);
+    const out = toMarkua([p(strong(em(t('keep'))), deep)]);
+    assert.ok(out.includes('keep'), out);
+    assert.equal(inlineText(back(out)), `keep${words}`);
+  }
+  const out = toMarkua([p(strong(em(t('keep'))), (() => { let d = strong(t('u')); for (let i = 0; i < 498; i++) d = underline(d); return d; })())]);
+  assert.equal(out, '***keep*u**\n');
+  assert.deepEqual(back(out), [strong(em(t('keep')), t('u'))]);
 });
 
 test('a deep nest of italics is written in linear time as one italic', () => {

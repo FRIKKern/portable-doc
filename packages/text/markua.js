@@ -156,6 +156,8 @@ const silentMark = (m) => {
 /** Whether a leaf writes nothing: '', or empty text or code with no marks but silent ones. */
 const blankLeaf = (n) =>
   n === '' || (isMap(n) && (n.type === 'text' || codeNode(n)) && only(n, ['type', 'value', 'marks']) && str(n.value) === '' && asList(n.marks).every(silentMark));
+// The depth of each child of a span runs joined, by span: children of a deeper span keep theirs.
+const kidsAt = new WeakMap();
 // What blank decided for each span, kept for one toMarkua call, so a span is looked through once however deep it sits.
 let blankSpans = new WeakMap();
 /** Whether a node writes nothing: a blank leaf, or a bold/italic span of only such nodes at any depth (to MAX_VALUE_DEPTH). */
@@ -174,16 +176,17 @@ function blank(n, depth = 0) {
  */
 function runs(nodes, depths = [], at = []) {
   const out = [];
-  // at[i]: the depth of out[i], the deepest of the nodes joined into it; depths[j] that of nodes[j].
-  const deeper = (d) => { at[out.length - 1] = Math.max(at[out.length - 1] ?? 0, d); };
+  // at[i]: the depth of out[i], the shallowest of the nodes joined into it; depths[j] that of nodes[j]. A span
+  // joined of spans at different depths keeps each child's own (kidsAt), so a deep one cuts only its own words.
+  const shallower = (d) => { at[out.length - 1] = Math.min(at[out.length - 1] ?? d, d); };
   let words = null;
-  let wordsAt = 0;
+  let wordsAt = Infinity;
   let kind = '';
   let parts = null;
   const flushWords = () => {
-    if (words) out.push({ type: 'text', value: words.join('') }), deeper(wordsAt);
+    if (words) out.push({ type: 'text', value: words.join('') }), shallower(wordsAt);
     words = null;
-    wordsAt = 0;
+    wordsAt = Infinity;
   };
   const flushParts = () => {
     if (parts) out[out.length - 1].value = parts.join('');
@@ -196,7 +199,7 @@ function runs(nodes, depths = [], at = []) {
     if (typeof n === 'string' || (isMap(n) && n.type === 'text' && asList(n.marks).length === 0)) {
       flushParts();
       (words ??= []).push(typeof n === 'string' ? n : leafValue(n));
-      wordsAt = Math.max(wordsAt, d);
+      wordsAt = Math.min(wordsAt, d);
       kind = '';
       continue;
     }
@@ -206,18 +209,23 @@ function runs(nodes, depths = [], at = []) {
     // Code of only spaces is written as a space, not as code, so it joins nothing.
     const now = span ? `span:${span}` : marked === 'code' ? (/\S/.test(codeNode(n) ? n.value : leafValue(n)) ? 'code' : '') : marked ? `leaf:${marked}` : '';
     if (now && now === kind) {
-      if (span) for (const c of n.children) out[out.length - 1].children.push(c);
-      else parts.push(codeNode(n) ? n.value : leafValue(n));
-      deeper(d);
+      if (span) {
+        const last = out[out.length - 1];
+        for (const c of n.children) last.children.push(c), kidsAt.get(last).push(d + 2);
+      } else parts.push(codeNode(n) ? n.value : leafValue(n));
+      shallower(d);
       continue;
     }
     flushParts();
-    if (span) out.push({ type: n.type, children: [...n.children] });
-    else if (now) {
+    if (span) {
+      const joinedSpan = { type: n.type, children: [...n.children] };
+      kidsAt.set(joinedSpan, n.children.map(() => d + 2));
+      out.push(joinedSpan);
+    } else if (now) {
       out.push(marked === 'code' ? { type: 'code', value: '' } : { type: 'text', value: '', marks: n.marks });
       parts = [codeNode(n) ? n.value : leafValue(n)];
     } else out.push(n);
-    deeper(d);
+    shallower(d);
     kind = now;
   }
   flushParts();
@@ -335,30 +343,34 @@ const transparent = (n, open) =>
  * what then sits side by side: bold a beside an underlined bold b is one **ab**, not **a****b**. Nested marks
  * thus write at most one level per kind of mark, so the strings joined stay linear in the words.
  */
-function spread(nodes, open, depth, depths, out = []) {
-  for (const n of unwrap(nodes)) {
-    // Two levels a span, its node and its children, as inline counts them, so the cut at MAX_VALUE_DEPTH stays where
-    // it was; each node keeps its own depth, so a deep one cuts only its own words.
-    if (depth + 2 < MAX_VALUE_DEPTH && transparent(n, open)) spread(n.children, open, depth + 2, depths, out);
-    else out.push(n), depths.push(depth);
+function spread(nodes, open, depth, depths, out = [], bases = undefined) {
+  for (let j = 0; j < nodes.length; j++) {
+    // Each node at its own depth: bases[j] when a joined span gave its children theirs (runs), else the list's.
+    const d = bases?.[j] ?? depth;
+    for (const n of unwrap([nodes[j]])) {
+      // Two levels a span, its node and its children, as inline counts them, so the cut at MAX_VALUE_DEPTH stays
+      // where it was; each node keeps its own depth, so a deep one cuts only its own words.
+      if (d + 2 < MAX_VALUE_DEPTH && transparent(n, open)) spread(n.children, open, d + 2, depths, out);
+      else out.push(n), depths.push(d);
+    }
   }
   return out;
 }
 
 /** Inline content as Markua, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
-function inline(nodes, depth = 0, linked = false, open = 0) {
+function inline(nodes, depth = 0, linked = false, open = 0, bases = undefined) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
   if (typeof nodes === 'string' || typeof nodes === 'number') return text(str(nodes));
   if (Array.isArray(nodes)) {
     const depths = [];
     const at = [];
-    const pieces = runs(spread(nodes, open, depth, depths), depths, at).map((n, i) => inline(n, at[i] + 1, linked, open));
+    const pieces = runs(spread(nodes, open, depth, depths, [], bases), depths, at).map((n, i) => inline(n, at[i] + 1, linked, open));
     // Inside an italic or bold, a * run between two words is no closer of it either: see flanked.
     return joined(flanked(pieces, (open & (BIT.em | BIT.strong)) !== 0));
   }
   if (!isMap(nodes)) return '';
   const n = nodes;
-  const kids = (bit = 0) => inline(asList(n.children), depth + 1, linked, open | bit);
+  const kids = (bit = 0) => inline(asList(n.children), depth + 1, linked, open | bit, kidsAt.get(n));
   // A mark already open around this span: its words alone, the mark written once by the outer span.
   const mark = (w) => (open & BIT[w] ? kids() : effect(MARKS[w], kids(BIT[w])));
   switch (str(n.type)) {
