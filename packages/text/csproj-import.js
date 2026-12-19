@@ -31,7 +31,10 @@ const squash = (s) => s.replace(/\s+/g, ' ').trim();
 const textOf = (n) => (typeof n === 'string' ? n : n.kids.map(textOf).join(''));
 const els = (n) => n.kids.filter((k) => typeof k !== 'string');
 /** `text` with the user and password before each URL's host shown as (hidden). */
-export const hideCredentials = (text) => text.replace(/([a-z][\w+.-]*:\/\/)[^/@?#\s;]*@/gi, `$1${HIDDEN}@`);
+// A scheme starts only at the first letter of a run of scheme characters: the run's end, where :// must be, is
+// the same from every letter in it, so a later start could not match where the first did not. Trying each letter
+// again read a long run with no :// to its end once per letter, a square on a long word.
+export const hideCredentials = (text) => text.replace(/(?=[a-z])(?<![a-z][\w+.-]*?)([a-z][\w+.-]*:\/\/)[^/@?#\s;]*@/gi, `$1${HIDDEN}@`);
 
 /** `text` with each connection-string Password= or Pwd= part's value (to its ;, or quoted) shown as (hidden). */
 export const hideConnection = (text) => text.replace(/((?:^|;)\s*(?:password|pwd)\s*=\s*)("[^"]*"|'[^']*'|[^;]*)/gi, (all, head, value) => (value.trim() ? `${head}${HIDDEN}` : all));
