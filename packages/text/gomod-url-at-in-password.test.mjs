@@ -44,3 +44,9 @@ test('a user or password holding ? or # with no @ before it is still hidden up t
     assert.ok(!/TOKEN|secret|p\?w|us\?er/.test(json), `${url}: ${json}`);
   }
 });
+
+test('with no @ before a ? or #, the first @ before the first / ends the user part, so a token later in the query is hidden', () => {
+  const json = doc('module m\nexclude x https://host?x=a@b&token=abc@SYNTHETIC\n');
+  assert.ok(json.includes('https://(hidden)@b&token=(hidden)'), json);
+  assert.ok(!json.includes('abc'), json);
+});

@@ -79,9 +79,10 @@ const userAtHost = (text) =>
  */
 function hideUrls(text) {
   // From each //: the last @ before the host's first / ? or # ends the user part (https://TOKEN@host/mod@v1 keeps its
-  // path, https://u:p@h?a=b@c its query, and https://u:p@ss@host hides p@ss whole). With no @ there, the last @ before
-  // the first / does (a user or password holding ? or #: https://TOKEN?x@host/p); with none there either, the last @
-  // does when a : comes before that first / (a password holding / # ? or @).
+  // path, https://u:p@h?a=b@c its query, and https://u:p@ss@host hides p@ss whole). With no @ there, the first @ before
+  // the first / does (a user or password holding ? or #: https://TOKEN?x@host/p, while https://h?x=a@b&token=t@c keeps
+  // its query for the token to be hidden); with none there either, the last @ does when a : comes before that first /
+  // (a password holding / # ? or @).
   let out = '';
   let at = 0;
   for (let i = text.indexOf('//'); i !== -1; ) {
@@ -90,7 +91,7 @@ function hideUrls(text) {
     let firstSlash = -1;
     let queryOrSlash = false; // a / ? or # has been read
     let atBeforeQuery = -1; // the last @ before the first / ? or #
-    let atBeforeSlash = -1; // the last @ before the first /
+    let atBeforeSlash = -1; // the first @ before the first /
     let lastAt = -1;
     let colonBeforeSlash = false;
     let j = i + 2;
@@ -103,7 +104,7 @@ function hideUrls(text) {
       else if (c === '@') {
         lastAt = j;
         if (!queryOrSlash) atBeforeQuery = j;
-        if (firstSlash === -1) atBeforeSlash = j;
+        if (firstSlash === -1 && atBeforeSlash === -1) atBeforeSlash = j;
       } else if (c === ':' && firstSlash === -1) colonBeforeSlash = true;
     }
     const end = atBeforeQuery !== -1 ? atBeforeQuery : atBeforeSlash !== -1 ? atBeforeSlash : colonBeforeSlash ? lastAt : -1;
