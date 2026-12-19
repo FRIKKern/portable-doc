@@ -63,10 +63,13 @@ const strong = (s) => (nonblank(s) ? effect('*', esc(oneLine(str(s)))) : '');
 /* ── inline ── */
 
 const urlEsc = (u) => u.replace(/[\s()<>[\]{}"]/g, (c) => encodeURIComponent(c));
+// A space at either edge of a link's or a code's words goes beside it: [ b ](x) and ` b ` read back as b
+// alone, so a, then " b ", then c read abc. Words all spaces that write nothing still part the words around them.
+const beside = (raw, out) => (out === '' ? (/\s/.test(raw) ? ' ' : '') : `${/^\s/.test(raw) ? ' ' : ''}${out}${/\s$/.test(raw) ? ' ' : ''}`);
 function link(href, words) {
   const url = safeUrl(str(href).trim());
   const w = esc(oneLine(str(words)));
-  return url === null ? w : `[${w || esc(url)}](${urlEsc(url)})`;
+  return beside(str(words), url === null ? w : `[${w || esc(url)}](${urlEsc(url)})`);
 }
 const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');
 const markAttr = (m, k) => (isMap(m) ? str((isMap(m.attrs) ? m.attrs[k] : undefined) ?? m[k]) : '');
@@ -86,7 +89,7 @@ function wrapAll(ws, s) {
   const close = ws.map((w) => MARKS[w][1]).join('');
   return `${s.slice(0, lead)}${open}${unkeyed(open, core)}${close}${s.slice(lead + core.length)}`;
 }
-const mono = (v) => (oneLine(str(v)) === '' ? (str(v) === '' ? '' : ' ') : codeSpan(oneLine(str(v))));
+const mono = (v) => (oneLine(str(v)) === '' ? (str(v) === '' ? '' : ' ') : beside(str(v), codeSpan(oneLine(str(v)))));
 
 // A text leaf's words and what its marks make of them.
 function leafParts(n, linked) {
@@ -149,13 +152,8 @@ function run(nodes, depth, linked, inside) {
   };
   let code = null;
   const flush = () => {
-    // One span is as before; a merged one keeps a space its words start or end with, as its own spans did.
-    if (code !== null && code.length === 1) put(mono(code[0]));
-    else if (code !== null) {
-      const all = code.join('');
-      const core = mono(all);
-      put(core.trim() === '' ? core : `${/^\s/.test(all) ? ' ' : ''}${core}${/\s$/.test(all) ? ' ' : ''}`);
-    }
+    // One span of all their words; mono keeps a space they start or end with beside it, as their own spans did.
+    if (code !== null) put(mono(code.join('')));
     code = null;
   };
   for (const n of nodes) {
