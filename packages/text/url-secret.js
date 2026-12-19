@@ -1,18 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 // The secrets in a URL: its user part's password (scheme://user:password@host, any scheme), a token used as the user
-// (https://TOKEN@host), and a secret query or ;-pair value (?password=x, &token=x, jdbc:...;password=x;). Found by
+// (https://ghp_…@host), and a secret query, fragment or ;-pair value (?password=x, &token=x, jdbc:...;password=x;). Found by
 // urlPasswords as spans and shown as (hidden) by hideUrlPassword; the user name, host, port, path and other pairs are
 // kept as written. The one masker: the importers and redact (packages/cli/commands/redact.js) use it.
 
-// Where a URL's word ends: white space, a quote or a character a written URL does not hold.
-const WORD_END = /[\s"'`<>\\]/;
+// A quote, backtick or backslash can be part of a password.
+const WORD_END = /\s/;
+// Recognizable access tokens are secrets in their own right, even in the username slot.
+const TOKEN_USER = /^(?:gh[pousr]_|github_pat_)/i;
 // A password already shown hidden, by these importers or by redact: not one to find again.
 const SHOWN_HIDDEN = /^(?:\(hidden\)|%28hidden%29|hidden|\[redacted [a-z]+\])$/i;
-// A pair whose name holds a secret word, and its value: after ? & or ; (spaces allowed after it) or at a word's start
+// A pair whose name holds a secret word, and its value: after ? # & or ; (spaces allowed after it) or at a word's start
 // (libpq "host=h password=x", ADO "Password=x;Server=h", Azure AccountKey=, a ?sig=). Its name is bounded.
 // One separator character before the name, never a run of them, so a long run of white space is not rescanned.
 // A comma or pipe ends a value only when it introduces another URL. Keep reading that URL's own pairs.
-const PAIR = /(^|[?&;\s])([A-Za-z_][\w.-]{0,64})=((?:[^&;#\s"'`<>\\,|]|[,|](?![A-Za-z][A-Za-z0-9+.-]*:\/\/))*)/g;
+const PAIR = /(^|[?#&;\s])([A-Za-z_][\w.-]{0,64})=((?:[^&;#\s"'`<>\\,|]|[,|](?![A-Za-z][A-Za-z0-9+.-]*:\/\/))*)/g;
 const SECRET_PAIR = /pass(?:word|wd)?$|^pwd$|secret|token|api[-_]?key|^key$|^auth$|credential|accountkey|accesskey|^sig$|signature/i;
 
 // Read just the scheme immediately before //, never the entire prefix.
@@ -26,7 +28,7 @@ function hasScheme(text, i) {
 // has its own @. Require the whole address to reach the word's end, so another @
 // or a path after it makes the token ambiguous again.
 const NEXT_URL = /[,|](?:[a-z][a-z0-9+.-]*:)?\/\//iy;
-const RECIPIENT = /\?to=[\w.+%-]+@[\w.-]+(?=$|[\s"'`<>\\])/iy;
+const RECIPIENT = /\?to=[\w.+%-]+@[\w.-]+(?=$|\s)/iy;
 const FIELD = /[&;]([^=?&#;\s"'@/]+)=/y;
 
 /**
@@ -48,9 +50,6 @@ function* userParts(text, embedded = false, formSecret = null) {
     let colon = -1;
     let firstAt = -1;
     let end = -1;
-    // The shell's first pass may have hidden the colon while leaving the tail
-    // for JWT and secret-name checks. Finish that same password on the last pass.
-    const partial = embedded && text.startsWith('(hidden)@', start);
     let j = start;
     for (; j < text.length && !WORD_END.test(text[j]); j++) {
       const c = text[j];
@@ -63,7 +62,7 @@ function* userParts(text, embedded = false, formSecret = null) {
         NEXT_URL.lastIndex = j;
         if (NEXT_URL.test(text)) break;
       } else if (c === '?' || c === '/' || c === '#' || c === '&' || c === ';') {
-        if (colon === -1 && !partial) break;
+        if (colon === -1) break;
         if (end === -1) continue;
         if (c === '?') {
           RECIPIENT.lastIndex = j;
@@ -76,7 +75,9 @@ function* userParts(text, embedded = false, formSecret = null) {
         }
       }
     }
-    if (end > start) yield { start, colon, firstAt, end };
+    if (end > start && (colon !== -1 || TOKEN_USER.test(text.slice(start, end)))) {
+      yield { start, colon, firstAt, end };
+    }
     i = text.indexOf('//', j);
   }
 }
@@ -86,7 +87,7 @@ function* userParts(text, embedded = false, formSecret = null) {
 const FIELD_AT = new RegExp(PAIR.source, 'y');
 function coveredEnd(text, start, at, secretField) {
   const user = text.slice(start, at);
-  const sep = Math.max(user.lastIndexOf('?'), user.lastIndexOf('&'), user.lastIndexOf(';'));
+  const sep = Math.max(user.lastIndexOf('?'), user.lastIndexOf('#'), user.lastIndexOf('&'), user.lastIndexOf(';'));
   if (sep < 0) return at;
   FIELD_AT.lastIndex = start + sep;
   const pair = FIELD_AT.exec(text);
@@ -99,11 +100,14 @@ export function hideUrlUserinfo(text, { deferTail = false, form = false, secretF
   let out = '';
   let from = 0;
   for (const { start, firstAt, end } of userParts(text, true, form ? secretField : null)) {
-    out += text.slice(from, start) + '(hidden)';
     // A pair check can remove the last @. Cover an overlap before deferring
     // any tail, otherwise the next pass could leave the middle of it visible.
     const through = coveredEnd(text, start, end, secretField);
-    from = deferTail && through === end ? firstAt : through;
+    // Only a deferred password carries a colon into the shell's final pass.
+    // A masked token or a plain username cannot be mistaken for a partial password.
+    const defer = deferTail && firstAt < end && through === end;
+    out += text.slice(from, start) + (defer ? '(hidden):' : '(hidden)');
+    from = defer ? firstAt : through;
   }
   return from ? out + text.slice(from) : text;
 }
@@ -113,9 +117,7 @@ export function urlPasswords(text) {
   const spans = [];
   if (typeof text !== 'string') return spans;
   for (const { start: userStart, colon, end } of userParts(text)) {
-    // A bare user is a token only when long or when it includes a digit and has at least eight characters.
-    const user = text.slice(userStart, end);
-    const start = colon !== -1 ? colon + 1 : user.length >= 20 || (user.length >= 8 && /\d/.test(user)) ? userStart : end;
+    const start = colon === -1 ? userStart : colon + 1;
     if (start < end && !SHOWN_HIDDEN.test(text.slice(start, end))) spans.push({ start, end });
   }
   // Secret query and ;-pair values anywhere (?password=x, &token=x, jdbc:...;password=x;).

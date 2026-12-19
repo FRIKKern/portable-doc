@@ -394,7 +394,7 @@ function header(value) {
 
 // Keep the tail visible to the JWT and pair checks until the final pass.
 const urlCredentialsBase = (word) => hideUrlUserinfo(word, { deferTail: true, secretField: secretName });
-const hideAtTail = (text) => text.includes('//(hidden)@') ? hideUrlUserinfo(text, { secretField: secretName }) : text;
+const hideAtTail = (text) => text.includes('//(hidden):@') ? hideUrlUserinfo(text, { secretField: secretName }) : text;
 
 /** A standalone URL needs no intermediate pass. */
 export function urlCredentials(word) {
@@ -411,7 +411,7 @@ export function hideValueSecrets(value) {
   const urls = urlCredentialsBase(value);
   if (urls !== value) hidden++;
   const text = urls.replace(/[^,\s]+/g, (part) => {
-    const eq = part.search(/[=:]/);
+    const eq = part.startsWith('//(hidden):@') ? part.indexOf('=') : part.search(/[=:]/);
     if (eq > 0 && part[eq] === '=' && secretName(part.slice(0, eq))) return hidden++, `${part.slice(0, eq + 1)}${HIDDEN}`;
     if (holdsJwt(part)) return hidden++, HIDDEN;
     return part;

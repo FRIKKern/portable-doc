@@ -35,16 +35,35 @@ const destinations = [
 
 assert.ok(passwords.length > 0, 'no passwords');
 
+// Each case checks exact strings, including every prefix and the text after the mask.
+function check(url, masked, withUser, rawOnly = false) {
+  const actual = { raw: postman(url, true) };
+  const expected = { raw: masked };
+  if (!rawOnly) {
+    Object.assign(actual, {
+      postman: postman(url),
+      shell: urlCredentials(url),
+      command: hideShellSecrets(`curl --url ${url}`).text,
+      bare: hideShellSecrets(`curl ${url}`).text,
+      environment: hideValueSecrets(`DB=${url}`).text,
+      shared: hideUrlPassword(url),
+    });
+    Object.assign(expected, {
+      postman: masked,
+      shell: masked,
+      command: `curl --url ${masked}`,
+      bare: `curl ${masked}`,
+      environment: `DB=${masked}`,
+      shared: withUser,
+    });
+  }
+  assert.deepEqual(actual, expected, url);
+}
+
 function checkRow(password, cases) {
   assert.ok(cases.length > 0, 'no destinations');
   for (const [destination, visible] of cases) {
-    const url = `https://u:${password}@${destination}`;
-    const masked = `https://(hidden)@${visible}`;
-    assert.equal(postman(url), masked, `Postman ${url}`);
-    assert.equal(urlCredentials(url), masked, `shell URL ${url}`);
-    assert.equal(hideShellSecrets(`curl --url ${url}`).text, `curl --url ${masked}`, `command ${url}`);
-    assert.equal(hideValueSecrets(`DB=${url}`).text, `DB=${masked}`, `environment ${url}`);
-    assert.equal(hideUrlPassword(url), `https://u:(hidden)@${visible}`, `URL ${url}`);
+    check(`https://u:${password}@${destination}`, `https://(hidden)@${visible}`, `https://u:(hidden)@${visible}`);
   }
 }
 
@@ -56,17 +75,22 @@ test('the URL table rejects an empty destination list', () => {
   assert.throws(() => checkRow('synthetic', []), /no destinations/);
 });
 
+const overlaps = ['123;token=abc', 'p@TAIL;token=abc', 'p@TAIL?password=abc'];
 test('a secret field crossing the last @ cannot expose either part of the password', () => {
-  const cases = ['123;token=abc', 'p@TAIL;token=abc', 'p@TAIL?password=abc'];
-  assert.ok(cases.length > 0);
-  for (const password of cases) {
-    const url = `https://u:${password}@Synth9`;
-    assert.equal(postman(url), 'https://(hidden)');
-    assert.equal(postman(url, true), 'https://(hidden)');
-    assert.equal(urlCredentials(url), 'https://(hidden)');
-    assert.equal(hideValueSecrets(`DB=${url}`).text, 'DB=https://(hidden)');
-    assert.equal(hideShellSecrets(`curl --url ${url}`).text, 'curl --url https://(hidden)');
-    assert.equal(hideShellSecrets(`curl ${url}`).text, 'curl https://(hidden)');
-    assert.equal(hideUrlPassword(url), 'https://u:(hidden)');
-  }
+  assert.ok(overlaps.length > 0);
+  for (const password of overlaps) check(`https://u:${password}@Synth9`, 'https://(hidden)', 'https://u:(hidden)');
 });
+
+const regressions = [
+  ["https://u:pa'ss@host", 'https://(hidden)@host', 'https://u:(hidden)@host'],
+  ['https://u:p@TAIL#token=abc@Synth9', 'https://(hidden)', 'https://u:(hidden)'],
+  ['note=x\nhttps://u:p@TAIL;token=abc@host/x', 'note=x\nhttps://(hidden)'],
+  ['https://guest@host/mod@v1', 'https://guest@host/mod@v1', 'https://guest@host/mod@v1'],
+];
+assert.ok(regressions.length > 0);
+for (const [input, masked, withUser] of regressions) {
+  test(`URL boundary in ${JSON.stringify(input)}`, () => {
+    assert.ok(input.length > 0 && masked.length > 0);
+    check(input, masked, withUser, input.includes('\n'));
+  });
+}

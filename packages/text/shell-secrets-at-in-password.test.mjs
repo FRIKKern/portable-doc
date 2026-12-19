@@ -29,9 +29,12 @@ test('a systemd unit shows the host, not the end of the password', () => {
   assert.match(json, /@db:5432/);
 });
 
-test('a token user, a token before a port and an @ in the path read as before', () => {
-  assert.equal(urlCredentials('https://ghp_abcdefghijklmnop1234@github.com/mod@v1'), 'https://(hidden)@github.com/mod@v1');
-  assert.equal(urlCredentials('https://TOKEN@host:8443/u/@me'), 'https://(hidden)@host:8443/u/@me');
+test('a token stays masked and a plain username before a port keeps its path', () => {
+  const token = 'https://ghp_abcdefghijklmnop1234@github.com/mod@v1';
+  assert.equal(urlCredentials(token), 'https://(hidden)@github.com/mod@v1');
+  assert.equal(hideShellSecrets(`curl ${token}`).text, 'curl https://(hidden)@github.com/mod@v1');
+  assert.equal(hideValueSecrets(`DB=${token}`).text, 'DB=https://(hidden)@github.com/mod@v1');
+  assert.equal(urlCredentials('https://TOKEN@host:8443/u/@me'), 'https://TOKEN@host:8443/u/@me');
   assert.equal(urlCredentials('https://u:p/ss@host'), 'https://(hidden)@host');
 });
 

@@ -135,13 +135,15 @@ export function fromPostman(text, limits, { title } = {}) {
   };
   const hideUrl = (url, form = false) => hideUrlUserinfo(url, { form, secretField: secret }).replace(QUERY_PAIR, (m, sep, name) => (secret(name) ? `${sep}${name}=${HIDDEN}` : m));
   // A raw body: secret JSON keys hidden, URL credentials hidden, and a form-encoded one (not starting { [ or <) read as pairs.
-  const hideBody = (s) => {
+  const hideLine = (s) => {
     // Only reserve a following &token= or ;key= as a separate field when the
     // body starts with a form pair. A bare URL can contain those characters.
     const form = /^\s*[^=?&#;:/\s"'{[<]+=/.test(s);
-    const json = hideUrl(hideJson(s), form);
-    return /^\s*[{[<]/.test(s) ? json : hideUrl(`&${json}`, form).slice(1);
+    const line = hideUrl(s, form);
+    return /^\s*[{[<]/.test(s) ? line : hideUrl(`&${line}`, form).slice(1);
   };
+  // Mask structured JSON first, then classify each line independently without changing line endings.
+  const hideBody = (s) => hideJson(s).replace(/[^\r\n]+/g, hideLine);
   function markdown(value) {
     const md = isObject(value) ? str(value.content) : str(value);
     if (!md.trim() || meter.over) return;
