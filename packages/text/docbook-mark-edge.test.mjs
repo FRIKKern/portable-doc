@@ -50,3 +50,16 @@ test('many punctuation-edged marks between letters read back in linear time', ()
   const content = underBudget(500, () => fromDocBook(para(inner)).doc.blocks[0].content);
   assert.equal(content.filter((n) => n.type === 'strong').length, 20_000);
 });
+
+test('spaces at the edges of a bold or italic stay as spaces beside it', () => {
+  const read = (inner) => fromDocBook(para(inner)).doc.blocks[0].content;
+  assert.deepEqual(read('a<emphasis role="strong"> / </emphasis>b'), [text('a '), strong(text('/')), text(' b')]);
+  assert.deepEqual(read('a<emphasis> / </emphasis>b'), [text('a '), em(text('/')), text(' b')]);
+  assert.deepEqual(read('a<emphasis role="strong"> x</emphasis><emphasis role="strong">y </emphasis>b'), [text('a '), strong(text('xy')), text(' b')]);
+});
+
+test('many space-edged marks between letters read back in linear time', () => {
+  const inner = 'a<emphasis role="strong"> / </emphasis>'.repeat(20_000) + 'a';
+  const content = underBudget(500, () => fromDocBook(para(inner)).doc.blocks[0].content);
+  assert.equal(content.filter((n) => n.type === 'strong').length, 20_000);
+});
