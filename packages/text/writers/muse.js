@@ -154,13 +154,17 @@ function leaf(n, linked, held = '') {
 
 /** Inline content as Muse, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
 // Pieces side by side, PARTED between two whose * runs would meet (*a* then *b* as *a*PARTED*b*, not
-// *a**b*). Each piece's last character is kept as it is joined, so no joined text is looked at again.
+// *a**b*), and as well between two = or two _ (=a= then =b= as =a=PARTED=b=, not =a==b=, which the
+// reader takes for one code holding a==b). Doc text never ends or opens with a bare * = or _, which esc
+// puts in <verbatim>, so only a mark's own edge is parted. Each piece's last character is kept as it is
+// joined, so no joined text is looked at again.
+const MEETS = new Set(['*', '=', '_']);
 function joinParted(pieces) {
   let out = '';
   let last = '';
   for (const p of pieces) {
     if (p === '') continue;
-    out += last === '*' && p[0] === '*' ? PARTED + p : p;
+    out += last === p[0] && MEETS.has(last) ? PARTED + p : p;
     last = p.at(-1);
   }
   return out;
