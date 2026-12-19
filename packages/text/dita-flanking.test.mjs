@@ -13,6 +13,8 @@ const words = (value) => [{ type: 'text', value }];
 const text = (value) => ({ type: 'text', value });
 const em = (value) => ({ type: 'em', children: words(value) });
 const strong = (value) => ({ type: 'strong', children: words(value) });
+/** The words of read-back inline nodes, in order. */
+const valuesOf = (nodes) => nodes.map((n) => (typeof n.value === 'string' ? n.value : valuesOf(n.children ?? []))).join('');
 
 test('a mark whose words start with punctuation, after a word, opens there: a<i>.b</i> is a then italic .b', () => {
   assert.deepEqual(read('a<i>.b</i>'), [text('a'), em('.b')]);
@@ -84,4 +86,43 @@ test('a 1 MB word beside a run is read in linear time, the word written once', (
   const word = 'w'.repeat(1_000_000);
   const content = underBudget(800, () => read(`${word}<i>.b</i>${word}<b>c.</b>${word}`));
   assert.deepEqual(content, [text(word), em('.b'), text(word), strong('c.'), text(word)]);
+});
+
+test('a character the Markdown reader takes from no reference is kept as written: a control, a surrogate or a noncharacter is never U+FFFD', () => {
+  // markdown-it reads &#N; of a C0 or C1 control, a lone surrogate or a noncharacter as U+FFFD, so none is
+  // written so: it stays as it is, and the mark beside it reads as on a line that holds it.
+  for (const c of ['\u0085', '\u0007', '\u007f', '\u009f', '﷐', '￾', '\u{1fffe}', '\u{10ffff}']) {
+    for (const p of [`${c}<i>.b</i>`, `<i>b.</i>${c}`, `${c}<b>x</b><i>.y</i>`, `<b>.</b><i>y</i>${c}`]) {
+      const content = read(p);
+      const said = valuesOf(content);
+      assert.equal(said.includes('�'), false, `${JSON.stringify(p)} keeps its characters, no U+FFFD: ${JSON.stringify(content)}`);
+      assert.equal(said.split(c).length - 1, 1, `${JSON.stringify(p)} keeps U+${c.codePointAt(0).toString(16).toUpperCase()} once: ${JSON.stringify(content)}`);
+    }
+  }
+});
+
+test('a * or ~ of the words, written escaped, ends no run: x.* then b, and italic * then b, read as written', () => {
+  assert.deepEqual(read('x.*<ph>b</ph>'), [text('x.*b')]);
+  assert.deepEqual(read('x.~~<ph>b</ph>'), [text('x.~~b')]);
+  assert.deepEqual(read('<i>*</i>b'), [em('*'), text('b')]);
+  assert.deepEqual(read('<i>a\\*</i>b'), [em('a\\*'), text('b')]);
+  // A word's own * before an italic run, the run closing before a character no reference can hold: read as
+  // an escaped *, the italic's closer flanks as written, so it reads back marked with the character kept.
+  assert.deepEqual(read('x*<i>y</i>\u0085'), [text('x*'), em('y'), text('\u0085')]);
+});
+
+test('a word written as a reference beside a run makes the run on its other side flank too', () => {
+  // **x** then *.y* make **x***.y*: x is written &#120;, and the ** before it, after a, then needs a written so.
+  assert.deepEqual(read('a<b>x</b><i>.y</i>'), [text('a'), strong('x'), em('.y')]);
+  assert.deepEqual(read('<b>.</b><i>y</i>c'), [strong('.'), em('y'), text('c')]);
+  // The run inside a piece: <ph>c<b>x</b></ph> is c**x**, its ** after c.
+  assert.deepEqual(read('a<ph>c<b>x</b></ph><i>.y</i>'), [text('ac'), strong('x'), em('.y')]);
+});
+
+test('200,000 backslashes beside a run, flat or 32 marks deep, are read in linear time, every backslash kept', () => {
+  const slashes = '\\'.repeat(200_000);
+  const flat = underBudget(600, () => read(`${slashes}*<i>.b</i>${slashes}`));
+  assert.deepEqual(flat, [text(`${slashes}*`), em('.b'), text(slashes)]);
+  const deep = underBudget(600, () => read(`${'<i>x'.repeat(32)}${slashes}${'</i>'.repeat(32)}y`));
+  assert.equal(JSON.stringify(deep).split('\\\\').length - 1, 200_000, 'every backslash kept');
 });
