@@ -95,12 +95,18 @@ export function fromHaddock(source, limits) {
   function inline(s, linked = false, depth = 0) {
     if (!meter.spend(s.length + 1) || depth >= MAX_VALUE_DEPTH) return [text(s)];
     const found = new Map();
+    // A \ keeps the next character as written, so a place after an odd run of \ is escaped (\\@ closes).
+    const escaped = (p) => {
+      let k = p;
+      while (k > 0 && s[k - 1] === '\\') k--;
+      return (p - k) % 2 === 1;
+    };
     // The first place from `from` on where `m` closes, not escaped (a mark's not after a space nor before a word).
     const closer = (m, from) => {
       let at = found.get(m);
       if (at === undefined || (at !== -1 && at < from)) {
         at = s.indexOf(m, from);
-        const bad = (p) => s[p - 1] === '\\' || (MARKS[m] && (/\s/.test(s[p - 1]) || WORD.test(s[p + m.length] ?? '')));
+        const bad = (p) => escaped(p) || (MARKS[m] && (/\s/.test(s[p - 1]) || WORD.test(s[p + m.length] ?? '')));
         while (at !== -1 && bad(at)) at = s.indexOf(m, at + 1);
         found.set(m, at);
       }
@@ -140,7 +146,8 @@ export function fromHaddock(source, limits) {
         if (end === -1 || end === i + mark.length) continue;
         const inner = s.slice(i + mark.length, end);
         const type = MARKS[mark];
-        const nodes = type === 'code' ? [{ type, value: inner }] : [{ type, children: flat(inline(inner, linked, depth + 1)) }];
+        // @monospace@ reads its \ escapes as the words outside do: \* is a *.
+        const nodes = type === 'code' ? [{ type, value: inner.replace(/\\([\s\S])/g, '$1') }] : [{ type, children: flat(inline(inner, linked, depth + 1)) }];
         i = put(i, end + mark.length, nodes);
       } else if (c === "'" && !WORD.test(s[i - 1] ?? '') && (m = sticky(IDENT, i))) {
         keep('identifier');
