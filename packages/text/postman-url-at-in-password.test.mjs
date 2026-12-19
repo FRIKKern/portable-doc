@@ -39,3 +39,12 @@ test('an @ in the next form field cannot hide its name from token redaction', ()
     assert.doesNotMatch(json, /u:p|abc|TAIL/);
   }
 });
+
+test('a literal & or ; in a URL password still stays hidden before the next form pair', () => {
+  for (const sep of ['&', ';']) {
+    const raw = `url=https://u:pa${sep}ss@h&token=abc@TAIL`;
+    const json = textOf([{ name: 'r', request: { method: 'POST', url: 'h', body: { mode: 'raw', raw } } }]);
+    assert.ok(json.includes('url=https://(hidden)@h&token=(hidden)'), json);
+    assert.doesNotMatch(json, /u:pa|ss@|abc|TAIL/);
+  }
+});
