@@ -62,12 +62,31 @@ test('an italic span beside a run marked italic is one italic, in a link and out
   assert.deepEqual(back(toMarkua(p({ type: 'text', value: 'a', marks: ['em'] }, mark('em', 'b')))), [mark('em', 'ab')]);
 });
 
+test('an italic or bold span beside a run with that mark and a link, strike or code joins it, so no * leaks into the words', () => {
+  const L = { type: 'link', attrs: { href: U } };
+  const rows = [
+    [mark('em', 'a'), { type: 'text', value: 'b', marks: ['em', L] }, `[*ab*](${U})`, [mark('em', 'ab')]],
+    [mark('strong', 'a'), { type: 'text', value: 'b', marks: ['strong', L] }, `[**ab**](${U})`, [mark('strong', 'ab')]],
+    [mark('em', 'a'), { type: 'text', value: 'b', marks: ['em', 'strike', L] }, `[*a~~b~~*](${U})`, [{ type: 'em', children: [t('a'), mark('strikethrough', 'b')] }]],
+    [mark('em', 'a'), { type: 'text', value: 'b', marks: ['em', 'code', L] }, `[*a\`b\`*](${U})`, [{ type: 'em', children: [t('a'), { type: 'code', value: 'b' }] }]],
+  ];
+  for (const [a, b, src, words] of rows) {
+    assert.equal(toMarkua(p(link(a, b))), `${src}\n`);
+    assert.deepEqual(back(toMarkua(p(link(a, b)))), [link(...words)]);
+  }
+  // Outside a link the run's own link sits inside the span.
+  assert.equal(toMarkua(p(mark('em', 'a'), { type: 'text', value: 'b', marks: ['em', L] })), `*a[b](${U})*\n`);
+  // The run first, then the span.
+  assert.equal(toMarkua(p(link({ type: 'text', value: 'a', marks: ['em', 'strike'] }, mark('em', 'b')))), `[*~~a~~b*](${U})\n`);
+});
+
 test('a [1] in words written as code or a link counts no note, so no [^1]: is written that nothing names', () => {
   const note = { type: 'footnote', notes: [{ text: 'Seen at dawn.' }] };
   const doc = (run) => ({ blocks: [{ type: 'paragraph', content: [run] }, note] });
   // A note nothing names is written as a numbered line, never as a [^1]: definition.
   assert.equal(toMarkua(doc({ type: 'text', value: 'x[1]', marks: ['code'] })), '`x[1]`\n\n1\\. Seen at dawn.\n');
   assert.equal(toMarkua(doc({ type: 'text', value: 'x[1]', marks: [{ type: 'link', attrs: { href: U } }] })), `[x\\[1\\]](${U})\n\n1\\. Seen at dawn.\n`);
+  assert.equal(toMarkua(doc({ type: 'text', value: 'x[1]', marks: ['code', { type: 'link', attrs: { href: U } }] })), `[\`x[1]\`](${U})\n\n1\\. Seen at dawn.\n`);
   // Plain words still name the note.
   assert.equal(toMarkua(doc(t('x[1]'))), 'x[^1]\n\n[^1]: Seen at dawn.\n');
 });
@@ -86,4 +105,12 @@ test('50,000 links to bold words are written in linear time and read back as 50,
   const links = read.filter((x) => x.type === 'link');
   assert.equal(links.length, n);
   assert.ok(links.every((x) => x.href === U && x.children.length === 1 && x.children[0].type === 'strong' && x.children[0].children[0].value === 'w'), 'each reads back a link to bold w');
+});
+
+test('100,000 italic spans and italic linked runs side by side join in linear time', () => {
+  const n = 100_000;
+  const L = { type: 'link', attrs: { href: U } };
+  const content = Array.from({ length: n }, (_, i) => (i % 2 ? { type: 'text', value: 'b', marks: ['em', L] } : mark('em', 'a')));
+  const out = underBudget(600, () => toMarkua(p(link(...content))));
+  assert.ok(out === `[*${'ab'.repeat(n / 2)}*](${U})\n`, 'one italic holds every word');
 });

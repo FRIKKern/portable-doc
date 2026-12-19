@@ -168,6 +168,20 @@ function blank(n, depth = 0) {
   if (seen === undefined) blankSpans.set(n, (seen = n.children.every((c) => blank(c, depth + 1))));
   return seen;
 }
+/** A text run with nothing on it but its words and marks, among them `kind` (strong or em). */
+const leafWith = (n, kind) => isMap(n) && n.type === 'text' && only(n, ['type', 'value', 'marks']) && asList(n.marks).some((m) => EMPHASIS[markName(m)] === kind);
+/** The emphasis, strong or em, that two nodes side by side both carry, as a span or as a run's mark; else ''. */
+function sharedEmphasis(a, b) {
+  for (const kind of ['strong', 'em']) {
+    if ((spanKind(a) === kind || leafWith(a, kind)) && (spanKind(b) === kind || leafWith(b, kind))) return kind;
+  }
+  return '';
+}
+/** A run with its `kind` marks taken off, to sit inside a span of that kind. */
+const without = (n, kind) => {
+  const marks = asList(n.marks).filter((m) => EMPHASIS[markName(m)] !== kind);
+  return marks.length ? { type: 'text', value: leafValue(n), marks } : { type: 'text', value: leafValue(n) };
+};
 /**
  * Adjacent unmarked text runs (and bare strings) as one text node, so esc reads across their edge: an & ending one and amp; opening the next is &amp;.
  * Adjacent bold (or italic) spans, text runs with the same bold/italic marks, and code, as one: written apart, *a**b* reads back as one span
@@ -205,17 +219,17 @@ function runs(nodes) {
       else parts.push(codeNode(n) ? n.value : leafValue(n));
       continue;
     }
-    // A run marked only italic (or only bold) beside a span of the same: its words join the span, so
-    // *a* then *b* is *ab*, not *a**b*, which reads back as a literal **.
-    if (span && kind === `leaf:${span}`) {
-      flushParts();
-      const last = out[out.length - 1];
-      out[out.length - 1] = { type: n.type, children: [{ type: 'text', value: last.value }, ...n.children] };
-      kind = now;
-      continue;
-    }
-    if (marked && kind === `span:${marked}`) {
-      out[out.length - 1].children.push({ type: 'text', value: leafValue(n) });
+    // Two side by side that are both italic (or both bold), a span or a run with that mark among others
+    // (a link, strike, code), join under one span holding each without it: written apart, *a* then *b*
+    // is *a**b*, which reads back as a literal **. Each node is moved once, so the join stays linear.
+    flushParts();
+    const last = out[out.length - 1];
+    const shared = sharedEmphasis(last, n);
+    if (shared) {
+      const into = spanKind(last) === shared ? last : (out[out.length - 1] = { type: shared, children: [without(last, shared)] });
+      if (spanKind(n) === shared) for (const c of n.children) into.children.push(c);
+      else into.children.push(without(n, shared));
+      kind = `span:${shared}`;
       continue;
     }
     flushParts();
