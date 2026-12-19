@@ -74,10 +74,12 @@ const MARKS = { strong: '*', em: '_', s: '-', u: '+' };
 // is its outermost, as leaf applies them last to first.
 const RIM = { strong: '*', bold: '*', em: '_', italic: '_', strike: '-', s: '-', strikethrough: '-', underline: '+' };
 const WORD = /[\p{L}\p{N}]/u;
+// Only a name RIM holds itself, so a mark named constructor or toString is no effect.
+const rimOf = (name) => (Object.hasOwn(RIM, name) ? RIM[name] : '');
 function rim(n) {
   if (!isMap(n)) return '';
-  if (str(n.type) !== 'text') return RIM[str(n.type)] ?? '';
-  for (const m of asList(n.marks)) if (RIM[markName(m)]) return RIM[markName(m)];
+  if (str(n.type) !== 'text') return rimOf(str(n.type));
+  for (const m of asList(n.marks)) if (rimOf(markName(m))) return rimOf(markName(m));
   return '';
 }
 // Jira opens a mark only after a character that is not a letter or digit and closes it only before
