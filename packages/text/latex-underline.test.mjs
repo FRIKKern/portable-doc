@@ -52,3 +52,10 @@ test('many underlined runs are written and read back in linear time', () => {
   const blocks = underBudget(800, () => back(tex));
   assert.equal(blocks[0].content.filter((c) => c.type === 'underline').length, n / 2);
 });
+
+test('a leaf of 50 000 spaces under 50 000 underline marks is written in linear time', () => {
+  const marks = Array.from({ length: 50000 }, () => 'underline');
+  assert.equal(underBudget(200, () => body(p(t('a'), t(' '.repeat(50000), marks), t('b')))), `a${' '.repeat(50000)}b`);
+  const tex = underBudget(200, () => body(p(t(`${' '.repeat(50000)}w`, marks))));
+  assert.equal(tex, `${'\\uline{'.repeat(50000)}${' '.repeat(50000)}w${'}'.repeat(50000)}`.trimEnd());
+});

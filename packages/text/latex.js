@@ -120,7 +120,9 @@ function leaf(n, c, linked) {
     }
   }
   let out = code ? wrap('\\texttt', esc(text)) : words(text, c);
-  for (const w of wraps) out = wrap(w, out);
+  // Blank words take no wrap; else every wrap at once, the first innermost, so a leaf with many
+  // marks is checked for blankness once and built in one join, not trimmed and copied per mark.
+  if (wraps.length && out.trim() !== '') out = `${wraps.map((w) => `${w}{`).reverse().join('')}${out}${'}'.repeat(wraps.length)}`;
   return url === undefined ? out : href(url, out);
 }
 
