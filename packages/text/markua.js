@@ -196,6 +196,16 @@ function runs(nodes, depths = [], at = []) {
     const n = nodes[j];
     const d = depths[j] ?? 0;
     if (blank(n)) continue;
+    // A node too deep to write (inline cuts it at MAX_VALUE_DEPTH) joins nothing, nor anything it: its words must
+    // not ride in on a shallow neighbour's depth.
+    if (d + 1 >= MAX_VALUE_DEPTH) {
+      flushParts();
+      flushWords();
+      out.push(n);
+      shallower(d);
+      kind = '';
+      continue;
+    }
     if (typeof n === 'string' || (isMap(n) && n.type === 'text' && asList(n.marks).length === 0)) {
       flushParts();
       (words ??= []).push(typeof n === 'string' ? n : leafValue(n));

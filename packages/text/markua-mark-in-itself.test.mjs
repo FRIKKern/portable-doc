@@ -112,6 +112,27 @@ test('a deep bold joined to a shallow one keeps each child at its own depth, so 
   assert.deepEqual(back(out), [strong(em(t('keep')), t('u'))]);
 });
 
+test('words at the depth cut join no shallow neighbour, so they are cut, not written beside it', () => {
+  const U = (n, node) => {
+    for (let i = 0; i < n; i++) node = underline(node);
+    return node;
+  };
+  const cut = 'Nested too deep to show';
+  const cases = [
+    [[strong(t('a')), U(499, strong(t('DEEP')))], `**a${cut}**\n`],
+    [[U(499, strong(t('DEEP'))), strong(t('a'))], `**${cut}a**\n`],
+    [[strong(em(t('a'))), U(499, strong(em(t('DEEP'))))], null],
+    [[em(t('a')), U(499, em(t('DEEP')))], `*a${cut}*\n`],
+  ];
+  for (const [content, want] of cases) {
+    const out = toMarkua([p(...content)]);
+    if (want) assert.equal(out, want);
+    assert.ok(!out.includes('DEEP'), out);
+    assert.ok(inlineText(back(out)).includes(cut), out);
+    assert.ok(inlineText(back(out)).includes('a'), out);
+  }
+});
+
 test('a deep nest of italics is written in linear time as one italic', () => {
   const N = 200;
   let node = t('core');
