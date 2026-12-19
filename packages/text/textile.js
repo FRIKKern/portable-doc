@@ -26,17 +26,19 @@ const MARKUP = /\[(\d+)\]|[&<>*_\-+^~@%|!"[\]{}#]|=(?==)|\((?<=\b[A-Z][A-Z0-9]+\
 const NAMED = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '\u0001': '', '\u0002': '', '\u0003': '' };
 const escRun = (s) =>
   s.replace(MARKUP, (m, n, at) => (n !== undefined && live.has(Number(n)) && /[\p{L}\p{N}_\]]/u.test(s[at - 1] ?? '') ? m : NAMED[m] ?? (m.length === 1 ? ref(m) : m.replace(/\D/g, ref))));
-// A web address in text stays as written, so Redmine links it; it ends before what would part it, and
-// before a _ - or + that import would read as a mark's closer: one before a stop, a space, another mark
-// sign or the end, where the mark round the address ends. From there its characters are references.
-// One character per step, each class apart from the others: linear, nothing to try twice.
-const URL_RUN = /https?:\/\/(?:[^\s<>()[\]{}|!"'\\*_+\-\u0001\u0002\u0003]|[_+-](?=[^\s.,;:!?)\]}"'<|*_+\-@^~\u0001\u0002\u0003]))+/g;
-/** Text as Textile shows it as written: each markup character a character reference. */
-const esc = (s) => {
+// A web address in text stays as written, so Redmine links it; it ends before what would part it.
+const URL_RUN = /https?:\/\/[^\s<>()[\]{}|!"'\\*\u0001\u0002\u0003]+/g;
+// In a mark's words it also ends before a _ - or + that import would read as the mark's closer: one before
+// a stop, a space, another mark sign or the end, where the mark round the address ends. From there its
+// characters are references. One character per step, each class apart from the others: linear, nothing to
+// try twice. Out of a mark no closer is looked for, so the address stays whole there.
+const MARKED_URL_RUN = /https?:\/\/(?:[^\s<>()[\]{}|!"'\\*_+\-\u0001\u0002\u0003]|[_+-](?=[^\s.,;:!?)\]}"'<|*_+\-@^~\u0001\u0002\u0003]))+/g;
+/** Text as Textile shows it as written: each markup character a character reference. `marked`: the words are in a _ - or + mark's. */
+const esc = (s, marked = false) => {
   const t = str(s);
   let out = '';
   let at = 0;
-  for (const m of t.matchAll(URL_RUN)) {
+  for (const m of t.matchAll(marked ? MARKED_URL_RUN : URL_RUN)) {
     out += escRun(t.slice(at, m.index)) + m[0];
     at = m.index + m[0].length;
   }
@@ -112,7 +114,7 @@ function mono(v) {
   return /<\/?code/i.test(s) ? esc(s) : `<code>${s.replace(/[&<>]/g, (c) => NAMED[c])}</code>`;
 }
 
-function leaf(n, linked) {
+function leaf(n, linked, marked) {
   let text = leafValue(n);
   let code = false;
   const wraps = [];
@@ -136,36 +138,38 @@ function leaf(n, linked) {
       default: break;
     }
   }
-  let out = code ? mono(text) : esc(text);
+  let out = code ? mono(text) : esc(text, marked || wraps.length > 0);
   for (const w of wraps) out = effect(MARKS[w], out);
   return url === undefined ? out : link(url, out);
 }
 
 /** Inline content as Textile, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
-function inline(nodes, depth = 0, linked = false) {
+// `marked`: the nodes are in a mark's words, so an address in them ends before a closer of its (esc).
+function inline(nodes, depth = 0, linked = false, marked = false) {
+  const say = (s) => esc(s, marked);
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
-  if (typeof nodes === 'string' || typeof nodes === 'number') return esc(str(nodes));
-  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, depth + 1, linked)).join('');
+  if (typeof nodes === 'string' || typeof nodes === 'number') return say(str(nodes));
+  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, depth + 1, linked, marked)).join('');
   if (!isMap(nodes)) return '';
   const n = nodes;
-  const kids = (inLink = linked) => inline(asList(n.children), depth + 1, inLink);
+  const kids = (inLink = linked, inMark = marked) => inline(asList(n.children), depth + 1, inLink, inMark);
   switch (str(n.type)) {
-    case 'text': return leaf(n, linked);
-    case 'strong': case 'bold': return effect('*', kids());
-    case 'em': case 'italic': return effect('_', kids());
-    case 'strike': case 's': case 'strikethrough': return effect('-', kids());
-    case 'underline': return effect('+', kids());
+    case 'text': return leaf(n, linked, marked);
+    case 'strong': case 'bold': return effect('*', kids(linked, true));
+    case 'em': case 'italic': return effect('_', kids(linked, true));
+    case 'strike': case 's': case 'strikethrough': return effect('-', kids(linked, true));
+    case 'underline': return effect('+', kids(linked, true));
     case 'code': return mono(codeValue(n));
     case 'link': return linked ? kids() : link(safeUrl(str(n.href)), kids(true));
-    case 'wikilink': return esc((str(n.alias) || inlineText(n.children) || str(n.target)).trim());
-    case 'blockref': return esc(`^${str(n.anchor)}`);
-    case 'tag': return esc(`#${str(n.name)}`);
-    case 'chip': return esc([str(n.text), str(n.note)].filter(Boolean).join(' — '));
-    case 'valueref': return esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback));
+    case 'wikilink': return say((str(n.alias) || inlineText(n.children) || str(n.target)).trim());
+    case 'blockref': return say(`^${str(n.anchor)}`);
+    case 'tag': return say(`#${str(n.name)}`);
+    case 'chip': return say([str(n.text), str(n.note)].filter(Boolean).join(' — '));
+    case 'valueref': return say(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback));
     default: {
       // A node of a type no writer knows: every word it holds, read as the plain-text writer reads it.
       const run = unknownRun(n);
-      return run ? inline(run, depth + 1, linked) : esc(objectText(n));
+      return run ? inline(run, depth + 1, linked, marked) : say(objectText(n));
     }
   }
 }
@@ -259,12 +263,12 @@ function image(b, caption = '') {
   const cap = oneLine(str(caption));
   if (url === null) return lines(esc([alt, cap].filter(Boolean).join('\n\n')));
   const shown = `!${urlEsc(url)}${alt && `(${esc(alt).replace(/[()]/g, ref)})`}!`;
-  return join([shown, cap && effect('_', esc(cap))]);
+  return join([shown, cap && effect('_', esc(cap, true))]);
 }
 
 function figure(b, c) {
   if (isMap(b.child) && b.child.type === 'image') return image(b.child, str(b.caption));
-  const caption = esc(oneLine(str(b.caption)));
+  const caption = esc(oneLine(str(b.caption)), true);
   return join([isMap(b.child) ? blocks([b.child], c) : '', caption && effect('_', caption)]);
 }
 

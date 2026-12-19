@@ -49,6 +49,24 @@ test('an address whose _ - or + stands before a word character stays as written,
   assert.equal(toTextile({ blocks: [p(t('https://e.x/p+;', ['underline']))] }), '+https://e.x/p&#43;;+\n');
 });
 
+test('an address out of any mark is written as on main, whatever sign it ends in, so Redmine links it whole', () => {
+  for (const words of ['https://e.x/p+;', 'https://e.x/p?-', 'https://e.x/p_', 'https://e.x/a-.b']) {
+    assert.equal(toTextile({ blocks: [p(t(`see ${words} now`))] }), `see ${words} now\n`, words);
+    assert.equal(toTextile({ blocks: [p(t(words))] }), `${words}\n`, `${words} alone`);
+    readsBack([t('see '), t(words), t(' now')], `${words} unmarked`);
+  }
+  // Beside a mark, not in it, the address is still as written.
+  assert.equal(toTextile({ blocks: [p(t('a', ['bold']), t(' https://e.x/p_'))] }), '*a* https://e.x/p_\n');
+  // In a link's words out of any mark, the address is the words as written too.
+  assert.equal(toTextile({ blocks: [p({ type: 'link', href: 'https://e.x/', children: [t('https://e.x/p+;')] })] }), '"https://e.x/p+;":https://e.x/\n');
+});
+
+test("an image's or a figure's caption, written in _ _, is a mark's words: its address ends before an _ import would end it at", () => {
+  const img = { type: 'image', src: 'https://e.x/i.png', alt: 'map' };
+  assert.equal(toTextile({ blocks: [{ type: 'figure', caption: 'from https://e.x/p_', child: img }] }), '!https://e.x/i.png(map)!\n\n_from https://e.x/p&#95;_\n');
+  assert.equal(toTextile({ blocks: [{ type: 'figure', caption: 'from https://e.x/p_', child: p(t('x')) }] }), 'x\n\n_from https://e.x/p&#95;_\n');
+});
+
 test('a long address of signs before stops in a mark is written in linear time and reads back', () => {
   const words = `https://e.x/${'a+.'.repeat(60_000)}+`;
   const content = [t(words, ['underline'])];
