@@ -13,6 +13,7 @@
 //   !url! and !url|alt=…!                 images, kept as their address and never fetched; a path out of
 //                                         the folder (..) is its words
 //   \x and &#n;                           the character
+//                                         a bare address ends before &#n;, so the character after it stays text
 // Any other {macro} is dropped and its words kept, one markup_kept_as_text notice per name. Every line is
 // charged to the import's work meter (import-work.js) before it is read, every inline run, table cell,
 // macro body and closer search too; where the work passes the budget the rest is one plain paragraph
@@ -26,7 +27,7 @@ const BLANK = /^[ \t]*$/;
 const ITEM = /^[ \t]*(?:([*#]+)|-)[ \t]+(.*)$/;
 const OPEN = /^[ \t]*\{(code|noformat|quote|panel|info|tip|note|warning)(?::([^{}\n]*))?\}(.*)$/i;
 const TONES = { info: 'info', panel: 'info', tip: 'success', note: 'warning', warning: 'danger' };
-const TOKEN = /\\[^]|\{\{|\}\}|\{[*_\-+^~]\}|[*_\-+^~|[\]!]|\{[A-Za-z][\w-]*(?::[^{}\n]*)?\}|&(?:#\d{1,7}|#x[0-9a-f]{1,6}|amp|lt|gt|quot|apos);|(?:https?|ftp):\/\/[^\s<>()[\]{}|!"'\\*]+/gi;
+const TOKEN = /\\[^]|\{\{|\}\}|\{[*_\-+^~]\}|[*_\-+^~|[\]!]|\{[A-Za-z][\w-]*(?::[^{}\n]*)?\}|&(?:#\d{1,7}|#x[0-9a-f]{1,6}|amp|lt|gt|quot|apos);|(?:https?|ftp):\/\/(?:(?!&#(?:\d{1,7}|x[0-9a-f]{1,6});)[^\s<>()[\]{}|!"'\\*])+/gi;
 const SPECIAL = /[\\{}*_\-+^~|[\]!&:]/;
 const MARK = { '*': 'strong', _: 'em', '-': 'strike', '+': 'underline', '^': 'sup', '~': 'sub' };
 const ENTITY = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };

@@ -21,18 +21,22 @@ const ref = (ch) => `&#${ch.codePointAt(0)};`;
 // characters, ?? and an icon Jira would draw ((i), (/), (x), (on), :), ;P and the like).
 const MARKUP = /&(?=#?\w+;)|\\|[{}[\]|*_\-+^~!]|\?(?=\?)|\((?=(?:[ixyn/?]|on|off|flag|flagoff)\))|[:;](?=[()PD](?![\p{L}\p{N}]))/giu;
 const escRun = (s) => s.replace(MARKUP, (m) => (m === '&' ? '&amp;' : /^[{}[\]|*_\-+^~!]$/.test(m) ? `\\${m}` : ref(m)));
-// A web address in text stays as written, so Jira links it; it ends before what would part it.
-const URL_RUN = /https?:\/\/[^\s<>()[\]{}|!"'\\*]+/g;
+// A web address in text stays as written, so Jira links it; it ends before what would part it, and
+// before a numeric character reference (&#92;), where fromJira ends one too.
+const URL_RUN = /https?:\/\/(?:(?!&#(?:\d{1,7}|[xX][0-9a-fA-F]{1,6});)[^\s<>()[\]{}|!"'\\*])+/g;
 /** Text as Jira shows it as written: a backslash before each markup character, a reference for \, & and icons. */
 const esc = (s) => {
   const t = str(s);
+  // Right after an address an & is written &#38;: fromJira ends an address before a numeric
+  // reference, but would read an &amp; there as part of it.
+  const after = (at, run) => (at > 0 && run.startsWith('&amp;') ? `&#38;${run.slice(5)}` : run);
   let out = '';
   let at = 0;
   for (const m of t.matchAll(URL_RUN)) {
-    out += escRun(t.slice(at, m.index)) + m[0];
+    out += after(at, escRun(t.slice(at, m.index))) + m[0];
     at = m.index + m[0].length;
   }
-  return out + escRun(t.slice(at));
+  return out + after(at, escRun(t.slice(at)));
 };
 /** A macro parameter or an image option: each character that could end it as a reference. */
 const param = (s) => oneLine(str(s)).replace(/[{}[\]|*_\-+^~!,=&#\\:]/g, ref);
