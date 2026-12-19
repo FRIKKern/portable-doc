@@ -108,8 +108,10 @@ function inAddress(toks) {
   for (const t of toks) {
     at.push(length);
     let part;
-    if (t.k === OPEN) part = MARK[t.key][1] ? `[.${MARK[t.key][1]}]${MARK[t.key][0]}` : MARK[t.key][0];
-    else if (t.k === CLOSE) part = MARK[t.key][0];
+    // A mark's words are read from their start, as a run of their own, so an address opens there: a
+    // space. Its closer ends one in them and is the character before what follows: [ then its own.
+    if (t.k === OPEN) part = ' ';
+    else if (t.k === CLOSE) part = `[${MARK[t.key][0]}`;
     else if (t.k === '') part = t.ch;
     else if (t.s === '\\') part = SLASH_SEEN;
     else {

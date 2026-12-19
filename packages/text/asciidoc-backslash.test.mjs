@@ -181,3 +181,19 @@ test('link words and addresses side by side are read for addresses in linear tim
   const out = underBudget(250, () => write(...content));
   assert.ok(out.length > N);
 });
+
+test('an address that opens a mark\'s words is a bare address, as import reads them from their start: its backslash stays', () => {
+  const U = 'https://example.com/a\\+b';
+  const linked = { type: 'link', href: U, children: [t(U)] };
+  // Single italic, and double where a word touches it: _…_ and x__…__y.
+  assert.equal(write(t(U, ['italic'])), `_${U}_\n`);
+  assert.deepEqual(back(write(t(U, ['italic']))), [p({ type: 'em', children: [linked] })]);
+  assert.equal(write(t('x'), t(U, ['italic']), t('y')), `x__${U}__y\n`);
+  assert.deepEqual(back(write(t('x'), t(U, ['italic']), t('y'))), [p(t('x'), { type: 'em', children: [linked] }, t('y'))]);
+  assert.deepEqual(back(write(t(U, ['bold']))), [p({ type: 'strong', children: [linked] })]);
+  // The address ends with the mark: a backslash after the closer, against its _, still gets &#92;.
+  assert.equal(write(t(U, ['italic']), t('\\*x')), `_${U}_&#92;*x\n`);
+  assert.deepEqual(back(write(t(U, ['italic']), t('\\*x'))), [p({ type: 'em', children: [linked] }, t('\\*x'))]);
+  // After the _ that ends an italic, no address opens.
+  assert.equal(write(t('a', ['italic']), t('https://e.com/a\\_b')), '__a__https://e.com/a&#92;_b\n');
+});
