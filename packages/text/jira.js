@@ -231,8 +231,13 @@ const LANGUAGES = {
   rust: 'rust', scala: 'scala', sql: 'sql', swift: 'swift', ts: 'typescript', tsx: 'typescript', typescript: 'typescript', vb: 'visualbasic', xml: 'xml', yaml: 'yaml', yml: 'yaml',
 };
 // The source as written in the one macro that cannot end early: {code:lang}, else {noformat}, else {code}.
+// Its line ends at its end are dropped by one walk back from the end: /\n+$/ started again at each
+// line end of a run that stops before the code does, so a long one took its square.
 function code(source, lang) {
-  const src = str(source).replace(/\n+$/, '');
+  const all = str(source);
+  let end = all.length;
+  while (end > 0 && all.charCodeAt(end - 1) === 10) end--;
+  const src = all.slice(0, end);
   if (src.trim() === '') return '';
   const l = str(lang).trim().toLowerCase();
   const fits = (m) => !new RegExp(`\\{${m}`, 'i').test(src);
