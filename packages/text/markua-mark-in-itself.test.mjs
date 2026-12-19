@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // toMarkua writes a mark open again inside itself once: an italic in an italic is *x*, not **x** (which
 // fromMarkua reads as bold), a bold in a bold **x**, not ****x****, and a strike in a strike ~~x~~, not
-// ~~~~x~~~~. The same for a text run that names one mark twice. Marks of other kinds still nest.
-// Synthetic words.
+// ~~~~x~~~~. The same for a text run that names one mark twice. Marks of other kinds still nest. Inside an
+// italic or bold, a * run between two words gets a word beside it as a reference, so it cannot close the span
+// around it: italic of bold a, b, bold c is ***a**&#98;**c***. Synthetic words.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
@@ -14,6 +15,7 @@ const p = (...content) => ({ type: 'paragraph', content });
 const em = (...children) => ({ type: 'em', children });
 const strong = (...children) => ({ type: 'strong', children });
 const strike = (...children) => ({ type: 'strikethrough', children });
+const underline = (...children) => ({ type: 'underline', children });
 const back = (out) => fromMarkua(out).doc.blocks[0].content;
 
 test('an italic in an italic is written *x* and reads back as the italic, not bold', () => {
@@ -52,6 +54,30 @@ test('an italic in a bold in an italic keeps both marks, emoji and all', () => {
   assert.deepEqual(back(out), [em(strong(t('😀 é')))]);
 });
 
+test('an italic of bold a, italic b and bold c reads back as written: no ** left over, c still bold', () => {
+  const out = toMarkua([p(em(strong(t('a')), em(t('b')), strong(t('c'))))]);
+  assert.equal(out, '***a**&#98;**c***\n');
+  assert.deepEqual(back(out), [em(strong(t('a')), t('b'), strong(t('c')))]);
+  // The same with no italic around b, and the bold and italic the other way round.
+  assert.deepEqual(back(toMarkua([p(em(strong(t('a')), t('b'), strong(t('c'))))])), [em(strong(t('a')), t('b'), strong(t('c')))]);
+  assert.deepEqual(back(toMarkua([p(strong(em(t('a')), t('b'), em(t('c'))))])), [strong(em(t('a')), t('b'), em(t('c')))]);
+});
+
+test('two italics of bold side by side read back as one, with no _ or **** between them', () => {
+  const out = toMarkua([p(em(strong(t('a'))), em(strong(t('b'))))]);
+  assert.equal(out, '***ab***\n');
+  assert.deepEqual(back(out), [em(strong(t('ab')))]);
+  const under = toMarkua([p(em(strong(t('a'))), underline(em(strong(t('b')))))]);
+  assert.ok(!under.includes('_') && !under.includes('****'), under);
+  assert.deepEqual(back(under), [em(strong(t('ab')))]);
+});
+
+test('a bold beside an italic that holds a bold reads back as one bold, not **a****b**', () => {
+  const out = toMarkua([p(em(em(strong(t('a'))), strong(strong(t('b')))))]);
+  assert.equal(out, '***ab***\n');
+  assert.deepEqual(back(out), [em(strong(t('ab')))]);
+});
+
 test('a deep nest of italics is written in linear time as one italic', () => {
   const N = 200;
   let node = t('core');
@@ -63,4 +89,25 @@ test('a deep nest of italics is written in linear time as one italic', () => {
   const wide = underBudget(500, () => toMarkua([p(...paras)]));
   assert.ok(wide.startsWith('*w0* *w1* '));
   assert.ok(!wide.includes('**'));
+});
+
+test('a deep nest of italic, bold, strike and underline in turn is written in linear time, each mark once', () => {
+  const kinds = [em, strong, strike, underline];
+  const nest = (n) => {
+    let node = t('core');
+    for (let i = 0; i < n; i++) node = kinds[i % 4](t(`a${i} `), node, t(` b${i}`));
+    return [p(node)];
+  };
+  assert.equal(toMarkua(nest(8)), 'a7 ~~a6 **a5 *a4 a3 a2 a1 a0 core b0 b1 b2 b3 b4* b5** b6~~ b7\n');
+  // 400 levels of long words, under the depth cut: every word written, each mark opened once.
+  const N = 400;
+  const long = nest(N);
+  let node = long[0].content[0];
+  for (let i = 0; i < N; i++, node = node.children[1]) {
+    node.children[0].value = `${'a'.repeat(200)} `;
+    node.children[2].value = ` ${'b'.repeat(200)}`;
+  }
+  const out = underBudget(250, () => toMarkua(long));
+  assert.equal(out.length, N * 402 + 'core'.length + '~~***'.length * 2 + 1);
+  assert.equal((out.match(/\*\*|~~/g) ?? []).length, 4);
 });

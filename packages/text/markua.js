@@ -276,8 +276,11 @@ const pointBefore = (s, i) => {
  * Written inline pieces with each seam where a mark's run meets a word: the word character beside it
  * as a character reference, so the run opens or ends as written. Each seam reads only its own run
  * of one mark character (as long as the marks nest there) and one character past it, so it stays linear.
+ * `inside` an italic or bold, a * run with a word on both sides gets its outside word as a reference too: there
+ * it could close the span around it (*** opening italic and bold, ** then ending the italic at a**b**c), not only
+ * open or end the run beside it.
  */
-function flanked(pieces) {
+function flanked(pieces, inside = false) {
   let prev = -1;
   for (let i = 0; i < pieces.length; i++) {
     if (pieces[i] === '') continue;
@@ -295,7 +298,7 @@ function flanked(pieces) {
         let slashes = k;
         while (slashes > 0 && a[slashes - 1] === '\\') slashes--;
         if ((k - slashes) % 2 === 1) k++;
-        if (k > 0 && k < a.length && !isWord(pointBefore(a, k))) pieces[i] = ref(first) + b.slice(first.length);
+        if (k > 0 && k < a.length && ((inside && end === '*') || !isWord(pointBefore(a, k)))) pieces[i] = ref(first) + b.slice(first.length);
       }
       // An opener starting b (text writes every * and ~ escaped, so one leading b is a mark): the character after its run.
       const now = pieces[i];
@@ -304,7 +307,7 @@ function flanked(pieces) {
       if (FLANKED.has(start) && isWord(last) && refable(last)) {
         let k = 1;
         while (k < now.length && now[k] === start) k++;
-        if (k < now.length && !isWord(pointAt(now, k))) pieces[prev] = a.slice(0, -last.length) + ref(last);
+        if (k < now.length && ((inside && start === '*') || !isWord(pointAt(now, k)))) pieces[prev] = a.slice(0, -last.length) + ref(last);
       }
     }
     prev = i;
@@ -312,11 +315,35 @@ function flanked(pieces) {
   return pieces;
 }
 
+// A span that writes no mark of its own here: underline (Markua has none), or a mark already open around it.
+const SPAN_BIT = { strong: BIT.strong, bold: BIT.strong, em: BIT.em, italic: BIT.em, strike: BIT.s, s: BIT.s, strikethrough: BIT.s, underline: 0 };
+const transparent = (n, open) =>
+  isMap(n) && Array.isArray(n.children) && Object.hasOwn(SPAN_BIT, str(n.type)) && (SPAN_BIT[n.type] === 0 || (open & SPAN_BIT[n.type]) !== 0);
+/**
+ * Nodes with each such span's children set in its place, at any depth (to MAX_VALUE_DEPTH), so runs joins
+ * what then sits side by side: bold a beside an underlined bold b is one **ab**, not **a****b**. Nested marks
+ * thus write at most one level per kind of mark, so the strings joined stay linear in the words.
+ */
+function spread(nodes, open, depth, seen, out = []) {
+  seen.depth = Math.max(seen.depth, depth);
+  for (const n of unwrap(nodes)) {
+    // Two levels a span, its node and its children, as inline counts them, so the cut at MAX_VALUE_DEPTH stays where it was.
+    if (depth + 2 < MAX_VALUE_DEPTH && transparent(n, open)) spread(n.children, open, depth + 2, seen, out);
+    else out.push(n);
+  }
+  return out;
+}
+
 /** Inline content as Markua, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
 function inline(nodes, depth = 0, linked = false, open = 0) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
   if (typeof nodes === 'string' || typeof nodes === 'number') return text(str(nodes));
-  if (Array.isArray(nodes)) return joined(flanked(runs(unwrap(nodes)).map((n) => inline(n, depth + 1, linked, open))));
+  if (Array.isArray(nodes)) {
+    const seen = { depth };
+    const pieces = runs(spread(nodes, open, depth, seen)).map((n) => inline(n, seen.depth + 1, linked, open));
+    // Inside an italic or bold, a * run between two words is no closer of it either: see flanked.
+    return joined(flanked(pieces, (open & (BIT.em | BIT.strong)) !== 0));
+  }
   if (!isMap(nodes)) return '';
   const n = nodes;
   const kids = (bit = 0) => inline(asList(n.children), depth + 1, linked, open | bit);
