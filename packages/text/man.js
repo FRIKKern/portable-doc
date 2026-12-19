@@ -13,7 +13,19 @@ import { fieldOf, itemOf } from './read-aliases.js';
 import { MAX_DEPTH, TOO_DEEP, asList, isMap, nonblank, safeImageUrl, safeUrl, str } from './util.js';
 import { cellContent, heldText, itemContent, listChildren, tableParts } from './confluence.js';
 
-const esc = (s) => str(s).replace(/[\\-]/g, (c) => (c === '\\' ? '\\[rs]' : '\\-'));
+// A no-break space is written \~, so the line ends trimmed and the runs of white space folded leave it as it is.
+const esc = (s) => str(s).replace(/[\\\u00A0-]/g, (c) => (c === '\\' ? '\\[rs]' : c === '-' ? '\\-' : '\\~'));
+// Blank, and trimmed, by roff's own white space only: a no-break space is a character. The trim walks in from
+// each end, so a long run of spaces inside is passed over once.
+const blank = (s) => !/[^ \t\n\r\f\v]/.test(s);
+const isSpace = (c) => c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\f' || c === '\v';
+const trimPlain = (s) => {
+  let from = 0;
+  let to = s.length;
+  while (from < to && isSpace(s[from])) from++;
+  while (to > from && isSpace(s[to - 1])) to--;
+  return s.slice(from, to);
+};
 const oneLine = (s) => s.replace(/\s+/g, ' ').trim();
 // Lines of filled text: trimmed, blank ones dropped, and a line opening with . or ' made text.
 const text = (s) => s.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => (/^[.']/.test(l) ? `\\&${l}` : l)).join('\n');
@@ -73,7 +85,7 @@ function inline(nodes, depth = 0, linked = false, cur = '') {
     case 'em': case 'italic': case 'underline': return font('I', kids(linked, 'I'), cur);
     case 'code': return font('B', esc(codeValue(n)), cur);
     case 'link': return linked ? kids() : href(safeUrl(str(n.href)), kids(true));
-    case 'wikilink': return esc((str(n.alias) || inlineText(n.children) || str(n.target)).trim());
+    case 'wikilink': return esc(trimPlain(str(n.alias) || inlineText(n.children) || str(n.target)));
     case 'blockref': return esc(`^${str(n.anchor)}`);
     case 'tag': return esc(`#${str(n.name)}`);
     case 'chip': return esc([str(n.text), str(n.note)].filter(Boolean).join(' — '));
@@ -128,7 +140,7 @@ const dropEnds = (s) => {
   while (end > 0 && s.charCodeAt(end - 1) === 10) end--;
   return s.slice(0, end);
 };
-const example = (s) => (s.trim() === '' ? '' : `.PP\n.EX\n.nf\n${lines(dropEnds(s))}\n.fi\n.EE`);
+const example = (s) => (blank(s) ? '' : `.PP\n.EX\n.nf\n${lines(dropEnds(s))}\n.fi\n.EE`);
 
 function quote(b, cite = nonblank(fieldOf(b, 'cite'))) {
   const t = join([para(inline(body(b))), cite && para(`\\[em] ${esc(cite)}`)]);

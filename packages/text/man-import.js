@@ -27,6 +27,8 @@ import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { safeUrl } from './util.js';
 
 const text = (value) => ({ type: 'text', value });
+// Blank in roff's eyes: only its own white space. A no-break space is a character, not blank.
+const blank = (s) => !/[^ \t\n\r\f\v]/.test(s);
 // Fonts inside a decoded string: one private-use mark each, roman, bold, italic, bold italic.
 const MARK = ['\uE000', '\uE001', '\uE002', '\uE003'];
 const MARKS = /[\uE000-\uE003]/g;
@@ -100,7 +102,7 @@ function runs(s) {
   let from = 0;
   const put = (to) => {
     const v = s.slice(from, to);
-    if (v) out.push(font === 0 || !v.trim() ? text(v) : fontNode(font, v));
+    if (v) out.push(font === 0 || blank(v) ? text(v) : fontNode(font, v));
   };
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i) - 0xe000;
@@ -119,7 +121,8 @@ function tidy(nodes, top = true) {
   const out = [];
   for (const n of nodes) {
     if (n.type === 'text') {
-      const value = n.value.replace(/\s+/g, ' ');
+      // roff's white space only: a no-break space (\~, \ ) is a character, kept.
+      const value = n.value.replace(/[ \t\n\r\f\v]+/g, ' ');
       if (out.at(-1)?.type === 'text') out.at(-1).value += value;
       else if (value) out.push(text(value));
     } else if (n.children) {
@@ -127,8 +130,19 @@ function tidy(nodes, top = true) {
       if (children.length) out.push({ ...n, children });
     } else out.push(n);
   }
-  if (top && out[0]?.type === 'text') out[0].value = out[0].value.trimStart();
-  if (top && out.at(-1)?.type === 'text') out.at(-1).value = out.at(-1).value.trimEnd();
+  // Every plain space at the ends, by a walk in from each edge: runs glued above can leave more than one there.
+  if (top && out[0]?.type === 'text') {
+    const v = out[0].value;
+    let i = 0;
+    while (v[i] === ' ') i++;
+    out[0].value = v.slice(i);
+  }
+  if (top && out.at(-1)?.type === 'text') {
+    const v = out.at(-1).value;
+    let end = v.length;
+    while (end > 0 && v[end - 1] === ' ') end--;
+    out.at(-1).value = v.slice(0, end);
+  }
   return out.filter((n) => n.type !== 'text' || n.value !== '');
 }
 
@@ -311,7 +325,7 @@ export function fromMan(src, limits, { beside } = {}) {
     else pend.push(s);
   }
   function endCode() {
-    if (code.lines.some((l) => l.trim())) blocks.push({ type: 'code', value: code.lines.join('\n') });
+    if (code.lines.some((l) => !blank(l))) blocks.push({ type: 'code', value: code.lines.join('\n') });
     code = null;
   }
   function startCode(end) {
@@ -378,7 +392,7 @@ export function fromMan(src, limits, { beside } = {}) {
       case 'TQ': flush(); tagNext = 'more'; return;
       case 'IP': {
         const tag = decode(args[0] ?? '');
-        return tag.replace(MARKS, '').trim() ? item(nodesOf([tag])) : flush();
+        return !blank(tag.replace(MARKS, '')) ? item(nodesOf([tag])) : flush();
       }
       case 'RS': flush(); depth++; quote = null; return;
       case 'RE':
@@ -430,7 +444,7 @@ export function fromMan(src, limits, { beside } = {}) {
     } else if (name !== '' && !QUIET.has(name)) {
       note(name);
       const w = mdoc ? mdocWords(name === 'Fl' || name === 'Xr' ? [name, ...args] : args) : words(args);
-      if (w.replace(MARKS, '').trim()) say(w);
+      if (!blank(w.replace(MARKS, ''))) say(w);
     }
   }
 
@@ -479,10 +493,10 @@ export function fromMan(src, limits, { beside } = {}) {
     } else if (name !== null) {
       if (!name.startsWith('\\')) request(name, argsOf(uncomment(req[2])));
     } else if (code) code.lines.push(decode(uncomment(raw)).replace(MARKS, ''));
-    else if (raw.trim() === '') flush();
+    else if (blank(raw)) flush();
     else {
       const s = decode(uncomment(raw));
-      if (s.replace(MARKS, '').trim()) say(s);
+      if (!blank(s.replace(MARKS, ''))) say(s);
     }
   }
   if (tbl) endTable();
