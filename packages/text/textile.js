@@ -26,8 +26,11 @@ const MARKUP = /\[(\d+)\]|[&<>*_\-+^~@%|!"[\]{}#]|=(?==)|\((?<=\b[A-Z][A-Z0-9]+\
 const NAMED = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '\u0001': '', '\u0002': '', '\u0003': '' };
 const escRun = (s) =>
   s.replace(MARKUP, (m, n, at) => (n !== undefined && live.has(Number(n)) && /[\p{L}\p{N}_\]]/u.test(s[at - 1] ?? '') ? m : NAMED[m] ?? (m.length === 1 ? ref(m) : m.replace(/\D/g, ref))));
-// A web address in text stays as written, so Redmine links it; it ends before what would part it.
-const URL_RUN = /https?:\/\/[^\s<>()[\]{}|!"'\\*\u0001\u0002\u0003]+/g;
+// A web address in text stays as written, so Redmine links it; it ends before what would part it, and
+// before a _ - or + that import would read as a mark's closer: one before a stop, a space, another mark
+// sign or the end, where the mark round the address closes. From there its characters are references.
+// One character per step, each class apart from the others: linear, nothing to try twice.
+const URL_RUN = /https?:\/\/(?:[^\s<>()[\]{}|!"'\\*_+\-\u0001\u0002\u0003]|[_+-](?=[^\s.,;:!?)\]}"'<|*_+\-@^~\u0001\u0002\u0003]))+/g;
 /** Text as Textile shows it as written: each markup character a character reference. */
 const esc = (s) => {
   const t = str(s);
