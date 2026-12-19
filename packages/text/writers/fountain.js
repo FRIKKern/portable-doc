@@ -26,6 +26,8 @@ const SCENE = /^(?:INT\.?\/EXT|INT|EXT|EST|I\/E)[. ]/i;
 const caps = (s) => /\p{Lu}/u.test(s) && !/\p{Ll}/u.test(s);
 // An action line that Fountain would read as other syntax gets the ! that forces action.
 const guard = (l) => (/^[.!@~>=#]/.test(l.trimStart()) || SCENE.test(l.trimStart()) || caps(l) ? `!${l}` : l);
+// A line fromFountain reads as the start of a title page: Key: value, the key letters and spaces.
+const KEY_LINE = /^[A-Za-z][A-Za-z ]*:/;
 const oneLine = (s) => s.replace(/\s+/g, ' ').trim();
 const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
 const linesOf = (s) => s.split('\n').map((l) => l.trim()).filter(Boolean);
@@ -300,8 +302,10 @@ export function toFountain(doc, { body: bare = false } = {}) {
   // The scene level, read once: a level written as a long run of digits is read in one pass.
   const scene = first ? levelOf(first) : 4;
   const out = join(all.map((b) => block(b, { depth: 0, scene })));
-  const text = out === '' ? '' : `${out}\n`;
   const page = bare || !isMap(doc) ? '' : titlePage(doc);
+  // With no title page before it, a first line that reads as Key: value would open one and take the
+  // script's first block into the meta: it gets the ! that forces action, which fromFountain drops.
+  const text = out === '' ? '' : `${!page && KEY_LINE.test(out) ? '!' : ''}${out}\n`;
   return page ? `${page}\n\n${text}` : text;
 }
 
