@@ -240,11 +240,34 @@ export function fromDocBook(text, limits) {
 
   // An element's children as one line of Markdown. Kids of one mark side by side, as <emphasis>a</emphasis><emphasis>b</emphasis>,
   // are one run: written apart they touch as *a**b* or `a``b`, and Markdown reads those markers as words.
-  // A strike inside a strike is its words: ~~~~a~~~~ is no Markdown strike. `striking` counts the strikes being written.
+  // A strike is written <del>, which Markdown reads as a strike wherever it stands: ~~ beside punctuation and a
+  // letter (a~~!~~b) is no strike. An underline, and a strike inside a strike, add nothing Markdown can say, so
+  // they are their kids, read in their parent's row: `a` then an underlined `b` is one code run, and their
+  // spaces stay. `striking` counts the strikes being written.
   let striking = 0;
-  const emphasisRun = (k) => (strong(k) ? '**' : struck(k) ? (striking ? '' : '~~') : underlined(k) ? '' : '*');
+  const STRIKE = '<del>';
+  const see = (k) => typeof k !== 'string' && k.name === 'emphasis' && !strong(k) && (underlined(k) || (struck(k) && striking > 0));
+  const flat = (kids, out = []) => {
+    for (const k of kids) {
+      if (see(k)) flat(k.kids, out);
+      else out.push(k);
+    }
+    return out;
+  };
+  // A strike's words, its edge spaces kept outside it: a<del> b </del>c is a b c, with b struck.
+  const strike = (kids) => {
+    striking++;
+    const raw = wordsOf(kids);
+    striking--;
+    const said = squash(raw);
+    const lead = /^\s/.test(raw) ? ' ' : '';
+    if (!said) return lead;
+    return `${lead}<del>${said}</del>${/\s$/.test(raw) ? ' ' : ''}`;
+  };
+  const emphasisRun = (k) => (strong(k) ? '**' : struck(k) ? STRIKE : '*');
   const runOf = (k) => (typeof k === 'string' ? '' : k.name === 'emphasis' ? emphasisRun(k) : CODE.has(k.name) ? '`' : '');
-  const wordsOf = (kids) => {
+  const wordsOf = (given) => {
+    const kids = flat(given);
     const out = [];
     for (let i = 0; i < kids.length; ) {
       const k = kids[i];
@@ -253,11 +276,10 @@ export function fromDocBook(text, limits) {
       while (run && j < kids.length && runOf(kids[j]) === run) j++;
       if (j - i === 1) out.push(typeof k === 'string' ? esc(k) : mark(k));
       else if (run === '`') out.push(codeSpan(kids.slice(i, j).map(textOf).join('')));
+      else if (run === STRIKE) out.push(strike(kids.slice(i, j).flatMap((e) => e.kids)));
       else {
         // Their kids as one row, read once, so kids of one mark inside them join too: *`ab`*, not *`a``b`*.
-        if (run === '~~') striking++;
         const said = squash(wordsOf(kids.slice(i, j).flatMap((e) => e.kids)));
-        if (run === '~~') striking--;
         if (said) out.push(`${run}${said}${run}`);
       }
       i = j;
@@ -271,10 +293,11 @@ export function fromDocBook(text, limits) {
     const end = n.attrs.get('linkend') ?? '';
     if (SKIP.has(n.name)) return '';
     if (n.name === 'emphasis') {
+      // An underline, or a strike in a strike, read alone (a cell's only kid) is its words.
+      if (see(n)) return inline(n);
       const run = emphasisRun(n);
-      if (run === '~~') striking++;
+      if (run === STRIKE) return strike(n.kids);
       const said = words(); // once: a second read would double each level's work, and its footnotes
-      if (run === '~~') striking--;
       return said && `${run}${said}${run}`;
     }
     if (CODE.has(n.name)) return codeSpan(textOf(n));

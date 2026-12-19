@@ -64,3 +64,44 @@ test('many nested and side-by-side strikes read in linear time', () => {
   const b = underBudget(2000, () => read(side));
   assert.deepEqual(b, [s(txt('a'.repeat(n * 10)))]);
 });
+
+test('a strike or underline keeps the spaces at its edges: a b c stays three words', () => {
+  assert.deepEqual(read('a<emphasis role="strike"> b </emphasis>c'), [txt('a '), s(txt('b')), txt(' c')]);
+  assert.deepEqual(read('a<emphasis role="strikethrough"> b</emphasis>c'), [txt('a '), s(txt('b')), txt('c')]);
+  assert.deepEqual(read('a<emphasis role="strikethrough">b </emphasis>c'), [txt('a'), s(txt('b')), txt(' c')]);
+  assert.deepEqual(read('a<emphasis role="strike"> </emphasis>c'), [txt('a c')]);
+  assert.deepEqual(read('a<emphasis role="underline"> b </emphasis>c'), [txt('a b c')]);
+  assert.deepEqual(read('a<emphasis role="underline"> b</emphasis>c'), [txt('a bc')]);
+});
+
+test('a strike between a letter and punctuation, or holding only punctuation, is still a strike', () => {
+  assert.deepEqual(read('a<emphasis role="strike">!</emphasis>b'), [txt('a'), s(txt('!')), txt('b')]);
+  assert.deepEqual(read('a<emphasis role="strike">!x</emphasis>b'), [txt('a'), s(txt('!x')), txt('b')]);
+  assert.deepEqual(read('a<emphasis role="strike">x.</emphasis>b'), [txt('a'), s(txt('x.')), txt('b')]);
+  assert.deepEqual(read('a<emphasis role="strike">~</emphasis>b'), [txt('a'), s(txt('~')), txt('b')]);
+  assert.deepEqual(read('a<emphasis role="strike"><emphasis>!</emphasis></emphasis>b'), [txt('a'), s({ type: 'em', children: [txt('!')] }), txt('b')]);
+  // Words that look like the tag it is written as stay words.
+  assert.deepEqual(read('<emphasis role="strike">&lt;del&gt;x&lt;/del&gt;</emphasis>'), [s(txt('<del>x</del>'))]);
+  // In a link's words, a heading and a table cell too.
+  assert.deepEqual(read('<link xlink:href="https://example.com/">a<emphasis role="strike">!</emphasis>b</link>'), [{ type: 'link', href: 'https://example.com/', children: [txt('a'), s(txt('!')), txt('b')] }]);
+  const blocks = fromDocBook('<article><section><title>T<emphasis role="strike">!</emphasis>u</title><informaltable><tgroup><tbody><row><entry>a<emphasis role="strike">!</emphasis>b</entry></row></tbody></tgroup></informaltable></section></article>').doc.blocks;
+  assert.deepEqual(blocks[0].content, [txt('T'), s(txt('!')), txt('u')]);
+  assert.deepEqual(blocks[1].head[0], [txt('a'), s(txt('!')), txt('b')]);
+});
+
+test('code beside an underline or a strike inside a strike joins its code into one span, never a``b', () => {
+  const code = (value) => ({ type: 'code', value });
+  assert.deepEqual(read('<emphasis role="strike"><literal>a</literal><emphasis role="strike"><literal>b</literal></emphasis></emphasis>'), [s(code('ab'))]);
+  assert.deepEqual(read('<literal>a</literal><emphasis role="underline"><literal>b</literal></emphasis>'), [code('ab')]);
+  assert.deepEqual(read('<emphasis role="underline"><literal>a</literal></emphasis><literal>b</literal>'), [code('ab')]);
+  assert.deepEqual(read('<emphasis role="strike"><emphasis role="underline"><literal>a</literal></emphasis><emphasis role="strike"><literal>b</literal></emphasis></emphasis>'), [s(code('ab'))]);
+  assert.deepEqual(read('<emphasis role="strike">x</emphasis><emphasis role="underline"><emphasis role="strike">y</emphasis></emphasis>'), [s(txt('xy'))]);
+});
+
+test('underlines nested deep and many side by side read in linear time', () => {
+  const deep = `${'<emphasis role="underline">'.repeat(20)}<literal>a</literal>${'</emphasis>'.repeat(20)}`.repeat(1_000);
+  assert.deepEqual(underBudget(2000, () => read(deep)), [{ type: 'code', value: 'a'.repeat(1_000) }]);
+  const side = '<emphasis role="strike">a <emphasis role="strike">!</emphasis> </emphasis>b'.repeat(5_000);
+  const out = underBudget(2000, () => read(side));
+  assert.equal(out.filter((k) => k.type === 'strikethrough').length, 5_000);
+});
