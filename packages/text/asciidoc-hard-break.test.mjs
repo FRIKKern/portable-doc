@@ -41,3 +41,13 @@ test('many broken lines read back in linear time', () => {
   const out = underBudget(1000, () => fromAsciiDoc(src));
   assert.deepEqual(out.doc.blocks, [{ type: 'paragraph', content: [t(lines.join('\n'))] }]);
 });
+
+test('a line ending in " +" breaks the line in a list item', () => {
+  assert.deepEqual(fromAsciiDoc('* one +\ntwo\n').doc.blocks, [{ type: 'list', ordered: false, items: [[t('one\ntwo')]] }]);
+  assert.deepEqual(fromAsciiDoc('* one\ntwo\n').doc.blocks, [{ type: 'list', ordered: false, items: [[t('one two')]] }]);
+});
+
+test('a line ending in " +" breaks the line in a table cell', () => {
+  assert.deepEqual(fromAsciiDoc('|===\n|one +\ntwo\n|===\n').doc.blocks, [{ type: 'table', rows: [[[t('one\ntwo')]]] }]);
+  assert.deepEqual(fromAsciiDoc('|===\n|a |b +\nc\n|===\n').doc.blocks, [{ type: 'table', rows: [[[t('a')], [t('b\nc')]]] }]);
+});
