@@ -96,3 +96,11 @@ test('a note whose words end in ] or ]\u200b closes at its own ]], so the words 
   const out = underBudget(500, () => toFountain([{ type: 'callout', tone: 'tip', content: [t(`x${']\u200b'.repeat(50_000)}`)] }]));
   assert.deepEqual(words(fromFountain(out).doc.blocks), []);
 });
+
+test('a long run of zero-width spaces inside deeply nested inline nodes is read once, not once a level', () => {
+  let node = t(`[${'​'.repeat(1_000_000)}`);
+  for (let k = 0; k < 450; k++) node = { type: 'span', content: [node, t('​')] };
+  const out = underBudget(250, () => toFountain([p(node, t('['))]));
+  assert.equal(out, `[${'​'.repeat(1_000_451)}[\n`);
+  assert.deepEqual(words(fromFountain(out).doc.blocks), [`[${'​'.repeat(1_000_450)}[`]);
+});

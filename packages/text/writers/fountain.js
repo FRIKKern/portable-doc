@@ -19,7 +19,7 @@ import { heldText } from '../confluence.js';
  * Doc text as Fountain shows it as written: the one escape every word of the doc goes through. Each [ or ]
  * that the same bracket follows, past any zero-width spaces, gets one zero-width space more, so a run of
  * brackets holds no [[ or ]] to read as a note and fromFountain, taking that one space out, reads the
- * doc's own spaces back as they were. Where two texts meet, bracketJoins does the same.
+ * doc's own spaces back as they were. Where two texts meet, joinRuns does the same.
  */
 const esc = (s) => str(s).replace(/[\\*_]/g, '\\$&').replace(/([[\]])(?=\u200b*\1)/g, '$1\u200b');
 const SCENE = /^(?:INT\.?\/EXT|INT|EXT|EST|I\/E)[. ]/i;
@@ -42,26 +42,61 @@ function cut(s) {
   return [s.slice(0, lead), core, s.slice(lead + core.length)];
 }
 const wrap = (m, run) => (run[1] === '' ? run : [run[0], `${m}${run[1]}${m}`, run[2]]);
-// Runs side by side, with one zero-width space more before a bracket that, past any zero-width spaces, follows
-// the same bracket where the runs before it end: what esc gives such a bracket in one text, so two texts never
-// meet in a [[ or ]]. One pass, carrying the bracket the runs so far end in, so no joined text is read again.
-function bracketJoins(runs) {
-  let tail = '';
-  return runs.map((r) => {
-    if (r[0] !== '') tail = '';
+// A run's ends: the first and last character of its core past any zero-width spaces, '' when the core is
+// zero-width spaces alone or empty. Read once from a run's own text and kept on the run, as r[3] and r[4]; a run joined from runs
+// gets its ends from theirs (joinRuns), so no text is read again at each level of nested inline nodes.
+function ends(r) {
+  if (r.length < 5) {
     const core = r[1];
-    if (core === '') return r;
     let i = 0;
     while (core[i] === '\u200b') i++;
-    if (i < core.length) {
-      if (core[i] === tail) r = [r[0], `\u200b${core}`, r[2]];
-      let j = core.length - 1;
-      while (core[j] === '\u200b') j--;
-      tail = core[j] === '[' || core[j] === ']' ? core[j] : '';
+    let j = core.length - 1;
+    while (j >= i && core[j] === '\u200b') j--;
+    r[3] = i < core.length ? core[i] : '';
+    r[4] = i < core.length ? core[j] : '';
+  }
+  return r;
+}
+// Runs side by side as one run, with one zero-width space more before a bracket that, past any zero-width
+// spaces, follows the same bracket where the runs before it end: what esc gives such a bracket in one text,
+// so two texts never meet in a [[ or ]]. One pass over the runs' kept ends, carrying the bracket the runs so
+// far end in; the joined run keeps its own ends, white space between runs being the end where one shows.
+function joinRuns(runs) {
+  const out = ['', '', ''];
+  let tail = '';
+  let first;
+  let last = '';
+  let seen = false;
+  let gap = false;
+  for (let r of runs) {
+    ends(r);
+    if (r[0] !== '') {
+      tail = '';
+      gap = seen;
     }
-    if (r[2] !== '') tail = '';
-    return r;
-  });
+    if (r[1] !== '') {
+      if (r[3] !== '') {
+        if (r[3] === tail) r = [r[0], `\u200b${r[1]}`, r[2], r[3], r[4]];
+        tail = r[4] === '[' || r[4] === ']' ? r[4] : '';
+      }
+      if (gap) {
+        first ??= ' ';
+        last = ' ';
+      }
+      if (first === undefined && r[3] !== '') first = r[3];
+      if (r[4] !== '') last = r[4];
+      seen = true;
+      gap = false;
+    }
+    if (r[2] !== '') {
+      tail = '';
+      gap = seen;
+    }
+    append(out, r);
+  }
+  out[3] = first ?? '';
+  out[4] = last;
+  return out;
 }
 // Run b after run a, into a (a fresh run of the caller's).
 function append(a, b) {
@@ -125,7 +160,7 @@ function runOf(nodes, depth, linked) {
   if (typeof nodes === 'string' || typeof nodes === 'number') return cut(esc(str(nodes)));
   if (Array.isArray(nodes)) {
     const runs = unwrap(nodes).map((n) => runOf(n, depth + 1, linked));
-    return bracketJoins(runs).reduce(append, ['', '', '']);
+    return joinRuns(runs);
   }
   if (!isMap(nodes)) return ['', '', ''];
   const n = nodes;
