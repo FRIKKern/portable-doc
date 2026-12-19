@@ -107,10 +107,13 @@ export function fromNorg(norg, limits) {
     // Which characters a \ escapes, read left to right in one pass: \\ is one backslash, so \\* leaves the * free.
     const escaped = new Uint8Array(s.length + 1);
     for (let j = 0; j < s.length; j++) if (s[j] === '\\' && ESCAPABLE.test(s[j + 1] ?? '')) escaped[++j] = 1;
+    // Where a mark, a link or code ends: what follows one may open, as toNorg writes /a//b/ for two italic
+    // runs side by side and {url}[a]*b* for bold right after a link. Set as each is read, left to right.
+    const after = new Uint8Array(s.length + 1);
     // What may stand before an opener at j, in words from lo: lo itself, a space, a bracket, a quote, another
-    // mark, or a character a \ in those words keeps as text: punctuation, as toNorg escapes a modifier before
-    // a mark, so a \/ before _u_ leaves the underline to open.
-    const leads = (j, lo = 0) => j === lo || BEFORE.test(s[j - 1]) || (escaped[j - 1] === 1 && j - 2 >= lo);
+    // mark or the end of one, or a character a \ in those words keeps as text: punctuation, as toNorg escapes
+    // a modifier before a mark, so a \/ before _u_ leaves the underline to open.
+    const leads = (j, lo = 0) => j === lo || BEFORE.test(s[j - 1]) || (after[j] === 1 && j > lo) || (escaped[j - 1] === 1 && j - 2 >= lo);
     // The opener rule every mark shares, in words from lo to hi: after what leads (above), before a non-space
     // that is not its own sign.
     const opens = (j, c, lo = 0, hi = s.length, lead = leads(j, lo)) => lead && j + 1 < hi && !SPACE.test(s[j + 1]) && s[j + 1] !== c;
@@ -152,19 +155,36 @@ export function fromNorg(norg, limits) {
     const codeEnd = new Map();
     // The first `c` from `from` on: a free form's |`, its | not escaped by a \ (\\| still closes), or the
     // first ` in its words, as written; kept per `c`, so each place is looked at once.
-    const rawAt = new Map();
-    const raw = (c, from) => {
-      let at = rawAt.get(c);
-      if (at === undefined || (at !== -1 && at < from)) {
-        at = s.indexOf(c, from);
-        while (at !== -1 && c === '|`' && escaped[at]) at = s.indexOf(c, at + 1);
-        rawAt.set(c, at);
-      }
-      return at;
+    const rawSearch = () => {
+      const rawAt = new Map();
+      return (c, from) => {
+        let at = rawAt.get(c);
+        if (at === undefined || (at !== -1 && at < from)) {
+          at = s.indexOf(c, from);
+          while (at !== -1 && c === '|`' && escaped[at]) at = s.indexOf(c, at + 1);
+          rawAt.set(c, at);
+        }
+        return at;
+      };
+    };
+    const raw = rawSearch();
+    // Code at j whose opener leads: its words' from and to and where it stops, plain or in free form; null when
+    // the ` is text. `plainAt` and `rawAt` are the searches it goes forward with.
+    const codeAt = (j, plainAt, rawAt) => {
+      const plain = plainAt('`', j + 2);
+      if (plain === -1) return null;
+      // `|a`b|` is code in free form, as toNorg writes code that holds a backtick: it runs to the first |`.
+      // Only when its words hold a ` and that first ` closes no plain code (a space before it, or a letter or
+      // digit after it): `|a|` and `||` are plain code, bars and all, and `|a`. `b|` two codes.
+      const free = s[j + 1] === '|' ? rawAt('|`', j + 2) : -1;
+      const tick = free === -1 ? -1 : rawAt('`', j + 2);
+      return free !== -1 && tick < free && tick !== plain ? [j + 2, free, free + 2] : [j + 1, plain, plain + 1];
     };
     const links = new Map();
     const ahead = search(null);
     const past = search(null);
+    // Where each code or link the pass finds starts, left to right.
+    const starts = [];
     for (let j = 0; j < s.length; j++) {
       let stop = -1;
       if (s[j] === '\\' && escaped[j + 1]) j++;
@@ -182,32 +202,42 @@ export function fromNorg(norg, limits) {
         while (t > 0 && j - t < 3 && MARKS[s[t - 1]] && !BEFORE.test(s[t - 1]) && !escaped[t - 1]) t--;
         const chain = s.slice(t, j);
         const lead = leads(t) && new Set(chain).size === chain.length;
-        // `|a`b|` is code in free form, as toNorg writes code that holds a backtick: it runs to the first |`.
-        // Only when its words hold a ` and that first ` closes no plain code (a space before it, or a letter or
-        // digit after it): `|a|` and `||` are plain code, bars and all, and `|a`. `b|` two codes.
-        const plain = opens(j, '`', 0, s.length, lead) ? ahead('`', j + 2) : -1;
-        const free = plain !== -1 && s[j + 1] === '|' ? raw('|`', j + 2) : -1;
-        const tick = free === -1 ? -1 : raw('`', j + 2);
-        const freeForm = free !== -1 && tick < free && tick !== plain;
-        const end = freeForm ? free + 1 : plain;
+        const code = opens(j, '`', 0, s.length, lead) ? codeAt(j, ahead, raw) : null;
+        const end = code === null ? -1 : code[2] - 1;
         if (end !== -1 && [...chain].every((m) => past(m, end + 1) !== -1)) {
-          codeEnd.set(j, freeForm ? [j + 2, free, end + 1] : [j + 1, end, end + 1]);
+          codeEnd.set(j, code);
           stop = end + 1;
         }
       }
       if (stop !== -1) {
+        starts.push(j);
+        after[stop] = 1;
         held.fill(1, j + 1, stop - 1);
         j = stop - 1;
       }
     }
     // Every search goes forward: a mark's words are read before what follows its closer.
     const closer = search(held);
+    // Code right after a mark's closer (/a/`b`, toNorg's italic run then code), which the pass above leaves as
+    // text: only here is it known that a mark ended there. It is read as the pass reads code, free form too, and
+    // must end inside the words it is read in and before the next code or link the pass found. Its searches
+    // only go forward.
+    const tick = search(null);
+    const rawTick = rawSearch();
+    let next = 0;
+    const codeAfter = (i, hi) => {
+      if (after[i] !== 1 || !opens(i, '`', i, hi)) return null;
+      while (next < starts.length && starts[next] <= i) next++;
+      const code = codeAt(i, tick, rawTick);
+      return code !== null && code[2] <= hi && (next === starts.length || code[2] <= starts[next]) ? code : null;
+    };
     // The nodes from lo to hi: all of `s`, or a mark's words, which end where no code or link does.
     const read = (lo, hi, depth) => {
       const out = [];
       let from = lo;
       const put = (i, end, node) => {
         out.push(text(s.slice(from, i)), node);
+        after[end] = 1;
         from = end;
         return end - 1;
       };
@@ -222,8 +252,8 @@ export function fromNorg(norg, limits) {
           i = put(i, stop, href === null ? { type: 'text', value: plain(kids) } : { type: 'link', href, children: kids });
         } else if (c === '`') {
           // Code where the pass found it, so what a mark's closer skips is what reads as code.
-          const code = codeEnd.get(i);
-          if (code !== undefined) i = put(i, code[2], { type: 'code', value: s.slice(code[0], code[1]) });
+          const code = codeEnd.get(i) ?? codeAfter(i, hi);
+          if (code) i = put(i, code[2], { type: 'code', value: s.slice(code[0], code[1]) });
         } else if (MARKS[c] && opens(i, c, lo, hi)) {
           const end = closer(c, i + 2);
           if (end === -1 || end >= hi) continue;
