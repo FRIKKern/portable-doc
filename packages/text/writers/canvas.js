@@ -102,8 +102,8 @@ function toCanvas(doc) {
       if (m.type === 'image' && typeof m.src === 'string' && safeImageUrl(m.src)) images.push(m.src);
       // Only COLORS' own tones: a tone named like an inherited member (__proto__, constructor) is no colour.
       // A tone is read only while the card has no colour yet, so a later callout's tone is never turned into text.
-      if (m.type !== 'callout' || color !== undefined) return;
-      const tone = String(m.tone ?? '').toLowerCase();
+      if (m.type !== 'callout' || color !== undefined || typeof m.tone !== 'string') return;
+      const tone = m.tone.toLowerCase();
       if (Object.hasOwn(COLORS, tone)) color = COLORS[tone];
     });
     const height = Math.min(600, Math.max(IMAGE_HEIGHT, 60 + 24 * text.split('\n').length));
