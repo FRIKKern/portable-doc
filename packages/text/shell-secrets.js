@@ -4,6 +4,8 @@
 // rescan it. Only whole values are hidden, as "(hidden)"; every other character is kept as written. Used by the
 // systemd import for Exec lines, Environment values and other key values; nothing is run or expanded.
 
+import { hideUrlUserinfo } from './url-secret.js';
+
 export const HIDDEN = '(hidden)';
 
 // A flag's name (no dashes, lower case) whose value is a secret: by its last part, or a secret word anywhere in it.
@@ -390,56 +392,13 @@ function header(value) {
   return `${name}: ${scheme ? `${scheme[1]} ` : ''}${HIDDEN}`;
 }
 
-/**
- * `word` with each URL's user and password (scheme://user:password@host) hidden. From each //, to the end of its
- * word: the first @ before the host's first / ends the user part (https://TOKEN@host/mod@v1 keeps its path); with none
- * there, the last @ does when a : comes before that first / (a password holding / # ? , or @). Each character is read
- * once per //.
- */
-function urlCredentialsBase(word) {
-  if (!word.includes('@')) return word;
-  let out = '';
-  let at = 0;
-  for (let i = word.indexOf('//'); i !== -1; ) {
-    // Read to the end of the word, or to the next // (the next URL of a list, a,b or a|b), so each character is read
-    // once whatever the number of URLs.
-    let firstSlash = -1;
-    let atBeforeSlash = -1;
-    let lastAt = -1;
-    let colonBeforeSlash = false;
-    let j = i + 2;
-    for (; j < word.length && word[j] !== ' ' && word[j] !== '\t' && word[j] !== '\n' && !(word[j] === '/' && word[j + 1] === '/'); j++) {
-      const c = word[j];
-      if (c === '/' && firstSlash === -1) firstSlash = j;
-      else if (c === '@') {
-        lastAt = j;
-        if (firstSlash === -1 && atBeforeSlash === -1) atBeforeSlash = j;
-      } else if (c === ':' && firstSlash === -1) colonBeforeSlash = true;
-    }
-    const end = atBeforeSlash !== -1 ? atBeforeSlash : colonBeforeSlash ? lastAt : -1;
-    if (end > i + 2) {
-      out += word.slice(at, i + 2) + HIDDEN;
-      at = end;
-    }
-    i = word.indexOf('//', Math.max(j, end, i + 2));
-  }
-  return at ? out + word.slice(at) : word;
-}
+// Keep the tail visible to the JWT and pair checks until the final pass.
+const urlCredentialsBase = (word) => hideUrlUserinfo(word, true);
+const hideAtTail = (text) => text.includes('//(hidden)@') ? hideUrlUserinfo(text) : text;
 
-// Where a password's tail after an @ stops: the host's /, a query, a fragment, a pair separator, white space or a quote.
-// An equals sign can be part of the password, including base64 padding.
-const AT_TAIL = /\/\/\(hidden\)@[^/?#&;,\s"'`\\]*@/g;
-
-/**
- * `text` with the rest of a password holding a raw @ hidden: after each //(hidden)@ that urlCredentialsBase wrote, up
- * to the last @ before the host (https://(hidden)@ret@example.com/a reads https://(hidden)@example.com/a). It only takes
- * text away, and it runs after every other pass, so no other check sees less than it did; one pass over the text.
- */
-const hideAtTail = (text) => (text.includes('(hidden)@') ? text.replace(AT_TAIL, `//${HIDDEN}@`) : text);
-
-/** `word` with each URL's user and password hidden, a password holding @ hidden whole (urlCredentialsBase, hideAtTail). */
+/** A standalone URL needs no intermediate pass. */
 export function urlCredentials(word) {
-  return hideAtTail(urlCredentialsBase(word));
+  return hideUrlUserinfo(word);
 }
 
 /**

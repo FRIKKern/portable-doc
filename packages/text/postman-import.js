@@ -13,6 +13,7 @@
 import { readMarkdown } from './heading-attrs.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
+import { hideUrlUserinfo } from './url-secret.js';
 import { numberText } from './number-text.js';
 
 /** The work of one folder or request's heading and endpoint. */
@@ -26,11 +27,6 @@ const SECRET = /KEY|TOKEN|SECRET|PASSWORD|AUTH|^\s*cookie\s*$/i;
 const LANG = [[/json/i, 'json'], [/graphql/i, 'graphql'], [/html/i, 'html'], [/xml/i, 'xml'], [/javascript/i, 'javascript']];
 // A JSON key (at most 256 characters, so a run of quotes is never scanned twice) and the colon after it.
 const JSON_KEY = /"((?:[^"\\\n]|\\.){0,256})"(\s*:\s*)/g;
-// A URL's user and password, after its // whatever the scheme (jdbc:postgresql:, {{proto}}:), anywhere in the
-// text. Each match starts at a //, and the user part is bounded, so the scan is linear. The user part may hold an @
-// and runs to the last @ before the host. An & or ; introducing a name=value pair stops the match so
-// QUERY_PAIR still sees the name. A literal & or ; inside the password must stay hidden as well.
-const URL_CREDENTIALS = /\/\/(?:[^\s/?#&;'"]|[&;](?![^=?&#;\s"']*=)){1,256}@/g;
 // A query, fragment or form pair: after ? & # ; or the start of a form body.
 // A name never holds ? & # ; or =, so a run of them is never scanned from each start; a value stops at a quote.
 const QUERY_PAIR = /([?&#;])([^=?&#;\s"']*)=([^&#;\s"']*)/g;
@@ -137,7 +133,7 @@ export function fromPostman(text, limits, { title } = {}) {
     }
     return out + s.slice(from);
   };
-  const hideUrl = (url) => url.replace(URL_CREDENTIALS, `//${HIDDEN}@`).replace(QUERY_PAIR, (m, sep, name) => (secret(name) ? `${sep}${name}=${HIDDEN}` : m));
+  const hideUrl = (url) => hideUrlUserinfo(url).replace(QUERY_PAIR, (m, sep, name) => (secret(name) ? `${sep}${name}=${HIDDEN}` : m));
   // A raw body: secret JSON keys hidden, URL credentials hidden, and a form-encoded one (not starting { [ or <) read as pairs.
   const hideBody = (s) => {
     const json = hideUrl(hideJson(s));

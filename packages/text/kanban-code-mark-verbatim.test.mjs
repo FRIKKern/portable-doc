@@ -89,10 +89,12 @@ test("a code node's words in its old children field are written as they are", ()
   assert.equal(card(out), '- [ ] `{x} > 2024-01-02 #tag`');
 });
 
-test('literal marker pairs and pairs formed across fields survive beside generated ones', () => {
-  const value = '\uE000a\uE000b\uE000c\uE000d\uE000e\uE000\uE001';
-  const out = write([{ type: 'code', value }, { type: 'chip', text: '\uE000' }, { type: 'text', value: 'c {x} > 2024-01-02' }]);
-  assert.equal(card(out), `- [ ] \`${value}\`\uE000c \\{x\\} \\> @{2024-01-02}`);
+test('two occurrences of a shared chip cannot form a marker with the next field', () => {
+  // The old counter visited the chip once, but the inline writer emits it twice.
+  const chip = { type: 'chip', text: '\uE000' };
+  const value = EVERY_PRIVATE.slice(1);
+  const out = write([{ type: 'code', value }, chip, chip, { type: 'text', value: 'c {x} > 2024-01-02' }]);
+  assert.ok(card(out) === `- [ ] \`${value}\`\uE000\uE000c \\{x\\} \\> @{2024-01-02}`, 'the two literal prefixes and c survive');
 });
 
 test('repeating every private-use character and a run of braces costs under 6x for 4x input', (t) => {

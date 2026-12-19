@@ -21,8 +21,8 @@ test('a list of URLs joined by , or | still splits at each ://', () => {
   assert.equal(hideUrlPassword('https://u:p@h|https://v:q@k'), 'https://u:(hidden)@h|https://v:(hidden)@k');
 });
 
-test('a second scheme still hides its own password if the first // did not reach an @', () => {
-  assert.equal(hideUrlPassword('https://u://v:pass@host'), 'https://u://v:(hidden)@host');
+test('a scheme-like password stays hidden from its leading // through its colon', () => {
+  assert.equal(hideUrlPassword('https://u://v:pass@host'), 'https://u:(hidden)@host');
 });
 
 test('a // in a path is not a password', () => {
