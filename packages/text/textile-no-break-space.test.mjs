@@ -39,6 +39,33 @@ test('a no-break space in a note reads back as written', () => {
   assert.deepEqual(read.at(-1), { type: 'footnote', notes: [{ text: `about ${NBSP}` }] });
 });
 
+test('a no-break space at the edge of a field, or one alone, is written and read back as written', () => {
+  const cases = {
+    heading: (s) => [{ type: 'heading', level: 2, content: [t(s)] }],
+    paragraph: (s) => [{ type: 'paragraph', content: [t(s)] }],
+    item: (s) => [{ type: 'list', items: [{ content: [t(s)] }] }],
+    cell: (s) => [{ type: 'table', rows: [['Leg'], [s]] }],
+    alt: (s) => [{ type: 'image', src: 'https://example.com/map.png', alt: s }],
+    note: (s) => [{ type: 'paragraph', content: [t('Walk[1]')] }, { type: 'footnote', notes: [{ text: s }] }],
+  };
+  const read = {
+    heading: (b) => b[0].content,
+    paragraph: (b) => b[0].content,
+    item: (b) => b[0].items[0],
+    cell: (b) => b[0].rows[1][0],
+    alt: (b) => b[0].alt,
+    note: (b) => b.at(-1).notes[0].text,
+  };
+  for (const s of ['\u00a0', '\u202f', '\u00a0a\u00a0', '\u202fa\u202f', 'a\u00a0']) {
+    for (const [k, make] of Object.entries(cases)) {
+      const out = toTextile(doc(...make(s)));
+      const got = read[k](fromTextile(out).doc.blocks);
+      const want = k === 'alt' || k === 'note' ? s : [t(s)];
+      assert.deepEqual(got, want, `${k} ${words(s)}: ${words(out)}`);
+    }
+  }
+});
+
 test('line breaks, tabs and runs of spaces in a heading or a note are still one space', () => {
   assert.equal(toTextile(doc({ type: 'heading', level: 2, content: [t(' a \n\t b  c ')] })), 'h2. a b c\n');
   assert.deepEqual(fromTextile('h2. a \t b').doc.blocks[0].content, [t('a b')]);

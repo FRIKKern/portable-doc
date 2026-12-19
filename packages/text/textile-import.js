@@ -30,6 +30,12 @@ const BLANK = /^[ \t]*$/;
 // A heading's or a note's line breaks, tabs and spaces, each run read as one space. Not \s: a no-break
 // space (U+00A0, U+202F) or another Unicode space is a character of the words and is kept as written.
 const LINE_SPACE = /[ \t\n\v\f\r\u2028\u2029]+/g;
+// trim, trimStart and trimEnd for those characters, walked by hand: a no-break space at an edge, or alone,
+// is the words too. /[…]+$/ would try again from each space of a long run inside: a square.
+const SPACE = new Set([' ', '\t', '\n', '\v', '\f', '\r', '\u2028', '\u2029']);
+const lineStart = (s) => { let i = 0; while (i < s.length && SPACE.has(s[i])) i++; return s.slice(i); };
+const lineEnd = (s) => { let j = s.length; while (j > 0 && SPACE.has(s[j - 1])) j--; return s.slice(0, j); };
+const lineTrim = (s) => lineEnd(lineStart(s));
 const SIG = /^(h[1-6]|p|bq|bc|pre|notextile|fn\d{1,4}\^?)((?:[({[<>=][^\s.]*)?)(\.\.?)(?:[ \t]+|$)/;
 const LIST = /^[ \t]*([*#]+)[ \t]+/;
 const ROW = /^[ \t]*\|/;
@@ -70,8 +76,8 @@ function merge(nodes) {
 const unfile = (nodes) => merge(nodes.map((n) => (n.type === 'file' ? text(n.image.alt ?? n.image.src) : n)));
 function flat(nodes) {
   const out = unfile(nodes);
-  if (out[0]?.type === 'text' && !out[0].marks) out[0] = text(out[0].value.trimStart());
-  if (out.at(-1)?.type === 'text' && !out.at(-1).marks) out[out.length - 1] = text(out.at(-1).value.trimEnd());
+  if (out[0]?.type === 'text' && !out[0].marks) out[0] = text(lineStart(out[0].value));
+  if (out.at(-1)?.type === 'text' && !out.at(-1).marks) out[out.length - 1] = text(lineEnd(out.at(-1).value));
   return out.filter((n) => n.type !== 'text' || n.value !== '');
 }
 const plain = (nodes) => nodes.map((n) => (n.type === 'text' || n.type === 'code' ? n.value : plain(n.children ?? []))).join('');
@@ -135,7 +141,7 @@ export function fromTextile(textile, limits) {
       let alt = '';
       const paren = inner.endsWith(')') ? inner.lastIndexOf('(') : -1;
       if (paren > 0) {
-        alt = decode(inner.slice(paren + 1, -1)).trim();
+        alt = lineTrim(decode(inner.slice(paren + 1, -1)));
         inner = inner.slice(0, paren);
       }
       if (inner === '' || /\s/.test(inner)) return null;
@@ -369,7 +375,7 @@ export function fromTextile(textile, limits) {
         if (content.length) own({ type: 'heading', level: Number(name[1]), ...(id ? { id } : {}), content });
       } else if (name.startsWith('fn')) {
         const n = name.replace(/\D/g, '');
-        notes.push({ text: plain(unfile(inline(words.replace(LINE_SPACE, ' ')))).trim() });
+        notes.push({ text: lineTrim(plain(unfile(inline(words.replace(LINE_SPACE, ' '))))) });
         if (!numbers.has(n)) numbers.set(n, notes.length);
       } else paragraph(words);
     } else if (RULE.test(l)) {
