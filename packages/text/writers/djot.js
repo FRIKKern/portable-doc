@@ -16,10 +16,14 @@ import { cellContent, heldText, itemContent, listChildren, tableParts } from '..
 let notes = [];
 let used = new Set();
 
-/** Text as Djot shows it as written: each markup character and a block-opening line start led by a backslash. */
+/**
+ * Text as Djot shows it as written: each markup character and a block-opening line start led by a backslash.
+ * A $ the text ends in is led by one too: a code span may come next, and $`x` reads as maths, $ and all.
+ */
 function esc(s) {
-  const out = str(s).replace(/[\\`*_{}[\]^~<>|]|:(?=[\w+-]+:)/g, '\\$&');
-  return out.replace(/(^|\n)([ \t]*)(?:([#+:(-])|(\d{1,9}|[A-Za-z]|[ivxlcdmIVXLCDM]+)([.)])(?=[ \t\n]|$))/g, (m, nl, sp, mark, n, dot) => `${nl}${sp}${mark ? `\\${mark}` : `${n}\\${dot}`}`);
+  const raw = str(s);
+  const out = raw.replace(/[\\`*_{}[\]^~<>|]|:(?=[\w+-]+:)/g, '\\$&');
+  return (raw.at(-1) === '$' ? `${out.slice(0, -1)}\\$` : out).replace(/(^|\n)([ \t]*)(?:([#+:(-])|(\d{1,9}|[A-Za-z]|[ivxlcdmIVXLCDM]+)([.)])(?=[ \t\n]|$))/g, (m, nl, sp, mark, n, dot) => `${nl}${sp}${mark ? `\\${mark}` : `${n}\\${dot}`}`);
 }
 const quoted = (s) => `"${str(s).replace(/\s+/g, ' ').trim().replace(/[\\"]/g, '\\$&')}"`;
 // Text with each [n] after a word that names one of the doc's notes as its marker, [^n].
