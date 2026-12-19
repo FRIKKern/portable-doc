@@ -163,11 +163,14 @@ const wrapMark = (w, s) => effect(MARKS[w][0], s, MARKS[w][1]);
 const inside = (w, after) => ({ close: (MARKS[w][1] ?? MARKS[w][0]) + after.close, next: after.next });
 // Code on one line, its words as written: ''%%code%%'', or in <nowiki> when it holds a %%. A space at either
 // edge stays in it, as import reads ''%% b %%'' as " b ": a, code " b " and c reads back as a b c, not abc.
+// Import reads \\ before a space as a line break even in code, so the literal span ends after such a \\ and
+// opens again: ''%%b\\%%%% %%'' reads back as b\\ and the space, not as b and two spaces.
+const BREAK = /\\\\(?= )/g;
 function mono(v) {
   const s = str(v).replace(/\s+/g, ' ');
   if (s.trim() === '') return v === '' ? '' : ' ';
-  if (!s.includes('%%')) return `''%%${s}%%''`;
-  return s.includes('</nowiki>') ? `''${escRun(s)}''` : `''<nowiki>${s}</nowiki>''`;
+  if (!s.includes('%%')) return `''%%${s.replace(BREAK, '$&%%%%')}%%''`;
+  return s.includes('</nowiki>') ? `''${escRun(s)}''` : `''<nowiki>${s.replace(BREAK, '$&</nowiki><nowiki>')}</nowiki>''`;
 }
 
 function leaf(n, linked, after) {

@@ -48,3 +48,15 @@ test('words without edge spaces are written as before', () => {
   assert.equal(toDokuWiki(para({ type: 'code', value: '  ' })), 'a c\n');
   assert.equal(toDokuWiki(para(link('https://e.com/', ' '))), 'a[[https://e.com/]]c\n');
 });
+
+// Import reads \\ before a space as a line break, even in code: the literal span ends after such a \\.
+const codeBack = (value) => readBack(para({ type: 'code', value }))[1];
+
+test('inline code keeps a \\\\ before a space, at the edge or inside', () => {
+  assert.equal(toDokuWiki(para({ type: 'code', value: 'b\\\\ ' })), "a''%%b\\\\%%%% %%''c\n");
+  for (const value of ['b\\\\ ', ' b\\\\ ', '\\\\ b', 'b\\\\ x', 'b\\\\\\ ', '\\\\\\\\ ', ' \\\\ ', 'b%%\\\\ ', ' b%%\\\\ x ']) {
+    assert.deepEqual(codeBack(value), { type: 'code', value }, JSON.stringify(value));
+  }
+  assert.deepEqual(codeBack('b\\\\\t'), { type: 'code', value: 'b\\\\ ' });
+  assert.deepEqual(codeBack('b\\\\'), { type: 'code', value: 'b\\\\' });
+});
