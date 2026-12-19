@@ -23,6 +23,12 @@ test('a space at the edge of a link goes beside it, and reads back', () => {
   assert.equal(body([p(t('a'), t('b ', [link('https://x.io/'), 'bold']), t('c'))]), 'aB<L<b|https://x.io/>> c');
   assert.equal(body([{ type: 'heading', level: 1, content: [t('Setup')] }, p(t('see'), t(' it ', [link('#setup')]), t('now'))]).split('\n\n')[1], 'see L<it|/"Setup"> now');
   assert.equal(body([p(t('a'), t(' b ', [link('javascript:alert(1)')]), t('c'))]), 'a b c');
+  // Words all spaces with a refused or missing address still part the words around them.
+  assert.equal(body([p(t('a'), t('   ', [link('#missing')]), t('c'))]), 'a c');
+  assert.equal(words(toPod([p(t('a'), t('   ', [link('#missing')]), t('c'))])), 'a c');
+  assert.equal(body([p(t('a'), t(' ', [link('javascript:alert(1)')]), t('c'))]), 'a c');
+  assert.equal(body([p(t('a'), t('', [link('#missing')]), t('c'))]), 'ac');
+  assert.equal(body([p(t('a'), t('   ', ['code']), t('c'))]), 'a c');
   // A link node, as an importer writes one, keeps its edges too.
   assert.equal(body([p(t('a'), { type: 'link', href: 'https://x.io/', children: [t(' b ')] }, t('c'))]), 'a L<b|https://x.io/> c');
 });

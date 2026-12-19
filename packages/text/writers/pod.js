@@ -89,8 +89,10 @@ const urlEsc = (u) => u.replace(/[\s|<>"]/g, (ch) => encodeURIComponent(ch));
 // L<words|address> for an address with a scheme, L<words|/"section"> for a heading section of this doc,
 // the words and the address in F<> for a relative one, and the words alone for a refused or missing one.
 function link(href, label, c) {
+  const raw = str(label);
   const out = linkWords(href, label, c);
-  return out === '' ? '' : beside(str(label), out);
+  // Words all spaces with nothing to show still part the words around them.
+  return out === '' ? (/\s/.test(raw) ? ' ' : '') : beside(raw, out);
 }
 function linkWords(href, label, c) {
   const words = oneLine(str(label));
