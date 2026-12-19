@@ -38,6 +38,8 @@ const GLYPHS = {
   hy: '-', mi: '-', ga: '`', ti: '~', ha: '^', rs: '\\', sl: '/', ba: '|', bv: '|', de: '\u00B0', mu: '\u00D7', di: '\u00F7', '->': '\u2192', '<-': '\u2190',
   '<=': '\u2264', '>=': '\u2265', '!=': '\u2260', Fo: '\u00AB', Fc: '\u00BB', at: '@', sh: '#', Do: '$', lB: '[', rB: ']', lC: '{', rC: '}', ss: '\u00DF',
 };
+// Own names only: an escape named like an Object.prototype member (\[constructor]) is unknown, not a function.
+const own = (table, key) => (Object.hasOwn(table, key) ? table[key] : undefined);
 const ONE = { e: '\\', '-': '-', ' ': '\u00A0', '~': '\u00A0', 0: ' ', t: '\t', '&': '', '|': '', '^': '', ')': '', '%': '', ':': '', c: '', '/': '', ',': '', '{': '', '}': '' };
 // One escape at a backslash (sticky); each part bounded, so a line of them reads in one pass.
 const ESC = /\\(?:f(?:\[([^\]\n]{0,8})\]|\((..)|(.))|(["#])|\((..)|\[([^\]\n]{1,40})\]|[*n](?:\(..|\[[^\]\n]{0,40}\]|[^([])|s(?:[+-]?\d{1,2}|\[[^\]\n]{0,10}\])|[hvwlLXDobxNSRZ]'[^'\n]{0,200}'|(.))/y;
@@ -45,13 +47,13 @@ const ESC = /\\(?:f(?:\[([^\]\n]{0,8})\]|\((..)|(.))|(["#])|\((..)|\[([^\]\n]{1,
 function escape(m) {
   const f = m[1] ?? m[2] ?? m[3];
   if (f !== undefined) return MARK[fontOf(f)];
-  if (m[5] !== undefined) return GLYPHS[m[5]] ?? '';
+  if (m[5] !== undefined) return own(GLYPHS, m[5]) ?? '';
   if (m[6] !== undefined) {
     const u = /^u([0-9A-Fa-f]{4,6})$/.exec(m[6]);
     const n = u ? parseInt(u[1], 16) : -1;
-    return n > 0 && n <= 0x10ffff && (n < 0xd800 || n > 0xdfff) ? String.fromCodePoint(n) : (GLYPHS[m[6]] ?? '');
+    return n > 0 && n <= 0x10ffff && (n < 0xd800 || n > 0xdfff) ? String.fromCodePoint(n) : (own(GLYPHS, m[6]) ?? '');
   }
-  return m[7] === undefined ? '' : (ONE[m[7]] ?? m[7]);
+  return m[7] === undefined ? '' : (own(ONE, m[7]) ?? m[7]);
 }
 
 /** A line's text with its escapes read: characters, and a mark where the font changes. */
