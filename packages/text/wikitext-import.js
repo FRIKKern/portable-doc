@@ -32,7 +32,7 @@ const ENTITY = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00A0
 const decode = (s) =>
   s.replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|([a-z]+));/gi, (m, d, x, n) => {
     const c = d ? Number(d) : x ? parseInt(x, 16) : undefined;
-    return c !== undefined ? (c > 0 && c <= 0x10ffff ? String.fromCodePoint(c) : m) : ENTITY[n.toLowerCase()] ?? m;
+    return c !== undefined ? (c > 0 && c <= 0x10ffff ? String.fromCodePoint(c) : m) : (Object.hasOwn(ENTITY, n.toLowerCase()) ? ENTITY[n.toLowerCase()] : m);
   });
 // An address as MediaWiki's Sanitizer::cleanUrl makes it: its entities read, then what they made that
 // no address holds (a space, a control character, a quote, < > [ ] |) written as %XX.
