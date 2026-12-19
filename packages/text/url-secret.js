@@ -4,9 +4,12 @@
 // urlPasswords as spans and shown as (hidden) by hideUrlPassword; the user name, host, port, path and other pairs are
 // kept as written. The one masker: the importers and redact (packages/cli/commands/redact.js) use it.
 // Linear in the text: from each ://, the walk reads to the end of its word or to the next // (the next URL of a list
-// joined by , or |), so each character is read once; the pair pass reads each word once.
+// joined by , or |; one // inside a base64 password is read through), so each character is read once; the pair pass
+// reads each word once.
 
 const SCHEME = /[A-Za-z0-9+.-]/;
+// A character a base64 or URL-safe password holds (= is padding, checked apart).
+const PASSWORD_CHAR = /[A-Za-z0-9+_.~%-]/;
 // Where a URL's word ends: white space, a quote or a character a written URL does not hold.
 const WORD_END = /[\s"'`<>\\]/;
 // A password already shown hidden, by these importers or by redact: not one to find again.
@@ -21,6 +24,8 @@ const SECRET_PAIR = /pass(?:word|wd)?$|^pwd$|secret|token|api[-_]?key|^key$|^aut
 export function urlPasswords(text) {
   const spans = [];
   if (typeof text !== 'string') return spans;
+  // The user-part spans found only by reading through a // (none would be found without it).
+  const readThrough = new Set();
   for (let at = text.indexOf('://'); at !== -1; ) {
     let s = at;
     while (s > 0 && SCHEME.test(text[s - 1])) s--;
@@ -32,8 +37,29 @@ export function urlPasswords(text) {
     let colonBeforeSlash = -1;
     let lastAtBeforeSlash = -1;
     let j = at + 3;
-    for (; j < text.length && !WORD_END.test(text[j]) && !(text[j] === '/' && text[j + 1] === '/'); j++) {
+    // A // stops the walk (the next URL of a list), but one // inside a base64 password (user:Zm9v//YmFy==@host) is
+    // read through: only when every character from the word's start to the @ is a letter, digit or + _ . ~ % -, the
+    // one : and the // itself, with = only as padding (before another = or the @). Any other character (/ ? # , | ; &,
+    // a pair's =) before or after the // stops the walk as a // would, so a query, a pair or the next URL is never read
+    // as the user part. Digits alone between the : and the // are a port (host:8443//users/@me), not a password.
+    // Stopping inside the password is the same as stopping at its //: nothing is noted while reading it.
+    let plain = true;
+    let inPassword = false;
+    let pastSlashes = false;
+    for (; j < text.length && !WORD_END.test(text[j]); j++) {
       const c = text[j];
+      if (c === '/' && text[j + 1] === '/') {
+        if (pastSlashes || !plain || colonBeforeSlash === -1 || /^\d*$/.test(text.slice(colonBeforeSlash + 1, j))) break;
+        pastSlashes = inPassword = true;
+        j++;
+        continue;
+      }
+      const passwordChar = PASSWORD_CHAR.test(c) || (c === '=' && (text[j + 1] === '=' || text[j + 1] === '@'));
+      if (inPassword) {
+        // Past the //: the @ ends the password, and any character not a password's (a / too) stops the walk.
+        if (c === '@') inPassword = false;
+        else if (!passwordChar) break;
+      } else if (plain && !passwordChar && !(c === ':' && colonBeforeSlash === -1)) plain = false;
       if (c === '/' && firstSlash === -1) firstSlash = j;
       else if (c === '@') {
         lastAt = j;
@@ -53,7 +79,10 @@ export function urlPasswords(text) {
       // characters, or 20 or more: https://ghp_...@github.com), not a plain name (amqp://guest@host).
       const user = text.slice(at + 3, userEnd);
       const start = colon !== -1 && colon < userEnd ? colon + 1 : (user.length >= 8 && /\d/.test(user)) || user.length >= 20 ? at + 3 : userEnd;
-      if (start < userEnd && !SHOWN_HIDDEN.test(text.slice(start, userEnd))) spans.push({ start, end: userEnd });
+      if (start < userEnd && !SHOWN_HIDDEN.test(text.slice(start, userEnd))) {
+        spans.push({ start, end: userEnd });
+        if (pastSlashes) readThrough.add(spans.at(-1));
+      }
     }
     // The next URL: its :// starts one before the // the walk stopped at.
     const next = text.indexOf('://', Math.max(j - 1, at + 3));
@@ -69,11 +98,17 @@ export function urlPasswords(text) {
     pairs.push({ start, end: start + m[3].length });
   }
   if (!pairs.length) return spans;
-  // Merge the two ordered lists, dropping a pair inside a user-part span.
+  // Merge the two ordered lists, dropping a pair inside a user-part span. A pair that starts inside a span found by
+  // reading through a // and ends past it grows that span to the pair's end: without the read-through the pair was
+  // hidden whole, so none of its value is shown now either.
   const all = [];
   for (let a = 0, b = 0; a < spans.length || b < pairs.length; ) {
     const take = b >= pairs.length || (a < spans.length && spans[a].start <= pairs[b].start) ? spans[a++] : pairs[b++];
-    if (all.length && take.start < all.at(-1).end) continue;
+    const last = all.at(-1);
+    if (last && take.start < last.end) {
+      if (readThrough.has(last) && take.end > last.end) all[all.length - 1] = { start: last.start, end: take.end };
+      continue;
+    }
     all.push(take);
   }
   return all;
