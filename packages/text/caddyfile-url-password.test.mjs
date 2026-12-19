@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // fromCaddyfile hides the password in an address it shows: an upstream, a redirect target or a header value written
 // https://user:pass@host keeps its user and host and shows (hidden) for the password, one holding an @ or a ' too.
-// An @ in a query is no user part, so a redirect keeps its host; an import notice hides the same secrets.
+// An @ in a path or a query is no user part, nor is a : in an IPv6 [host], so a redirect keeps its host; an import
+// notice hides the same secrets.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
@@ -84,4 +85,19 @@ test('an import notice hides the password and a secret pair of the address it na
     assert.ok(!walk(doc).join('\n').includes(secret));
   }
   assert.ok(said.includes(`https://alice:${HIDDEN}@files.example/sites.caddy?token=${HIDDEN}`), said);
+});
+
+for (const href of ['https://[2001:db8::1]/?email=a@b.example', 'https://[2001:db8::1]:8443/cb?next=x@evil.example', 'https://[::1]:8443/u/@me']) {
+  test(`an IPv6 host is no user part: ${href} is kept as written`, () => {
+    const { doc } = fromCaddyfile(`example.com {\n\tredir /old ${href}\n}\n`);
+    assert.deepEqual(linksOf(doc), [href]);
+    assert.ok(walk(doc).includes(href));
+  });
+}
+
+test('a password before an IPv6 host is hidden, the host, port and path kept', () => {
+  const { doc } = fromCaddyfile('example.com {\n\tredir /old https://u:p@[::1]:8443/u/@me\n}\n');
+  const want = `https://u:${HIDDEN}@[::1]:8443/u/@me`;
+  assert.deepEqual(linksOf(doc), [want]);
+  assert.ok(walk(doc).includes(want), walk(doc).join('\n'));
 });

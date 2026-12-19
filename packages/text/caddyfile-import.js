@@ -41,10 +41,11 @@ const SECRET_PAIR = /pass(?:word|wd)?$|^pwd$|secret|token|api[-_]?key|^key$|^aut
 
 /**
  * `s` with each address's password and secret pair values shown as (hidden). The user part ends at the last @ of the
- * authority, which ends at the first / ? or #, so a password holding @ or ' is hidden whole and an @ in a query
- * (?email=a@b) is never read as one. Only an authority that cannot be a host (a : not followed by a port) reads on to
- * the word's last @, for a password holding a raw / ? or #. A user part with no : is hidden when it reads as a token
- * (a digit and 8 or more characters, or 20 or more). Linear: each character is read once by the walk and once by PAIR.
+ * authority, which ends at the first / ? or #, so a password holding @ or ' is hidden whole and an @ in a path or a
+ * query (?email=a@b) is never read as one: the : and the @ of user:password@ both sit in the authority. An authority
+ * opening with [ is an IPv6 host ([2001:db8::1]:8443), never a user part. A user part with no : is hidden when it
+ * reads as a token (a digit and 8 or more characters, or 20 or more). Linear: each character is read once by the walk
+ * and once by PAIR.
  */
 function hideAddressSecrets(s) {
   let out = '';
@@ -52,19 +53,13 @@ function hideAddressSecrets(s) {
   for (let at = s.indexOf('://'); at !== -1; ) {
     let end = at + 3;
     let authEnd = -1;
-    let lastAt = -1;
     let authAt = -1;
-    let colon = -1;
     for (; end < s.length && !URL_END.test(s[end]); end++) {
       const c = s[end];
       if (authEnd === -1 && (c === '/' || c === '?' || c === '#')) authEnd = end;
-      if (c === '@') {
-        lastAt = end;
-        if (authEnd === -1) authAt = end;
-      } else if (c === ':' && authEnd === -1 && colon === -1) colon = end;
+      else if (c === '@' && authEnd === -1) authAt = end;
     }
-    const hostOnly = colon === -1 || /^\d*$/.test(s.slice(colon + 1, authEnd === -1 ? end : authEnd));
-    const userEnd = authAt !== -1 ? authAt : !hostOnly ? lastAt : -1;
+    const userEnd = s[at + 3] === '[' ? -1 : authAt;
     if (at > 0 && SCHEME_CHAR.test(s[at - 1]) && userEnd > at + 3) {
       const user = s.slice(at + 3, userEnd);
       const c = user.indexOf(':');
