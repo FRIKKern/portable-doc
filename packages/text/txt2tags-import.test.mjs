@@ -404,3 +404,30 @@ test('anything at all reads without throwing, as a valid doc', () => {
     assert.equal(validate(fromTxt2tags(`\n${s ?? ''}\n`).doc).ok, true, JSON.stringify(s) ?? 'undefined');
   }
 });
+
+test('a mark around a link toTxt2tags writes reads back whole: a // -- or ** in its address or words closes no mark', () => {
+  const link = (href, value) => ({ type: 'link', href, children: [t(value)] });
+  for (const content of [
+    [{ type: 'em', children: [link('https://example.com/a', 'site')] }],
+    [{ type: 'em', children: [link('https://example.com/a', 'https://example.com/a')] }],
+    [{ type: 'em', children: [t('see '), link('https://example.com/a', 'site'), t(' now')] }],
+    [{ type: 'strikethrough', children: [link('https://example.com/a--b', 'site')] }],
+    [{ type: 'strong', children: [link('https://example.com/a**b', 'site')] }],
+    [{ type: 'underline', children: [link('https://example.com/a__b', 'site')] }],
+    [{ type: 'em', children: [link('https://example.com/a', 'site')] }, t(' and '), { type: 'em', children: [t('b')] }],
+  ]) {
+    const doc = { type: 'doc', blocks: [{ type: 'paragraph', content }] };
+    assert.deepEqual(fromTxt2tags(toTxt2tags(doc)).doc.blocks, doc.blocks, JSON.stringify(content));
+  }
+  // The // after a bare address's scheme closes no italic either.
+  assert.deepEqual(fromTxt2tags('\n//see https://example.com/a now//\n').doc.blocks, [
+    { type: 'paragraph', content: [{ type: 'em', children: [t('see '), link('https://example.com/a', 'https://example.com/a'), t(' now')] }] },
+  ]);
+  // A [ ] that is no link still holds a closer, and a closer outside a link still closes.
+  assert.deepEqual(fromTxt2tags('\n//a [b// c//\n').doc.blocks, [{ type: 'paragraph', content: [{ type: 'em', children: [t('a [b')] }, t(' c//')] }]);
+  assert.deepEqual(fromTxt2tags('\n//a//b// x\n').doc.blocks, [{ type: 'paragraph', content: [{ type: 'em', children: [t('a')] }, t('b// x')] }]);
+  // 300 kB of links under one italic, and of [ before one ], read in under 1 s.
+  for (const s of [`//${'[a https://x.com/b//c] '.repeat(12_500)}//`, `//${'[a '.repeat(100_000)}]//`, `//x${' https://a.b//'.repeat(20_000)}`]) {
+    assert.equal(validate(underBudget(1000, () => fromTxt2tags(`\n${s}\n`)).doc).ok, true);
+  }
+});

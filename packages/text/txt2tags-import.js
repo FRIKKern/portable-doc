@@ -174,13 +174,59 @@ export function fromTxt2tags(source, limits) {
   function inline(s, linked = false, depth = 0) {
     if (!meter.spend(s.length + 1) || depth >= MAX_VALUE_DEPTH) return [text(s)];
     const found = new Map();
+    // Where each [label address] link of `s` starts and ends, found once: a mark's closer inside one is the
+    // link's, so a mark around a link toTxt2tags writes closes after it, not in its address or words.
+    let links = null;
+    const linkEnd = (at) => {
+      if (!links) {
+        links = [];
+        if (!linked) {
+          for (let o = s.indexOf('['), c = -1, next; o !== -1; o = next) {
+            if (c < o) c = s.indexOf(']', o + 1);
+            if (c === -1) break;
+            next = s.indexOf('[', o + 1);
+            if (next !== -1 && next < c) continue;
+            const inner = s.slice(o + 1, c);
+            const sp = Math.max(inner.lastIndexOf(' '), inner.lastIndexOf('\t'));
+            if (sp < 0 || !inner.trim() || address(inner.slice(sp + 1)) === null) continue;
+            links.push(o, c);
+          }
+        }
+      }
+      let lo = 0;
+      let hi = links.length / 2;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (links[2 * mid + 1] < at) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo < links.length / 2 && links[2 * lo] < at ? links[2 * lo + 1] : -1;
+    };
+    // Whether the // at `at` is the one after a bare address's scheme, as in https://.
+    const schemeAt = (at) => {
+      if (s[at - 1] !== ':') return false;
+      let b = at - 1;
+      while (b > 0 && at - b <= 33 && /[a-z0-9+.-]/i.test(s[b - 1])) b--;
+      if (!/[a-z]/i.test(s[b] ?? '') || WORD.test(s[b - 1] ?? '')) return false;
+      WEB.lastIndex = b;
+      return WEB.test(s);
+    };
     // The first place from `from` on where `m` closes: a mark pair with no space before it and no more of
-    // its sign after it. `from` only grows, so each closer is searched for once.
+    // its sign after it, outside a link and a bare address's ://. `from` only grows, so each closer is
+    // searched for once.
     const closer = (m, from) => {
       let at = found.get(m);
       if (at === undefined || (at !== -1 && at < from)) {
         at = s.indexOf(m, from);
-        if (m.length === 2) while (at !== -1 && (/\s/.test(s[at - 1]) || s[at + 2] === m[0])) at = s.indexOf(m, at + 1);
+        if (m.length === 2) {
+          for (;;) {
+            if (at === -1) break;
+            const end = linkEnd(at);
+            if (end !== -1) at = s.indexOf(m, end + 1);
+            else if (/\s/.test(s[at - 1]) || s[at + 2] === m[0] || (m === '//' && schemeAt(at))) at = s.indexOf(m, at + 1);
+            else break;
+          }
+        }
         found.set(m, at);
       }
       return at;
