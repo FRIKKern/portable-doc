@@ -21,46 +21,75 @@ import { asList, isMap, isTagName, nonblank, str } from '../util.js';
 const RANKS = { h1: 1, h2: 2, h3: 3 };
 const isHeading = (type) => type === 'heading' || Object.hasOwn(RANKS, type);
 
-// Markers for what is written after the inline writer, so its escapes leave them alone: DATE wraps a
-// date, and the rest stand for { } > to escape. Each card builds its five from one private-use
-// character C, the one its strings hold least (most often none): C written one time more than the
-// card holds it in all, then a letter a to e. No run of C from the card's own strings, even ones the
-// inline writer puts side by side, is that long, so a marker is found only where it was put, and no
-// word, code, address or other field is dropped, rewritten or read as a marker. A marker is at most
-// one character longer than the card's length divided by the 137,000-odd private-use characters.
 const DATE = /(?<![\p{N}{-])(\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]))(?![\p{N}-])/gu;
 const TAG = /(^|\s)#([\p{L}\p{N}_-][\p{L}\p{N}_\-/]*)/gu;
-const PRIVATE = /[\uE000-\uF8FF\u{F0000}-\u{FFFFD}\u{100000}-\u{10FFFD}]/gu;
-const PRIVATE_RANGES = [[0xe000, 0xf8ff], [0xf0000, 0xffffd], [0x100000, 0x10fffd]];
 
-/** The card's five markers, from the private-use character its strings, at any depth and under any name, hold least. */
-function markersFor(content) {
-  const counts = new Map();
-  const seen = new Set();
-  const stack = [content];
-  while (stack.length) {
-    const x = stack.pop();
-    if (typeof x === 'string') {
-      for (const m of x.matchAll(PRIVATE)) {
-        const cp = m[0].codePointAt(0);
-        counts.set(cp, (counts.get(cp) ?? 0) + 1);
-      }
-    } else if (x && typeof x === 'object' && !seen.has(x)) {
-      seen.add(x);
-      for (const v of Object.values(x)) stack.push(v);
+// Reserve a two-character escape for a literal U+E000 and five more for the edits made after
+// renderInline. Even a card holding every private-use character uses two characters per marker.
+const PREFIX = '\uE000';
+const LITERAL = '\uE000\uE001';
+const OPEN = '\uE000a';
+const CLOSE = '\uE000b';
+const ESCAPES = { '{': '\uE000c', '}': '\uE000d', '>': '\uE000e' };
+
+// Shared accessors for the fields the board and renderInline consume. Cache on the
+// protected node, so even slices of a text run share their original receiver's one read.
+const FIELDS = {};
+const ALIASES = ['content', 'text', 'value', 'children'];
+for (const key of [
+  ...ALIASES, 'blocks', 'title', 'type', 'task', 'items', 'checked', 'marks', 'attrs',
+  'href', 'target', 'alias', 'embed', 'anchor', 'name', 'note', 'resolved', 'fallback', 'label',
+]) {
+  const cached = Symbol(key);
+  FIELDS[key] = {
+    get() {
+      const node = this.read(this.source);
+      if (!(cached in node)) node[cached] = this.read(this.source[key]);
+      return node[cached];
+    },
+  };
+}
+
+// readItem checks ownership of alias fields. unknownRun also tests 'content' in node.
+const { content, ...rest } = FIELDS;
+const plain = Object.create(null, rest);
+const withContent = Object.create(plain, { content });
+
+function cardReader() {
+  const nodes = new WeakMap();
+  const pending = [];
+  function protect(source) {
+    if (typeof source === 'string') return source.replaceAll(PREFIX, LITERAL);
+    if (!source || typeof source !== 'object') return source;
+    if (nodes.has(source)) return nodes.get(source);
+    if (Array.isArray(source)) {
+      nodes.set(source, []);
+      pending.push(source);
+    } else {
+      const node = Object.create('content' in source ? withContent : plain);
+      node.source = source;
+      node.read = read;
+      for (const key of ALIASES) if (Object.hasOwn(source, key)) Object.defineProperty(node, key, FIELDS[key]);
+      nodes.set(source, node);
     }
+    return nodes.get(source);
   }
-  let best = PRIVATE_RANGES[0][0];
-  let fewest = Infinity;
-  for (const [lo, hi] of PRIVATE_RANGES) {
-    for (let cp = lo; cp <= hi && fewest > 0; cp++) {
-      const n = counts.get(cp) ?? 0;
-      if (n < fewest) [best, fewest] = [cp, n];
+  function read(source) {
+    const result = protect(source);
+    // Nested arrays can be deeper than the inline writer's limit. Avoid recursing into them.
+    while (pending.length) {
+      const input = pending.pop();
+      const list = nodes.get(input);
+      for (let i = 0, n = input.length; i < n; i++) list.push(protect(input[i]));
     }
+    return result;
   }
-  const run = String.fromCodePoint(best).repeat(fewest + 1);
-  const [open, close, curlyOpen, curlyClose, greater] = ['a', 'b', 'c', 'd', 'e'].map((l) => run + l);
-  return { open, close, curlyOpen, curlyClose, greater };
+  return read;
+}
+
+// Override a field for the inline writer without spreading a node or invoking other getters.
+function withField(node, name, value) {
+  return Object.create(node, { [name]: { value } });
 }
 
 /** A tag's name without the / it ends in: a walk back from the end, since /\/+$/ on a long run of / not at the end is quadratic. */
@@ -71,20 +100,20 @@ function trimSlashes(name) {
 }
 
 /** A text value split into text and tag nodes, a date and each { } > marked for after the inline writer. */
-function textNodes(n, value, k) {
+function textNodes(n, value) {
   const marked = value
-    .replace(DATE, `${k.open}$1${k.close}`)
-    .replace(/[{}>]/g, (c) => (c === '{' ? k.curlyOpen : c === '}' ? k.curlyClose : k.greater));
+    .replace(DATE, `${OPEN}$1${CLOSE}`)
+    .replace(/[{}>]/g, (c) => ESCAPES[c]);
   const out = [];
   let at = 0;
   for (const m of marked.matchAll(TAG)) {
     const name = trimSlashes(m[2]);
     if (!isTagName(name)) continue;
     const start = m.index + m[1].length;
-    out.push({ ...n, value: marked.slice(at, start) }, { type: 'tag', name });
+    out.push(withField(n, 'value', marked.slice(at, start)), { type: 'tag', name });
     at = start + 1 + name.length;
   }
-  out.push({ ...n, value: marked.slice(at) });
+  out.push(withField(n, 'value', marked.slice(at)));
   return out.filter((x) => x.type === 'tag' || x.value !== '');
 }
 
@@ -92,16 +121,21 @@ function textNodes(n, value, k) {
 const isCodeRun = (n) => asList(n.marks).some((m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '') === 'code');
 
 /** Inline content with each text node's dates, tags and { } > marked; code, code-marked text and addresses as they are. */
-function marked(nodes, k, depth = 0) {
-  if (typeof nodes === 'string') return textNodes({ type: 'text' }, nodes, k);
+function marked(nodes, depth = 0) {
+  if (typeof nodes === 'string') return textNodes({ type: 'text' }, nodes);
   if (!Array.isArray(nodes) || depth > 64) return nodes;
   return nodes.flatMap((n) => {
-    if (typeof n === 'string') return textNodes({ type: 'text' }, n, k);
+    if (typeof n === 'string') return textNodes({ type: 'text' }, n);
     if (!isMap(n)) return [n];
-    if (n.type === 'text' && typeof n.value === 'string') return isCodeRun(n) ? [n] : textNodes(n, n.value, k);
+    const type = n.type;
+    if (type === 'text') {
+      const value = n.value;
+      if (typeof value === 'string') return isCodeRun(n) ? [n] : textNodes(n, value);
+    }
     // A code node is written as its words, whether in value or in its old children: neither is marked.
-    if (n.type === 'code') return [n];
-    return Array.isArray(n.children) ? [{ ...n, children: marked(n.children, k, depth + 1) }] : [n];
+    if (type === 'code') return [n];
+    const children = n.children;
+    return Array.isArray(children) ? [withField(n, 'children', marked(children, depth + 1))] : [n];
   });
 }
 
@@ -109,44 +143,48 @@ function marked(nodes, k, depth = 0) {
  * Each date marker pair as @{…}: an open marker up to the first close marker after it, in one walk,
  * where a regex would start again from each open marker with no close after it, a square in a long run.
  */
-function dates(s, k) {
+function dates(s) {
   let out = '';
   let at = 0;
   for (;;) {
-    const open = s.indexOf(k.open, at);
+    const open = s.indexOf(OPEN, at);
     if (open === -1) break;
-    const close = s.indexOf(k.close, open + k.open.length);
+    const close = s.indexOf(CLOSE, open + OPEN.length);
     if (close === -1) break;
-    out += `${s.slice(at, open)}@{${s.slice(open + k.open.length, close)}}`;
-    at = close + k.close.length;
+    out += `${s.slice(at, open)}@{${s.slice(open + OPEN.length, close)}}`;
+    at = close + CLOSE.length;
   }
   return out + s.slice(at);
 }
 
 /** Inline content as one line of card Markdown: the inline writer's escapes, then dates, { } and >. */
 function cardText(content) {
-  const k = markersFor(content);
-  return dates(renderInline(marked(content, k), true, { oneLine: true, lineStart: true }), k)
-    .replaceAll(k.curlyOpen, '\\{')
-    .replaceAll(k.curlyClose, '\\}')
-    .replaceAll(k.greater, '\\>');
+  return dates(renderInline(marked(content), true, { oneLine: true, lineStart: true }))
+    .replaceAll(ESCAPES['{'], '\\{')
+    .replaceAll(ESCAPES['}'], '\\}')
+    .replaceAll(ESCAPES['>'], '\\>')
+    .replaceAll(LITERAL, PREFIX);
 }
 
 /** The cards of a list and the lists under its items: each task item a card, its parent item's words after ←. */
-function cardsOf(list, parent, out, depth = 0) {
+function cardsOf(list, parent, out, read, depth = 0) {
   if (depth > 32) return;
   const task = list.task === true;
   for (const item of asList(list.items)) {
-    const words = cardText(itemContent(item));
+    // A legacy string item can hold JSON. Decode it before protecting the parsed fields.
+    const content = typeof item === 'string' ? read(itemContent(item.replaceAll(LITERAL, PREFIX))) : itemContent(item);
+    const words = cardText(content);
     if (task && words !== '') out.push({ done: isMap(item) && item.checked === true, text: parent ? `${words} ← ${parent}` : words });
     for (const child of isMap(item) ? asList(item.children) : []) {
-      if (isMap(child) && LIST_TYPES.includes(str(child.type))) cardsOf(child, words || parent, out, depth + 1);
+      if (isMap(child) && LIST_TYPES.includes(str(child.type))) cardsOf(child, words || parent, out, read, depth + 1);
     }
   }
 }
 
 /** The doc as an Obsidian Kanban board's Markdown. */
-function toKanban(doc) {
+function toKanban(input) {
+  const read = cardReader();
+  const doc = read(input);
   const all = Array.isArray(doc) ? doc : isMap(doc) ? asList(doc.blocks) : [];
   const title = isMap(doc) ? nonblank(doc.title) : '';
   const lanes = [];
@@ -158,7 +196,7 @@ function toKanban(doc) {
     if (isHeading(type)) {
       const words = cardText(body(b));
       if (words !== '') lanes.push((lane = { title: words, cards: [] }));
-    } else if (LIST_TYPES.includes(type)) cardsOf(b, '', lane.cards);
+    } else if (LIST_TYPES.includes(type)) cardsOf(b, '', lane.cards, read);
   }
   const out = ['---', '', 'kanban-plugin: board', '', '---', ''];
   const shown = lanes.filter((l) => l.cards.length > 0);
