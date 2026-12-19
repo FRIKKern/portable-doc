@@ -26,6 +26,8 @@ const MARK = { '*': ['*', ''], _: ['_', ''], C: ['`', ''], S: ['#', 'line-throug
 // A mark written single (constrained) cannot open after these, nor close before a word character.
 const BEFORE = /[\p{L}\p{N}_;:}]/u;
 const AFTER = /[\p{L}\p{N}_]/u;
+// Written text that ends in a word character.
+const WORD_END = /[\p{L}\p{N}_]$/u;
 const USER = '*_`#^~+';
 // The doc's own backslash, as a LIT token of its own, so finish can tell it from the ones esc writes.
 const SLASH = lit('\\');
@@ -244,7 +246,13 @@ function finish(raw, decoded = true) {
     if (t.ref) {
       parts.push('&#92;');
       refs = true;
-    } else if (t.k === LIT) parts.push(t.s);
+    } else if (t.k === LIT) {
+      // A link or xref macro of ours just after a word character: {empty} first, which fromAsciiDoc reads
+      // as the macro's edge, as it opens none after a word (so a doc's own blink:x[y] stays its words).
+      // Asciidoctor reads the same: the link, after the word.
+      if (/^(?:link|xref):/.test(t.s) && WORD_END.test(parts.at(-1) ?? '')) parts.push('{empty}');
+      parts.push(t.s);
+    }
     else if (t.k === OPEN) parts.push(`${MARK[t.key][1] ? `[.${MARK[t.key][1]}]` : ''}${MARK[t.key][0].repeat(t.n ?? 1)}`);
     else if (t.k === CLOSE) parts.push(MARK[t.key][0].repeat(t.n ?? 1));
     else if (!USER.includes(t.ch)) parts.push(t.ch);
