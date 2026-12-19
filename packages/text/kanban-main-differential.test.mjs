@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
+import { validate } from '@portable-doc/validate';
 import { writer } from './writers/kanban.js';
 
 const base = '9273e84c6f0d8a65500dbb0b446d9a4c999354f5';
@@ -34,7 +35,14 @@ function outcome(format, make) {
 
 function compare(make, label) {
   const expected = outcome(main.format, make);
-  assert.deepEqual(outcome(writer.format, make), expected, label);
+  const actual = outcome(writer.format, make);
+  if ('out' in actual && 'out' in expected) {
+    // Literal look-alikes are valid input. Only those exact sequences at the same
+    // offsets in main's output may survive the final marker decoding.
+    const markers = (s) => Array.from(s.matchAll(/[\uE000\uE001][a-e\uE002]/gu), (m) => [m.index, m[0]]);
+    assert.deepEqual(markers(actual.out), markers(expected.out), `leaked or altered marker: ${label}`);
+  }
+  assert.deepEqual(actual, expected, label);
   return expected;
 }
 
@@ -64,6 +72,65 @@ const examples = [
 for (const [label, make, lines] of examples) {
   test(`Kanban matches main: ${label}`, () => assert.deepEqual(cards(compare(make, label).out), lines));
 }
+
+test('a hidden type leaves the marked value intact in the display text fallback', () => {
+  const make = () => {
+    const node = Object.defineProperty({ value: '{' }, 'type', { value: 'text' });
+    const item = Object.defineProperty({ text: 'alt', checked: false }, 'content', { value: [node] });
+    return board([item]);
+  };
+  assert.equal(validate(make()).ok, true);
+  assert.deepEqual(cards(compare(make, 'hidden type').out), ['- [ ] \\{']);
+});
+
+test('Kanban quotes only literal fields when a spread drops the type or text', (t) => {
+  const locations = ['own', 'hidden', 'inherited'];
+  let count = 0;
+  for (const type of locations) for (const value of locations) for (const text of [...locations, 'absent']) {
+    for (const words of ['{', '} > 2026-03-14', '{ #plan }', '\uE001c\uE001\uE002 {x}']) {
+      const { out } = compare(() => {
+        const proto = {};
+        const node = Object.create(proto);
+        for (const [key, where, data] of [['type', type, 'text'], ['value', value, words], ['text', text, '\uE001d']]) {
+          if (where !== 'absent') Object.defineProperty(where === 'inherited' ? proto : node, key, {
+            value: data, enumerable: where !== 'hidden',
+          });
+        }
+        // Both prefixes are visible to main, including when the words are hidden.
+        return card({ type: 'code', value: '\uE000\uE001' }, node);
+      }, JSON.stringify({ type, value, text, words }));
+      assert.equal(cards(out).length, 1);
+      count++;
+    }
+  }
+  assert.equal(count, 144);
+  t.diagnostic(`${count} field ownership combinations`);
+});
+
+test('a copied slice quotes display fields other than value even when their text equals a marker', () => {
+  for (const key of ['text', 'title', 'label', 'name']) {
+    const { out } = compare(() => {
+      const node = Object.defineProperty({ value: '{', [key]: '\uE001c' }, 'type', { value: 'text' });
+      return card({ type: 'code', value: '\uE000' }, node);
+    }, key);
+    assert.deepEqual(cards(out), ['- [ ] `\uE000`\uE001c']);
+  }
+});
+
+test('a type getter can turn a marked value or its parent into code during spread', () => {
+  for (const parent of [false, true]) {
+    const { out } = compare(() => {
+      let reads = 0;
+      const node = parent ? { children: ['{'] } : { value: '{' };
+      Object.defineProperty(node, 'type', {
+        enumerable: true,
+        get() { return ++reads === (parent ? 4 : 3) ? 'code' : parent ? 'strong' : 'text'; },
+      });
+      return card(node);
+    }, parent ? 'code children' : 'code value');
+    assert.deepEqual(cards(out), ['- [ ] `\\{`']);
+  }
+});
 
 test('Kanban matches main across alias, mark, ownership and getter combinations', (t) => {
   let count = 0;
@@ -161,9 +228,8 @@ test('Kanban keeps shared and hidden literals even when the card uses every priv
       const chip = { type: 'chip', text: '\uD800' };
       return card({ type: 'code', value: all.repeat(2) + otherHighs }, chip, chip, { type: 'text', value: 'c' });
     };
-    const expected = outcome(main.format, make).out;
+    const { out: expected } = compare(make, hidden ? 'hidden prefix' : 'shared prefix');
     assert.ok(cards(expected)[0].endsWith(hidden ? '\uD800c' : '\uD800\uD800c'));
-    assert.ok(outcome(writer.format, make).out === expected, hidden ? 'hidden prefix' : 'shared prefix');
   }
 });
 
