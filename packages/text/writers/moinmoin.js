@@ -101,10 +101,12 @@ function target(href) {
   const file = url.replace(/^\.\//, '');
   return OUTSIDE.test(file) ? null : `attachment:${encode(file)}`;
 }
-// [[target|words]]; words holding a | or ] (which would end them) put the link after them.
+// [[target|words]]; words holding a | or ] (which would end them) put the link after them. A link with no
+// words is [[target]], which MoinMoin shows as its address, so the address is not lost.
 function link(href, words) {
   const at = target(href);
-  if (at === null || words.trim() === '') return words;
+  if (at === null) return words;
+  if (words.trim() === '') return `${words}[[${at}]]`;
   return /[|\]]/.test(words) ? `${words} [[${at}]]` : `[[${at}|${words.trim()}]]`;
 }
 
