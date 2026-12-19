@@ -169,7 +169,10 @@ function inAddress(toks) {
     while (end < cap && !ADDRESS_STOP.test(seen[end])) end++;
     while (end > i + scheme.length && !ADDRESS_LAST.test(seen[end - 1])) end--;
     while (k < toks.length && at[k] < i) k++;
-    for (; k < toks.length && at[k] < end; k++) if (toks[k].k === LIT && toks[k].s === '\\') toks[k].bare = true;
+    for (; k < toks.length && at[k] < end; k++) {
+      toks[k].address = true;
+      if (toks[k].k === LIT && toks[k].s === '\\') toks[k].bare = true;
+    }
     // Marks the address read through are no marks to import: their words are its.
     i = end - 1;
   }
@@ -256,6 +259,9 @@ function finish(raw, decoded = true) {
     else if (t.k === OPEN) parts.push(`${MARK[t.key][1] ? `[.${MARK[t.key][1]}]` : ''}${MARK[t.key][0].repeat(t.n ?? 1)}`);
     else if (t.k === CLOSE) parts.push(MARK[t.key][0].repeat(t.n ?? 1));
     else if (!USER.includes(t.ch)) parts.push(t.ch);
+    // The doc's own ^ ~ + * _ ` # inside a bare address: import reads the address whole, escapes and
+    // all, so a backslash or a character reference here would stay in its link (http://x.y\~a~).
+    else if (t.address && toks[i + 1]?.k !== CLOSE) parts.push(t.ch);
     else {
       const ch = t.ch;
       const next = first(toks[i + 1]);
