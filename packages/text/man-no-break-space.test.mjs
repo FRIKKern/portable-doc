@@ -48,6 +48,16 @@ test('every plain space at a paragraph edge is trimmed, even where pieces glued 
   assert.deepEqual(fromMan(`.PP\n\\fB \\fR\\~a\\~\n.B " "\n`).doc.blocks, [{ type: 'paragraph', content: [t(`${NB}a${NB}`)] }]);
 });
 
+test('a paragraph or a list item of only a no-break space between plain ones reads back as that no-break space', () => {
+  assert.deepEqual(back([{ type: 'paragraph', content: [t(` ${NB} `)] }]), [{ type: 'paragraph', content: [t(NB)] }]);
+  assert.deepEqual(back([{ type: 'list', items: [[t(` ${NB} `)]] }]), [{ type: 'list', ordered: false, items: [[t(NB)]] }]);
+});
+
+test('a bold no-break space stays bold, and a code line of one stays code', () => {
+  assert.deepEqual(fromMan('.PP\na \\fB\\~\\fR b\n').doc.blocks, [{ type: 'paragraph', content: [t('a '), { type: 'strong', children: [t(NB)] }, t(' b')] }]);
+  assert.deepEqual(fromMan('.EX\n\\~\n.EE\n').doc.blocks, [{ type: 'code', value: NB }]);
+});
+
 test('fromMan reads \\~ and \\(space) as no-break spaces', () => {
   assert.deepEqual(fromMan('.PP\na\\~b c\\ d\n  e\n').doc.blocks, [{ type: 'paragraph', content: [t(`a${NB}b c${NB}d e`)] }]);
 });
