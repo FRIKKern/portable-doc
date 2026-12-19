@@ -34,3 +34,15 @@ test('a caret or comma TiddlyWiki would read as alignment is escaped, twins writ
   assert.equal(tid([[[t('^!x')], [t('^^x')], [t(',,x')]]]), '|&#94;!x|&#94;&#94;x|&#44;&#44;x|\n');
   assert.equal(tid([[[t('a')]]], [[t('^h')], [t(',h')]]), '|&#94;h|&#44;h|h\n|a| |\n');
 });
+
+test('a subscript comma or a superscript caret is written inside its marks as an entity', () => {
+  assert.equal(tid([[[mark(',', 'sub')], [t('z')]]]), '|,,&#44;,,|z|\n');
+  assert.equal(tid([[[mark('^', 'sup')], [t('z')]]]), '|^^&#94;^^|z|\n');
+  // Mid-paragraph too: a run ending in a comma beside a subscript.
+  assert.equal(toTid([{ type: 'paragraph', content: [t('a,'), mark('x', 'sub')] }], { body: true }), 'a&#44;,,x,,\n');
+});
+
+test('two runs that meet at a comma or a caret do not join into a mark', () => {
+  assert.equal(tid([[[t(','), t(',x')], [t('z')]]]), '|&#44;&#44;x|z|\n');
+  assert.equal(tid([[[t('^'), t('^x')], [t('z')]]]), '|&#94;&#94;x|z|\n');
+});
