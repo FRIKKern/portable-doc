@@ -135,9 +135,17 @@ function quote(b, cite = nonblank(fieldOf(b, 'cite'))) {
 // A callout: a > line of its tone's label (and title), its words, then its body's blocks.
 const callout = (b, c) => join([`> ${calloutLabel(b)}`, quoted(inline(body(b))), blocks(isMap(b.slots) ? asList(b.slots.body) : [], c)], '\n');
 
+// The text without the line ends that close it, walked back once from its end: /\n+$/ retried at each line end of
+// a run inside it, scanned the run, met the text after it and failed, so took time squared in the run.
+function trimEndNewlines(s) {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end -= 1;
+  return s.slice(0, end);
+}
+
 /** Lines as a preformatted block, the alt text after its opening ```; a block holding ``` has each line led by a space. */
 function pre(source, alt = '') {
-  const src = str(source).replace(/\n+$/, '');
+  const src = trimEndNewlines(str(source));
   if (src.trim() === '') return '';
   const body = src.includes('```') ? src.split('\n').map((l) => ` ${l}`).join('\n') : src;
   const a = oneLine(alt);
