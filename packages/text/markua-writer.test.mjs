@@ -203,7 +203,8 @@ test('adjacent bold or italic spans are written as one span, so they read back a
   // The joined words are escaped as one: an & ending one span and amp; opening the next is \&amp;.
   assert.equal(toMarkua([p(t('&', 'em'), t('amp;', 'em'))]), '*\\&amp;*\n');
   // Spans that differ stay apart: bold after italic, and a span with more on it than its words.
-  assert.equal(toMarkua([p(em(t('a')), strong(t('b')))]), '*a***b**\n');
+  // The italic is written _a_, so its * never pairs with the bold's beside it.
+  assert.equal(toMarkua([p(em(t('a')), strong(t('b')))]), '_a_**b**\n');
   assert.deepEqual(fromMarkua(toMarkua([p(t('a', 'em'), t('b', 'strong'))])).doc.blocks, [p(em(t('a')), strong(t('b')))]);
 });
 

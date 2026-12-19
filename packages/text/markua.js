@@ -119,12 +119,14 @@ function leaf(n, linked) {
     }
   }
   // Each branch writes only what it keeps: text() counts a [n] it writes as a used note. Inside a link a
-  // run's words are one line, as the link's own words are, and a [n] is its words.
+  // run's words are one line, as the link's own words are, and a [n] is its words. A link to an unsafe
+  // address writes no link, so its words are written as any run's, their spaces kept.
+  const linking = href !== undefined && safeUrl(str(href).trim()) !== null;
   let out;
   if (code) out = mono(words);
-  else if (href !== undefined) out = esc(oneLine(str(words)));
+  else if (linking) out = esc(oneLine(str(words)));
   else out = linked ? esc(str(words).replace(/\s+/g, ' ')) : text(words);
-  if (href !== undefined) out = linkOf(href, out);
+  if (linking) out = linkOf(href, out);
   for (const w of wraps) out = effect(MARKS[w], out);
   return out;
 }
@@ -316,7 +318,9 @@ function flanked(pieces) {
       // A closer ending a: the character before its run.
       const end = a[a.length - 1];
       const first = pointAt(b, 0);
-      if (FLANKED.has(end) && isWord(first) && refable(first)) {
+      // An _ (written only for an italic parted from a * run, parted) ends no italic before a word at all.
+      if (end === '_' && isWord(first) && refable(first) && endsInMark(a, '_')) pieces[i] = ref(first) + b.slice(first.length);
+      else if (FLANKED.has(end) && isWord(first) && refable(first)) {
         let k = a.length - 1;
         while (k > 0 && a[k - 1] === end) k--;
         // An odd run of \ before the run escapes its first character, a literal * or ~ (punctuation), and
@@ -330,10 +334,64 @@ function flanked(pieces) {
       const now = pieces[i];
       const start = now[0];
       const last = pointBefore(a, a.length);
-      if (FLANKED.has(start) && isWord(last) && refable(last)) {
+      // An _ opens no italic after a word at all.
+      if (start === '_' && isWord(last) && refable(last)) pieces[prev] = a.slice(0, -last.length) + ref(last);
+      else if (FLANKED.has(start) && isWord(last) && refable(last)) {
         let k = 1;
         while (k < now.length && now[k] === start) k++;
         if (k < now.length && !isWord(pointAt(now, k))) pieces[prev] = a.slice(0, -last.length) + ref(last);
+      }
+    }
+    prev = i;
+  }
+  return pieces;
+}
+
+/** Whether s ends in a `c` that is markup: not one escaped by an odd run of \ before it. */
+function endsInMark(s, c) {
+  if (s[s.length - 1] !== c) return false;
+  let k = s.length - 1;
+  while (k > 0 && s[k - 1] === '\\') k--;
+  return (s.length - 1 - k) % 2 === 0;
+}
+/** How many * s holds in a row from i, stepping by `dir` (1 forward, -1 back). */
+function starRun(s, i, dir) {
+  let n = 0;
+  while (s[i + n * dir] === '*') n++;
+  return n;
+}
+/**
+ * A written italic (spaces outside) with its first and last * as _; null for a piece that is not an italic
+ * outside: one led by **, or led by *** and closed by ** (bold round an italic).
+ */
+function underscored(s) {
+  const lead = s.length - s.trimStart().length;
+  const end = s.trimEnd().length;
+  if (end - lead < 3) return null;
+  const open = starRun(s, lead, 1);
+  const close = starRun(s, end - 1, -1);
+  if (open !== 1 && !(open >= 3 && close !== 2)) return null;
+  return `${s.slice(0, lead)}_${s.slice(lead + 1, end - 1)}_${s.slice(end)}`;
+}
+/**
+ * Written inline pieces with each seam where one piece's closing * run meets the next one's opening *
+ * run parted: run together, the reader pairs the stars across the seam, so *a**b*** then **c** is
+ * *a**b*****c**, and *a* then **b*c*d** is *a***b*c*d**, neither read as written. The italic on either
+ * side, the next first, is written _…_ instead, which pairs only with _. A piece is rewritten at most
+ * once, so it stays linear; flanked then makes sure each _ opens and closes there.
+ */
+function parted(pieces) {
+  let prev = -1;
+  for (let i = 0; i < pieces.length; i++) {
+    if (pieces[i] === '') continue;
+    const a = prev >= 0 ? pieces[prev] : '';
+    const b = pieces[i];
+    if (b[0] === '*' && endsInMark(a, '*')) {
+      const under = underscored(b);
+      if (under !== null) pieces[i] = under;
+      else {
+        const before = underscored(a);
+        if (before !== null) pieces[prev] = before;
       }
     }
     prev = i;
@@ -345,7 +403,7 @@ function flanked(pieces) {
 function inline(nodes, depth = 0, linked = false) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
   if (typeof nodes === 'string' || typeof nodes === 'number') return text(str(nodes));
-  if (Array.isArray(nodes)) return joined(flanked(runs(unwrap(nodes)).map((n) => inline(n, depth + 1, linked))));
+  if (Array.isArray(nodes)) return joined(flanked(parted(runs(unwrap(nodes)).map((n) => inline(n, depth + 1, linked)))));
   if (!isMap(nodes)) return '';
   const n = nodes;
   const kids = () => inline(asList(n.children), depth + 1, linked);

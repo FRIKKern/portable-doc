@@ -80,6 +80,36 @@ test('an italic or bold span beside a run with that mark and a link, strike or c
   assert.equal(toMarkua(p(link({ type: 'text', value: 'a', marks: ['em', 'strike'] }, mark('em', 'b')))), `[*~~a~~b*](${U})\n`);
 });
 
+test('italic, then italic and bold, then bold read back as written, in a link and out of one, with no * as words', () => {
+  const run = (value, ...marks) => ({ type: 'text', value, marks });
+  const em = mark('em', 'a');
+  const strong = mark('strong', 'c');
+  const want = [{ type: 'em', children: [t('a'), mark('strong', 'b')] }, strong];
+  // Run together, the closer *** and the opener ** read as *a**b*****c**; the italic is written _…_.
+  assert.equal(toMarkua(p(em, run('b', 'em', 'strong'), strong)), '_a**b**_**c**\n');
+  assert.deepEqual(back(toMarkua(p(em, run('b', 'em', 'strong'), strong))), want);
+  assert.equal(toMarkua(p(link(em, run('b', 'em', 'strong'), strong))), `[_a**b**_**c**](${U})\n`);
+  assert.deepEqual(back(toMarkua(p(link(em, run('b', 'em', 'strong'), strong)))), [link(...want)]);
+  // Bold first: the italic after it is the one written _…_.
+  assert.deepEqual(back(toMarkua(p(mark('strong', 'a'), run('b', 'em', 'strong'), mark('em', 'c')))), [{ type: 'strong', children: [t('a'), mark('em', 'b')] }, mark('em', 'c')]);
+  // Words on either side: the letter beside an _ is a character reference, so the _ still opens and closes.
+  const src = toMarkua(p(t('x'), em, run('b', 'em', 'strong'), strong, t('y')));
+  assert.equal(src, '&#120;_a**b**_**c**y\n');
+  assert.deepEqual(back(src), [t('x'), ...want, t('y')]);
+  // Italic then bold holding an italic: *a***b*c*d** would pair the wrong stars.
+  const inner = { type: 'strong', children: [t('b'), mark('em', 'c'), t('d')] };
+  assert.equal(toMarkua(p(em, inner)), '_a_**b*c*d**\n');
+  assert.deepEqual(back(toMarkua(p(em, inner))), [em, inner]);
+  assert.deepEqual(back(toMarkua(p(mark('strong', 'a'), mark('em', 'c'), t('y')))), [mark('strong', 'a'), mark('em', 'c'), t('y')]);
+});
+
+test('a run marked italic and linked to an unsafe address keeps its spaces, as any run does', () => {
+  const unsafe = { type: 'text', value: ' b', marks: ['em', { type: 'link', attrs: { href: 'javascript:alert(1)' } }] };
+  assert.equal(toMarkua(p(mark('em', 'a'), unsafe)), '*a b*\n');
+  assert.deepEqual(back(toMarkua(p(mark('em', 'a'), unsafe))), [mark('em', 'a b')]);
+  assert.equal(toMarkua(p(t('a'), { type: 'text', value: ' b ', marks: [{ type: 'link', attrs: { href: 'javascript:alert(1)' } }] }, t('c'))), 'a b c\n');
+});
+
 test('a [1] in words written as code or a link counts no note, so no [^1]: is written that nothing names', () => {
   const note = { type: 'footnote', notes: [{ text: 'Seen at dawn.' }] };
   const doc = (run) => ({ blocks: [{ type: 'paragraph', content: [run] }, note] });
@@ -113,4 +143,14 @@ test('100,000 italic spans and italic linked runs side by side join in linear ti
   const content = Array.from({ length: n }, (_, i) => (i % 2 ? { type: 'text', value: 'b', marks: ['em', L] } : mark('em', 'a')));
   const out = underBudget(600, () => toMarkua(p(link(...content))));
   assert.ok(out === `[*${'ab'.repeat(n / 2)}*](${U})\n`, 'one italic holds every word');
+});
+
+test('100,000 italic and bold spans by turns are parted in linear time and read back', () => {
+  const n = 100_000;
+  const content = Array.from({ length: n }, (_, i) => mark(i % 2 ? 'strong' : 'em', 'a'));
+  const out = underBudget(800, () => toMarkua(p(...content)));
+  assert.ok(out === `${'_a_**a**'.repeat(n / 2)}\n`, 'each italic is written _a_');
+  const read = underBudget(3000, () => back(out));
+  assert.equal(read.length, n);
+  assert.ok(read.every((x, i) => x.type === (i % 2 ? 'strong' : 'em') && x.children[0].value === 'a'), 'each reads back as written');
 });
