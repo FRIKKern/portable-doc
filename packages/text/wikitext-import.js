@@ -15,6 +15,7 @@
 //   <syntaxhighlight lang> <source lang>      code with its lang; <pre> and lines opening with a space code
 //   <blockquote>…</blockquote>                a quote; a last <br />— name in it, as toWikitext writes one, its cite
 //   <nowiki>…</nowiki>                        its text as written
+//   <br> <br/> <br />                         a line break, as toWikitext writes one; the spaces round it go
 //   ---- and __TOC__                          a divider and a toc block
 //   [[Category:Docs]]                         meta.tags
 // A template {{name|a|b}} keeps its name and plain arguments as words, one notice per name; comments are left out.
@@ -63,9 +64,44 @@ function merge(nodes) {
   return out;
 }
 
-/** A run of inline nodes with spaces collapsed and trimmed at both ends. */
+// A <br>, read as a { type: 'br' } node until tidy makes it a line end, so the spaces tidy collapses
+// (a source line end among them) never take it: toWikitext writes a line break in words as <br />.
+const BREAK = 'br';
+const isSpace = (c) => c === ' ' || c === '\t';
+
+/** `nodes` with each <br>, at any depth, a \n in the text, the spaces and tabs on either side of it dropped. */
+function breaks(nodes) {
+  if (!nodes.some((n) => n.type === BREAK || n.children)) return nodes;
+  const out = [];
+  let after = false; // just after a break: the next text's leading spaces go
+  for (const n of nodes) {
+    const last = out.at(-1);
+    if (n.type === BREAK) {
+      if (last?.type === 'text') {
+        let end = last.value.length;
+        while (end > 0 && isSpace(last.value[end - 1])) end--;
+        last.value = `${last.value.slice(0, end)}\n`;
+      } else out.push(text('\n'));
+      after = true;
+      continue;
+    }
+    let node = n.children ? { ...n, children: breaks(n.children) } : n;
+    if (after && node.type === 'text') {
+      let from = 0;
+      while (from < node.value.length && isSpace(node.value[from])) from++;
+      node = text(node.value.slice(from));
+    }
+    after = after && node.type === 'text' && node.value === '';
+    if (node.type === 'text' && last?.type === 'text') last.value += node.value;
+    else if (node.type !== 'text') out.push(node);
+    else if (node.value !== '') out.push(text(node.value));
+  }
+  return out;
+}
+
+/** A run of inline nodes with spaces collapsed and trimmed at both ends, each <br> in it a line end. */
 function tidy(nodes) {
-  const out = merge(nodes.map((n) => (n.type === 'text' ? text(n.value.replace(/[ \t\n]+/g, ' ')) : n)));
+  const out = breaks(merge(nodes.map((n) => (n.type === 'text' ? text(n.value.replace(/[ \t\n]+/g, ' ')) : n))));
   if (out[0]?.type === 'text') out[0] = text(out[0].value.trimStart());
   if (out.at(-1)?.type === 'text') out[out.length - 1] = text(out.at(-1).value.trimEnd());
   return out.filter((n) => n.type !== 'text' || n.value !== '');
@@ -74,7 +110,7 @@ function tidy(nodes) {
 /** Inline nodes with each file node as its alt text: inside a mark or link, a list item, a cell or a heading. */
 const unfile = (nodes) => merge(nodes.map((n) => (n.type === 'file' ? text(n.image.alt ?? '') : n)));
 const flat = (nodes) => tidy(unfile(nodes));
-const plain = (nodes) => nodes.map((n) => (n.type === 'text' || n.type === 'code' ? n.value : plain(n.children ?? []))).join('');
+const plain = (nodes) => nodes.map((n) => (n.type === 'text' || n.type === 'code' ? n.value : n.type === BREAK ? '\n' : plain(n.children ?? []))).join('');
 
 /** `s` split at each | outside [[ ]], [ ] and { }. */
 function pipes(s) {
@@ -571,7 +607,7 @@ export function fromWikitext(wikitext, limits) {
         const kids = inner(m[15]).map((n) => (n.type === 'text' ? text(n.value.replace(/[ \t\n]+/g, ' ')) : n));
         if (kids.length) out.push({ type: TAG_MARKS[m[14]], children: kids });
       }
-      else out.push(text(m[0].startsWith('<br') ? ' ' : ''));
+      else if (m[0].startsWith('<br')) out.push({ type: BREAK });
     }
     out.push(text(decode(s.slice(at))));
     return merge(out);

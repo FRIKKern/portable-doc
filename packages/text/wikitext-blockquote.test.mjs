@@ -37,7 +37,7 @@ test('a quote with only a cite comes back with only its cite, and an empty quote
 
 test('a hand-written <blockquote>: any case, attributes, lines and paragraphs inside, a close mid-line, two on one line', () => {
   const read = (s) => fromWikitext(s).doc.blocks;
-  assert.deepEqual(read('<BLOCKQUOTE class="q">a<br>b</Blockquote >'), [quote([t('a b')])]);
+  assert.deepEqual(read('<BLOCKQUOTE class="q">a<br>b</Blockquote >'), [quote([t('a\nb')])]);
   assert.deepEqual(read("<blockquote>\nOne '''two'''\n\nthree\n</blockquote>\nAfter"), [quote([t('One '), { type: 'strong', children: [t('two')] }, t(' three')]), p(t('After'))]);
   assert.deepEqual(read('<blockquote>a</blockquote><blockquote>b</blockquote> c'), [quote([t('a')]), quote([t('b')]), p(t('c'))]);
   assert.deepEqual(read('Words\n<blockquote>q</blockquote>'), [p(t('Words')), quote([t('q')])]);
