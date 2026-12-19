@@ -13,6 +13,7 @@ import { LIST_TYPES, body, codeSource } from './blocks-prose.js';
 import { fieldOf, itemOf } from './read-aliases.js';
 import { MAX_DEPTH, TOO_DEEP, asList, indent, isMap, nonblank, safeImageUrl, safeUrl, str } from './util.js';
 import { cellContent, heldText, itemContent, listChildren, tableParts } from './confluence.js';
+import { ORG_POST, orgVerbatim } from './org-import.js';
 
 const ZW = '\u200b';
 const MARKERS = '*/_+=~';
@@ -55,11 +56,42 @@ const oneLine = (s) => s.replace(/\s+/g, ' ').trim();
 const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
 // A paragraph's lines, each guarded at its start, parted by Org's \\ line break.
 const para = (s) => s.split('\n').map((l) => atStart(l.trim())).filter((l) => l !== '').join(' \\\\\n');
+/**
+ * A word mark's words with each marker of its kind that Org would read as the mark's end (after a
+ * non-space, or opening the words, and before a space or -.,:;!?'")}[\) given a zero-width space
+ * after it, so the mark runs to its own end; fromOrg reads that space away. A zero-width space the
+ * words hold there gets one more, so it reads back too. Inline code (~…~, =…=) and a link's
+ * [[address] are passed over, written as they are. One pass: a [[ with no ] after it ends the look
+ * for links.
+ */
+function shut(mark, core) {
+  const code = orgVerbatim(core);
+  let out = '';
+  let from = 0;
+  let links = true;
+  for (let j = 0; j < core.length; j++) {
+    if (links && core[j] === '[' && core[j + 1] === '[' && !code[j]) {
+      const q = core.indexOf(']', j + 2);
+      if (q === -1) links = false;
+      else j = q;
+      continue;
+    }
+    if (core[j] !== mark || code[j] || (j > 0 && /\s/.test(core[j - 1]))) continue;
+    let k = j + 1;
+    while (core[k] === ZW) k++;
+    if (k < core.length && ORG_POST.test(core[k])) {
+      out += `${core.slice(from, j + 1)}${ZW}`;
+      from = j + 1;
+    }
+  }
+  return out + core.slice(from);
+}
 /** Words between a marker pair: Org wants no space just inside the markers, so the run's own edge spaces go outside. */
 function wrap(mark, s) {
   const [lead] = /^\s*/.exec(s);
   const core = s.slice(lead.length).trimEnd();
-  return core === '' ? s : `${lead}${mark}${core}${mark}${s.slice(lead.length + core.length)}`;
+  const words = mark === '~' || mark === '=' ? core : shut(mark, core);
+  return core === '' ? s : `${lead}${mark}${words}${mark}${s.slice(lead.length + core.length)}`;
 }
 // Inline code as ~code~, =code= when it holds a ~; one holding both is shown as text.
 // Org opens a ~ or = only after a space or -({'" and closes it only before a space or -.,;:!?')}["\,
