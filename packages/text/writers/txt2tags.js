@@ -143,8 +143,9 @@ function without(n, sign) {
 }
 
 // What a node writes, as two facts: empty (nothing at all) and breaks (holds a line end). Kept per node
-// and cut at MAX_VALUE_DEPTH, so asking for every node of a row and the rows inside it stays linear.
-const FACTS = new WeakMap();
+// for one inline write (inline at depth 0 starts a fresh map, so a doc changed between writes is read
+// anew) and cut at MAX_VALUE_DEPTH, so asking for every node of a row and the rows inside it stays linear.
+let FACTS = new WeakMap();
 const OPAQUE = { empty: false, breaks: false };
 function factsOf(n, depth) {
   if (typeof n === 'string') return { empty: n === '', breaks: n.includes('\n') };
@@ -154,10 +155,13 @@ function factsOf(n, depth) {
   if (f) return f;
   const type = str(n.type);
   if (type === 'hardBreak' || type === 'break') f = { empty: false, breaks: true };
+  else if (type === 'code') f = { empty: mono(codeValue(n)) === '', breaks: false };
   else if (type === 'text') {
     const words = leafValue(n);
-    // A link writes its address when it has no words, and a mark that sets words writes them.
-    f = { empty: words === '' && signsOf(n) !== null && !markedAs(n, 'link'), breaks: words.includes('\n') };
+    // A link writes its address when it has no words, and a mark that sets words writes them; code of
+    // blanks alone writes nothing, as mono does.
+    const none = words === '' || (markedAs(n, 'code') && mono(words) === '');
+    f = { empty: none && signsOf(n) !== null && !markedAs(n, 'link'), breaks: words.includes('\n') };
   } else if (Object.hasOwn(MARK_OF, type)) {
     f = { empty: true, breaks: false };
     for (const c of unwrap(asList(n.children))) {
@@ -173,11 +177,33 @@ function factsOf(n, depth) {
 // right before an opener: **a****b** makes one run of four, which txt2tags reads as bold a** then b**,
 // and ``a````b`` as code a`` then b``; txt2tags has no empty mark to part them. So a row of pieces that
 // share a mark goes in it once (**a//b//**), the longest row first, and code side by side is one span.
-// Pieces that write nothing are left out first, so they part no row; a piece holding a line end joins
-// none, so no mark spans a line it did not before. Each level takes one sign away, so the work stays
-// linear in the row.
+// Pieces that write nothing are left out first, so they part no row. A piece holding a line end joins
+// no row, so no row spans a line end; byLine first cuts off the words such a leaf has on the line of a
+// neighbour, so they still join it. Each level takes one sign away, so the work stays linear in the row.
+// A row with each marked leaf that holds a line end cut where it meets a neighbour of a shared mark:
+// its words before the first line end, and after the last, become their own leaves, which join the row
+// on their line, and the rest (one leaf from the first line end to the last) joins none. A leaf with no
+// such neighbour stays whole, as it was written before. Code and links are one line as they are written.
+function byLine(nodes) {
+  const signs = nodes.map(signsOf);
+  const shares = (i, j) => signs[j] != null && [...signs[i]].some((sg) => signs[j].has(sg));
+  const out = [];
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    const words = signs[i] !== null && n.type === 'text' && !markedAs(n, 'code') && !markedAs(n, 'link') ? leafValue(n) : '';
+    const first = words.indexOf('\n');
+    if (first < 0) {
+      out.push(n);
+      continue;
+    }
+    const last = words.lastIndexOf('\n');
+    const cut = [i > 0 && shares(i, i - 1) ? first : 0, i + 1 < nodes.length && shares(i, i + 1) ? last + 1 : words.length];
+    for (const value of [words.slice(0, cut[0]), words.slice(cut[0], cut[1]), words.slice(cut[1])]) if (value !== '') out.push({ ...n, value });
+  }
+  return out;
+}
 function row(list, depth, linked) {
-  const nodes = list.filter((n) => !factsOf(n, depth).empty);
+  const nodes = byLine(list.filter((n) => !factsOf(n, depth).empty));
   const signs = nodes.map((n) => (factsOf(n, depth).breaks ? null : signsOf(n)));
   const parts = [];
   for (let i = 0; i < nodes.length;) {
@@ -200,6 +226,16 @@ function row(list, depth, linked) {
 
 /** Inline content as txt2tags, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
 function inline(nodes, depth = 0, linked = false) {
+  if (depth > 0) return inlineAt(nodes, depth, linked);
+  const outer = FACTS;
+  FACTS = new WeakMap();
+  try {
+    return inlineAt(nodes, 0, linked);
+  } finally {
+    FACTS = outer;
+  }
+}
+function inlineAt(nodes, depth, linked) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP, 'piece');
   if (typeof nodes === 'string' || typeof nodes === 'number') return esc(str(nodes), 'piece');
   if (Array.isArray(nodes)) return row(unwrap(nodes), depth + 1, linked);

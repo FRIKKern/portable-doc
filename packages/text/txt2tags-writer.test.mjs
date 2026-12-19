@@ -219,3 +219,32 @@ test('a long row of mark nodes and empty pieces under one mark is written in lin
   const out = underBudget(250, () => toTxt2tags([p(...row)]));
   assert.equal(out, `\n**${'x'.repeat(n)}**\n`);
 });
+
+test('empty code parts no row, words on a line end\'s line still join the row there, and a changed doc is read anew', () => {
+  const ab = [{ type: 'strong', children: [t('ab')] }];
+  // Empty code writes nothing, so the bold on each side is one run.
+  const code = [t('a', ['bold']), { type: 'code', value: '' }, t('b', ['bold'])];
+  assert.equal(toTxt2tags([p(...code)]), '\n**ab**\n');
+  assert.deepEqual(fromTxt2tags(toTxt2tags([p(...code)])).doc.blocks[0].content, ab);
+  assert.equal(toTxt2tags([p(t('a', ['bold']), t('  ', ['code']), t('b', ['bold']))]), '\n**ab**\n');
+  // A leaf holding a line end: its words on a neighbour's line join that neighbour's row, none spans the line end.
+  assert.equal(toTxt2tags([p(t('a', ['bold']), t('b\n', ['bold']), t('c', ['bold']))]), '\n**ab**\n**c**\n');
+  assert.equal(toTxt2tags([p(t('a', ['bold']), t('\nb', ['bold']), t('c', ['bold']))]), '\n**a**\n**bc**\n');
+  assert.equal(toTxt2tags([p(t('a', ['bold']), t('x\ny\nz', ['bold']), t('c', ['bold']))]), '\n**ax**\n**y**\n**zc**\n');
+  // A leaf with no neighbour of its mark is written whole, as before.
+  assert.equal(toTxt2tags([p(t('a\nb', ['bold']))]), '\n**a\nb**\n');
+  assert.equal(toTxt2tags([p(t('a\nb', ['bold']), t('c', ['italic']))]), '\n**a\nb**//c//\n');
+  // What a node writes is read in each write: words set after one write are written by the next.
+  const empty = t('');
+  const doc = [p(t('a', ['bold']), empty)];
+  assert.equal(toTxt2tags(doc), '\n**a**\n');
+  empty.value = 'x';
+  assert.equal(toTxt2tags(doc), '\n**a**x\n');
+});
+
+test('a long row of marked leaves holding line ends is written in linear time', () => {
+  const n = 20000;
+  const row = Array.from({ length: n }, (_, i) => t(i % 2 ? 'x\ny' : 'x', ['bold']));
+  const out = underBudget(250, () => toTxt2tags([p(...row)]));
+  assert.equal(out, `\n**${'xx**\n**y'.repeat(n / 2)}**\n`);
+});
