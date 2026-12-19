@@ -230,8 +230,8 @@ export function fromRtf(text, limits) {
       if (name === 'ul' && !on) st.ulHere = st.cfHere = false;
       else if (!st.texted) st[name === 'ul' ? 'ulHere' : 'cfHere'] = name === 'ul' || (param ?? 0) > 0;
       // A link's look, an underline and a colour set together before its words, is no mark of the words;
-      // an \ul after the words begin is theirs.
-      if (st.href && !st.texted && st.ulHere && st.cfHere) st.u = st.uOuter;
+      // an \ul after the words begin is theirs, and a \cf0 before them leaves the \ul an underline.
+      if (st.href && !st.texted && st.ulHere) st.u = st.cfHere ? st.uOuter : true;
     } else if (name === 'ulnone') st.u = st.ulHere = st.cfHere = false;
     else if (name === 'u' && param !== undefined) {
       put(String.fromCharCode(param < 0 ? param + 65536 : param & 0xffff));
@@ -295,7 +295,8 @@ export function fromRtf(text, limits) {
       if (st.dest === 'stylesheet') st = { ...st, dest: 'entry', entry: { num: 0, name: '', outline: undefined } };
     } else if (c === 125) {
       if (st.dest === 'entry' && st.entry.num !== null && stack.at(-1)?.dest === 'stylesheet') styles.set(st.entry.num, { name: st.entry.name.replace(/;\s*$/, ''), outline: st.entry.outline });
-      if (stack.length) st = stack.pop();
+      // Text in a group is text in the group round it too: a look set there is past its words.
+      if (stack.length) st = st.texted ? Object.assign(stack.pop(), { texted: true }) : stack.pop();
       skip = 0;
     } else if (c === 10) line++;
     else if (c !== 13) {
