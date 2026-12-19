@@ -139,7 +139,11 @@ const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : ''
 const markAttr = (m, k) => (isMap(m) ? str((isMap(m.attrs) ? m.attrs[k] : undefined) ?? m[k]) : '');
 const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.content) && n.content.length ? n.content : [n]));
 const MARKS = { strong: ['**'], em: ['//'], s: ['~~'], u: ['__'], sup: ['^{', '}'], sub: ['_{', '}'] };
-const wrapMark = (w, s) => effect(MARKS[w][0], s, MARKS[w][1]);
+// Zim closes ^{sup} and _{sub} at the first } and has no escape for one, so a } in their words is written
+// between two runs of the mark, outside it: sup a}b is ^{a}}^{b}, read back as sup a, }, sup b, never as sup a
+// then the words }b} after it. One split, so a long run writes in linear time.
+const wrapMark = (w, s) =>
+  MARKS[w][1] === '}' ? s.split('}').map((p) => effect(MARKS[w][0], p, '}')).join('}') : effect(MARKS[w][0], s, MARKS[w][1]);
 // Code on one line, its words as written: ''code''; one holding '' is escaped text, as verbatim cannot hold it.
 function mono(v) {
   const s = oneLine(str(v));
