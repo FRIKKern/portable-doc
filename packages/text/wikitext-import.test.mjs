@@ -357,3 +357,38 @@ test('<s> and <u> opened without end read in one pass, and nested without end st
     assert.ok(depthOf({ children: doc.blocks[0].content }) <= 101, `${n}`);
   }
 });
+
+test("<b> and <i>, which toWikitext writes for bold or italic words with an edge ', read back as those marks, so bold italic words come back whole", () => {
+  const read = (s) => {
+    const { doc } = fromWikitext(s);
+    assert.equal(validate(doc).ok, true, s);
+    return doc.blocks;
+  };
+  const para = (...content) => [{ type: 'paragraph', content }];
+  const b = (...children) => ({ type: 'strong', children });
+  const i = (...children) => ({ type: 'em', children });
+  // toWikitext writes these through <b> or <i>: a mark whose words start or end in another mark's quotes, as bold italic always does.
+  const cases = [
+    [para(t('a '), b(i(t('both'))), t(' z')), "a <b>''both''</b> z"],
+    [para(i(b(t('x'))), t(' '), b(t('y '), i(t('z')))), "<i>'''x'''</i> <b>y ''z''</b>"],
+    [para({ type: 'link', href: 'https://example.com/', children: [b(i(t('go')))] }), "[https://example.com/ <b>''go''</b>]"],
+    [para(t('a'), { type: 'text', value: 'bold italic', marks: ['bold', 'italic'] }, t('b')), "a<b>''bold italic''</b>b"],
+  ];
+  for (const [blocks, written] of cases) {
+    assert.equal(toWikitext({ blocks }), `${written}\n`);
+    const back = blocks[0].content.map((n) => (n.marks ? b(i(t(n.value))) : n));
+    assert.deepEqual(read(written), para(...back), written);
+  }
+  // Nested pairs close where they balance; a tag never closed, a close with nothing open, an empty pair and code stay as before.
+  assert.deepEqual(read('<b>a<b>b</b>c</b>'), para(b(t('a'), b(t('b')), t('c'))));
+  assert.deepEqual(read('<i>a <b>b</b></i>'), para(i(t('a '), b(t('b')))));
+  assert.deepEqual(read('a <b>never closed'), para(t('a <b>never closed')));
+  assert.deepEqual(read('a</i> <i>b</i>'), para(t('a</i> '), i(t('b'))));
+  assert.deepEqual(read('a <b></b>b'), para(t('a b')));
+  assert.deepEqual(read('a<br>b <br/>c'), para(t('a b c')));
+  assert.deepEqual(read('<code><b>x</b></code>'), para({ type: 'code', value: '<b>x</b>' }));
+  // Words holding the tags toWikitext escaped stay words.
+  assert.deepEqual(read(toWikitext({ blocks: para(t('<b>x</b> <i>y</i>')) })), para(t('<b>x</b> <i>y</i>')));
+  // Many opened and one close read in one pass.
+  for (const unit of ['<b>', '<i>', '<b>a</b>']) underBudget(1000, () => fromWikitext(`${unit.repeat(40_000)}a</b>`));
+});

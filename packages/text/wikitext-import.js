@@ -4,6 +4,7 @@
 //   = Title = to ====== Six ======            headings, the level the = count; a lone = heading first the doc's title
 //   ''i'' '''b''' '''''both''''' <code>       em, strong, both, code
 //   <s>…</s> <u>…</u>                         strikethrough and underline, as toWikitext writes them
+//   <b>…</b> <i>…</i>                         strong and em, as toWikitext writes a mark round another mark's quotes
 //   [[Page]] [[Page|words]]s                  wikilinks (links --check and graph follow them)
 //   [[File:x.png|thumb|caption]]              an image, a figure when framed with a caption
 //   [https://x words], a bare URL             links
@@ -172,7 +173,7 @@ function templates(s, meter, expand) {
 }
 
 // INLINE's alternatives, tried at each place in its order: ''''' ''' '' marks, [[ ]], [url words],
-// a bare URL, <code> <tt> <s> and <u>, <br>, held text and magic words. The ones that may scan far
+// a bare URL, <code> <tt> <s> <u> <b> and <i>, <br>, held text and magic words. The ones that may scan far
 // for a closer that never comes (a mark's quotes, a [url's ], a <code>'s or <s>'s close) find it
 // from lists made in one pass over the run; the rest are sticky regexes whose scans stop at the
 // next bracket or space.
@@ -186,6 +187,9 @@ const HOLDS = /[\uE001-\uE004]/;
 const BR = /<br\s*\/?>/y;
 const HELD = /\uE001(\d+)\uE001|\uE002(\d+)\uE002|\uE003(\d+)\uE003|\uE004/y;
 const MAGIC = /__[A-Z]+__/y;
+// The tags read as marks, each closed where it balances: toWikitext writes <s> and <u>, and <b> and <i>
+// for a bold or italic whose words start or end in another mark's quotes, as bold italic does.
+const TAG_MARKS = { s: 'strikethrough', u: 'underline', b: 'strong', i: 'em' };
 const INLINE_START = /['[hf<_\uE001-\uE004]/g;
 const QUOTES = /'+/g;
 const LINE_END = /[\n\r\u2028\u2029]/g;
@@ -193,7 +197,7 @@ const LINE_END = /[\n\r\u2028\u2029]/g;
 /**
  * The matches of INLINE in `s`, as INLINE.exec would give them from `from` on: exec(from) is
  * { m, end } (m as the regex's match, end its lastIndex) or null. `from` only grows. Two ways
- * from INLINE: an <s> or <u> closes at the </s> or </u> that balances it, not the first, and with
+ * from INLINE: an <s>, <u>, <b> or <i> closes at the close that balances it, not the first, and with
  * `marks` false neither is read (their tags are words).
  */
 function inlineMatches(s, marks = true) {
@@ -275,9 +279,9 @@ function inlineMatches(s, marks = true) {
       return r;
     }
     if (c === '<') {
-      const tag = (marks ? ['code', 'tt', 's', 'u'] : ['code', 'tt']).find((name) => s.startsWith(`<${name}>`, i));
+      const tag = (marks ? ['code', 'tt', ...Object.keys(TAG_MARKS)] : ['code', 'tt']).find((name) => s.startsWith(`<${name}>`, i));
       if (tag) {
-        const mark = tag === 's' || tag === 'u';
+        const mark = Object.hasOwn(TAG_MARKS, tag);
         const j = mark ? closeOf(tag, i) : firstIn(`</${tag}>`, every(`</${tag}>`), i + tag.length + 2);
         const group = mark ? 14 : 9;
         if (j !== -1) return match(i, s.slice(i, j + tag.length + 3), [[group, tag], [group + 1, s.slice(i + tag.length + 2, j)]]);
@@ -446,12 +450,12 @@ export function fromWikitext(wikitext, limits) {
     .join('');
   src = replacePaired(src, /<(references)\b/gi, /<\/(references)\s*>/gi, (m) => `${NOTES}${lines(m)}`, (i, gt) => (src[gt - 1] === '/' && gt - 1 >= i + 11 ? `${NOTES}${lines(src.slice(i, gt + 1))}` : null));
 
-  // ''''' ''' '' (an edge ' left for the outer run), [[ ]] with one level of [[ ]] or [ ] inside, [url words], a bare URL, <code>, <s> and <u>, <br>, held text, magic words.
+  // ''''' ''' '' (an edge ' left for the outer run), [[ ]] with one level of [[ ]] or [ ] inside, [url words], a bare URL, <code>, <s> <u> <b> and <i>, <br>, held text, magic words.
   // INLINE, read by inlineMatches without its scans for a closer that never comes, and with an
-  // <s> or <u> closed where it balances (INLINE's lazy ([\s\S]*?) would take the first close):
-  // /'''''(?!')(.+?)(?<!')'''''(?!')|'''(?!')(.+?)(?<!')'''(?!')|''(?!')(.+?)(?<!')''(?!')|\[\[((?:[^[\]]|\[\[[^[\]]*\]\]|\[[^[\]]*\])+)\]\]([a-z]*)|\[((?:https?|ftp|mailto):[^\s\]\uE001-\uE004]+)(?:[ \t]*([^\]]*))?\]|((?:https?|ftp):\/\/[^\s<>[\]{}|"\uE001-\uE004]*[^\s<>[\]{}|"'.,;:!?)\uE001-\uE004])|<(code|tt)>([\s\S]*?)<\/\9>|<br\s*\/?>|\uE001(\d+)\uE001|\uE002(\d+)\uE002|\uE003(\d+)\uE003|\uE004|__[A-Z]+__|<(s|u)>([\s\S]*?)<\/\14>/g
+  // <s>, <u>, <b> or <i> closed where it balances (INLINE's lazy ([\s\S]*?) would take the first close):
+  // /'''''(?!')(.+?)(?<!')'''''(?!')|'''(?!')(.+?)(?<!')'''(?!')|''(?!')(.+?)(?<!')''(?!')|\[\[((?:[^[\]]|\[\[[^[\]]*\]\]|\[[^[\]]*\])+)\]\]([a-z]*)|\[((?:https?|ftp|mailto):[^\s\]\uE001-\uE004]+)(?:[ \t]*([^\]]*))?\]|((?:https?|ftp):\/\/[^\s<>[\]{}|"\uE001-\uE004]*[^\s<>[\]{}|"'.,;:!?)\uE001-\uE004])|<(code|tt)>([\s\S]*?)<\/\9>|<br\s*\/?>|\uE001(\d+)\uE001|\uE002(\d+)\uE002|\uE003(\d+)\uE003|\uE004|__[A-Z]+__|<(s|u|b|i)>([\s\S]*?)<\/\14>/g
 
-  // `depth` counts the runs this one is inside. From MAX_DEPTH on, as all through code, <s> and <u>
+  // `depth` counts the runs this one is inside. From MAX_DEPTH on, as all through code, <s> <u> <b> and <i>
   // are words: marks nest no deeper than validate allows, and each run inside is read once a level.
   function inline(s, linked = false, depth = 0) {
     if (!meter.spend(s.length + 1)) return s ? [text(decode(plainText(s)))] : [];
@@ -488,7 +492,7 @@ export function fromWikitext(wikitext, limits) {
         const href = safeUrl(bare);
         out.push(href === null ? text(bare) : { type: 'link', href, children: [text(bare)] });
       }
-      // In code, <s> and <u> stay its words (<code><s>x</s></code> is the code <s>x</s>), as before they were read.
+      // In code, <s> <u> <b> and <i> stay its words (<code><s>x</s></code> is the code <s>x</s>), as before they were read.
       else if (m[9] !== undefined) out.push({ type: 'code', value: plain(inline(m[10], true, MAX_DEPTH)) });
       else if (m[11] !== undefined) out.push(text(kept[Number(m[11])] ?? ''));
       else if (m[12] !== undefined) out.push(text(`[${m[12]}]`));
@@ -496,7 +500,7 @@ export function fromWikitext(wikitext, limits) {
       else if (m[14] !== undefined) {
         // Its line ends are spaces, as in the paragraph around it; an empty pair marks nothing.
         const kids = inner(m[15]).map((n) => (n.type === 'text' ? text(n.value.replace(/[ \t\n]+/g, ' ')) : n));
-        if (kids.length) out.push({ type: m[14] === 's' ? 'strikethrough' : 'underline', children: kids });
+        if (kids.length) out.push({ type: TAG_MARKS[m[14]], children: kids });
       }
       else out.push(text(m[0].startsWith('<br') ? ' ' : ''));
     }
