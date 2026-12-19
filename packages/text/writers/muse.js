@@ -49,11 +49,35 @@ const trimBlock = (s) => {
 const para = (s) => starts(s.split('\n').map((l) => l.trim()).filter(Boolean).join('\n'));
 const lines = (s) => join(s.split(/\n[ \t]*\n\s*/).map(para));
 const indent = (s, n) => s.replace(/^(?=.)/gm, ' '.repeat(n));
-function wrap(mark, s) {
+// An empty <verbatim>, which Muse shows as nothing: it parts a mark's * from the * of a mark at the edge
+// of its words, which would otherwise join into one run that reads as neither.
+const PARTED = '<verbatim></verbatim>';
+// The run of * at one end of `s` (`back` the close): one walk, as long as the run.
+function starRun(s, back) {
+  let n = 0;
+  while (n < s.length && s[back ? s.length - 1 - n : n] === '*') n++;
+  return n;
+}
+/**
+ * `s` marked with `mark`, its white space at the edges left outside. A * mark whose words open or close
+ * with another * mark's run is parted from it by PARTED, as **_Note:_ this** is **PARTED*Note:* this**:
+ * else the reader meets *** and reads strong emphasis that closes nowhere. Only `single`, the words one
+ * mark of the other kind whole, is left joined, ***both***, which Muse reads as strong emphasis.
+ */
+function wrap(mark, s, single = false) {
   const core = s.trim();
   if (!mark || core === '') return s;
   const lead = s.length - s.trimStart().length;
-  return `${s.slice(0, lead)}${mark}${core}${mark}${s.slice(lead + core.length)}`;
+  let open = mark;
+  let close = mark;
+  if (mark[0] === '*') {
+    const head = starRun(core, false);
+    const tail = starRun(core, true);
+    const joined = single && head + mark.length === 3 && tail + mark.length === 3 && head < core.length;
+    if (head && !joined) open += PARTED;
+    if (tail && !joined) close = PARTED + close;
+  }
+  return `${s.slice(0, lead)}${open}${core}${close}${s.slice(lead + core.length)}`;
 }
 const bold = (s) => (nonblank(s) ? `**${esc(oneLine(s))}**` : '');
 // An address inside [[ ]]: its brackets percent-encoded, so it cannot end the link.
@@ -101,7 +125,7 @@ const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.cont
 // Strike has no Muse mark: <del> is Amusewiki's alone. Its words stay, unmarked.
 const MARK_OF = { bold: '**', strong: '**', italic: '*', em: '*', underline: '_', u: '_', strike: '', s: '', strikethrough: '', sup: '', superscript: '', sub: '', subscript: '', var: '*' };
 
-function leaf(n, linked) {
+function leaf(n, linked, held = '') {
   let value = leafValue(n);
   let code = false;
   const wraps = [];
@@ -121,23 +145,44 @@ function leaf(n, linked) {
     else if (name === 'valueref') value = markAttr(m, 'fallback');
   }
   let out = url !== undefined ? link(url, value) : code ? mono(value) : text(value);
-  // One mark of each kind: Muse reads *** as strong emphasis, never as two marks of one kind.
-  for (const w of [...new Set(wraps)]) out = wrap(w, out);
+  // One mark of each kind, and none the words are already in: Muse reads *** as strong emphasis, never
+  // as two marks of one kind. The leaf's words are one piece, so its strong and em join as ***both***
+  // (code in them too: ***=a*b=***), never parted, where a * in the code would close the em.
+  for (const w of [...new Set(wraps)]) if (!held.includes(` ${w} `)) out = wrap(w, out, true);
   return out;
 }
 
 /** Inline content as Muse, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
-function inline(nodes, depth = 0, linked = false) {
+// Pieces side by side, PARTED between two whose * runs would meet (*a* then *b* as *a*PARTED*b*, not
+// *a**b*). Each piece's last character is kept as it is joined, so no joined text is looked at again.
+function joinParted(pieces) {
+  let out = '';
+  let last = '';
+  for (const p of pieces) {
+    if (p === '') continue;
+    out += last === '*' && p[0] === '*' ? PARTED + p : p;
+    last = p.at(-1);
+  }
+  return out;
+}
+// `held`: the marks the words are already in, each between spaces; a mark inside its own kind is not
+// written again, as Muse has no way to mark words twice with one mark.
+function inline(nodes, depth = 0, linked = false, held = '') {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
   if (typeof nodes === 'string' || typeof nodes === 'number') return text(str(nodes));
-  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, depth + 1, linked)).join('');
+  if (Array.isArray(nodes)) return joinParted(unwrap(nodes).map((n) => inline(n, depth + 1, linked, held)));
   if (!isMap(nodes)) return '';
   const n = nodes;
-  const kids = () => inline(asList(n.children), depth + 1, linked);
+  const kids = (h = held) => inline(asList(n.children), depth + 1, linked, h);
   const type = str(n.type);
-  if (Object.hasOwn(MARK_OF, type)) return wrap(MARK_OF[type], kids());
+  if (Object.hasOwn(MARK_OF, type)) {
+    const mark = MARK_OF[type];
+    if (!mark || held.includes(` ${mark} `)) return kids();
+    const inner = unwrap(asList(n.children));
+    return wrap(mark, kids(`${held} ${mark} `), inner.length === 1);
+  }
   switch (type) {
-    case 'text': return leaf(n, linked);
+    case 'text': return leaf(n, linked, held);
     case 'code': return mono(codeValue(n));
     case 'link': return linked ? kids() : link(str(n.href), inlineText(asList(n.children)));
     case 'hardBreak': case 'break': return '<br>\n';
@@ -148,7 +193,7 @@ function inline(nodes, depth = 0, linked = false) {
     case 'valueref': return esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback));
     default: {
       const run = unknownRun(n);
-      return run ? inline(run, depth + 1, linked) : esc(objectText(n));
+      return run ? inline(run, depth + 1, linked, held) : esc(objectText(n));
     }
   }
 }
