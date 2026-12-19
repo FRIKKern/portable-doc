@@ -32,7 +32,7 @@ test('an @ in a query or a fragment with no path before it stays there, so the h
   assert.match(doc('module m\nexclude x https://u:p@h#frag@x\n'), /https:\/\/\(hidden\)@h#frag@x/);
 });
 
-test('a user or password holding ? or # with no @ before it is still hidden up to the last @ before the first /', () => {
+test('a user or password holding ? or # with no @ before it is still hidden up to the first @ before the first /', () => {
   for (const [url, shown] of [
     ['https://TOKEN?x@host/p', 'https://(hidden)@host/p'],
     ['https://TOKEN#x@host/p', 'https://(hidden)@host/p'],
@@ -49,4 +49,17 @@ test('with no @ before a ? or #, the first @ before the first / ends the user pa
   const json = doc('module m\nexclude x https://host?x=a@b&token=abc@SYNTHETIC\n');
   assert.ok(json.includes('https://(hidden)@b&token=(hidden)'), json);
   assert.ok(!json.includes('abc'), json);
+});
+
+test('a secret pair or a name between the first and the last @ ends the user part at the first @, so its value is still hidden', () => {
+  for (const [url, shown, secret] of [
+    ['https://u@h&token=abc@SYNTHETIC', 'https://(hidden)@h&token=(hidden)', 'abc'],
+    ['https://u@h:token=abc@SYNTHETIC/p', 'https://(hidden)@h:token=(hidden)', 'abc'],
+    ['https://Zq0Zq@token=Zq1Zq@Zq2Zq', 'https://(hidden)@token=(hidden)', 'Zq1Zq'],
+    ['https://a@x_token@h=v1lue', 'https://(hidden)@x_token@h=(hidden)', 'v1lue'],
+  ]) {
+    const json = doc(`module m\nexclude x ${url}\n`);
+    assert.ok(json.includes(shown), `${url}: ${json}`);
+    assert.ok(!json.includes(secret), `${url}: ${json}`);
+  }
 });

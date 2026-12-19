@@ -77,12 +77,19 @@ const userAtHost = (text) =>
  * `text` with each URL's user and password hidden: from each //, the last @ before the host's first / ? or # ends the
  * user part (so an @ in the password is hidden too). Each character is read once.
  */
+// A character that lets a later reading of hide() see a name or a value: a run holding one is never hidden beyond the
+// first @, so what those readings hide on main they hide here.
+const UNSAFE_USER_RUN = /[=:'"`&;,\s]/;
+
 function hideUrls(text) {
   // From each //: the last @ before the host's first / ? or # ends the user part (https://TOKEN@host/mod@v1 keeps its
   // path, https://u:p@h?a=b@c its query, and https://u:p@ss@host hides p@ss whole). With no @ there, the first @ before
   // the first / does (a user or password holding ? or #: https://TOKEN?x@host/p, while https://h?x=a@b&token=t@c keeps
   // its query for the token to be hidden); with none there either, the last @ does when a : comes before that first /
   // (a password holding / # ? or @).
+  // The last @ is taken over the first only when the run between them can change no later reading (innerPairs, named
+  // and NAMED_ANY read names and values from = : quotes and ; , &, and test names with SECRET_NAME): with any of those
+  // in it, or a secret name, the first @ ends the user part, so https://u@h&token=abc@x still hides abc.
   let out = '';
   let at = 0;
   for (let i = text.indexOf('//'); i !== -1; ) {
@@ -107,7 +114,10 @@ function hideUrls(text) {
         if (firstSlash === -1 && atBeforeSlash === -1) atBeforeSlash = j;
       } else if (c === ':' && firstSlash === -1) colonBeforeSlash = true;
     }
-    const end = atBeforeQuery !== -1 ? atBeforeQuery : atBeforeSlash !== -1 ? atBeforeSlash : colonBeforeSlash ? lastAt : -1;
+    // An @ before the first / ? or # is also one before the first /, so atBeforeSlash <= atBeforeQuery here; the run
+    // between them is tested with the two @ around it, as the later readings see it.
+    const lastAtSafe = atBeforeQuery > atBeforeSlash && !UNSAFE_USER_RUN.test(text.slice(atBeforeSlash + 1, atBeforeQuery)) && !SECRET_NAME.test(text.slice(atBeforeSlash, atBeforeQuery + 1));
+    const end = lastAtSafe ? atBeforeQuery : atBeforeSlash !== -1 ? atBeforeSlash : colonBeforeSlash ? lastAt : -1;
     if (end > i + 2) {
       out += text.slice(at, i + 2) + HIDDEN;
       at = end;
