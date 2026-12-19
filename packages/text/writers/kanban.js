@@ -22,36 +22,45 @@ const RANKS = { h1: 1, h2: 2, h3: 3 };
 const isHeading = (type) => type === 'heading' || Object.hasOwn(RANKS, type);
 
 // Markers for what is written after the inline writer, so its escapes leave them alone: DATE wraps a
-// date, and the rest stand for { } > to escape. Each card picks five private-use characters that no
-// string in its inline tree holds, so no word, code, address or other field is read as a marker and
-// none is dropped. Only a card that holds every private-use character (some 137,000 of them) has its
-// markers taken from its text, as earlier versions did with U+E000 to U+E004.
+// date, and the rest stand for { } > to escape. Each card builds its five from one private-use
+// character C, the one its strings hold least (most often none): C written one time more than the
+// card holds it in all, then a letter a to e. No run of C from the card's own strings, even ones the
+// inline writer puts side by side, is that long, so a marker is found only where it was put, and no
+// word, code, address or other field is dropped, rewritten or read as a marker. A marker is at most
+// one character longer than the card's length divided by the 137,000-odd private-use characters.
 const DATE = /(?<![\p{N}{-])(\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]))(?![\p{N}-])/gu;
 const TAG = /(^|\s)#([\p{L}\p{N}_-][\p{L}\p{N}_\-/]*)/gu;
-const PRIVATE = /[-\u{F0000}-\u{FFFFD}\u{100000}-\u{10FFFD}]/gu;
+const PRIVATE = /[\uE000-\uF8FF\u{F0000}-\u{FFFFD}\u{100000}-\u{10FFFD}]/gu;
 const PRIVATE_RANGES = [[0xe000, 0xf8ff], [0xf0000, 0xffffd], [0x100000, 0x10fffd]];
 
-/** Five private-use characters no string in `content` holds: every string, at any depth, under any name. */
+/** The card's five markers, from the private-use character its strings, at any depth and under any name, hold least. */
 function markersFor(content) {
-  const used = new Set();
+  const counts = new Map();
   const seen = new Set();
   const stack = [content];
   while (stack.length) {
     const x = stack.pop();
     if (typeof x === 'string') {
-      for (const m of x.matchAll(PRIVATE)) used.add(m[0].codePointAt(0));
+      for (const m of x.matchAll(PRIVATE)) {
+        const cp = m[0].codePointAt(0);
+        counts.set(cp, (counts.get(cp) ?? 0) + 1);
+      }
     } else if (x && typeof x === 'object' && !seen.has(x)) {
       seen.add(x);
       for (const v of Object.values(x)) stack.push(v);
     }
   }
-  const free = [];
+  let best = PRIVATE_RANGES[0][0];
+  let fewest = Infinity;
   for (const [lo, hi] of PRIVATE_RANGES) {
-    for (let cp = lo; cp <= hi && free.length < 5; cp++) if (!used.has(cp)) free.push(String.fromCodePoint(cp));
+    for (let cp = lo; cp <= hi && fewest > 0; cp++) {
+      const n = counts.get(cp) ?? 0;
+      if (n < fewest) [best, fewest] = [cp, n];
+    }
   }
-  const taken = free.length < 5;
-  const [open, close, curlyOpen, curlyClose, greater] = taken ? ['', '', '', '', ''] : free;
-  return { open, close, curlyOpen, curlyClose, greater, taken };
+  const run = String.fromCodePoint(best).repeat(fewest + 1);
+  const [open, close, curlyOpen, curlyClose, greater] = ['a', 'b', 'c', 'd', 'e'].map((l) => run + l);
+  return { open, close, curlyOpen, curlyClose, greater };
 }
 
 /** A tag's name without the / it ends in: a walk back from the end, since /\/+$/ on a long run of / not at the end is quadratic. */
@@ -63,8 +72,7 @@ function trimSlashes(name) {
 
 /** A text value split into text and tag nodes, a date and each { } > marked for after the inline writer. */
 function textNodes(n, value, k) {
-  const own = k.taken ? value.replace(/[-]/g, '') : value;
-  const marked = own
+  const marked = value
     .replace(DATE, `${k.open}$1${k.close}`)
     .replace(/[{}>]/g, (c) => (c === '{' ? k.curlyOpen : c === '}' ? k.curlyClose : k.greater));
   const out = [];
@@ -91,6 +99,8 @@ function marked(nodes, k, depth = 0) {
     if (typeof n === 'string') return textNodes({ type: 'text' }, n, k);
     if (!isMap(n)) return [n];
     if (n.type === 'text' && typeof n.value === 'string') return isCodeRun(n) ? [n] : textNodes(n, n.value, k);
+    // A code node is written as its words, whether in value or in its old children: neither is marked.
+    if (n.type === 'code') return [n];
     return Array.isArray(n.children) ? [{ ...n, children: marked(n.children, k, depth + 1) }] : [n];
   });
 }
