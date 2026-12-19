@@ -154,3 +154,25 @@ test('100,000 italic and bold spans by turns are parted in linear time and read 
   assert.equal(read.length, n);
   assert.ok(read.every((x, i) => x.type === (i % 2 ? 'strong' : 'em') && x.children[0].value === 'a'), 'each reads back as written');
 });
+
+test('only a piece written as one italic is written _…_: an underline holding an italic and words keeps every letter', () => {
+  const under = (...children) => ({ type: 'underline', children });
+  // Bold x, then underline round italic a and b: the underline's *a*b is no italic, so it stays as it is.
+  const one = p(mark('strong', 'x'), under(mark('em', 'a'), t('b')));
+  assert.equal(toMarkua(one), '**x***a*b\n');
+  assert.deepEqual(back(toMarkua(one)), [mark('strong', 'x'), mark('em', 'a'), t('b')]);
+  // Underline round italic a, a space and italic b, then bold c: the two italics are not one.
+  const two = p(under(mark('em', 'a'), t(' '), mark('em', 'b')), mark('strong', 'c'));
+  assert.equal(toMarkua(two), '*a* *b***c**\n');
+  assert.deepEqual(back(toMarkua(two)), [mark('em', 'a'), t(' '), mark('em', 'b'), mark('strong', 'c')]);
+});
+
+test('a bold holding italic b, x and italic c writes those italics _…_, so x reads back bold alone', () => {
+  const bold = { type: 'strong', children: [mark('em', 'b'), t('x'), mark('em', 'c')] };
+  assert.equal(toMarkua(p(bold)), '**_b_&#120;_c_**\n');
+  assert.deepEqual(back(toMarkua(p(bold))), [bold]);
+  // Beside an italic, and inside a link.
+  assert.deepEqual(back(toMarkua(p(bold, mark('em', 'd')))), [bold, mark('em', 'd')]);
+  assert.deepEqual(back(toMarkua(p(mark('em', 'd'), bold))), [mark('em', 'd'), bold]);
+  assert.deepEqual(back(toMarkua(p(link(bold, mark('em', 'd'))))), [link(bold, mark('em', 'd'))]);
+});

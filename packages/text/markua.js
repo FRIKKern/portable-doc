@@ -354,62 +354,98 @@ function endsInMark(s, c) {
   while (k > 0 && s[k - 1] === '\\') k--;
   return (s.length - 1 - k) % 2 === 0;
 }
-/** How many * s holds in a row from i, stepping by `dir` (1 forward, -1 back). */
-function starRun(s, i, dir) {
-  let n = 0;
-  while (s[i + n * dir] === '*') n++;
-  return n;
-}
 /**
- * A written italic (spaces outside) with its first and last * as _; null for a piece that is not an italic
- * outside: one led by **, or led by *** and closed by ** (bold round an italic).
+ * Whether a node is written as one italic outside all else: an italic span (effect('*', …)), or a run whose
+ * outermost mark is italic. leaf() wraps its marks from the last to the first, so the first bold, italic,
+ * strike, sup or sub mark it carries is the outermost.
  */
-function underscored(s) {
+function italicOutside(n, depth = 0) {
+  if (!isMap(n) || depth >= MAX_VALUE_DEPTH) return false;
+  if (n.type === 'em' || n.type === 'italic') return true;
+  // An underline writes its words alone, so one round a single italic is that italic.
+  if (n.type === 'underline') return asList(n.children).length === 1 && italicOutside(asList(n.children)[0], depth + 1);
+  if (n.type !== 'text') return false;
+  for (const m of asList(n.marks)) {
+    const name = markName(m);
+    if (name === 'italic' || name === 'em') return true;
+    if (['bold', 'strong', 'strike', 's', 'strikethrough', 'sup', 'superscript', 'sub', 'subscript'].includes(name)) return false;
+  }
+  return false;
+}
+/** A piece written as one italic (spaces outside) with its first and last * as _; null if it is no such piece. */
+function underscored(s, node) {
+  if (!italicOutside(node)) return null;
   const lead = s.length - s.trimStart().length;
   const end = s.trimEnd().length;
-  if (end - lead < 3) return null;
-  const open = starRun(s, lead, 1);
-  const close = starRun(s, end - 1, -1);
-  if (open !== 1 && !(open >= 3 && close !== 2)) return null;
+  if (end - lead < 3 || s[lead] !== '*' || s[end - 1] !== '*') return null;
   return `${s.slice(0, lead)}_${s.slice(lead + 1, end - 1)}_${s.slice(end)}`;
 }
 /**
- * Written inline pieces with each seam where one piece's closing * run meets the next one's opening *
- * run parted: run together, the reader pairs the stars across the seam, so *a**b*** then **c** is
- * *a**b*****c**, and *a* then **b*c*d** is *a***b*c*d**, neither read as written. The italic on either
- * side, the next first, is written _…_ instead, which pairs only with _. A piece is rewritten at most
- * once, so it stays linear; flanked then makes sure each _ opens and closes there.
+ * Written inline pieces (each the node of `nodes` at its index; `starred` when they are a bold's words)
+ * with each seam where one piece's closing * run meets the next one's opening * run parted: run together,
+ * the reader pairs the stars across the seam, so *a**b*** then **c** is *a**b*****c**, and *a* then
+ * **b*c*d** is *a***b*c*d**, neither read as written. A piece whose node is written as one italic
+ * (italicOutside), on either side and the next first, is written _…_ instead, which pairs only with _;
+ * never one beside another _, which would run into it as __. A bold's own ** meet its first and last
+ * pieces the same way. A piece is rewritten at most once, so it stays linear; flanked then makes sure
+ * each _ opens and ends its italic there.
  */
-function parted(pieces) {
+function parted(pieces, nodes, starred = false) {
+  // Each piece's next one with words: an _ written beside another _ would run into it as __.
+  const next = new Array(pieces.length).fill(-1);
+  for (let i = pieces.length - 1, seen = -1; i >= 0; i--) {
+    next[i] = seen;
+    if (pieces[i] !== '') seen = i;
+  }
+  const under = (i, left) => {
+    if ((left >= 0 && endsInMark(pieces[left], '_')) || (next[i] >= 0 && pieces[next[i]][0] === '_')) return false;
+    const u = underscored(pieces[i], nodes[i]);
+    if (u === null) return false;
+    pieces[i] = u;
+    return true;
+  };
+  if (starred) {
+    // The words of a bold: its own ** stand before the first piece with words and after the last.
+    let first = 0;
+    while (first < pieces.length && pieces[first].trim() === '') first++;
+    let last = pieces.length - 1;
+    while (last > first && pieces[last].trim() === '') last--;
+    if (first < pieces.length) {
+      if (pieces[first].trimStart()[0] === '*') under(first, -1);
+      let left = last - 1;
+      while (left >= 0 && pieces[left] === '') left--;
+      if (endsInMark(pieces[last].trimEnd(), '*')) under(last, last === first ? -1 : left);
+    }
+  }
+  // The piece with words before prev, and prev, the one before i.
+  let prior = -1;
   let prev = -1;
   for (let i = 0; i < pieces.length; i++) {
     if (pieces[i] === '') continue;
     const a = prev >= 0 ? pieces[prev] : '';
-    const b = pieces[i];
-    if (b[0] === '*' && endsInMark(a, '*')) {
-      const under = underscored(b);
-      if (under !== null) pieces[i] = under;
-      else {
-        const before = underscored(a);
-        if (before !== null) pieces[prev] = before;
-      }
-    }
+    if (pieces[i][0] === '*' && endsInMark(a, '*') && !under(i, prev)) under(prev, prior);
+    prior = prev;
     prev = i;
   }
   return pieces;
 }
 
 /** Inline content as Markua, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
-function inline(nodes, depth = 0, linked = false) {
+function inline(nodes, depth = 0, linked = false, starred = false) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
   if (typeof nodes === 'string' || typeof nodes === 'number') return text(str(nodes));
-  if (Array.isArray(nodes)) return joined(flanked(parted(runs(unwrap(nodes)).map((n) => inline(n, depth + 1, linked)))));
+  if (Array.isArray(nodes)) {
+    const list = runs(unwrap(nodes));
+    return joined(flanked(parted(list.map((n) => inline(n, depth + 1, linked)), list, starred)));
+  }
   if (!isMap(nodes)) return '';
   const n = nodes;
   const kids = () => inline(asList(n.children), depth + 1, linked);
   switch (str(n.type)) {
     case 'text': return leaf(n, linked);
-    case 'strong': case 'bold': return effect('**', kids());
+    // A bold's stars and those of an italic at the edge of its words would run together: bold holding
+    // italic b, x, italic c is ***b*x*c***, which reads the stars wrong. That italic is written _…_ (parted).
+    case 'strong': case 'bold': return effect('**', inline(asList(n.children), depth + 1, linked, true));
     case 'em': case 'italic': return effect('*', kids());
     case 'strike': case 's': case 'strikethrough': return effect('~~', kids());
     case 'underline': return kids();
