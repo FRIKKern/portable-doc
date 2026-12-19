@@ -5,7 +5,7 @@
 // .; a quote led by a name in capitals as a cue over its dialogue, italic lines as (parentheticals);
 // paragraphs as action, a capitals line ending TO: as a > transition; a note callout as a = synopsis,
 // others as [[notes]]; dividers as ===. Other blocks have no Fountain form: their plain text is action.
-// Doc text goes through one escape, esc (\ before * _ \, a zero-width space in [[ ]]); guard forces
+// Doc text goes through one escape, esc (\ before * _ \, a zero-width space in [[ ]] and longer runs); guard forces
 // with ! each action line that would read as other syntax. This file is the whole of the writer.
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { codeValue, inlineText, leafValue, objectText, unknownRun } from '../inline.js';
@@ -15,8 +15,13 @@ import { fieldOf } from '../read-aliases.js';
 import { MAX_DEPTH, TOO_DEEP, asList, isMap, nonblank, safeUrl, str } from '../util.js';
 import { heldText } from '../confluence.js';
 
-/** Doc text as Fountain shows it as written: the one escape every word of the doc goes through. */
-const esc = (s) => str(s).replace(/[\\*_]/g, '\\$&').replace(/\[\[/g, '[\u200b[').replace(/\]\]/g, ']\u200b]');
+/**
+ * Doc text as Fountain shows it as written: the one escape every word of the doc goes through. Each [ or ]
+ * that the same bracket follows, past any zero-width spaces, gets one zero-width space more, so a run of
+ * brackets holds no [[ or ]] to read as a note and fromFountain, taking that one space out, reads the
+ * doc's own spaces back as they were.
+ */
+const esc = (s) => str(s).replace(/[\\*_]/g, '\\$&').replace(/([[\]])(?=\u200b*\1)/g, '$1\u200b');
 const SCENE = /^(?:INT\.?\/EXT|INT|EXT|EST|I\/E)[. ]/i;
 const caps = (s) => /\p{Lu}/u.test(s) && !/\p{Ll}/u.test(s);
 // An action line that Fountain would read as other syntax gets the ! that forces action.
