@@ -194,3 +194,31 @@ test('text split over neighbouring nodes is escaped as the importer reads it: as
 test('the same doc writes the same bytes twice', () => {
   assert.equal(toMoinMoin(structuredClone(GUIDE)), toMoinMoin(structuredClone(GUIDE)));
 });
+
+test('a long run of - writes in linear time: the --( of a strike is looked for once a run, from its first - or a ~- before it', () => {
+  const dashes = '-'.repeat(100_000);
+  const write = (value) => toMoinMoin([p(t(value))]);
+  // A run of - that ends in no ( is text as written; its first - is wrapped only where a line opening ---- would be a rule.
+  assert.equal(underBudget(100, () => write(dashes)), `{{{-}}}${dashes.slice(1)}\n`);
+  assert.equal(underBudget(100, () => write(`a ${dashes} b`)), `a ${dashes} b\n`);
+  // One that ends in a ( would open a strike, so it is wrapped whole, from its first - to the (.
+  assert.equal(underBudget(100, () => write(`a ${dashes}( b`)), `a {{{${dashes}(}}} b\n`);
+  // A ~ before the run joins it as ~-, and the --( after that ~- is the same wrapped run.
+  assert.equal(underBudget(100, () => write(`a ~${dashes}( b`)), `a {{{~${dashes}(}}} b\n`);
+  // A ~ after it: only the -~ at its end is markup.
+  assert.equal(underBudget(100, () => write(`a ${dashes}~ b`)), `a ${dashes.slice(1)}{{{-~}}} b\n`);
+  // A ) before it: )-- closes a strike, so the run is wrapped with the ) and the ( after it is text.
+  assert.equal(underBudget(100, () => write(`a )${dashes}( b`)), `a {{{)${dashes}}}}( b\n`);
+  // Short runs read back as written.
+  const code = (value) => ({ type: 'code', value });
+  for (const [value, written, read] of [
+    ['a --- b', 'a --- b\n', [t('a --- b')]],
+    ['a ---( b', 'a {{{---(}}} b\n', [t('a '), code('---('), t(' b')]],
+    ['a ~---( b', 'a {{{~---(}}} b\n', [t('a '), code('~---('), t(' b')]],
+    ['a -~--( b', 'a {{{-~--(}}} b\n', [t('a '), code('-~--('), t(' b')]],
+    ['x---(y)---z', 'x{{{---(}}}y{{{)---}}}z\n', [t('x'), code('---('), t('y'), code(')---'), t('z')]],
+  ]) {
+    assert.equal(write(value), written, value);
+    assert.deepEqual(fromMoinMoin(written).doc.blocks, [p(...read)], value);
+  }
+});
