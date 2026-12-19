@@ -59,14 +59,19 @@ const pointer = (url) => url.replace(/[\s{}<>]/g, (ch) => encodeURIComponent(ch)
 // The address to link to: null when safeUrl turns it down. safeUrl reads it with each tab and line end
 // dropped, so java\tscript: is still turned down; the address kept holds them, for pointer to write them
 // %09, %0A and %0D. Only the spaces and controls at its two ends are cut, as fromTei trims a target.
+// When a tab or line end sits in the part safeUrl judges (ht\ttps:, mail\tto:, .\t/), the address with
+// them encoded would no longer pass, and a #fragment is matched to a heading with them dropped: then the
+// address is the one safeUrl gives, as before, so ht\ttps://e.x/a is still a link to https://e.x/a.
 // A walk in from each end, not /[\x00-\x20]+$/, which tries every run of spaces inside the address again.
 function linkUrl(href) {
-  if (safeUrl(href) === null) return null;
+  const safe = safeUrl(href);
+  if (safe === null || safe.startsWith('#')) return safe;
   let start = 0;
   let end = href.length;
   while (start < end && href.charCodeAt(start) <= 0x20) start++;
   while (end > start && href.charCodeAt(end - 1) <= 0x20) end--;
-  return href.slice(start, end);
+  const kept = href.slice(start, end);
+  return safeUrl(pointer(kept)) === null ? safe : kept;
 }
 
 function ref(url, label, c) {

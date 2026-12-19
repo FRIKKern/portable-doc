@@ -69,6 +69,25 @@ test('an address safeUrl turns down stays words, a tab or a line end in its sche
   }
 });
 
+test('a tab or line end in the scheme or the opening ./ is dropped, as safeUrl reads it, so the link still reads back', () => {
+  for (const [href, want] of [
+    ['ht\ttps://e.x/a', 'https://e.x/a'],
+    ['https\t://e.x/a', 'https://e.x/a'],
+    ['mail\tto:a@e.x', 'mailto:a@e.x'],
+    ['.\t/a', './a'],
+    ['ht\ttps://e.x/a b\tc', 'https://e.x/a%20bc'],
+  ]) {
+    const out = toTei({ blocks: [p(t('w', [link(href)]))] });
+    assert.ok(body(out).includes(`<ref target="${want}">w</ref>`), href);
+    assert.equal(first(out)[0].href, want, href);
+  }
+});
+
+test('a #fragment with a tab in it still points at its heading', () => {
+  const out = toTei({ blocks: [{ type: 'heading', level: 2, content: [t('Intro')] }, p(t('see', [link('#\tintro')]))] });
+  assert.match(body(out), /<ref target="#intro">see<\/ref>/);
+});
+
 test('spaces, tabs and line ends at the two ends of an address are cut, as fromTei trims a target', () => {
   const out = toTei({ blocks: [p(t('w', [link(' \t\nhttps://e.x/a b \r\n')]))] });
   assert.ok(body(out).includes('<ref target="https://e.x/a%20b">w</ref>'));
