@@ -139,7 +139,7 @@ function leaf(n, linked) {
 }
 
 // The mark or code a node is written in, outermost: what opens and closes its words, '' for none. A link
-// (even a marked one, when it is written as a link) and sub's , join no word, so they have none.
+// (even a marked one, when it is written as a link) has none, and nor does sub's , which fromNorg reads no mark for.
 function outerMark(n, linked) {
   if (!isMap(n)) return '';
   const type = str(n.type);

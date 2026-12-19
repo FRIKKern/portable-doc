@@ -130,6 +130,9 @@ export function fromNorg(norg, limits) {
     // The opener rule every mark shares, in words from lo to hi: after what leads (above), before a non-space
     // that is not its own sign.
     const opens = (j, c, lo = 0, hi = s.length, lead = leads(j, lo)) => lead && j + 1 < hi && !SPACE.test(s[j + 1]) && s[j + 1] !== c;
+    // Whether a letter or digit starts at k, read as a whole code point, so a letter outside the BMP (𝐀) after a
+    // closer keeps it from closing as any letter does.
+    const wordAt = (k) => k < s.length && WORD.test(String.fromCodePoint(s.codePointAt(k)));
     // A search for where `c` closes from `from` on (not escaped, save the ` that ends code; a mark: after a
     // non-space, before a non-word, and not inside code or a link it holds); each search keeps its own place,
     // so it goes forward once per character.
@@ -139,7 +142,7 @@ export function fromNorg(norg, limits) {
         let at = found.get(c);
         if (at === undefined || (at !== -1 && at < from)) {
           at = s.indexOf(c, from);
-          while (at !== -1 && ((escaped[at] && c !== '`') || (MARKS[c] && (SPACE.test(s[at - 1]) || WORD.test(s[at + 1] ?? ''))) || (held && c !== '`' && MARKS[c] && held[at]))) at = s.indexOf(c, at + 1);
+          while (at !== -1 && ((escaped[at] && c !== '`') || (MARKS[c] && (SPACE.test(s[at - 1]) || wordAt(at + 1))) || (held && c !== '`' && MARKS[c] && held[at]))) at = s.indexOf(c, at + 1);
           found.set(c, at);
         }
         return at;

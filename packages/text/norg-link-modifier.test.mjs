@@ -32,6 +32,16 @@ test('letters outside the BMP join their mark as any letter does; a symbol needs
   assert.deepEqual(back(t('😀'), t('b', ['bold']), t('😀')), [t('😀'), node('strong', 'b'), t('😀')]);
 });
 
+test('a letter outside the BMP right after a closer keeps it from closing, so a : before the opener stays the words :', () => {
+  for (const d of ['*', '/', '_', '-', '^', '`']) {
+    assert.deepEqual(read(`a:${d}b${d}𝐀`), [t(`a:${d}b${d}𝐀`)], d);
+    assert.deepEqual(read(`x ${d}b${d}𝐀`), [t(`x ${d}b${d}𝐀`)], d);
+  }
+  // Joined with : on both sides, it reads marked, and a mark written beside it round-trips.
+  assert.deepEqual(read('a:*b*:𝐀'), [t('a'), node('strong', 'b'), t('𝐀')]);
+  for (const [mark, type] of MARKS) assert.deepEqual(back(t('a'), t('b', [mark]), t('𝐀')), [t('a'), node(type, 'b'), t('𝐀')], mark);
+});
+
 test('a nested mark joins at each edge it meets a letter, and a mark beside a mark or a space gets no :', () => {
   const nested = { type: 'strong', children: [t('b'), t('c', ['italic'])] };
   assert.equal(write(t('a'), nested, t('d')), 'a:*b:/c/*:d\n');
@@ -49,7 +59,7 @@ test('the words : beside a mark and a letter are written \\: and read back as :,
   assert.deepEqual(read('?:*b*:.'), [t('?:'), node('strong', 'b'), t(':.')]);
 });
 
-test('a link and sub, which Neorg never reads as attached, are written beside a letter as before', () => {
+test('a link, and sub, which fromNorg reads no mark for (it keeps H,2,O as its words), are written beside a letter as before', () => {
   assert.equal(write(t('a'), t('b', [{ type: 'link', attrs: { href: 'https://e.x/' } }]), t('c')), 'a{https://e.x/}[b]c\n');
   assert.equal(write(t('H'), t('2', ['sub']), t('O')), 'H,2,O\n');
 });
