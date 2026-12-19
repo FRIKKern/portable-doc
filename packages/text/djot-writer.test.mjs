@@ -139,11 +139,12 @@ test('the writer file is render --format djot and the Djot registry writer, with
 // A text run's marks wrap it in one pass. Each mark used to trim the whole run again, so a long run under
 // many marks took their product: 50,000 spaces under 50,000 marks took seconds.
 const RUN = 50_000;
-test('a long run under many marks is written in linear time, each mark round the words and the spaces outside', () => {
+// One mark set many times wraps the words once: __x__ would read back as words and marks, not the em.
+test('a long run under many marks is written in linear time, the mark once round the words and the spaces outside', () => {
   const lead = ' '.repeat(RUN);
   const run = (value, mark) => [p(t(value, ...Array(RUN).fill(mark)))];
-  assert.equal(underBudget(250, () => toDjot(run(`${lead}x `, 'em'))), `${'_'.repeat(RUN)}x${'_'.repeat(RUN)}\n`);
-  assert.equal(underBudget(250, () => toDjot(run(`a${lead}b`, 'strong'))), `${'*'.repeat(RUN)}a${lead}b${'*'.repeat(RUN)}\n`);
+  assert.equal(underBudget(250, () => toDjot(run(`${lead}x `, 'em'))), '_x_\n');
+  assert.equal(underBudget(250, () => toDjot(run(`a${lead}b`, 'strong'))), `*a${lead}b*\n`);
   assert.equal(underBudget(250, () => toDjot(run(`${lead}\t${lead}`, 'underline'))), '');
 });
 

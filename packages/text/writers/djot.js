@@ -109,8 +109,19 @@ function leafParts(n, linked) {
   return { words, code, href, wraps };
 }
 
-function leaf(n, linked) {
-  const { words, code, href, wraps } = leafParts(n, linked);
+// Each wrap's bit: a run under a mark open around it, or under one mark twice (strong and bold), is written
+// in it once, since *a *b* c* reads back as a strong "a *b" and the words " c*".
+const BIT = { strong: 1, em: 2, s: 4, u: 8, mark: 16, sup: 32, sub: 64 };
+
+function leaf(n, linked, inside) {
+  const { words, code, href, wraps: all } = leafParts(n, linked);
+  const wraps = [];
+  let seen = inside;
+  for (const w of all) {
+    if (seen & BIT[w]) continue;
+    seen |= BIT[w];
+    wraps.push(w);
+  }
   return wrapAll(wraps, href !== undefined ? link(href, words) : code ? mono(words) : text(words));
 }
 
@@ -127,7 +138,7 @@ function bareCode(n, linked) {
 // closer and the next opener make one longer run of backticks. So bare code spans in a row, and any node
 // that writes nothing between them, go out as one span of their words. Words that end in ! just before a
 // link end in \!: ![words](address) reads as an image, the ! and the link lost ("Wow!" then a link).
-function run(nodes, depth, linked) {
+function run(nodes, depth, linked, inside) {
   const out = [];
   // Where in `out` the last piece that wrote something is, -1 before one.
   let last = -1;
@@ -153,7 +164,7 @@ function run(nodes, depth, linked) {
       (code ??= []).push(words);
       continue;
     }
-    const s = inline(n, depth, linked);
+    const s = inline(n, depth, linked, inside);
     if (s === '' && code !== null) continue;
     flush();
     put(s);
@@ -163,18 +174,22 @@ function run(nodes, depth, linked) {
 }
 
 /** Inline content as Djot, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
-function inline(nodes, depth = 0, linked = false) {
+function inline(nodes, depth = 0, linked = false, inside = 0) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
   if (typeof nodes === 'string' || typeof nodes === 'number') return text(str(nodes));
-  if (Array.isArray(nodes)) return run(unwrap(nodes), depth + 1, linked);
+  if (Array.isArray(nodes)) return run(unwrap(nodes), depth + 1, linked, inside);
   if (!isMap(nodes)) return '';
   const n = nodes;
   const type = str(n.type);
-  if (Object.hasOwn(WRAPS, type) && !['sup', 'superscript', 'sub', 'subscript'].includes(type)) return wrap(WRAPS[type], inline(asList(n.children), depth + 1, linked));
+  if (Object.hasOwn(WRAPS, type) && !['sup', 'superscript', 'sub', 'subscript'].includes(type)) {
+    const bit = BIT[WRAPS[type]];
+    const words = inline(asList(n.children), depth + 1, linked, inside | bit);
+    return inside & bit ? words : wrap(WRAPS[type], words);
+  }
   switch (type) {
-    case 'text': return leaf(n, linked);
+    case 'text': return leaf(n, linked, inside);
     case 'code': return mono(codeValue(n));
-    case 'link': return linked ? inline(asList(n.children), depth + 1, linked) : link(n.href, inlineText(asList(n.children)));
+    case 'link': return linked ? inline(asList(n.children), depth + 1, linked, inside) : link(n.href, inlineText(asList(n.children)));
     case 'wikilink': return esc((str(n.alias) || inlineText(n.children) || str(n.target)).trim());
     case 'blockref': return esc(`^${str(n.anchor)}`);
     case 'tag': return esc(`#${str(n.name)}`);
@@ -182,7 +197,7 @@ function inline(nodes, depth = 0, linked = false) {
     case 'valueref': return esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback));
     default: {
       const run = unknownRun(n);
-      return run ? inline(run, depth + 1, linked) : esc(objectText(n));
+      return run ? inline(run, depth + 1, linked, inside) : esc(objectText(n));
     }
   }
 }
