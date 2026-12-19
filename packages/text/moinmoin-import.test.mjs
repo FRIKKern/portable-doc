@@ -182,6 +182,71 @@ test("two bold or two italic runs side by side, which toMoinMoin writes as '''a'
   }
 });
 
+test("a bold beside an italic, which toMoinMoin writes as '''a'''''b'' or ''a'''''b''', reads back as the bold and the italic", () => {
+  const para = (...content) => ({ blocks: [{ type: 'paragraph', content }] });
+  const strong = (...children) => ({ type: 'strong', children });
+  const em = (...children) => ({ type: 'em', children });
+  const both = (value) => strong(em(t(value)));
+  const cases = [
+    [[strong(t('a')), em(t('b'))], "'''a'''''b''\n"],
+    [[em(t('a')), strong(t('b'))], "''a'''''b'''\n"],
+    [[t('x '), strong(t('a')), em(t('b')), t(' y')], "x '''a'''''b'' y\n"],
+    [[strong(t('a')), em(t('b')), strong(t('c'))], "'''a'''''b'''''c'''\n"],
+    [[strong(t('a')), both('b')], "'''a''''''''b'''''\n"],
+    [[strong(t('😀')), em(t('😀'))], "'''😀'''''😀''\n"],
+  ];
+  for (const [content, moin] of cases) {
+    assert.equal(toMoinMoin(para(...content)), moin);
+    const back = fromMoinMoin(moin);
+    assert.deepEqual(back.notices, []);
+    assert.equal(validate(back.doc).ok, true);
+    assert.deepEqual(back.doc.blocks, [{ type: 'paragraph', content }], moin);
+  }
+  // A bold and the bold italic after it, and an italic and the bold italic after it, read with the same marks.
+  assert.deepEqual(fromMoinMoin("'''''a''''''''b'''\n").doc.blocks[0].content, [both('a'), strong(t('b'))]);
+  assert.deepEqual(fromMoinMoin("''a'''''''b'''''\n").doc.blocks[0].content, [em(t('a')), both('b')]);
+  // An italic whose opener is never closed after the bold stays words.
+  assert.deepEqual(fromMoinMoin("'''a'''''b\n").doc.blocks[0].content, [strong(t('a')), t("''b")]);
+  // 300 kB of bold and italic side by side reads in under 1 s, each run its own.
+  for (const unit of ["'''a'''''b''", "''a'''''b'''"]) {
+    const { doc } = underBudget(1000, () => fromMoinMoin(unit.repeat(Math.ceil(300_000 / unit.length))));
+    assert.equal(validate(doc).ok, true, unit);
+    assert.ok(doc.blocks[0].content.length > 40_000, unit);
+  }
+});
+
+test("a mark's closer inside a link's [[ ]] ends no mark, so a bold or italic link whose words are bold italic reads back whole", () => {
+  const para = (...content) => ({ blocks: [{ type: 'paragraph', content }] });
+  const strong = (...children) => ({ type: 'strong', children });
+  const em = (...children) => ({ type: 'em', children });
+  const link = (href, ...children) => ({ type: 'link', href, children });
+  const both = (value) => strong(em(t(value)));
+  // As toMoinMoin writes them.
+  const cases = [
+    [[strong(link('https://e.com', both('b')))], "'''[[https://e.com|'''''b''''']]'''\n"],
+    [[em(link('https://e.com', both('b')))], "''[[https://e.com|'''''b''''']]''\n"],
+    [[strong(link('https://e.com', strong(t('b')))), em(t('c'))], "'''[[https://e.com|'''b''']]'''''c''\n"],
+    [[strong(t('a')), em(link('https://e.com', t('l')))], "'''a'''''[[https://e.com|l]]''\n"],
+    [[strong(t('a '), { type: 'code', value: "'''''" }, t(' b'))], "'''a `'''''` b'''\n"],
+  ];
+  for (const [content, moin] of cases) {
+    assert.equal(toMoinMoin(para(...content)), moin);
+    const back = fromMoinMoin(moin);
+    assert.deepEqual(back.notices, []);
+    assert.equal(validate(back.doc).ok, true);
+    assert.deepEqual(back.doc.blocks, [{ type: 'paragraph', content }], moin);
+  }
+  // A link to another page of the wiki, in a bold or an italic.
+  const page = [link('./page.json', both('b'))];
+  assert.deepEqual(fromMoinMoin("'''[[page|'''''b''''']]'''\n").doc.blocks[0].content, [strong(...page)]);
+  assert.deepEqual(fromMoinMoin("''[[page|'''''b''''']]''\n").doc.blocks[0].content, [em(...page)]);
+  // 300 kB of bold links with bold italic words reads in under 1 s, each link its own.
+  const unit = "'''[[page|'''''b''''']]''' ";
+  const { doc } = underBudget(1000, () => fromMoinMoin(unit.repeat(Math.ceil(300_000 / unit.length))));
+  assert.equal(validate(doc).ok, true);
+  assert.ok(doc.blocks[0].content.length > 10_000);
+});
+
 test("a mark's closer inside ` ` or {{{ }}} code ends no mark, so an italic or bold toMoinMoin writes around code holding its '' or ''' reads back whole", () => {
   const code = (value) => ({ type: 'code', value });
   const para = (...content) => [{ type: 'paragraph', content }];
