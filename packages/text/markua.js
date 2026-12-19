@@ -76,12 +76,15 @@ const bold = (s) => (nonblank(s) ? effect('**', esc(oneLine(str(s)))) : '');
 /* ── inline ── */
 
 const urlEsc = (u) => u.replace(/[\s()<>[\]{}"]/g, (c) => encodeURIComponent(c));
-/** [words](address) for a safe address; else the words alone. */
-function link(href, words) {
+/**
+ * [written](address) for a safe address, the words already written as Markua, marks and all, any space
+ * around them left outside the brackets; no words write the address. An unsafe address: the words alone.
+ */
+function linkOf(href, written) {
   const url = safeUrl(str(href).trim());
-  const w = esc(oneLine(str(words)));
-  if (url === null) return w;
-  return `[${w || esc(url)}](${urlEsc(url)})`;
+  if (url === null) return written;
+  if (written.trim() === '') return `[${esc(url)}](${urlEsc(url)})`;
+  return effect('[', written, `](${urlEsc(url)})`);
 }
 
 const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');
@@ -115,7 +118,10 @@ function leaf(n, linked) {
       default: break;
     }
   }
-  let out = href !== undefined ? link(href, words) : code ? mono(words) : text(words);
+  // Inside a link a run's words are one line, as the link's own words are, and a [n] is its words.
+  const plain = linked ? esc(str(words).replace(/\s+/g, ' ')) : text(words);
+  let out = code ? mono(words) : plain;
+  if (href !== undefined) out = linkOf(href, code ? out : esc(oneLine(str(words))));
   for (const w of wraps) out = effect(MARKS[w], out);
   return out;
 }
@@ -320,7 +326,8 @@ function inline(nodes, depth = 0, linked = false) {
     case 'strike': case 's': case 'strikethrough': return effect('~~', kids());
     case 'underline': return kids();
     case 'code': return mono(codeValue(n));
-    case 'link': return linked ? kids() : link(n.href, inlineText(asList(n.children)));
+    // A link's words keep their marks and code; a link inside it is its words.
+    case 'link': return linked ? kids() : linkOf(n.href, inline(asList(n.children), depth + 1, true));
     case 'wikilink': return esc((str(n.alias) || inlineText(n.children) || str(n.target)).trim());
     case 'blockref': return esc(`^${str(n.anchor)}`);
     case 'tag': return esc(`#${str(n.name)}`);
