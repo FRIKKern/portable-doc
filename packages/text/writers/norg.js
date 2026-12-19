@@ -5,7 +5,8 @@
 // `code`, ^sup^ and ,sub,; {address}[words] links, {:slug:}[words] for other docs and {# heading}[words]
 // for anchors; .image src; - and ~ lists nested by repeat with ( ) and (x) tasks; $ term definitions; >
 // quotes nested by repeat, callouts as quotes with the tone in bold first; @code, @math and @table; ^ n
-// footnotes at the end and ___ for a divider. Doc text goes through one escape, esc.
+// footnotes at the end and ___ for a divider; a mark inside a word joined to it with Neorg's link modifier :
+// (un:*believ*:able). Doc text goes through one escape, esc.
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { codeValue, inlineText, leafValue, objectText, unknownRun } from '../inline.js';
 import { LIST_TYPES, body, codeSource } from '../blocks-prose.js';
@@ -139,11 +140,71 @@ function leaf(n, linked) {
   return out;
 }
 
+// The mark or code a node is written in, outermost: what opens and closes its words, '' for none. A link
+// (even a marked one, when it is written as a link) has none, and nor does sub's , which fromNorg reads no mark for.
+function outerMark(n, linked) {
+  if (!isMap(n)) return '';
+  const type = str(n.type);
+  if (Object.hasOwn(MARK_OF, type)) return MARK_OF[type];
+  if (type === 'code') return '`';
+  if (type !== 'text') return '';
+  const raw = asList(n.marks);
+  const names = raw.map(markName);
+  const wraps = [];
+  let code = false;
+  for (let i = raw.length - 1; i >= 0; i--) {
+    if (Object.hasOwn(MARK_OF, names[i])) wraps.push(MARK_OF[names[i]]);
+    else if (names[i] === 'code') code = true;
+  }
+  if (wraps.length) return [...new Set(wraps)].at(-1);
+  if (!linked && names.includes('link')) return '';
+  return code ? '`' : '';
+}
+// Whether `piece` opens (or, `end`, closes) with the mark `m` right at its edge, its words beside it: a mark's
+// words hold no space at their edges, so a mark char beside a space is written words, as is sub's , here.
+const JOINS = /[*/_\-^`]/;
+const edgeMark = (piece, m, end) => {
+  if (!m || !JOINS.test(m) || piece.length < 2) return false;
+  const [edge, inner] = end ? [piece.at(-1), piece.at(-2)] : [piece[0], piece[1]];
+  return edge === m && !SPACE.test(inner);
+};
+const WORD_END = /[\p{L}\p{N}]$/u;
+const WORD_COLON_END = /(?:^|[\p{L}\p{N}]):$/u;
+const WORD_START = /^[\p{L}\p{N}]/u;
+const COLON_WORD_START = /^:(?:[\p{L}\p{N}]|$)/u;
+// Pieces side by side, one per node. A mark or code right beside a letter or digit is joined to it with
+// Neorg's link modifier : (un:*believ*:able), as Neorg and fromNorg read no mark inside a word; a : of the
+// words in that place gets its \ (a\:*b*), so it never reads as one, and so does a piece that is that : alone,
+// as the words beside it may be the next piece's. Each edge is looked at once.
+function joined(list, depth, linked) {
+  const parts = [];
+  let closes = false;
+  for (const n of list) {
+    let piece = inline(n, depth + 1, linked);
+    if (piece === '') continue;
+    const m = outerMark(n, linked);
+    const opens = edgeMark(piece, m, false);
+    const last = parts.length - 1;
+    if (opens && !closes && last >= 0) {
+      const tail = parts[last].slice(-3);
+      if (WORD_END.test(tail)) parts.push(':');
+      else if (WORD_COLON_END.test(tail)) parts[last] = `${parts[last].slice(0, -1)}\\:`;
+    } else if (closes && !opens) {
+      const head = piece.slice(0, 3);
+      if (WORD_START.test(head)) piece = `:${piece}`;
+      else if (COLON_WORD_START.test(head)) piece = `\\${piece}`;
+    }
+    parts.push(piece);
+    closes = edgeMark(piece, m, true);
+  }
+  return parts.join('');
+}
+
 /** Inline content as Neorg, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
 function inline(nodes, depth = 0, linked = false) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP, 'piece');
   if (typeof nodes === 'string' || typeof nodes === 'number') return text(str(nodes));
-  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, depth + 1, linked)).join('');
+  if (Array.isArray(nodes)) return joined(unwrap(nodes), depth, linked);
   if (!isMap(nodes)) return '';
   const n = nodes;
   const kids = () => inline(asList(n.children), depth + 1, linked);
