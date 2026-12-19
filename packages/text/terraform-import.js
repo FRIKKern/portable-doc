@@ -3,7 +3,7 @@
 // without the tool. Text only: terraform is never run, no expression is evaluated, nothing is fetched or read.
 // A small HCL reader of its own: top-level and nested blocks with their labels, name = value attributes (the
 // value kept as written, its ( [ { counted, never recursed into), "strings" with ${…} and %{…} kept as written,
-// <<EOF and <<-EOF heredocs, and #, // and /* */ comments. Written, under the file name as the title:
+// <<EOF and <<-EOF heredocs (in both, $${ and %%{ read as the literal ${ and %{), and #, // and /* */ comments. Written, under the file name as the title:
 //   # Requirements   the terraform block's required_version and required_providers (name, source, version)
 //   # Variables      name, type as code, default as code or "required", sensitive, nullable, description; A to Z
 //   # Outputs        name, description, sensitive; A to Z; the value is never shown
@@ -55,7 +55,12 @@ function stringEnd(src, at, meter) {
   return j;
 }
 
-const unquote = (raw) => raw.slice(1, -1).replace(/\\(u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|.)/g, (_, e) => ({ n: '\n', t: '\t', r: '\r' })[e] ?? (e.length > 1 ? String.fromCodePoint(Math.min(parseInt(e.slice(1), 16), 0x10ffff)) : e));
+// In a template, $${ and %%{ are a literal ${ and %{: Terraform shows "$${a}" as ${a}. A heredoc is a template too.
+const literal = (s) => s.replace(/([$%])\1\{/g, '$1{');
+// A quoted string's value: its \ escapes and its $${ and %%{ read in one pass from the left, so \$${ is $ then ${.
+const unquote = (raw) =>
+  raw.slice(1, -1).replace(/\\(u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|.)|([$%])\2\{/g, (_, e, sign) =>
+    sign ? `${sign}{` : ({ n: '\n', t: '\t', r: '\r' })[e] ?? (e.length > 1 ? String.fromCodePoint(Math.min(parseInt(e.slice(1), 16), 0x10ffff)) : e));
 
 // A heredoc's lines, a <<- one's common indent taken off.
 function heredocValue(body, strip) {
@@ -92,7 +97,7 @@ function tokenize(src, meter) {
       const found = close.exec(src);
       if (!meter.spend(TOKEN_WORK + (found ? found.index + found[0].length : src.length) - at)) return stopped({ budget: true });
       if (!found) return stopped({ why: `a heredoc <<${m[6]} that is never closed` });
-      tok = { k: 'str', v: heredocValue(src.slice(end, Math.max(end, found.index - 1)), m[5] === '-') };
+      tok = { k: 'str', v: literal(heredocValue(src.slice(end, Math.max(end, found.index - 1)), m[5] === '-')) };
       end = found.index + found[0].length;
     } else if (!m[1]) tok = { k: m[2] ? 'nl' : m[7] ? 'name' : m[8] ? 'num' : 'punct', v: m[0] };
     if (!meter.spend(TOKEN_WORK + (m[4] || m[6] ? 0 : end - at))) return stopped({ budget: true });
