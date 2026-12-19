@@ -43,6 +43,8 @@ const DAYS = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday',
 const SHORT = { minutely: 'every minute', hourly: 'every hour', daily: 'every day at 00:00', weekly: 'every Monday at 00:00', monthly: 'on the first of every month at 00:00', yearly: 'every 1 January at 00:00', annually: 'every 1 January at 00:00', quarterly: 'on the first of every third month at 00:00', semiannually: 'on 1 January and 1 July at 00:00' };
 const SPAN = { us: 'microsecond', usec: 'microsecond', ms: 'millisecond', msec: 'millisecond', s: 'second', sec: 'second', second: 'second', seconds: 'second', m: 'minute', min: 'minute', minute: 'minute', minutes: 'minute', h: 'hour', hr: 'hour', hour: 'hour', hours: 'hour', d: 'day', day: 'day', days: 'day', w: 'week', week: 'week', weeks: 'week', M: 'month', month: 'month', months: 'month', y: 'year', year: 'year', years: 'year' };
 const WHEN = { OnActiveSec: 'after the timer starts', OnBootSec: 'after boot', OnStartupSec: 'after the service manager starts', OnUnitActiveSec: 'after the unit last started', OnUnitInactiveSec: 'after the unit last stopped' };
+// A table's own entry for a word from the file, else undefined: a unit 5constructor or a key named toString is no word.
+const own = (table, word) => (Object.hasOwn(table, word) ? table[word] : undefined);
 
 const t = (value) => [{ type: 'text', value }];
 const code = (value) => [{ type: 'code', value }];
@@ -58,14 +60,14 @@ export function spanWords(value) {
   const v = value.trim();
   for (let m; re.lastIndex < v.length; ) {
     if (!(m = re.exec(v))) return '';
-    const unit = SPAN[m[2] || 's'] ?? SPAN[m[2].toLowerCase()];
+    const unit = own(SPAN, m[2] || 's') ?? own(SPAN, m[2].toLowerCase());
     if (!unit) return '';
     parts.push(`${m[1]} ${unit}${m[1] === '1' ? '' : 's'}`);
   }
   return parts.join(' ');
 }
 
-const day = (d) => DAYS[d.slice(0, 3).toLowerCase()];
+const day = (d) => own(DAYS, d.slice(0, 3).toLowerCase());
 function daysWords(spec) {
   const out = [];
   for (const item of spec.split(',')) {
@@ -94,7 +96,7 @@ function dateWords(spec) {
 /** An OnCalendar value (Mon..Fri 02:30, daily, *-*-01 04:00) in words, or '' when it is not read. */
 export function calendarWords(value) {
   const v = words(value);
-  if (SHORT[v.toLowerCase()]) return SHORT[v.toLowerCase()];
+  if (own(SHORT, v.toLowerCase())) return SHORT[v.toLowerCase()];
   const tokens = v.split(' ');
   let dow = '';
   let date = '';
@@ -260,7 +262,7 @@ export function fromSystemd(source, limits, { name } = {}) {
       table(HEAD, hard.map(row));
     } else if (s.name === 'Timer') {
       table(['Key', 'Value', 'In words', 'Note'].map(t), keys.map((k) => {
-        const inWords = k.key === 'OnCalendar' ? calendarWords(k.value) : WHEN[k.key] && spanWords(k.value) ? `${spanWords(k.value)} ${WHEN[k.key]}` : '';
+        const inWords = k.key === 'OnCalendar' ? calendarWords(k.value) : own(WHEN, k.key) && spanWords(k.value) ? `${spanWords(k.value)} ${WHEN[k.key]}` : '';
         return [code(k.key), valueCell(k), said(inWords), said(k.note)];
       }));
     } else table(HEAD, keys.map(row));
