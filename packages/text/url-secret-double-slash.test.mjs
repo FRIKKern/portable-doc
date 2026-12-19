@@ -21,8 +21,21 @@ test('a // in a path is not a password', () => {
   assert.equal(hideUrlPassword('https://h:8443/a//u/@me'), 'https://h:8443/a//u/@me');
 });
 
-test('a long run of / after a user part is read in linear time', () => {
-  const text = `https://u:p${'/'.repeat(200000)}@h`;
-  const spans = underBudget(2000, () => urlPasswords(text));
-  assert.equal(spans.length, 1);
+test('a long password holding // and a long run of / are each read in linear time', () => {
+  const long = `https://u:${'A'.repeat(200000)}//B@h`;
+  assert.equal(underBudget(2000, () => urlPasswords(long)).length, 1);
+  const slashes = `https://u:p${'/'.repeat(200000)}@h ${'https://h//'.repeat(20000)}`;
+  underBudget(2000, () => urlPasswords(slashes));
+});
+
+test('a // in a query, after a port, is not read as a password, so the query secret stays hidden', () => {
+  assert.equal(
+    hideUrlPassword('https://a.example:8443?next=//h&password=user@Synth9#frag'),
+    'https://a.example:8443?next=//h&password=(hidden)#frag',
+  );
+});
+
+test('a protocol-relative URL after , is not joined to the URL before it', () => {
+  assert.equal(hideUrlPassword('https://a.example:8443,//b.example/p@q'), 'https://a.example:8443,//b.example/p@q');
+  assert.equal(hideUrlPassword('https://u:Zm9v//YmFy==@h/x'), 'https://u:(hidden)@h/x');
 });

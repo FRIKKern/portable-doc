@@ -32,9 +32,21 @@ export function urlPasswords(text) {
     let colonBeforeSlash = -1;
     let lastAtBeforeSlash = -1;
     let j = at + 3;
-    // Only a :// starts the next URL; a // with no : before it is part of this one (a password like pa//ss).
-    for (; j < text.length && !WORD_END.test(text[j]) && !(text[j] === '/' && text[j + 1] === '/' && text[j - 1] === ':'); j++) {
+    // A // stops the walk (the next URL of a list), but one // inside a password (base64: user:ab//cd@host) is read
+    // through: only while the walk is still in user:password, past a : and before any / ? # , | or @. Once past it, a ?
+    // # , | or another // stops the walk, so a query, a fragment or the next URL is never read as the user part.
+    let plain = true;
+    let pastSlashes = false;
+    for (; j < text.length && !WORD_END.test(text[j]); j++) {
       const c = text[j];
+      if (c === '/' && text[j + 1] === '/') {
+        if (pastSlashes || !plain || colonBeforeSlash === -1 || text[j - 1] === ':') break;
+        pastSlashes = true;
+        j++;
+        continue;
+      }
+      if (pastSlashes && (c === '?' || c === '#' || c === ',' || c === '|')) break;
+      if (c === '/' || c === '?' || c === '#' || c === ',' || c === '|' || c === '@') plain = false;
       if (c === '/' && firstSlash === -1) firstSlash = j;
       else if (c === '@') {
         lastAt = j;
