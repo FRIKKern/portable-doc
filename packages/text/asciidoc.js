@@ -116,6 +116,9 @@ function inAddress(toks) {
   // Each * or _ mark's words: where they start, and where its end is, by where they start.
   const marks = [];
   const ends = new Map();
+  // Each code span's words: where they start, and where its closing ` ends.
+  let codeFrom = -1;
+  const codes = new Map();
   for (const t of toks) {
     at.push(length);
     let part;
@@ -139,16 +142,24 @@ function inAddress(toks) {
     // Only * and _ have words of their own: [.role]# spans are read in the run, code as code.
     if (t.k === OPEN && (t.key === '*' || t.key === '_')) marks.push(length);
     else if (t.k === CLOSE && (t.key === '*' || t.key === '_') && marks.length) ends.set(marks.pop(), length - part.length);
+    else if (t.k === OPEN && t.key === 'C') codeFrom = length;
+    else if (t.k === CLOSE && t.key === 'C' && codeFrom !== -1) {
+      codes.set(codeFrom, length);
+      codeFrom = -1;
+    }
   }
   const seen = parts.join('');
   // The ends of the marks whose words the scan is in, innermost last.
   const inside = [];
+  // Where the code span the scan is in ends: import reads code as code, so no address opens in it.
+  let codeEnd = -1;
   let k = 0;
   for (let i = 0; i < seen.length; i++) {
     while (inside.length && inside.at(-1) <= i) inside.pop();
     if (ends.has(i)) inside.push(ends.get(i));
+    if (codes.has(i)) codeEnd = codes.get(i);
     const first = ends.has(i);
-    const scheme = !first && NOT_BEFORE.test(seen[i - 1] ?? ' ') ? undefined : SCHEMES.find((x) => seen.startsWith(x, i));
+    const scheme = i < codeEnd || (!first && NOT_BEFORE.test(seen[i - 1] ?? ' ')) ? undefined : SCHEMES.find((x) => seen.startsWith(x, i));
     if (!scheme) continue;
     // To a stop, or the end of the mark it opened in, then back over the punctuation it ends in.
     const cap = inside.length ? inside.at(-1) : seen.length;

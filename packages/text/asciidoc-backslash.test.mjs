@@ -221,3 +221,14 @@ test('addresses in and through many marks are read in linear time', () => {
   const out = underBudget(250, () => write(...content));
   assert.ok(out.length > N);
 });
+
+test('no address opens in inline code, which import reads as code: a backslash right after it still gets &#92;', () => {
+  const code = (value) => ({ type: 'code', value });
+  assert.equal(write(t('https://e.com/', ['code']), t('\\_b')), '`++https://e.com/++`&#92;_b\n');
+  assert.deepEqual(back(write(t('https://e.com/', ['code']), t('\\_b'))), [p(code('https://e.com/'), t('\\_b'))]);
+  assert.equal(write(t('a+https://e.com/', ['code']), t('\\_b')), '`pass:c[a+https://e.com/]`&#92;_b\n');
+  assert.deepEqual(back(write(t('a+https://e.com/', ['code']), t('\\_b'))), [p(code('a+https://e.com/'), t('\\_b'))]);
+  // After the code, an address opens again.
+  const E = 'https://e.com/a\\_b';
+  assert.deepEqual(back(write(t('x', ['code']), t(` ${E}`))), [p(code('x'), t(' '), { type: 'link', href: E, children: [t(E)] })]);
+});
