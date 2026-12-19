@@ -282,6 +282,63 @@ test('a closer inside an !image!, {{code}} or a [link] never ends a mark opened 
   assert.equal(spans[0].content[0].type, 'em');
 });
 
+test('in a [link]\'s words an address gives back the closer of a mark opened there, so a marked link toJira writes reads back whole', () => {
+  const link = (...children) => ({ type: 'link', href: 'https://example.org/', children });
+  const L = { type: 'link', href: 'https://example.org/' };
+  const em = (...children) => ({ type: 'em', children });
+  for (const [content, jira, back] of [
+    [[{ type: 'text', value: 'http://example.com', marks: ['em', L] }], '[_http://example.com_|https://example.org/]', [link(em(t('http://example.com')))]],
+    [[{ type: 'text', value: 'see https://example.com/a_', marks: ['em', L] }], '[_see https://example.com/a__|https://example.org/]', [link(em(t('see https://example.com/a_')))]],
+    [
+      [{ type: 'text', value: 'go https://example.com/a+b', marks: ['underline', 'strike', L] }],
+      '[+-go https://example.com/a+b-+|https://example.org/]',
+      [link({ type: 'underline', children: [{ type: 'strike', children: [t('go https://example.com/a+b')] }] })],
+    ],
+  ]) {
+    const doc = { blocks: [p(t('x '), ...content, t(' y'))] };
+    assert.equal(toJira(doc), `x ${jira} y\n`);
+    const read = fromJira(toJira(doc));
+    assert.deepEqual(read.doc.blocks, [p(t('x '), ...back, t(' y'))], jira);
+    assert.equal(toPlainText(read.doc), toPlainText(doc));
+    assert.ok(validate(read.doc).ok);
+  }
+  // A | ends the words and the marks open in them, so the address after it keeps every character, as does
+  // one in words with no mark open, one in {{code}}, and one after a link that holds a mark opened before it.
+  for (const [jira, back] of [
+    ['[_a|https://example.com/b_]', [{ type: 'link', href: 'https://example.com/b_', children: [t('_a')] }]],
+    ['[see https://example.com/a_|https://example.org/]', [link(t('see https://example.com/a_'))]],
+    ['{{_https://example.com/a_}}', [{ type: 'code', value: '_https://example.com/a_' }]],
+    ['[_x|https://example.org/] https://example.com/a_', [link(t('_x')), t(' '), { type: 'link', href: 'https://example.com/a_', children: [t('https://example.com/a_')] }]],
+  ]) {
+    const read = fromJira(jira);
+    assert.deepEqual(read.doc.blocks, [p(...back)], jira);
+    assert.ok(validate(read.doc).ok);
+  }
+  // A {{code}} or !image! in the words keeps its characters: an address ending in a closer there closes
+  // no mark opened in the words, which the closer after it still closes.
+  const code = (value) => ({ type: 'code', value });
+  for (const [jira, back] of [
+    ['[_a {{http://x.com/i_}} b_|https://example.org/]', [link(em(t('a '), code('http://x.com/i_'), t(' b')))]],
+    ['[-a {{http://x.com/i-}} b-|https://example.org/]', [link({ type: 'strike', children: [t('a '), code('http://x.com/i-'), t(' b')] })]],
+    ['[_a !http://x.com/i_! b_|https://example.org/]', [link(em(t('a http://x.com/i_ b')))]],
+    // A lone closer in them, with no address, never ends the words' mark either.
+    ['[_a {{x_}} b_|https://example.org/]', [link(em(t('a '), code('x_'), t(' b')))]],
+    ['[_a !x_.png! b_|https://example.org/]', [link(em(t('a x_.png b')))]],
+  ]) {
+    const read = fromJira(jira);
+    assert.deepEqual(read.doc.blocks, [p(...back)], jira);
+    assert.ok(validate(read.doc).ok);
+  }
+  const inCode = { blocks: [p({ type: 'text', value: 'http://x.com/i_', marks: ['em', 'code', L] })] };
+  assert.equal(toJira(inCode), '[_{{http://x.com/i_}}_|https://example.org/]\n');
+  assert.deepEqual(fromJira(toJira(inCode)).doc.blocks, [p(link(em(code('http://x.com/i_'))))]);
+  // 20,000 such links, and one link whose words hold 20,000 marks closed by one address, read in linear time.
+  const many = underBudget(1000, () => fromJira('[_x https://example.com/a_|https://example.org/] '.repeat(20_000))).doc.blocks;
+  assert.equal(many[0].content.filter((n) => n.type === 'link' && n.children[0].type === 'em').length, 20_000);
+  const nested = underBudget(1000, () => fromJira(`[${'_a -b +c ^d ~e '.repeat(20_000)}https://example.com/f~^+-_|https://example.org/]`)).doc.blocks;
+  assert.equal(nested[0].content[0].type, 'link');
+});
+
 test('a checklist toJira writes as (/) and (x) items reads back as that checklist, each item checked as written', () => {
   const blocks = [
     {
