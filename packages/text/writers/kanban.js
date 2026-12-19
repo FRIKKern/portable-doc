@@ -54,14 +54,17 @@ function textNodes(n, value) {
   return out.filter((x) => x.type === 'tag' || x.value !== '');
 }
 
-/** Inline content with each text node's dates, tags and { } > marked; code and addresses as they are. */
+// A text run under a code mark is written as a code span, as a code node is: its words stay as they are.
+const isCodeRun = (n) => asList(n.marks).some((m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '') === 'code');
+
+/** Inline content with each text node's dates, tags and { } > marked; code, code-marked text and addresses as they are. */
 function marked(nodes, depth = 0) {
   if (typeof nodes === 'string') return textNodes({ type: 'text' }, nodes);
   if (!Array.isArray(nodes) || depth > 64) return nodes;
   return nodes.flatMap((n) => {
     if (typeof n === 'string') return textNodes({ type: 'text' }, n);
     if (!isMap(n)) return [n];
-    if (n.type === 'text' && typeof n.value === 'string') return textNodes(n, n.value);
+    if (n.type === 'text' && typeof n.value === 'string') return isCodeRun(n) ? [n] : textNodes(n, n.value);
     return Array.isArray(n.children) ? [{ ...n, children: marked(n.children, depth + 1) }] : [n];
   });
 }
