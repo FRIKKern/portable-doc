@@ -55,3 +55,17 @@ test('a password holding @@ is hidden whole', () => {
   assert.equal(urlCredentials('https://u:p@@TAIL@h/x'), 'https://(hidden)@h/x');
   assert.equal(hideShellSecrets('curl https://u:p@@TAIL@h/x').text, 'curl https://(hidden)@h/x');
 });
+
+test('no tail is cut from before an =, so a secret word in a pair name still hides its value', () => {
+  for (const url of ['https://u:p@c@secret@h=VALUE', 'https://u:p@c@secret@h//x=VALUE', 'https://u:p@c@password@h=VALUE']) {
+    assert.doesNotMatch(hideShellSecrets(`curl --url ${url}`).text, /VALUE/, url);
+  }
+  assert.equal(hideShellSecrets('curl --url https://u:p@c@secret@h=VALUE').text, 'curl --url https://(hidden)@c@secret@h=(hidden)');
+  for (const value of ['//u:p@c@secret@h=VALUE', '//u:p@c@secret@h?x=VALUE', '//u:p@c@password@h/x=VALUE']) {
+    assert.doesNotMatch(hideValueSecrets(value).text, /VALUE/, value);
+  }
+  const src = '[Service]\nExecStart=/usr/bin/curl --url https://u:p@c@secret@h=VALUE\nEnvironment=URL=//u:p@c@secret@h=VALUE\n';
+  assert.doesNotMatch(JSON.stringify(fromSystemd(src)), /VALUE/);
+  // An = in the next word leaves this word's tail to be cut.
+  assert.equal(hideShellSecrets('curl https://alice:s3c@ret@example.com/a -d a=1').text, 'curl https://(hidden)@example.com/a -d a=1');
+});
