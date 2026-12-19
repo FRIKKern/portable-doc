@@ -31,6 +31,22 @@ const t = (value) => [{ type: 'text', value }];
 const para = (value) => ({ type: 'paragraph', content: t(value) });
 const fail = (message) => ({ doc: null, notices: [], failure: { kind: 'usage', message: `not a package.json: ${message}` } });
 
+// A URL's user part ends at the last @ of its authority: the text after // up to the first / ? # or space. So
+// https://alice:s3c@ret@host is (hidden)@host, and an @ in a query or fragment (?package=@babel/core) is no user part.
+// hideSecrets' own //…@ rule runs past a ? or #, so such a // is a stand-in character while it reads the text.
+const AUTHORITY = /\/\/([^\s/?#"'`<>\\]*)([?#][^\s/@]*@)?/g;
+function hide(s, opts) {
+  let mark = 0xe000;
+  while (s.includes(String.fromCharCode(mark))) mark++;
+  const stand = String.fromCharCode(mark);
+  const users = s.replace(AUTHORITY, (all, authority, past = '') => {
+    const at = authority.lastIndexOf('@');
+    const head = at <= 0 || authority.slice(0, at) === '(hidden)' ? `//${authority}` : `//(hidden)${authority.slice(at)}`;
+    return `${past && !/@/.test(authority) ? stand : head.slice(0, 2)}${head.slice(2)}${past}`;
+  });
+  return hideSecrets(users, opts).replaceAll(stand, '//');
+}
+
 /** True when the first 16 kB of `text` are a JSON object with name and version strings and a scripts, dependencies, exports or bin key. */
 export function packageJsonRoot(text) {
   const s = str(text).slice(0, ROOT_BYTES);
@@ -64,14 +80,14 @@ export function fromPackageJson(text, limits, { title } = {}) {
   if (!isObject(pkg)) return fail('its root is not an object');
 
   const blocks = [];
-  // Every shown word through hideSecrets, as composer-import.js's words: a description, a license, a repository
+  // Every shown word through hide (hideSecrets), as composer-import.js's words: a description, a license, a repository
   // directory, the engines, os and cpu lines and the title hide a URL's password and a TOKEN=value too.
-  const words = (v) => (meter.spend(str(v).length) ? hideSecrets(str(v).replace(/\s+/g, ' ').trim()) : '');
+  const words = (v) => (meter.spend(str(v).length) ? hide(str(v).replace(/\s+/g, ' ').trim()) : '');
   const cell = (v) => {
     const w = words(v);
     return w ? t(w) : [];
   };
-  const code = (v) => (str(v) && meter.spend(str(v).length) ? [{ type: 'code', value: hideSecrets(str(v), { code: true }) }] : []);
+  const code = (v) => (str(v) && meter.spend(str(v).length) ? [{ type: 'code', value: hide(str(v), { code: true }) }] : []);
   const link = (v) => {
     const shown = words(v);
     const href = shown === str(v).trim() && /^https?:/i.test(shown) ? safeUrl(shown) : null;

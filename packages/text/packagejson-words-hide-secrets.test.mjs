@@ -38,3 +38,36 @@ test('words with nothing secret, and a safe homepage link, read as before', () =
   assert.deepEqual(doc.blocks[0], { type: 'paragraph', content: [{ type: 'text', value: 'Turns the lights on.' }] });
   assert.match(JSON.stringify(doc), /"type":"link","href":"https:\/\/example\.com\/demo"/);
 });
+
+// Each field kind on one value: words (description), a link (homepage), a code cell (a script and a dependency range);
+// a safe link shows its address twice, as href and words, so a kept address is seen at least four times.
+const shown = (value) => {
+  const doc = read({ name: 'demo', version: '1.0.0', description: value, homepage: value, scripts: { fetch: `curl ${value}` }, dependencies: { dep: value } });
+  return JSON.stringify(doc);
+};
+
+test('an @ in a query or fragment is no user part: the address is kept, in words, links and code alike', () => {
+  for (const url of ['https://example.org?package=@babel/core', 'https://example.org/x#@scope', 'https://example.org?q=a@b']) {
+    const text = shown(url);
+    assert.doesNotMatch(text, /\(hidden\)/, url);
+    assert.ok(text.split(url).length - 1 >= 4, `${url}: ${text}`);
+  }
+});
+
+test('a secret query value holding @ is hidden whole, with its host kept, in words, links and code alike', () => {
+  const text = shown('https://example.org?token=abc@plant9Z');
+  assert.doesNotMatch(text, /plant9Z|abc@/, text);
+  assert.equal(text.split('https://example.org?token=(hidden)').length - 1, 4, text);
+});
+
+test('a password holding @ is hidden up to the last @ of the authority', () => {
+  const text = shown('https://alice:s3c@ret@registry.example.com/x?package=@babel/core');
+  assert.doesNotMatch(text, /s3c|ret@/, text);
+  assert.equal(text.split('https://(hidden)@registry.example.com/x?package=@babel/core').length - 1, 4, text);
+});
+
+test('ordinary addresses read as before: IPv6, a port, a registry tarball, a scoped package', () => {
+  for (const url of ['http://[::1]:8080/a?b=c#d', 'https://example.org:8443/u/@me', 'https://registry.npmjs.org/pkg/-/pkg-1.0.0.tgz', 'npm:@scope/pkg@^1.0.0']) {
+    assert.ok(shown(url).split(url).length - 1 >= 4, url);
+  }
+});
