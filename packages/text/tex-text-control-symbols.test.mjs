@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Plain text of an equation: a \ before one character that is not a letter is TeX's control symbol, kept as
 // written. The tokenizer read \ alone and then the { as a group to open, so \{x\} read \x\ and the braces
-// were lost; \_ was read as a subscript, so a\_b read a_(b) with the \ cut off.
+// were lost; \_ was read as a subscript, so a\_{bc} read a\_(bc).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { toPlainText } from './index.js';
@@ -16,7 +16,7 @@ test('escaped braces stay as written, not opened as a group', () => {
 });
 
 test('an escaped underscore or caret is no script', () => {
-  assert.equal(texText('a\\_b'), 'a\\_b');
+  assert.equal(texText('a\\_{bc}'), 'a\\_bc');
   assert.equal(texText('x\\^2'), 'x\\^2');
 });
 
