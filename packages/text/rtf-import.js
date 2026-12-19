@@ -226,10 +226,13 @@ export function fromRtf(text, limits) {
     else if (name === 'strike') st.s = on;
     else if (name === 'ul' || (name === 'cf' && st.href)) {
       if (name === 'ul') st.u = on;
-      if (!st.texted) st[name === 'ul' ? 'ulHere' : 'cfHere'] = name === 'ul' ? on : (param ?? 0) > 0;
-      // A link's look, an underline and a colour set together before its words, is no mark of the words.
-      if (st.href && st.ulHere && st.cfHere) st.u = st.uOuter;
-    } else if (name === 'ulnone') st.u = st.ulHere = false;
+      // \ul0 ends the look as \ulnone does: a colour before it makes no look with a later \ul.
+      if (name === 'ul' && !on) st.ulHere = st.cfHere = false;
+      else if (!st.texted) st[name === 'ul' ? 'ulHere' : 'cfHere'] = name === 'ul' || (param ?? 0) > 0;
+      // A link's look, an underline and a colour set together before its words, is no mark of the words;
+      // an \ul after the words begin is theirs.
+      if (st.href && !st.texted && st.ulHere && st.cfHere) st.u = st.uOuter;
+    } else if (name === 'ulnone') st.u = st.ulHere = st.cfHere = false;
     else if (name === 'u' && param !== undefined) {
       put(String.fromCharCode(param < 0 ? param + 65536 : param & 0xffff));
       skip = st.uc;

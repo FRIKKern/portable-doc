@@ -85,6 +85,11 @@ test('\\plain and \\ulnone in a link\'s words, and an \\ul or \\cf after its fir
   assert.deepEqual(read(field(href, '{\\cf1 a\\plain\\ul b}')), [para(link(href, t('a'), under(t('b'))))]);
   // \ulnone ends the underline, and the look with it: an \ul after it underlines.
   assert.deepEqual(read(field(href, '{\\ul\\cf1 a\\ulnone b\\ul c}')), [para(link(href, t('ab'), under(t('c'))))]);
+  // An \ul after the look's words is the words' own underline.
+  assert.deepEqual(read(field(href, '{\\ul\\cf1 a\\ul b}')), [para(link(href, t('a'), under(t('b'))))]);
+  // \ulnone or \ul0 ends the look: a colour before it and an \ul after it are an underline.
+  assert.deepEqual(read(field(href, '{\\cf1\\ulnone\\ul b}')), [para(link(href, under(t('b'))))]);
+  assert.deepEqual(read(field(href, '{\\cf1\\ul0\\ul b}')), [para(link(href, under(t('b'))))]);
   // A colour after the words began is no look: b is underlined as a is.
   assert.deepEqual(read(field(href, '{\\ul a \\cf1 b}')), [para(link(href, under(t('a b'))))]);
   // An \ul after the words began, beside a colour set before them, is an underline too.
