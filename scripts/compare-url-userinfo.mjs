@@ -5,10 +5,14 @@ import { test } from 'node:test';
 import { baseline, exits, historicalOutputs, load, matrix, trace, traces } from './lib/url-userinfo-baseline.mjs';
 import { casesFor, destinations, history, overlaps, passwords, prefixes, punctuation, regressions, sweep, verdicts } from './lib/url-userinfo-cases.mjs';
 
+const covers = (spans, i) => spans.some(([a, b]) => a <= i && i < b);
+function verifyI1(before, after) {
+  for (const [a, b] of before) for (let i = a; i < b; i++) assert.ok(covers(after, i), 'I1');
+}
+
 // The fixture supplies the owners. Old masks may already cross a boundary.
 function verify(before, after, owners) {
-  const covers = (spans, i) => spans.some(([a, b]) => a <= i && i < b);
-  for (const [a, b] of before) for (let i = a; i < b; i++) assert.ok(covers(after, i), 'I1');
+  verifyI1(before, after);
   for (const [a, b] of after) {
     let owner;
     for (let i = a; i < b; i++) {
@@ -33,8 +37,11 @@ await test('replay the pinned URL masks at every exit and reproduce all six revi
   assert.throws(() => verify([[1, 2]], [], owners), /I1/);
   assert.throws(() => verify([[1, 2]], [[1, 5]], owners), /I2/);
 
-  function compare(before, current, fixture) {
-    assert.deepEqual(current, before);
+  // Stopgap: the archive stays frozen. Pin only the additional Postman
+  // substitutions. Every other output (including counts) must stay identical.
+  function compare(before, current, fixture, delta, index) {
+    const expected = { ...before };
+    let changed = false;
     const gaps = [];
     for (const [key, { source, shown, target, hidden, hiddenCount }] of Object.entries(traces(before))) {
       assert.equal(typeof target, 'string');
@@ -46,28 +53,42 @@ await test('replay the pinned URL masks at every exit and reproduce all six revi
       if (key === 'shared') {
         for (const api of [old, live]) assert.deepEqual(api.urlPasswords(source).map(({ start, end }) => [start, end]), hidden);
       }
-      if (shown !== target) gaps.push(key);
+      let actual = shown;
+      if (['raw', 'postman', 'header', 'variable'].includes(key) && current[key][1] !== shown) {
+        actual = current[key][1];
+        assert.notEqual(shown, target, 'a passing row changed');
+        if (!delta) assert.equal(actual, target);
+        const after = trace(source, actual);
+        verifyI1(hidden, after.hidden);
+        expected[key] = [source, actual, target];
+        changed = true;
+      }
+      if (actual !== target) gaps.push(key);
       comparisons++;
       if (hiddenCount !== undefined) counts++;
     }
+    assert.deepEqual(current, expected);
+    if (changed) delta?.update(JSON.stringify([index, current]));
     return gaps.join(' ');
   }
 
-  function check(row, fixture, hash) {
+  function check(row, fixture, hash, delta, index) {
     const before = matrix(old, row);
     hash?.update(JSON.stringify(before));
     assert.equal(Object.keys(before).join(' '), row[2] === undefined ? 'raw' : 'raw postman shell command bare environment shared');
-    return compare(before, matrix(live, row), fixture);
+    return compare(before, matrix(live, row), fixture, delta, index);
   }
   const table = [...passwords.flatMap((p) => casesFor(p)), ...overlaps, ...regressions];
-  for (const [name, rows, count, gaps, digest] of [
-    ['table', table, 209, 168, 'f424dd8b8c032264fb1470c727b76bfb3a763a44f1e4f05fb4fdef82d1531540'],
-    ['sweep', [...sweep()], 5314, 3315, '9365f0e56b1b0ab7e7a7765b418689bb1ce794cec2e8462df755440f2786abc3'],
+  for (const [name, rows, count, gaps, digest, additions] of [
+    ['table', table, 209, 157, 'f424dd8b8c032264fb1470c727b76bfb3a763a44f1e4f05fb4fdef82d1531540', 'fdcc7e2d8c467296c01cf86c057e8a349672bfad65794beb6ee2c2b6061e35f6'],
+    ['sweep', [...sweep()], 5314, 2486, '9365f0e56b1b0ab7e7a7765b418689bb1ce794cec2e8462df755440f2786abc3', '6cafcb9f3220e925f0f5333b29c7658578d861a7eb3f981b9da61a6db67426a6'],
   ]) {
     const inputs = rows.map(([input]) => input);
     assert.equal(new Set(inputs).size, count);
     const hash = createHash('sha256'); // Inputs, routes, original bytes, counts and historical targets, in #3653 order.
-    assert.equal(rows.filter((row) => check(row, undefined, hash)).length, gaps);
+    const delta = createHash('sha256');
+    assert.equal(rows.filter((row, i) => check(row, undefined, hash, delta, i + 1)).length, gaps);
+    assert.equal(delta.digest('hex'), additions);
     assert.equal(hash.digest('hex'), digest);
     t.diagnostic(`#3653 ${name}: ${count - gaps} exact matches, ${gaps} differences from historical targets`);
   }
@@ -76,7 +97,7 @@ await test('replay the pinned URL masks at every exit and reproduce all six revi
   // The archived expectations include superseded rules. Keep their differences
   // separate from the gaps against the approved targets above.
   const historyHash = createHash('sha256');
-  for (const [round, size, differences] of [[0, 13, 10], [2, 15, 14], [3, 1, 0], [6, 8, 4]]) {
+  for (const [round, size, differences] of [[0, 13, 10], [2, 15, 14], [3, 1, 0], [6, 8, 0]]) {
     const rows = history.filter(([r]) => r === round);
     assert.equal(rows.length, size);
     const changed = rows.filter(row => {

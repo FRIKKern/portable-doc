@@ -107,30 +107,31 @@ export function* sweep() {
 // Approved verdicts. A gap names each exit whose bytes differ from its target.
 // «…» bounds each permitted addition independently of the expected rendering.
 // The JWT, allow-list and 16 Postman occurrences in exits() also pass round 6.
-const whole = 'raw postman shell command bare environment';
+const outsidePostman = 'shell command bare environment';
+const whole = 'raw postman ' + outsidePostman;
 const credential = (round, gaps, user, tail, name = 'u') => [
   round, gaps, 'https://«' + user + '»@' + tail, 'https://(hidden)@' + tail, 'https://' + name + ':(hidden)@' + tail,
 ];
 export const verdicts = [
   credential(1, '', 'u:pa;ss', 'host/x=y'),
-  credential(1, whole, 'u:p@TAIL==;more', 'host/x'),
-  credential(1, whole + ' shared', 'u://AB=CD', 'host'),
-  credential(1, whole + ' shared', 'u://AB', 'host?to=a@b'),
-  credential(1, whole + ' shared', 'u://v:pass', 'host'),
+  credential(1, outsidePostman, 'u:p@TAIL==;more', 'host/x'),
+  credential(1, outsidePostman + ' shared', 'u://AB=CD', 'host'),
+  credential(1, outsidePostman + ' shared', 'u://AB', 'host?to=a@b'),
+  credential(1, outsidePostman + ' shared', 'u://v:pass', 'host'),
   credential(2, '', 'u:123;ab=cd', 'host/x'),
-  credential(2, whole, 'u:p@TAIL;more=abc', 'host/x'),
+  credential(2, outsidePostman, 'u:p@TAIL;more=abc', 'host/x'),
   credential(2, 'raw postman', 'u:pa/ss/', 'host'),
   credential(3, 'raw postman shared', "u:pa'ss", 'host'),
   // Hide the suspect host locally and the pair separately. Main's shared
   // mask already crosses the field name and must cover the pair tail too.
   [3, whole + ' shared', 'https://u:p@«TAIL»#token=«abc@Synth9»', 'https://(hidden)@(hidden)#token=(hidden)', 'https://u:(hidden)'],
-  [3, 'raw', 'note=x\nhttps://u:p@«TAIL»;token=«abc@host/x»', 'note=x\nhttps://(hidden)@(hidden);token=(hidden)'],
+  [3, '', 'note=x\nhttps://u:p@«TAIL»;token=«abc@host/x»', 'note=x\nhttps://(hidden)@(hidden);token=(hidden)'],
   [3, '', 'https://guest@host/mod@v1', 'https://(hidden)@host/mod@v1', 'https://guest@host/mod@v1'],
   credential(4, '', 'team;ci:Synth9', 'host/x', 'team;ci'),
   [4, '', 'https://glpat-Synthetic1234567890@host/x', masked, masked],
   [4, whole + ' shared', 'https://u:p@«h»?token=«abc?x=1@Synth9»', 'https://(hidden)@(hidden)?token=(hidden)', 'https://u:(hidden)'],
   [4, '', json(first), json(masked)],
-  credential(5, 'raw postman', 'a@b:Xy9', 'host/x', 'a@b'),
+  credential(5, '', 'a@b:Xy9', 'host/x', 'a@b'),
   credential(5, 'raw postman', 'u?x:Pa;ss', 'host/x', 'u?x'),
   credential(5, 'raw postman', 'u#x:Pa&ss', 'host/x', 'u#x'),
   [5, 'raw postman shell environment', 'https://h/#redirect=https://app?token=«Synth9»', 'https://h/#redirect=https://app?token=(hidden)', 'https://h/#redirect=https://app?token=(hidden)'],

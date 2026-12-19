@@ -33,6 +33,103 @@ const URL_CREDENTIALS = /\/\/[^\s/?#@'"]{1,256}@/g;
 // A name never holds ? & # ; or =, so a run of them is never scanned from each start; a value stops at a quote.
 const QUERY_PAIR = /([?&#;])([^=?&#;\s"']*)=([^&#;\s"']*)/g;
 
+// Postman stopgap until the URL masking redesign. Run the legacy replacements
+// in their original order, including BOTH form passes (#3654). If a secret
+// pair swallowed an @, remember where it starts so the apparent host before
+// it can be hidden too. Keep separate fields in url=...&token=... intact.
+function maskCredentials(text, swallowed) {
+  const masked = `//${HIDDEN}@`;
+  if (!swallowed.size) return { credentials: text.replace(URL_CREDENTIALS, masked), moved: swallowed };
+  // Carry marked separators through the second credential replacement.
+  const positions = swallowed.values();
+  let next = positions.next(), shift = 0;
+  const moved = new Set();
+  function carry(until) {
+    while (!next.done && next.value < until) {
+      moved.add(next.value + shift);
+      next = positions.next();
+    }
+  }
+  const credentials = text.replace(URL_CREDENTIALS, (match, at) => {
+    carry(at);
+    while (!next.done && next.value < at + match.length) next = positions.next();
+    shift += masked.length - match.length;
+    return masked;
+  });
+  carry(text.length);
+  return { credentials, moved };
+}
+
+function legacyMasks(text, form) {
+  let swallowed = new Set();
+  for (const prefix of form ? ['', '&'] : ['']) {
+    const { credentials, moved } = maskCredentials(text, swallowed);
+    swallowed = new Set();
+    let shift = -prefix.length;
+    text = (prefix + credentials).replace(QUERY_PAIR, (match, sep, name, value, at) => {
+      if (!SECRET.test(name)) return match;
+      if ((sep === ';' || sep === '&') && (moved.has(at - prefix.length) || /^[^/?#@]*@/.test(value))) swallowed.add(at + shift);
+      const masked = `${sep}${name}=${HIDDEN}`;
+      shift += masked.length - match.length;
+      return masked;
+    }).slice(prefix.length);
+  }
+  return { text, swallowed };
+}
+
+// Only remove text from the finished legacy output. A saved example may
+// shrink, but nothing past its old cut can move into view.
+function hideAmbiguous({ text, swallowed }, { limit = text.length, bareHost = false } = {}) {
+  const start = bareHost ? /^|:\/\//g : /(?:^|:)\/\//g;
+  let out = '', from = 0;
+  for (let m; (m = start.exec(text)) && m.index < limit; ) {
+    const at = start.lastIndex;
+    let end = at, last = -1, ambiguous = false, pair = -1, separator = -1;
+    // Scan each authority once. A second :// (u://v:pass@host) makes
+    // the split ambiguous even when only the inner pass found a user.
+    while (end < text.length && !/[\s/?#]/.test(text[end])) {
+      // Quotes can wrap an entire field or occur inside credentials.
+      if (/['"]/.test(text[end]) && !/[\w@.-]/.test(text.charAt(end + 1))) break;
+      if (text[end] === '@') {
+        ambiguous ||= last !== -1;
+        last = end;
+      }
+      if (/[=,|;&]/.test(text[end])) separator = end;
+      if (last >= at && swallowed?.has(end)) pair = end;
+      if (text.startsWith('://', end)) {
+        // A new URL in another field is independent, e.g. &next=https://...
+        if (separator > last && separator >= at) {
+          end = separator;
+          break;
+        }
+        ambiguous = true;
+        end += 3;
+      } else end++;
+    }
+    start.lastIndex = Math.max(end, m.index + 1);
+    if (last < at || (!ambiguous && pair < 0)) continue;
+    let scheme = m.index;
+    while (scheme > from && /[\w+.{}:-]/.test(text[scheme - 1])) scheme--;
+    if (pair > last && text[scheme - 1] !== '=') {
+      out += text.slice(from, at) + HIDDEN + '@' + HIDDEN;
+      from = pair;
+      continue;
+    }
+    if (!ambiguous) continue;
+    const host = text.slice(last + 1, end);
+    if (/^(?:\[[\da-f:.]+\]|[^\s:[\]\\]+)(?::\d+)?$/i.test(host)) {
+      out += text.slice(from, at) + HIDDEN;
+      from = last; // retain the final @ and host, subject to the original cut
+    } else {
+      // No trustworthy host. Drop this URL, including scheme, path and query.
+      while (end < text.length && !/[\s'"]/.test(text[end])) end++;
+      out += text.slice(from, scheme) + HIDDEN;
+      from = start.lastIndex = end;
+    }
+  }
+  return out + text.slice(from, limit);
+}
+
 /** The key `raw` (as written between its quotes) as JSON reads it: password is password. */
 function jsonKey(raw) {
   try {
@@ -135,12 +232,9 @@ export function fromPostman(text, limits, { title } = {}) {
     }
     return out + s.slice(from);
   };
-  const hideUrl = (url) => url.replace(URL_CREDENTIALS, `//${HIDDEN}@`).replace(QUERY_PAIR, (m, sep, name) => (secret(name) ? `${sep}${name}=${HIDDEN}` : m));
+  const hideUrl = (url) => hideAmbiguous(legacyMasks(url));
   // A raw body: secret JSON keys hidden, URL credentials hidden, and a form-encoded one (not starting { [ or <) read as pairs.
-  const hideBody = (s) => {
-    const json = hideUrl(hideJson(s));
-    return /^\s*[{[<]/.test(s) ? json : hideUrl(`&${json}`).slice(1);
-  };
+  const hideBody = (s) => legacyMasks(hideJson(s), !/^\s*[{[<]/.test(s));
   function markdown(value) {
     const md = isObject(value) ? str(value.content) : str(value);
     if (!md.trim() || meter.over) return;
@@ -162,7 +256,7 @@ export function fromPostman(text, limits, { title } = {}) {
     blocks.push(para(`${label}:`), { type: 'table', head: [t('Name'), t('Value')], rows: made });
   }
   const auth = (a) => {
-    const type = isObject(a) ? words(a.type) : '';
+    const type = isObject(a) ? hideAmbiguous({ text: words(a.type) }) : '';
     if (type && type !== 'noauth') blocks.push(para(`Authentication: ${type}.`));
   };
   const code = (value, lang) => ({ type: 'code', value, ...(lang ? { lang } : {}) });
@@ -197,7 +291,7 @@ export function fromPostman(text, limits, { title } = {}) {
     const host = Array.isArray(u.host) ? u.host.map(str).join('.') : str(u.host);
     const path = Array.isArray(u.path) ? u.path.map((p) => (isObject(p) ? str(p.value) : str(p))).join('/') : str(u.path);
     const raw = str(u.raw) || `${u.protocol ? `${str(u.protocol)}://` : ''}${host}${path ? `/${path}` : ''}`;
-    const url = hideUrl(words(raw));
+    const url = hideAmbiguous(legacyMasks(words(raw)), { bareHost: !u.raw && !u.protocol && !!host && !host.includes('//') });
     blocks.push({ type: 'heading', level, content: t(words(x.name) || `${method} ${url}`) });
     markdown(r.description ?? x.description);
     if (meter.over) return;
@@ -212,7 +306,7 @@ export function fromPostman(text, limits, { title } = {}) {
     else if (mode === 'raw' && str(body.raw) && meter.spend(body.raw.length)) {
       const lang = words(body.options?.raw?.language);
       // A secret JSON key is hidden whatever the body is labelled: an unlabelled or text body may hold JSON too.
-      blocks.push(para(`Body (${lang || 'raw'}):`), code(hideBody(body.raw), langOf(lang)));
+      blocks.push(para(`Body (${lang || 'raw'}):`), code(hideAmbiguous(hideBody(body.raw)), langOf(lang)));
     } else if (mode === 'graphql' && isObject(body.graphql) && meter.spend(str(body.graphql.query).length)) blocks.push(para('Body (GraphQL):'), code(str(body.graphql.query), 'graphql'));
     else if (mode === 'file') blocks.push(para(`Body: a file${isObject(body.file) && str(body.file.src) ? ` (${words(body.file.src.split(/[/\\]/).pop())})` : ''}.`));
     auth(r.auth);
@@ -227,10 +321,12 @@ export function fromPostman(text, limits, { title } = {}) {
       if (!full || !meter.spend(full.length)) continue;
       const lang = langOf(words(res._postman_previewlanguage));
       // Hidden before the cut, so a secret the cut falls inside is hidden whole.
-      const hidden = hideBody(full);
-      const shown = hidden.length > EXAMPLE_CUT ? `${hidden.slice(0, EXAMPLE_CUT)}\n...` : hidden;
+      const legacy = hideBody(full);
+      const hidden = hideAmbiguous(legacy, { limit: EXAMPLE_CUT });
+      const cut = legacy.text.length > EXAMPLE_CUT || hidden.length > EXAMPLE_CUT;
+      const shown = cut ? `${hidden.slice(0, EXAMPLE_CUT)}\n...` : hidden;
       blocks.push(code(shown, lang));
-      if (hidden.length > EXAMPLE_CUT) blocks.push(para(`Cut at 4 KB of ${numberText(full.length)} characters.`));
+      if (cut) blocks.push(para(`Cut at 4 KB of ${numberText(full.length)} characters.`));
     }
   }
 
