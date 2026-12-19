@@ -69,33 +69,52 @@ function merge(nodes) {
 const BREAK = 'br';
 const isSpace = (c) => c === ' ' || c === '\t';
 
-/** `nodes` with each <br>, at any depth, a \n in the text, the spaces and tabs on either side of it dropped. */
+/**
+ * `nodes` with each <br>, at any depth, a \n in the text, the spaces and tabs on either side of it dropped.
+ * A text's pieces are gathered in a list and joined once, as it ends: a string grown by += and read
+ * from its end at each break would be copied whole at each one.
+ */
 function breaks(nodes) {
   if (!nodes.some((n) => n.type === BREAK || n.children)) return nodes;
   const out = [];
+  let parts = []; // the text being gathered, in pieces
   let after = false; // just after a break: the next text's leading spaces go
+  const flush = () => {
+    const value = parts.join('');
+    if (value !== '') out.push(text(value));
+    parts = [];
+  };
   for (const n of nodes) {
-    const last = out.at(-1);
     if (n.type === BREAK) {
-      if (last?.type === 'text') {
-        let end = last.value.length;
-        while (end > 0 && isSpace(last.value[end - 1])) end--;
-        last.value = `${last.value.slice(0, end)}\n`;
-      } else out.push(text('\n'));
+      // The spaces and tabs before it, walked back over the pieces; a piece they empty goes.
+      while (parts.length) {
+        const piece = parts.at(-1);
+        let end = piece.length;
+        while (end > 0 && isSpace(piece[end - 1])) end--;
+        if (end > 0) {
+          parts[parts.length - 1] = piece.slice(0, end);
+          break;
+        }
+        parts.pop();
+      }
+      parts.push('\n');
       after = true;
       continue;
     }
-    let node = n.children ? { ...n, children: breaks(n.children) } : n;
-    if (after && node.type === 'text') {
+    if (n.type === 'text') {
       let from = 0;
-      while (from < node.value.length && isSpace(node.value[from])) from++;
-      node = text(node.value.slice(from));
+      if (after) while (from < n.value.length && isSpace(n.value[from])) from++;
+      if (from < n.value.length) {
+        parts.push(from ? n.value.slice(from) : n.value);
+        after = false;
+      }
+      continue;
     }
-    after = after && node.type === 'text' && node.value === '';
-    if (node.type === 'text' && last?.type === 'text') last.value += node.value;
-    else if (node.type !== 'text') out.push(node);
-    else if (node.value !== '') out.push(text(node.value));
+    flush();
+    after = false;
+    out.push(n.children ? { ...n, children: breaks(n.children) } : n);
   }
+  flush();
   return out;
 }
 

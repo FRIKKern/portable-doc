@@ -53,3 +53,10 @@ test('long runs of breaks and of spaces round a break read in linear time', () =
   const marked = underBudget(1000, () => read("'''a<br>b''' ".repeat(n / 4)));
   assert.equal(marked[0].content.length, n / 2 - 1);
 });
+
+test('words and breaks with spaces round each read in linear time, the text never copied whole at each break', () => {
+  const word = 'abcdefghijklmnopqrst';
+  const n = 50_000;
+  const blocks = underBudget(500, () => read(`${word} <br /> `.repeat(n)));
+  assert.equal(blocks[0].content[0].value, `${word}\n`.repeat(n - 1) + word);
+});
