@@ -1619,6 +1619,27 @@
           },
           "emphasis": {
             "items": {
+              "properties": {
+                "from": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "to": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "tone": {
+                  "enum": [
+                    "comment",
+                    "offending",
+                    "fixed"
+                  ]
+                }
+              },
+              "required": [
+                "from",
+                "tone"
+              ],
               "type": "object"
             },
             "type": "array"
@@ -2510,7 +2531,9 @@
             "type": "number"
           },
           "mode": {
-            "type": "string"
+            "enum": [
+              "calendar"
+            ]
           },
           "role": {
             "type": "string"
@@ -3455,7 +3478,10 @@
             ]
           },
           "verdict": {
-            "type": "string"
+            "enum": [
+              "loss",
+              "peace"
+            ]
           }
         },
         "type": "object",
@@ -3549,6 +3575,58 @@
           },
           "items": {
             "items": {
+              "properties": {
+                "body": {
+                  "type": "string"
+                },
+                "denom": {
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "dots": {
+                  "properties": {
+                    "of": {
+                      "type": "integer"
+                    },
+                    "on": {
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "max": {
+                  "type": "number"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "spark": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "unit": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "verdict": {
+                  "enum": [
+                    "loss",
+                    "peace"
+                  ]
+                }
+              },
               "type": "object"
             },
             "type": "array"
@@ -3668,11 +3746,72 @@
           },
           "cols": {
             "items": {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "text",
+                    "num",
+                    "delta",
+                    "spark"
+                  ]
+                },
+                "width": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
               "type": "object"
             },
             "type": "array"
           },
           "columns": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "array"
+                        },
+                        {
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    "text": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "array"
+                        },
+                        {
+                          "type": "object"
+                        }
+                      ]
+                    }
+                  },
+                  "type": "object"
+                }
+              ]
+            },
             "type": "array"
           },
           "head": {
@@ -3705,6 +3844,28 @@
           },
           "spans": {
             "items": {
+              "properties": {
+                "col": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "colspan": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "row": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "rowspan": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "row",
+                "col"
+              ],
               "type": "object"
             },
             "type": "array"
@@ -4209,6 +4370,33 @@
                             }
                           ],
                           "properties": {
+                            "marks": {
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "properties": {
+                                      "attrs": {
+                                        "type": "object"
+                                      },
+                                      "href": {
+                                        "type": "string"
+                                      },
+                                      "type": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type"
+                                    ],
+                                    "type": "object"
+                                  }
+                                ]
+                              },
+                              "type": "array"
+                            },
                             "type": {
                               "type": "string"
                             }
@@ -4228,6 +4416,33 @@
                   }
                 ],
                 "properties": {
+                  "marks": {
+                    "items": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "properties": {
+                            "attrs": {
+                              "type": "object"
+                            },
+                            "href": {
+                              "type": "string"
+                            },
+                            "type": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    "type": "array"
+                  },
                   "type": {
                     "type": "string"
                   }
@@ -4247,6 +4462,33 @@
         }
       ],
       "properties": {
+        "marks": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "properties": {
+                  "attrs": {
+                    "type": "object"
+                  },
+                  "href": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "type": "array"
+        },
         "type": {
           "type": "string"
         }
