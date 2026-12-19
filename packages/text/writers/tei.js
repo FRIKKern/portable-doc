@@ -53,10 +53,31 @@ const REND = { bold: 'bold', strong: 'bold', italic: 'italic', em: 'italic', und
 const hi = (rend, s) => wrap('hi', s, ` rend="${rend}"`);
 
 // A link to a section of this doc is #its xml:id; any other safe address as it is.
+// TEI reads @target as a list of addresses split at white space, and fromTei keeps none holding { } < or >:
+// each of those in an address is written encoded, so a link to https://e.x/a b reads back whole, not as https://e.x/a.
+const pointer = (url) => url.replace(/[\s{}<>]/g, (ch) => encodeURIComponent(ch));
+// The address to link to: null when safeUrl turns it down. safeUrl reads it with each tab and line end
+// dropped, so java\tscript: is still turned down; the address kept holds them, for pointer to write them
+// %09, %0A and %0D. Only the spaces and controls at its two ends are cut, as fromTei trims a target.
+// When a tab or line end sits in the part safeUrl judges (ht\ttps:, mail\tto:, .\t/), the address with
+// them encoded would no longer pass, and a #fragment is matched to a heading with them dropped: then the
+// address is the one safeUrl gives, as before, so ht\ttps://e.x/a is still a link to https://e.x/a.
+// A walk in from each end, not /[\x00-\x20]+$/, which tries every run of spaces inside the address again.
+function linkUrl(href) {
+  const safe = safeUrl(href);
+  if (safe === null || safe.startsWith('#')) return safe;
+  let start = 0;
+  let end = href.length;
+  while (start < end && href.charCodeAt(start) <= 0x20) start++;
+  while (end > start && href.charCodeAt(end - 1) <= 0x20) end--;
+  const kept = href.slice(start, end);
+  return safeUrl(pointer(kept)) === null ? safe : kept;
+}
+
 function ref(url, label, c) {
   if (url === null) return label;
   const id = url.startsWith('#') ? url.slice(1) : '';
-  const target = c.ids.has(id) ? `#${c.ids.get(id)}` : url;
+  const target = c.ids.has(id) ? `#${c.ids.get(id)}` : pointer(url);
   return `<ref target="${esc(target)}">${label.trim() === '' ? esc(url) : label}</ref>`;
 }
 
@@ -89,7 +110,7 @@ function leaf(n, c, linked) {
     const name = markName(m);
     if (Object.hasOwn(REND, name)) wraps.push(REND[name]);
     else if (name === 'code') code = true;
-    else if (name === 'link') { if (i === firstLink && !linked) url = safeUrl(markAttr(m, 'href')); }
+    else if (name === 'link') { if (i === firstLink && !linked) url = linkUrl(markAttr(m, 'href')); }
     else if (name === 'wikilink') text = markAttr(m, 'alias') || text;
     else if (name === 'blockref') text = `^${markAttr(m, 'anchor')}`;
     else if (name === 'tag') text = `#${markAttr(m, 'name')}`;
@@ -113,7 +134,7 @@ function inline(nodes, c, depth = 0, linked = false) {
   switch (type) {
     case 'text': return leaf(n, c, linked);
     case 'code': return wrap('code', esc(codeValue(n)));
-    case 'link': return linked ? kids() : ref(safeUrl(str(n.href)), kids(true), c);
+    case 'link': return linked ? kids() : ref(linkUrl(str(n.href)), kids(true), c);
     case 'wikilink': return esc((str(n.alias) || inlineText(n.children) || str(n.target)).trim());
     case 'blockref': return esc(`^${str(n.anchor)}`);
     case 'tag': return esc(`#${str(n.name)}`);
