@@ -6,7 +6,7 @@
 // as [[slug|words]] and anchors as [[#anchor]]; {{src|alt}} images; - and 1. lists nested by indent,
 // [ ] and [X] boxes, term:: definition for bold terms; | rows with a |---| line after the head row;
 // {{{lang ... }}} code; quotes and callouts (the tone in bold first) as lines indented four spaces;
-// [n] notes with their texts at the end; ---- for a divider. Doc text goes through one escape, esc.
+// [n] notes with their texts at the end; ---- for a divider; a line break as <br>. Doc text goes through one escape, esc.
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { codeValue, inlineText, leafValue, objectText, unknownRun } from '../inline.js';
 import { LIST_TYPES, body, codeSource } from '../blocks-prose.js';
@@ -108,7 +108,12 @@ function esc(s, where = 'line', afterWord = false, endFree = false) {
 const oneLine = (s) => str(s).replace(/\s+/g, ' ').trim();
 const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
 // Inline content as one paragraph: its lines trimmed (four spaces in is a quote), a blank one dropped.
-const para = (s) => starts(s.split('\n').map((l) => l.trim()).filter(Boolean).join('\n'));
+// A break the words wrote (text writes every \n as <br> and a newline, and the escape keeps < out of the
+// words, so each <br> here is one). The spaces after a break stay on its line: a line's own lead is cut.
+const BREAK_LINE = /<br>\n(?=[ \t])/g;
+const para = (s) => starts(s.replace(BREAK_LINE, '<br>').split('\n').map((l) => l.trim()).filter(Boolean).join('\n'));
+// Inline content on one line (a heading, a term's definition, a cell): each break a <br> the next words follow.
+const inlineLine = (s) => oneLine(s.replace(/<br>\n/g, '<br>'));
 const lines = (s) => join(s.split(/\n[ \t]*\n\s*/).map(para));
 const indent = (s, n) => s.replace(/^(?=.)/gm, ' '.repeat(n));
 function wrap(mark, s) {
@@ -137,7 +142,8 @@ function text(s, afterWord = false, endFree = false) {
     // After the first part, a ] (a note's [n], or one in `code`) stands before it.
     else out += esc(parts[i], 'piece', i === 0 && afterWord, i === parts.length - 1 && endFree);
   }
-  return out;
+  // A line break in the words is written <br> as a hardBreak is: a bare newline VimWiki reads as a space.
+  return out.replace(/\n/g, '<br>\n');
 }
 
 /* ── inline ── */
@@ -254,7 +260,7 @@ function rankOf(b) {
 // = to ======, by level, closed by the same run; inside a list or another block, its words in bold.
 function heading(b, c) {
   // At the top its words end before ' =': in a list, before the closing *.
-  const words = oneLine(inline(body(b), 0, false, false, c.depth === 0));
+  const words = inlineLine(inline(body(b), 0, false, false, c.depth === 0));
   if (words === '') return '';
   const run = '='.repeat(rankOf(b));
   return c.depth > 0 ? wrap('*', words) : `${run} ${words} ${run}`;
@@ -271,7 +277,7 @@ function list(b, c, ordered) {
   const items = asList(b.items);
   if (!items.length) return '';
   if (!ordered && b.task !== true && items.every(isTerm)) {
-    return items.map((it) => `${esc(oneLine(inlineText(itemContent(it))))}:: ${asList(it.children).map((k) => oneLine(inline(body(k), 0, false, false, true))).join(' ')}`.trimEnd()).join('\n');
+    return items.map((it) => `${esc(oneLine(inlineText(itemContent(it))))}:: ${asList(it.children).map((k) => inlineLine(inline(body(k), 0, false, false, true))).join(' ')}`.trimEnd()).join('\n');
   }
   const start = Number.isSafeInteger(b.start) && b.start > 0 ? b.start : 1;
   return items.map((it, i) => {
@@ -330,7 +336,7 @@ function table(b, caption = '') {
   if (parts === null) return fallback(b);
   const { head, cells, n } = parts;
   if (n === 0) return '';
-  const row = (r) => `| ${Array.from({ length: n }, (_, j) => oneLine(inline(cellContent(r[j] ?? ''), 0, false, false, true))).join(' | ')} |`;
+  const row = (r) => `| ${Array.from({ length: n }, (_, j) => inlineLine(inline(cellContent(r[j] ?? ''), 0, false, false, true))).join(' | ')} |`;
   const rule = `|${Array.from({ length: n }, () => '---').join('|')}|`;
   const cap = oneLine(caption);
   return join([[...(head.length ? [row(head), rule] : []), ...cells.map(row)].join('\n'), cap && `_${esc(cap)}_`]);
