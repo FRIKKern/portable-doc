@@ -76,7 +76,9 @@ const bold = (s) => (nonblank(s) ? effect('**', esc(oneLine(str(s)))) : '');
 
 /* ── inline ── */
 
-const urlEsc = (u) => u.replace(/[\s()<>[\]{}"]/g, (c) => encodeURIComponent(c));
+// An address as written: what would end or break it percent-encoded, and a \ or an & that opens a character
+// reference (&amp; &#65; &#x41;) led by a backslash, since a reader unescapes and decodes the address too.
+const urlEsc = (u) => u.replace(/[\s()<>[\]{}"]/g, (c) => encodeURIComponent(c)).replace(/\\|&(?=[A-Za-z][A-Za-z\d]{0,31};|#\d{1,7};|#[Xx][\dA-Fa-f]{1,6};)/g, '\\$&');
 /** [words](address) for a safe address; else the words alone. */
 function link(href, words) {
   const url = safeUrl(str(href).trim());
