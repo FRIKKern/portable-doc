@@ -17,7 +17,6 @@
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
-import { hideUrlPassword } from './url-secret.js';
 import { safeUrl } from './util.js';
 
 /** The work of one token over its length. */
@@ -34,10 +33,57 @@ const SECRET = /key|token|secret|password/i;
 const CONTAINERS = new Set(['handle', 'handle_path', 'route', 'handle_errors']);
 const NEEDS_TARGET = new Set(['redir', 'root', 'rewrite', 'reverse_proxy', 'uri']);
 
-// Every word shown goes through hideUrlPassword, so an upstream or a redirect written https://user:pass@host shows
-// its password as (hidden), one holding an @ too.
-const t = (value) => (value ? [{ type: 'text', value: hideUrlPassword(value) }] : []);
-const code = (s) => (s ? [{ type: 'code', value: hideUrlPassword(s) }] : []);
+// The secrets in an address: the password of its user part, and a secret ?pair value.
+const URL_END = /[\s"`<>\\]/;
+const SCHEME_CHAR = /[A-Za-z0-9+.-]/;
+const PAIR = /(^|[?&;\s])([A-Za-z_][\w.-]{0,64})=([^&;#\s"`<>\\]*)/g;
+const SECRET_PAIR = /pass(?:word|wd)?$|^pwd$|secret|token|api[-_]?key|^key$|^auth$|credential|accountkey|accesskey|^sig$|signature/i;
+
+/**
+ * `s` with each address's password and secret pair values shown as (hidden). The user part ends at the last @ of the
+ * authority, which ends at the first / ? or #, so a password holding @ or ' is hidden whole and an @ in a query
+ * (?email=a@b) is never read as one. Only an authority that cannot be a host (a : not followed by a port) reads on to
+ * the word's last @, for a password holding a raw / ? or #. A user part with no : is hidden when it reads as a token
+ * (a digit and 8 or more characters, or 20 or more). Linear: each character is read once by the walk and once by PAIR.
+ */
+function hideAddressSecrets(s) {
+  let out = '';
+  let from = 0;
+  for (let at = s.indexOf('://'); at !== -1; ) {
+    let end = at + 3;
+    let authEnd = -1;
+    let lastAt = -1;
+    let authAt = -1;
+    let colon = -1;
+    for (; end < s.length && !URL_END.test(s[end]); end++) {
+      const c = s[end];
+      if (authEnd === -1 && (c === '/' || c === '?' || c === '#')) authEnd = end;
+      if (c === '@') {
+        lastAt = end;
+        if (authEnd === -1) authAt = end;
+      } else if (c === ':' && authEnd === -1 && colon === -1) colon = end;
+    }
+    const hostOnly = colon === -1 || /^\d*$/.test(s.slice(colon + 1, authEnd === -1 ? end : authEnd));
+    const userEnd = authAt !== -1 ? authAt : !hostOnly ? lastAt : -1;
+    if (at > 0 && SCHEME_CHAR.test(s[at - 1]) && userEnd > at + 3) {
+      const user = s.slice(at + 3, userEnd);
+      const c = user.indexOf(':');
+      const start = c !== -1 ? at + 4 + c : (user.length >= 8 && /\d/.test(user)) || user.length >= 20 ? at + 3 : userEnd;
+      if (start < userEnd && s.slice(start, userEnd) !== HIDDEN) {
+        out += s.slice(from, start) + HIDDEN;
+        from = userEnd;
+      }
+    }
+    at = s.indexOf('://', Math.max(end, at + 3));
+  }
+  out += s.slice(from);
+  return out.replace(PAIR, (all, lead, name, value) => (value && value !== HIDDEN && SECRET_PAIR.test(name) ? `${lead}${name}=${HIDDEN}` : all));
+}
+
+// Every word shown goes through hideAddressSecrets, so an upstream or a redirect written https://user:pass@host shows
+// its password as (hidden).
+const t = (value) => (value ? [{ type: 'text', value: hideAddressSecrets(value) }] : []);
+const code = (s) => (s ? [{ type: 'code', value: hideAddressSecrets(s) }] : []);
 const joined = (parts, sep = ', ') => parts.flatMap((p, i) => (i ? [...t(sep), ...p] : p));
 
 /** The tokens of `src`, each { k: 'nl' | 'note' | 'word', v, q (quoted), line }, charged to `meter`; `stop` set where it could not go on. */
@@ -189,7 +235,7 @@ export function fromCaddyfile(text, limits, { title } = {}) {
   if (imports.length && spend(imports.length * CELL_WORK)) {
     heading(1, 'Imports');
     blocks.push({ type: 'list', ordered: false, items: imports.map((d) => ({ content: [...code(d.args.join(' ')), ...t(': not read')] })) });
-    for (const d of imports) notices.push({ code: IMPORT, importer: 'caddyfile', path: '', line: d.line, fix: `the file ${d.args.join(' ')} names was not read` });
+    for (const d of imports) notices.push({ code: IMPORT, importer: 'caddyfile', path: '', line: d.line, fix: `the file ${hideAddressSecrets(d.args.join(' '))} names was not read` });
   }
   if (global?.kids.length && spend(CELL_WORK)) {
     heading(1, 'Global options');
@@ -244,7 +290,7 @@ function target(d, rest, matcher, root, names, spend) {
     return [...t(path ? 'serves files from ' : 'serves files'), ...code(path), ...t(rest.length ? ` (${all})` : '')];
   }
   if (d.name === 'redir') {
-    const href = /^https?:\/\//i.test(rest[0] ?? '') && !/[{}]/.test(rest[0]) ? safeUrl(hideUrlPassword(rest[0])) : null;
+    const href = /^https?:\/\//i.test(rest[0] ?? '') && !/[{}]/.test(rest[0]) ? safeUrl(hideAddressSecrets(rest[0])) : null;
     return [...t('redirects to '), ...(href ? [{ type: 'link', href, children: t(rest[0]) }] : code(rest[0] ?? '')), ...t(rest[1] ? ` (${rest[1]})` : '')];
   }
   if (d.name === 'respond') return [...t('responds '), ...code(all)];

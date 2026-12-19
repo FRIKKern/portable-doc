@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // fromCaddyfile hides the password in an address it shows: an upstream, a redirect target or a header value written
-// https://user:pass@host keeps its user and host and shows (hidden) for the password, one holding an @ too.
+// https://user:pass@host keeps its user and host and shows (hidden) for the password, one holding an @ or a ' too.
+// An @ in a query is no user part, so a redirect keeps its host; an import notice hides the same secrets.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
@@ -45,4 +46,42 @@ test('a redirect to an address with a password is still a link, its href hidden 
   };
   find(fromCaddyfile(SRC).doc);
   assert.deepEqual(links, [`https://bob:${HIDDEN}@other.example/new`]);
+});
+
+const linksOf = (doc) => {
+  const links = [];
+  const find = (v) => {
+    if (Array.isArray(v)) v.forEach(find);
+    else if (v && typeof v === 'object') {
+      if (v.type === 'link') links.push(v.href);
+      Object.values(v).forEach(find);
+    }
+  };
+  find(doc);
+  return links;
+};
+
+test('an @ in a query is no user part: the redirect keeps its host and its words', () => {
+  const href = 'https://example.org?email=alice@example.net';
+  const { doc } = fromCaddyfile(`example.com {\n\tredir /old ${href}\n}\n`);
+  assert.deepEqual(linksOf(doc), [href]);
+  assert.ok(walk(doc).includes(href));
+});
+
+test("a password holding a ' is hidden whole, in the redirect's words and href", () => {
+  const { doc } = fromCaddyfile("example.com {\n\tredir /old https://alice:pa'ss@up.example/new\n}\n");
+  const all = walk(doc).join('\n');
+  assert.ok(!/pa'ss|'ss@/.test(all), all);
+  assert.deepEqual(linksOf(doc), [`https://alice:${HIDDEN}@up.example/new`]);
+  assert.ok(all.includes(`https://alice:${HIDDEN}@up.example/new`), all);
+});
+
+test('an import notice hides the password and a secret pair of the address it names', () => {
+  const { doc, notices } = fromCaddyfile('import https://alice:s3cr3t@files.example/sites.caddy?token=tok123\n');
+  const said = JSON.stringify(notices);
+  for (const secret of ['s3cr3t', 'tok123']) {
+    assert.ok(!said.includes(secret), said);
+    assert.ok(!walk(doc).join('\n').includes(secret));
+  }
+  assert.ok(said.includes(`https://alice:${HIDDEN}@files.example/sites.caddy?token=${HIDDEN}`), said);
 });
