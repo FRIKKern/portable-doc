@@ -190,8 +190,8 @@ function finish(raw, decoded = true) {
       i = end;
     } else toks.push({ k: '', ch });
   }
-  const first = (t) => (!t ? '' : t.k === LIT ? (t.s[0] ?? '') : t.k === OPEN ? (MARK[t.key][1] ? '[' : MARK[t.key][0]) : t.k === CLOSE ? MARK[t.key][0] : t.ch);
-  const last = (t) => (!t ? '' : t.ref ? ';' : t.k === LIT ? (t.s.at(-1) ?? '') : t.k === '' ? t.ch : MARK[t.key][0]);
+  const first = (t) => (!t ? '' : t.k === LIT ? (t.s[0] ?? '') : t.k === OPEN ? (MARK[t.key][1] ? '[' : MARK[t.key][0]) : t.k === CLOSE ? MARK[t.key][0] : t.inner ? '&' : t.ch);
+  const last = (t) => (!t ? '' : t.ref || t.inner ? ';' : t.k === LIT ? (t.s.at(-1) ?? '') : t.k === '' ? t.ch : MARK[t.key][0]);
   // Whether `t` closes a mark written with `ch`.
   const closes = (t, ch) => t?.k === CLOSE && MARK[t.key][0] === ch;
   const has = (t, ch) => (t.k === LIT ? t.s.includes(ch) : first(t) === ch || last(t) === ch);
@@ -223,15 +223,27 @@ function finish(raw, decoded = true) {
   toks.forEach((t, i) => {
     if (decoded && t.k === LIT && t.s === '\\' && !t.bare && ESCAPES.test(ahead(i))) t.ref = true;
   });
+  // Each mark's opener by its closer, then, left to right, each mark as a pair (n 2) or a single (n 1),
+  // and each of the doc's own * _ or # with no word after it inside a single mark written with it, where
+  // import would read it as that mark's closer (*a*.b* reads as *a* then .b*), as `inner`: written as a
+  // character reference, which closes nothing. A backslash keeps none: import and Asciidoctor take the
+  // * of *a \*.b* as a closer, its \ the non-space before it. An `inner` one reads as its ; to what follows.
+  const closeOf = new Map();
   const stack = [];
   toks.forEach((t, i) => {
     if (t.k === OPEN) stack.push(i);
-    else if (t.k === CLOSE && stack.length) {
-      const o = stack.pop();
-      const n = BEFORE.test(last(toks[o - 1])) || AFTER.test(first(toks[i + 1])) ? 2 : 1;
-      toks[o].n = n;
+    else if (t.k === CLOSE && stack.length) closeOf.set(stack.pop(), i);
+  });
+  const single = {};
+  toks.forEach((t, i) => {
+    if (t.k === OPEN && closeOf.has(i)) {
+      const c = closeOf.get(i);
+      const n = BEFORE.test(last(toks[i - 1])) || AFTER.test(first(toks[c + 1])) ? 2 : 1;
       t.n = n;
-    }
+      toks[c].n = n;
+      if (n === 1) single[MARK[t.key][0]] = (single[MARK[t.key][0]] ?? 0) + 1;
+    } else if (t.k === CLOSE && t.n === 1) single[MARK[t.key][0]] -= 1;
+    else if (t.k === '' && single[t.ch] > 0 && !AFTER.test(first(toks[i + 1]))) t.inner = true;
   });
   const parts = [];
   // Whether the last token written was a pair as references: the ; they end in is no word to a reader.
@@ -248,7 +260,10 @@ function finish(raw, decoded = true) {
     else if (t.k === OPEN) parts.push(`${MARK[t.key][1] ? `[.${MARK[t.key][1]}]` : ''}${MARK[t.key][0].repeat(t.n ?? 1)}`);
     else if (t.k === CLOSE) parts.push(MARK[t.key][0].repeat(t.n ?? 1));
     else if (!USER.includes(t.ch)) parts.push(t.ch);
-    else {
+    else if (t.inner) {
+      parts.push(`&#${t.ch.codePointAt(0)};`);
+      refs = true;
+    } else {
       const ch = t.ch;
       const next = first(toks[i + 1]);
       if (next === '' || /\s/.test(next)) parts.push(ch);
