@@ -29,13 +29,15 @@ function script(s, map, mark) {
   return tight === '' ? '' : [...tight].length === 1 ? mark + tight : `${mark}(${s})`;
 }
 
-const TOKEN = /(\s+)|(\\[a-zA-Z]+)|[\s\S]/uy;
+// A \ before one character that is not a letter is TeX's control symbol, one token kept as written: \{ is a
+// brace to show, not a group to open, and \_ is no subscript, so \{x\} reads \{x\}, not \x\.
+const TOKEN = /(\s+)|(\\[a-zA-Z]+)|(\\[\s\S])|[\s\S]/uy;
 
 function tokenize(tex) {
   const tokens = [];
   TOKEN.lastIndex = 0;
   for (let m; (m = TOKEN.exec(tex)); ) {
-    tokens.push({ v: m[0], at: m.index, kind: m[1] ? 'space' : m[2] ? 'macro' : m[0] });
+    tokens.push({ v: m[0], at: m.index, kind: m[1] ? 'space' : m[2] ? 'macro' : m[3] ? 'symbol' : m[0] });
   }
   return tokens;
 }
