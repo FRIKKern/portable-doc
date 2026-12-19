@@ -124,7 +124,8 @@ export function fromNorg(norg, limits) {
       const c = String.fromCodePoint(signAt(j));
       return c !== '/' && c !== '-' && !WORD.test(c);
     };
-    const leads = (j, lo = 0) => j === lo || BEFORE.test(s[j - 1]) || (after[j] === 1 && j > lo) || (escaped[j - 1] === 1 && j - 2 >= lo) || signLeads(j - 1);
+    // `sign` false leaves that last rule out, for a ` that may close code the pass below cannot yet read.
+    const leads = (j, lo = 0, sign = true) => j === lo || BEFORE.test(s[j - 1]) || (after[j] === 1 && j > lo) || (escaped[j - 1] === 1 && j - 2 >= lo) || (sign && signLeads(j - 1));
     // The opener rule every mark shares, in words from lo to hi: after what leads (above), before a non-space
     // that is not its own sign.
     const opens = (j, c, lo = 0, hi = s.length, lead = leads(j, lo)) => lead && j + 1 < hi && !SPACE.test(s[j + 1]) && s[j + 1] !== c;
@@ -196,6 +197,10 @@ export function fromNorg(norg, limits) {
     const past = search(null);
     // Where each code or link the pass finds starts, left to right.
     const starts = [];
+    // The closing ` of code a / or - may end a mark right before (/a/`?`. `b`, toNorg's italic run then code
+    // ?): only reading the mark shows it is code, so here that ` opens code only by the rules without the sign
+    // before it, and the ` after the . is the code's opener, as the read finds. One place at a time, forward.
+    let maybeCloses = -1;
     for (let j = 0; j < s.length; j++) {
       let stop = -1;
       if (s[j] === '\\' && escaped[j + 1]) j++;
@@ -212,12 +217,15 @@ export function fromNorg(norg, limits) {
         let t = j;
         while (t > 0 && j - t < 3 && MARKS[s[t - 1]] && !BEFORE.test(s[t - 1]) && !escaped[t - 1]) t--;
         const chain = s.slice(t, j);
-        const lead = leads(t) && new Set(chain).size === chain.length;
+        const lead = leads(t, 0, j !== maybeCloses) && new Set(chain).size === chain.length;
         const code = opens(j, '`', 0, s.length, lead) ? codeAt(j, ahead, raw) : null;
         const end = code === null ? -1 : code[2] - 1;
         if (end !== -1 && [...chain].every((m) => past(m, end + 1) !== -1)) {
           codeEnd.set(j, code);
           stop = end + 1;
+        } else if (chain !== '' && opens(j, '`', j, s.length, true)) {
+          const later = codeAt(j, ahead, raw);
+          if (later !== null) maybeCloses = later[2] - 1;
         }
       }
       if (stop !== -1) {

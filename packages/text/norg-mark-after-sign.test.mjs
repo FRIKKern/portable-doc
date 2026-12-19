@@ -60,3 +60,29 @@ test('many signs, each before a mark, read in linear time', () => {
   assert.equal(content.filter((node) => node.type === 'strong').length, n);
   assert.equal(content.filter((node) => node.type === 'em').length, n);
 });
+
+test('code a / or - mark ends right before, holding a sign, then more code, reads back as written (/a/`?`. `b`)', () => {
+  // As toNorg writes it: the closing ` after the ? closes the first code, and never opens code to the last `.
+  for (const type of ['em', 'strikethrough', 'strong', 'underline']) {
+    for (const sign of ['?', '.', ':', '!', '—']) {
+      const content = [mark(type, 'a'), mark('code', sign), t('. '), mark('code', 'b')];
+      const norg = toNorg({ blocks: [{ type: 'paragraph', content }] }, { body: true });
+      assert.deepEqual(read(norg), content, `${type} then code ${sign}: ${norg}`);
+    }
+  }
+  assert.deepEqual(read('/a/`?`. `b`'), [mark('em', 'a'), mark('code', '?'), t('. '), mark('code', 'b')]);
+  assert.deepEqual(read('-a-`?`. `b`'), [mark('strikethrough', 'a'), mark('code', '?'), t('. '), mark('code', 'b')]);
+  assert.deepEqual(read('*a*`?`. `b`'), [mark('strong', 'a'), mark('code', '?'), t('. '), mark('code', 'b')]);
+  // A / or - that ends no mark still leaves the code after it as text, and what follows reads as before.
+  assert.deepEqual(read('foo-`bar`'), [t('foo-`bar`')]);
+  assert.deepEqual(read('https://a/`x`'), [t('https://a/`x`')]);
+  assert.deepEqual(read('foo-`?`. `b`'), [t('foo-`?`. '), mark('code', 'b')]);
+});
+
+test('many italic runs, each before code holding a sign, read in linear time', () => {
+  const n = 40_000;
+  const doc = underBudget(1000, () => fromNorg(`${'/a/`?`. `b` '.repeat(n)}end`));
+  const content = doc.doc.blocks[0].content;
+  assert.equal(content.filter((node) => node.type === 'em').length, n);
+  assert.equal(content.filter((node) => node.type === 'code').length, 2 * n);
+});
