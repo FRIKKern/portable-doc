@@ -454,3 +454,25 @@ test("a quote run's words are read for code as their own string: a [ with no ] b
   // Many quote runs each holding a [ whose only ] is past them all read in one pass.
   underBudget(300, () => fromWikitext(`<b>${"''[https:x'' ".repeat(40_000)}]</b>`));
 });
+
+test("a [[ ]]'s words are read for code as wiki() reads them, so a close in a <code> in a wikilink's words or a file's caption never ends a mark", () => {
+  const read = (s) => {
+    const { doc } = fromWikitext(s);
+    assert.equal(validate(doc).ok, true, s);
+    return doc.blocks;
+  };
+  const para = (...content) => [{ type: 'paragraph', content }];
+  const code = (value) => ({ type: 'code', value });
+  const wikilink = (target, ...children) => ({ type: 'wikilink', target, children });
+  assert.deepEqual(read('<b>[[Page|<code></b></code>]]</b>'), para({ type: 'strong', children: [wikilink('Page', code('</b>'))] }));
+  assert.deepEqual(read('<i>[[Page|a <tt></i></tt>]]s</i>'), para({ type: 'em', children: [wikilink('Page', t('a '), code('</i>'), t('s'))] }));
+  assert.deepEqual(read('<s>[[Page|<code></s></code>]]</s>'), para({ type: 'strikethrough', children: [wikilink('Page', code('</s>'))] }));
+  assert.deepEqual(read('<u>[[<code></u></code>]]</u>'), para({ type: 'underline', children: [wikilink('<code></u></code>', code('</u>'))] }));
+  // A file in a mark is its caption's words, the code's among them.
+  assert.deepEqual(read('<b>[[File:x.png|thumb|<code></b></code>]]</b>'), para({ type: 'strong', children: [t('</b>')] }));
+  assert.deepEqual(read('<b>[[File:x.png|thumb|left|cap <code></b></code>|200px]]</b>'), para({ type: 'strong', children: [t('cap </b>')] }));
+  assert.deepEqual(read("<b>''[[P|<code></b></code>]]''</b>"), para({ type: 'strong', children: [{ type: 'em', children: [wikilink('P', code('</b>'))] }] }));
+  // A <code> a wikilink's words swallow holds nothing past them.
+  assert.deepEqual(read('<b>[[P|<code>]] y</b> <code>z</code>'), para({ type: 'strong', children: [wikilink('P', t('<code>')), t(' y')] }, t(' '), code('z')));
+  for (const unit of ['[[P|a <code>]] ', '[[File:x.png|thumb|<tt>|b]] ']) underBudget(1000, () => fromWikitext(`<b>${unit.repeat(20_000)}</code></b>`));
+});
