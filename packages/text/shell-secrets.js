@@ -224,7 +224,7 @@ export function hideShellSecrets(line, depth = 0) {
       const last = flagTail(name);
       if (name === 'user' || name === 'proxy-user') take(value === undefined ? value : userPassword(value));
       else if (name === 'env' || name === 'build-arg' || name === 'set-env') take(value === undefined ? value : namedPair(value));
-      else if (ADDRESS_LAST.has(last)) take(value === undefined ? value : userAtHost(urlCredentials(value)));
+      else if (ADDRESS_LAST.has(last)) take(value === undefined ? value : userAtHost(urlCredentialsBase(value)));
       else if (name === 'cookie') take(HIDDEN);
       else if (name === 'header') take(value === undefined ? value : header(value));
       // A --key or --tls-key that names a file (/etc/k, ./k) is a path, not the key.
@@ -307,7 +307,7 @@ export function hideShellSecrets(line, depth = 0) {
     } else if (v.length > 8 && v.includes('eyJ') && holdsJwt(v)) set(k, HIDDEN);
     else if (v.includes('=') || v.includes('//')) {
       // Pairs anywhere in a word (a connection string, a ?api_key= query, -o a,password=X) and a URL's user and password.
-      const shown = urlCredentials(v.includes('=') ? hidePairs(v) : v);
+      const shown = urlCredentialsBase(v.includes('=') ? hidePairs(v) : v);
       if (shown !== v) set(k, shown);
       scrubbed.add(k);
     }
@@ -329,7 +329,9 @@ export function hideShellSecrets(line, depth = 0) {
     out += line.slice(at, words[k].start) + replace.get(k);
     at = words[k].end;
   }
-  return { text: out + line.slice(at), hidden };
+  const text = out + line.slice(at);
+  // A nested script's words are scrubbed again by the line around it, so the tail is hidden once, at the top, last.
+  return { text: depth ? text : hideAtTail(text), hidden };
 }
 
 /** `word` with a JWT after its first = (or the whole word when it holds one), URL credentials and secret pairs hidden. */
@@ -339,7 +341,7 @@ function scrub(word) {
     if (eq > 0 && holdsJwt(word.slice(eq + 1))) return `${word.slice(0, eq)}=${HIDDEN}`;
     if (holdsJwt(word)) return HIDDEN;
   }
-  return word.includes('=') ? hidePairs(urlCredentials(word)) : urlCredentials(word);
+  return word.includes('=') ? hidePairs(urlCredentialsBase(word)) : urlCredentialsBase(word);
 }
 
 /** NAME=value with the value hidden when NAME is a secret one. */
@@ -388,33 +390,16 @@ function header(value) {
   return `${name}: ${scheme ? `${scheme[1]} ` : ''}${HIDDEN}`;
 }
 
-// Where a password's tail after an @ stops: the host's /, a query, a fragment, a pair or white space.
-const PASSWORD_TAIL_END = /[/?#&;,=\s]/;
-const EQUALS = /=/g;
-const SPACE = /[ \t\n]/g;
-
 /**
  * `word` with each URL's user and password (scheme://user:password@host) hidden. From each //, to the end of its
  * word: the first @ before the host's first / ends the user part (https://TOKEN@host/mod@v1 keeps its path); with none
- * there, the last @ does when a : comes before that first / (a password holding / # ? , or @). With user:password (a :
- * before that first @), the user part runs on over a password holding @ to the last @ before the host: over text with
- * no / ? # & ; , = or white space, so it never reaches into a pair (?token=a@b keeps its pair for hidePairs). It runs
- * on only when no = follows in the word: a pair's name is checked by what comes before its =, so text cut from before
- * an = could take a secret word out of that name (u:p@c@secret@h=X). Each character is read at most twice per //,
- * and the next = and the word's end are each found once for the whole word.
+ * there, the last @ does when a : comes before that first / (a password holding / # ? , or @). Each character is read
+ * once per //.
  */
-export function urlCredentials(word) {
+function urlCredentialsBase(word) {
   if (!word.includes('@')) return word;
   let out = '';
   let at = 0;
-  // The next = and the next white space at or after a point, kept as the walk moves on, so each is searched once.
-  let nextEq = -2;
-  let nextSpace = -2;
-  const from = (found, re, k) => {
-    if (found !== -2 && (found === -1 || found >= k)) return found;
-    re.lastIndex = k;
-    return re.exec(word)?.index ?? -1;
-  };
   for (let i = word.indexOf('//'); i !== -1; ) {
     // Read to the end of the word, or to the next // (the next URL of a list, a,b or a|b), so each character is read
     // once whatever the number of URLs.
@@ -422,7 +407,6 @@ export function urlCredentials(word) {
     let atBeforeSlash = -1;
     let lastAt = -1;
     let colonBeforeSlash = false;
-    let firstColon = -1;
     let j = i + 2;
     for (; j < word.length && word[j] !== ' ' && word[j] !== '\t' && word[j] !== '\n' && !(word[j] === '/' && word[j + 1] === '/'); j++) {
       const c = word[j];
@@ -430,19 +414,9 @@ export function urlCredentials(word) {
       else if (c === '@') {
         lastAt = j;
         if (firstSlash === -1 && atBeforeSlash === -1) atBeforeSlash = j;
-      } else if (c === ':' && firstSlash === -1) {
-        colonBeforeSlash = true;
-        if (firstColon === -1) firstColon = j;
-      }
+      } else if (c === ':' && firstSlash === -1) colonBeforeSlash = true;
     }
-    let end = atBeforeSlash !== -1 ? atBeforeSlash : colonBeforeSlash ? lastAt : -1;
-    // user:pass@word@host: the password holds the @, so the last @ before the host ends it.
-    if (atBeforeSlash !== -1 && firstColon !== -1 && firstColon < atBeforeSlash) {
-      nextEq = from(nextEq, EQUALS, atBeforeSlash);
-      nextSpace = from(nextSpace, SPACE, atBeforeSlash);
-      const noPairAfter = nextEq === -1 || (nextSpace !== -1 && nextSpace < nextEq);
-      if (noPairAfter) for (let k = atBeforeSlash + 1; k < j && !PASSWORD_TAIL_END.test(word[k]); k++) if (word[k] === '@') end = k;
-    }
+    const end = atBeforeSlash !== -1 ? atBeforeSlash : colonBeforeSlash ? lastAt : -1;
     if (end > i + 2) {
       out += word.slice(at, i + 2) + HIDDEN;
       at = end;
@@ -452,6 +426,21 @@ export function urlCredentials(word) {
   return at ? out + word.slice(at) : word;
 }
 
+// Where a password's tail after an @ stops: the host's /, a query, a fragment, a pair, white space or a quote.
+const AT_TAIL = /\/\/\(hidden\)@[^/?#&;,=\s"'`\\]*@/g;
+
+/**
+ * `text` with the rest of a password holding a raw @ hidden: after each //(hidden)@ that urlCredentialsBase wrote, up
+ * to the last @ before the host (https://(hidden)@ret@example.com/a reads https://(hidden)@example.com/a). It only takes
+ * text away, and it runs after every other pass, so no other check sees less than it did; one pass over the text.
+ */
+const hideAtTail = (text) => (text.includes('(hidden)@') ? text.replace(AT_TAIL, `//${HIDDEN}@`) : text);
+
+/** `word` with each URL's user and password hidden, a password holding @ hidden whole (urlCredentialsBase, hideAtTail). */
+export function urlCredentials(word) {
+  return hideAtTail(urlCredentialsBase(word));
+}
+
 /**
  * A key's value (an Environment pair's, a mount's Options, a SetCredential) with its secrets hidden: comma- or
  * space-separated NAME=value or NAME:value pairs whose name is secret, a JWT, URL credentials.
@@ -459,7 +448,7 @@ export function urlCredentials(word) {
 export function hideValueSecrets(value) {
   let hidden = 0;
   // URL credentials first, over the whole value, so a password holding , is not split before it is read.
-  const urls = urlCredentials(value);
+  const urls = urlCredentialsBase(value);
   if (urls !== value) hidden++;
   const text = urls.replace(/[^,\s]+/g, (part) => {
     const eq = part.search(/[=:]/);
@@ -467,5 +456,5 @@ export function hideValueSecrets(value) {
     if (holdsJwt(part)) return hidden++, HIDDEN;
     return part;
   });
-  return { text, hidden };
+  return { text: hideAtTail(text), hidden };
 }
