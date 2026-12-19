@@ -378,7 +378,9 @@ function readsAsCodeBlock(s) {
 const prose = (b, c) => {
   const s = lines(inline(body(b)));
   if (bare) return s;
-  return (!c.boxed && readsAsHeading(s)) || readsAsCodeBlock(s) ? `${ZWSP}${s}` : s;
+  // In a list item or a callout the paragraph goes on the line under the item's or label's words,
+  // in the same paragraph as the reader reads it, where no [code] reads as a code block.
+  return !c.boxed && (readsAsHeading(s) || readsAsCodeBlock(s)) ? `${ZWSP}${s}` : s;
 };
 
 const HANDLERS = {

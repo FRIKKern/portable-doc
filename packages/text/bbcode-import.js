@@ -290,10 +290,13 @@ export function fromBBCode(text, limits) {
       const lineEnd = /^[ \t]*(?:\n|$)/.test(src.slice(after, after + 200));
       const placed = !cell && !para.level && !(isList(box()) && box().starLine === line) && lineEnd;
       // toBBCode's zero-width space before a paragraph whose inline code would read as a code block:
-      // a run of them, in no mark, is the paragraph's only word so far. One is dropped, and the code
-      // stays inline.
-      const lead = name === 'code' && !value && !body.includes('\n') && placed && para.worded && para.words === 1 ? zwLead() : null;
-      if (lead) lead.text = lead.text.replace(ZWSP, '');
+      // a run of them, in no mark, is the paragraph's only word so far, on this same line. One is
+      // dropped, and the code stays inline. A paragraph is tried once, so a long run is read once.
+      if (name === 'code' && !value && !body.includes('\n') && placed && para.worded && para.words === 1 && !para.lines && !para.zwTried) {
+        para.zwTried = true;
+        const lead = zwLead();
+        if (lead) lead.text = lead.text.replace(ZWSP, '');
+      }
       const alone = placed && !para.worded;
       if (name === 'url') piece(body.trim(), { href: safeUrl(body.trim()) ?? on.href });
       else if (name === 'img' && !cell) {

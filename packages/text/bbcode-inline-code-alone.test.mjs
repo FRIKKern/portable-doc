@@ -57,3 +57,28 @@ test('many paragraphs of inline code are written and read in linear time', () =>
   const wide = p(...Array.from({ length: 20000 }, (_, i) => t(`w${i} `, i % 2 ? ['code'] : undefined)));
   assert.equal(underBudget(300, () => back([wide])).length, 1);
 });
+
+test("a doc's own zero-width space on the line above inline code is kept", () => {
+  assert.equal(toBBCode({ blocks: [p(t(`${Z}\n`), t('x', ['code']))] }), `${Z}\n[code]x[/code]\n`);
+  assert.deepEqual(back([p(t(`${Z}\n`), t('x', ['code']))]), [p(t(`${Z}\n`), { type: 'code', value: 'x' })]);
+  assert.deepEqual(fromBBCode(`${Z}\n[code]x[/code]\n`).doc.blocks, [p(t(`${Z}\n`), { type: 'code', value: 'x' })]);
+});
+
+test('a list item or callout whose first block is a paragraph of inline code gets no zero-width space', () => {
+  const item = { type: 'list', items: [{ content: [t('parent')], children: [p(t('x', ['code']))] }] };
+  const s = toBBCode({ blocks: [item] });
+  assert.equal(s, '[list]\n[*]parent\n[code]x[/code]\n[/list]\n');
+  assert.ok(!JSON.stringify(fromBBCode(s).doc).includes('\\u200b') && !JSON.stringify(fromBBCode(s).doc).includes(Z));
+  const box = { type: 'callout', tone: 'info', content: [t('words')], slots: { body: [p(t('x', ['code']))] } };
+  const c = toBBCode({ blocks: [box] });
+  assert.ok(!c.includes(Z), c);
+  assert.ok(!JSON.stringify(fromBBCode(c).doc).includes(Z));
+});
+
+test('a long zero-width run before many empty [code] tags on one line is read in linear time', () => {
+  const n = 60000;
+  const src = `${Z.repeat(n)}${`[code][/code]${' '.repeat(200)}`.repeat(n)}`;
+  const read = underBudget(250, () => fromBBCode(src));
+  assert.equal(read.doc.blocks.length, 1);
+  assert.deepEqual(read.notices, []);
+});
