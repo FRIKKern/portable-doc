@@ -33,6 +33,98 @@ const URL_CREDENTIALS = /\/\/[^\s/?#@'"]{1,256}@/g;
 // A name never holds ? & # ; or =, so a run of them is never scanned from each start; a value stops at a quote.
 const QUERY_PAIR = /([?&#;])([^=?&#;\s"']*)=([^&#;\s"']*)/g;
 
+// Postman stopgap until the URL masking redesign. Decide on the original
+// authority, before a legacy replacement can erase a strict terminator.
+// Return sorted half-open ranges. Never count @ signs in a path or sibling.
+function strictMasks(text) {
+  const ranges = [];
+  const scheme = /(?:^|(?<=[\s"'`=(<,;&?#\[{|]))(?:[a-z][a-z\d+.-]*|\{\{[\w.-]+\}\}):\/\//gi;
+  const stop = /[/?#\\'"`\s,;&<>()\[\]{}|]/;
+  let cursor = -1, part = 'authority';
+  for (let m; (m = scheme.exec(text)); ) {
+    // A delimiter inside an open path is still path text. Walk only the
+    // gap since the previous candidate, even when repeatedly rejecting one.
+    for (; cursor >= 0 && cursor < m.index; cursor++) {
+      const c = text[cursor];
+      if (/[\s"'`]/.test(c)) {
+        part = 'authority';
+        break;
+      }
+      if (c === '?' || c === '#') part = 'parameters';
+      else if (c === '/' && part === 'authority') part = 'path';
+    }
+    cursor = scheme.lastIndex;
+    if (part === 'path' || (part === 'parameters' && !/[=?&]/.test(text[m.index - 1]))) continue;
+    const at = scheme.lastIndex;
+    let end = at, first = -1, last = -1;
+    while (end < text.length && !stop.test(text[end])) {
+      if (text[end] === '@') {
+        if (first < 0) first = end;
+        last = end;
+      }
+      end++;
+    }
+    if (last === first) continue;
+    // Brackets are allowed only around a host literal immediately after @.
+    if (end === last + 1 && text[end] === '[') {
+      end++;
+      while (end < text.length && !stop.test(text[end])) end++;
+      if (text[end] === ']') {
+        end++;
+        while (end < text.length && !stop.test(text[end])) end++;
+      }
+    }
+    const host = text.slice(last + 1, end);
+    if (!host.endsWith(':') && !host.includes('@') && URL.canParse('https://' + host)) {
+      ranges.push(at, last);
+    } else {
+      // Invalid host or port. Include this URL's path, query and fragment.
+      while (end < text.length && (!stop.test(text[end]) || /[/?#]/.test(text[end]))) end++;
+      ranges.push(m.index, end);
+    }
+    scheme.lastIndex = end;
+  }
+  return ranges;
+}
+
+// Carry the range endpoints through one legacy pass. Only the positions
+// change. Never substitute the wider masks before the last form pass (#3654).
+function trackedPass(text, ranges, prefix) {
+  let i = 0, shift = 0;
+  function move(start, end) {
+    while (i < ranges.length && ranges[i] <= start) ranges[i++] += shift;
+    while (i < ranges.length && ranges[i] < end) ranges[i++] = start + shift;
+    shift += HIDDEN.length - (end - start);
+  }
+  const credentials = text.replace(URL_CREDENTIALS, (match, at) => {
+    move(at + 2, at + match.length - 1);
+    return `//${HIDDEN}@`;
+  });
+  while (i < ranges.length) ranges[i++] += shift;
+  i = shift = 0;
+  const pairs = (prefix + credentials).replace(QUERY_PAIR, (match, sep, name, value, at) => {
+    if (!SECRET.test(name)) return match;
+    const end = at + match.length - prefix.length;
+    move(end - value.length, end);
+    return `${sep}${name}=${HIDDEN}`;
+  });
+  while (i < ranges.length) ranges[i++] += shift;
+  return pairs.slice(prefix.length);
+}
+
+// Slice only the legacy output. A shorter mask cannot move omitted bytes
+// into a saved example, including when the old cut falls inside ://.
+function widen({ text, ranges }, limit = text.length) {
+  let out = '', from = 0;
+  for (let i = 0; i < ranges.length && ranges[i] < limit; i += 2) {
+    const start = ranges[i], end = ranges[i + 1];
+    if (start === end) continue;
+    out += text.slice(from, start) + HIDDEN;
+    from = end;
+  }
+  return out + text.slice(from, limit);
+}
+
 /** The key `raw` (as written between its quotes) as JSON reads it: password is password. */
 function jsonKey(raw) {
   try {
@@ -135,12 +227,18 @@ export function fromPostman(text, limits, { title } = {}) {
     }
     return out + s.slice(from);
   };
-  const hideUrl = (url) => url.replace(URL_CREDENTIALS, `//${HIDDEN}@`).replace(QUERY_PAIR, (m, sep, name) => (secret(name) ? `${sep}${name}=${HIDDEN}` : m));
-  // A raw body: secret JSON keys hidden, URL credentials hidden, and a form-encoded one (not starting { [ or <) read as pairs.
-  const hideBody = (s) => {
-    const json = hideUrl(hideJson(s));
-    return /^\s*[{[<]/.test(s) ? json : hideUrl(`&${json}`).slice(1);
-  };
+  const legacyUrl = (url) => url.replace(URL_CREDENTIALS, `//${HIDDEN}@`).replace(QUERY_PAIR, (m, sep, name) => (secret(name) ? `${sep}${name}=${HIDDEN}` : m));
+  function masked(input, form = false) {
+    const ranges = strictMasks(input);
+    if (!ranges.length) {
+      const text = legacyUrl(input);
+      return { text: form ? legacyUrl(`&${text}`).slice(1) : text, ranges };
+    }
+    const text = trackedPass(input, ranges, '');
+    return { text: form ? trackedPass(text, ranges, '&') : text, ranges };
+  }
+  const hideUrl = (url) => widen(masked(url));
+  const hideBody = (s) => masked(hideJson(s), !/^\s*[{[<]/.test(s));
   function markdown(value) {
     const md = isObject(value) ? str(value.content) : str(value);
     if (!md.trim() || meter.over) return;
@@ -162,7 +260,8 @@ export function fromPostman(text, limits, { title } = {}) {
     blocks.push(para(`${label}:`), { type: 'table', head: [t('Name'), t('Value')], rows: made });
   }
   const auth = (a) => {
-    const type = isObject(a) ? words(a.type) : '';
+    const text = isObject(a) ? words(a.type) : '';
+    const type = widen({ text, ranges: strictMasks(text) });
     if (type && type !== 'noauth') blocks.push(para(`Authentication: ${type}.`));
   };
   const code = (value, lang) => ({ type: 'code', value, ...(lang ? { lang } : {}) });
@@ -212,7 +311,7 @@ export function fromPostman(text, limits, { title } = {}) {
     else if (mode === 'raw' && str(body.raw) && meter.spend(body.raw.length)) {
       const lang = words(body.options?.raw?.language);
       // A secret JSON key is hidden whatever the body is labelled: an unlabelled or text body may hold JSON too.
-      blocks.push(para(`Body (${lang || 'raw'}):`), code(hideBody(body.raw), langOf(lang)));
+      blocks.push(para(`Body (${lang || 'raw'}):`), code(widen(hideBody(body.raw)), langOf(lang)));
     } else if (mode === 'graphql' && isObject(body.graphql) && meter.spend(str(body.graphql.query).length)) blocks.push(para('Body (GraphQL):'), code(str(body.graphql.query), 'graphql'));
     else if (mode === 'file') blocks.push(para(`Body: a file${isObject(body.file) && str(body.file.src) ? ` (${words(body.file.src.split(/[/\\]/).pop())})` : ''}.`));
     auth(r.auth);
@@ -227,10 +326,12 @@ export function fromPostman(text, limits, { title } = {}) {
       if (!full || !meter.spend(full.length)) continue;
       const lang = langOf(words(res._postman_previewlanguage));
       // Hidden before the cut, so a secret the cut falls inside is hidden whole.
-      const hidden = hideBody(full);
-      const shown = hidden.length > EXAMPLE_CUT ? `${hidden.slice(0, EXAMPLE_CUT)}\n...` : hidden;
+      const legacy = hideBody(full);
+      const hidden = widen(legacy, EXAMPLE_CUT);
+      const cut = legacy.text.length > EXAMPLE_CUT || hidden.length > EXAMPLE_CUT;
+      const shown = cut ? `${hidden.slice(0, EXAMPLE_CUT)}\n...` : hidden;
       blocks.push(code(shown, lang));
-      if (hidden.length > EXAMPLE_CUT) blocks.push(para(`Cut at 4 KB of ${numberText(full.length)} characters.`));
+      if (cut) blocks.push(para(`Cut at 4 KB of ${numberText(full.length)} characters.`));
     }
   }
 

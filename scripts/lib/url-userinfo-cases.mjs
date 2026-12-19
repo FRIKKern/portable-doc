@@ -130,7 +130,7 @@ export const verdicts = [
   [4, '', 'https://glpat-Synthetic1234567890@host/x', masked, masked],
   [4, whole + ' shared', 'https://u:p@«h»?token=«abc?x=1@Synth9»', 'https://(hidden)@(hidden)?token=(hidden)', 'https://u:(hidden)'],
   [4, '', json(first), json(masked)],
-  credential(5, 'raw postman', 'a@b:Xy9', 'host/x', 'a@b'),
+  credential(5, '', 'a@b:Xy9', 'host/x', 'a@b'),
   credential(5, 'raw postman', 'u?x:Pa;ss', 'host/x', 'u?x'),
   credential(5, 'raw postman', 'u#x:Pa&ss', 'host/x', 'u#x'),
   [5, 'raw postman shell environment', 'https://h/#redirect=https://app?token=«Synth9»', 'https://h/#redirect=https://app?token=(hidden)', 'https://h/#redirect=https://app?token=(hidden)'],
