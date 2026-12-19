@@ -354,8 +354,19 @@ test('a mark right after a mark, a link or code that toNorg writes (/a//b/, {url
   assert.deepEqual(read('*a foo-`x* y`'), [{ type: 'strong', children: [t('a foo-`x')] }, t(' y`')]);
   assert.deepEqual(read('/*a*/`b`'), [{ type: 'em', children: [mark('strong', 'a')] }, mark('code', 'b')]);
   assert.deepEqual(read('a /b foo/`x`'), [t('a '), mark('em', 'b foo'), mark('code', 'x')]);
+  // A sign that only looks like a closer, as the marks it might end never open or end past it, leaves the code as text.
+  assert.deepEqual(read('/a -b /c/ d-`x`'), [mark('em', 'a -b /c'), t(' d-`x`')]);
+  assert.deepEqual(read('-/a/`x`'), [t('-/a/`x`')]);
+  assert.deepEqual(read('/a /-b-`x`/'), [mark('em', 'a /-b-`x`')]);
+  // Code right after a mark ends before the next code the line holds, and inside the mark around it.
+  assert.deepEqual(read('/a/`b `c` d`'), [mark('em', 'a'), t('`b '), mark('code', 'c'), t(' d`')]);
+  assert.deepEqual(read('*x /a/`b* c`*'), [{ type: 'strong', children: [t('x '), mark('em', 'a'), t('`b')] }, t(' c`*')]);
   // Many italic runs side by side: read in linear time.
   const n = 40_000;
   const doc = underBudget(1000, () => fromNorg(`x ${'/a/'.repeat(n)} end`));
   assert.equal(doc.doc.blocks[0].content.filter((node) => node.type === 'em').length, n);
+  // And many italic runs each with code right after it, or with a backtick that ends no code: linear too.
+  const coded = underBudget(1000, () => fromNorg(`x ${'/a/`b`'.repeat(n)} end`));
+  assert.equal(coded.doc.blocks[0].content.filter((node) => node.type === 'code').length, n);
+  underBudget(1000, () => fromNorg(`x ${'/a/`b '.repeat(n)}`));
 });

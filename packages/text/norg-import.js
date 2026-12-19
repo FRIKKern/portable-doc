@@ -168,28 +168,11 @@ export function fromNorg(norg, limits) {
     const links = new Map();
     const ahead = search(null);
     const past = search(null);
-    // The marks open so far, each sign's opener (or -1), as read below would open and close them; an opener
-    // right after another opener leads, as it is the first of that mark's words. A sign that ends one is a real
-    // closer, and what follows it may open: /a/`b` and /*a*/`b` are a mark then code, foo-`bar` is text.
-    const open = { '*': -1, '/': -1, _: -1, '-': -1, '^': -1 };
-    const opener = new Uint8Array(s.length + 1);
-    const sign = (j) => {
-      const c = s[j];
-      const at = open[c];
-      if (at !== -1 && !SPACE.test(s[j - 1]) && !WORD.test(s[j + 1] ?? '')) {
-        // A mark's words hold the marks opened in them: one still open there can no longer close.
-        for (const m in open) if (open[m] > at) open[m] = -1;
-        open[c] = -1;
-        after[j + 1] = 1;
-      } else if (opens(j, c, 0, s.length, leads(j) || opener[j - 1] === 1)) {
-        open[c] = j;
-        opener[j] = 1;
-      }
-    };
+    // Where each code or link the pass finds starts, left to right.
+    const starts = [];
     for (let j = 0; j < s.length; j++) {
       let stop = -1;
       if (s[j] === '\\' && escaped[j + 1]) j++;
-      else if (Object.hasOwn(open, s[j])) sign(j);
       else if (s[j] === '{') {
         const link = linkAt(j, ahead);
         if (link !== null) {
@@ -201,8 +184,7 @@ export function fromNorg(norg, limits) {
         // most one of each (a second would close the first), and each must close past the code, as each then
         // opens in the words of the one before it, so /-`x`-/ is em strikethrough code.
         let t = j;
-        // A sign that closed a mark ends the chain: the code opens after it, as after any mark.
-        while (t > 0 && j - t < 3 && MARKS[s[t - 1]] && !BEFORE.test(s[t - 1]) && !escaped[t - 1] && after[t] !== 1) t--;
+        while (t > 0 && j - t < 3 && MARKS[s[t - 1]] && !BEFORE.test(s[t - 1]) && !escaped[t - 1]) t--;
         const chain = s.slice(t, j);
         const lead = leads(t) && new Set(chain).size === chain.length;
         // `|a`b|` is code in free form, as toNorg writes code that holds a backtick: it runs to the first |`.
@@ -219,6 +201,7 @@ export function fromNorg(norg, limits) {
         }
       }
       if (stop !== -1) {
+        starts.push(j);
         after[stop] = 1;
         held.fill(1, j + 1, stop - 1);
         j = stop - 1;
@@ -226,6 +209,17 @@ export function fromNorg(norg, limits) {
     }
     // Every search goes forward: a mark's words are read before what follows its closer.
     const closer = search(held);
+    // Code right after a mark's closer (/a/`b`, toNorg's italic run then code), which the pass above leaves as
+    // text: only here is it known that a mark ended there. It runs to the first ` that ends code, inside the
+    // words it is read in and before the next code or link the pass found. Both searches only go forward.
+    const tick = search(null);
+    let next = 0;
+    const codeAfter = (i, hi) => {
+      if (after[i] !== 1 || i + 1 >= hi || SPACE.test(s[i + 1]) || s[i + 1] === '`') return -1;
+      while (next < starts.length && starts[next] <= i) next++;
+      const end = tick('`', i + 2);
+      return end !== -1 && end < hi && (next === starts.length || end < starts[next]) ? end : -1;
+    };
     // The nodes from lo to hi: all of `s`, or a mark's words, which end where no code or link does.
     const read = (lo, hi, depth) => {
       const out = [];
@@ -248,7 +242,9 @@ export function fromNorg(norg, limits) {
         } else if (c === '`') {
           // Code where the pass found it, so what a mark's closer skips is what reads as code.
           const code = codeEnd.get(i);
+          const end = code === undefined ? codeAfter(i, hi) : -1;
           if (code !== undefined) i = put(i, code[2], { type: 'code', value: s.slice(code[0], code[1]) });
+          else if (end !== -1) i = put(i, end + 1, { type: 'code', value: s.slice(i + 1, end) });
         } else if (MARKS[c] && opens(i, c, lo, hi)) {
           const end = closer(c, i + 2);
           if (end === -1 || end >= hi) continue;
