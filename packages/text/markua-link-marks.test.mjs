@@ -52,10 +52,38 @@ test('a space at the edge of a link\'s words is written outside its brackets, so
   assert.equal(toMarkua(doc), `[see](${U}) next\n`);
 });
 
-test('50,000 links to bold words are written in linear time and read back', () => {
+test('an italic span beside a run marked italic is one italic, in a link and out of one', () => {
+  const pair = [mark('em', 'a'), { type: 'text', value: 'b', marks: ['em'] }];
+  assert.equal(toMarkua(p(link(...pair))), `[*ab*](${U})\n`);
+  assert.deepEqual(back(toMarkua(p(link(...pair)))), [link(mark('em', 'ab'))]);
+  assert.equal(toMarkua(p(...pair)), '*ab*\n');
+  // The run first, then the span; and bold the same way.
+  assert.equal(toMarkua(p(link({ type: 'text', value: 'a', marks: ['bold'] }, mark('strong', 'b')))), `[**ab**](${U})\n`);
+  assert.deepEqual(back(toMarkua(p({ type: 'text', value: 'a', marks: ['em'] }, mark('em', 'b')))), [mark('em', 'ab')]);
+});
+
+test('a [1] in words written as code or a link counts no note, so no [^1]: is written that nothing names', () => {
+  const note = { type: 'footnote', notes: [{ text: 'Seen at dawn.' }] };
+  const doc = (run) => ({ blocks: [{ type: 'paragraph', content: [run] }, note] });
+  // A note nothing names is written as a numbered line, never as a [^1]: definition.
+  assert.equal(toMarkua(doc({ type: 'text', value: 'x[1]', marks: ['code'] })), '`x[1]`\n\n1\\. Seen at dawn.\n');
+  assert.equal(toMarkua(doc({ type: 'text', value: 'x[1]', marks: [{ type: 'link', attrs: { href: U } }] })), `[x\\[1\\]](${U})\n\n1\\. Seen at dawn.\n`);
+  // Plain words still name the note.
+  assert.equal(toMarkua(doc(t('x[1]'))), 'x[^1]\n\n[^1]: Seen at dawn.\n');
+});
+
+test('50,000 links to bold words are written in linear time and read back as 50,000 links', () => {
   const n = 50_000;
-  const doc = p(...Array.from({ length: n }, (_, i) => (i % 2 ? t(' ') : link(mark('strong', 'w')))));
-  const out = underBudget(600, () => toMarkua(doc));
+  const content = [];
+  for (let i = 0; i < n; i++) {
+    if (i) content.push(t(' '));
+    content.push(link(mark('strong', 'w')));
+  }
+  const out = underBudget(600, () => toMarkua(p(...content)));
   const one = `[**w**](${U})`;
-  assert.ok(out === `${Array.from({ length: n / 2 }, () => one).join(' ')}\n`, 'each link keeps its bold');
+  assert.ok(out === `${Array.from({ length: n }, () => one).join(' ')}\n`, 'each link keeps its bold');
+  const read = underBudget(3000, () => back(out));
+  const links = read.filter((x) => x.type === 'link');
+  assert.equal(links.length, n);
+  assert.ok(links.every((x) => x.href === U && x.children.length === 1 && x.children[0].type === 'strong' && x.children[0].children[0].value === 'w'), 'each reads back a link to bold w');
 });

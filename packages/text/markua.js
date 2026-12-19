@@ -118,10 +118,13 @@ function leaf(n, linked) {
       default: break;
     }
   }
-  // Inside a link a run's words are one line, as the link's own words are, and a [n] is its words.
-  const plain = linked ? esc(str(words).replace(/\s+/g, ' ')) : text(words);
-  let out = code ? mono(words) : plain;
-  if (href !== undefined) out = linkOf(href, code ? out : esc(oneLine(str(words))));
+  // Each branch writes only what it keeps: text() counts a [n] it writes as a used note. Inside a link a
+  // run's words are one line, as the link's own words are, and a [n] is its words.
+  let out;
+  if (code) out = mono(words);
+  else if (href !== undefined) out = esc(oneLine(str(words)));
+  else out = linked ? esc(str(words).replace(/\s+/g, ' ')) : text(words);
+  if (href !== undefined) out = linkOf(href, out);
   for (const w of wraps) out = effect(MARKS[w], out);
   return out;
 }
@@ -200,6 +203,19 @@ function runs(nodes) {
     if (now && now === kind) {
       if (span) for (const c of n.children) out[out.length - 1].children.push(c);
       else parts.push(codeNode(n) ? n.value : leafValue(n));
+      continue;
+    }
+    // A run marked only italic (or only bold) beside a span of the same: its words join the span, so
+    // *a* then *b* is *ab*, not *a**b*, which reads back as a literal **.
+    if (span && kind === `leaf:${span}`) {
+      flushParts();
+      const last = out[out.length - 1];
+      out[out.length - 1] = { type: n.type, children: [{ type: 'text', value: last.value }, ...n.children] };
+      kind = now;
+      continue;
+    }
+    if (marked && kind === `span:${marked}`) {
+      out[out.length - 1].children.push({ type: 'text', value: leafValue(n) });
       continue;
     }
     flushParts();
