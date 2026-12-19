@@ -189,3 +189,53 @@ test('split text shares mark reads and an unknown inline keeps its label without
   assert.equal(card(write([run, other])), '- [ ] **a** #tag **b** \uE000c');
   assert.equal(reads, 1);
 });
+
+test('ordinary cards inspect only the body alias they consume', () => {
+  const inspected = new Set();
+  const items = Array.from({ length: 15 }, (_, i) => new Proxy({
+    content: [{ type: 'text', value: `Review item ${i} by 2026-03-14 #plan` }],
+  }, {
+    getOwnPropertyDescriptor(item, key) {
+      inspected.add(key);
+      return Object.getOwnPropertyDescriptor(item, key);
+    },
+  }));
+  const out = writer.format.write([{ type: 'list', task: true, items }]);
+  assert.deepEqual(out.split('\n').filter((s) => s.startsWith('- [ ] ')),
+    items.map((_, i) => `- [ ] Review item ${i} by @{2026-03-14} #plan`));
+  assert.deepEqual([...inspected], ['content']);
+});
+
+test('a checked getter can supply the next item’s content', () => {
+  const b = {};
+  const items = [{ content: ['A'], get checked() { b.content = ['B']; return false; } }, b];
+  const out = writer.format.write([{ type: 'list', task: true, items }]);
+  assert.deepEqual(out.split('\n').filter((s) => s.startsWith('- [ ] ')), ['- [ ] A', '- [ ] B']);
+});
+
+test('a heading type getter can supply its own content before the body is read', () => {
+  const heading = { get type() { this.content = ['Plan']; return 'heading'; } };
+  const out = writer.format.write([heading, { type: 'list', task: true, items: ['Review'] }]);
+  assert.ok(out.includes('## Plan\n\n- [ ] Review\n'), out);
+});
+
+test('ignored blocks require only a type read', () => {
+  const ignored = new Proxy({ type: 'paragraph' }, {
+    getOwnPropertyDescriptor() { throw new Error('descriptor'); },
+  });
+  assert.equal(writer.format.write([ignored]), writer.format.write([]));
+});
+
+test('a checked getter can replace a later item before it is visited', () => {
+  const items = [{ content: ['A'], get checked() { items[1] = 'B'; return false; } }, 'old'];
+  const out = writer.format.write([{ type: 'list', task: true, items }]);
+  assert.deepEqual(out.split('\n').filter((s) => s.startsWith('- [ ] ')), ['- [ ] A', '- [ ] B']);
+});
+
+test('link attributes need only the address, without checking inline aliases', () => {
+  const attrs = new Proxy({ href: 'https://example.test/\uE000c', get type() { throw new Error('type'); } }, {
+    getOwnPropertyDescriptor() { throw new Error('descriptor'); },
+  });
+  const run = { type: 'text', value: 'Review', marks: [{ type: 'link', attrs }] };
+  assert.equal(card(write([run])), '- [ ] [Review](https://example.test/\uE000c)');
+});
