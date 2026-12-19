@@ -111,6 +111,41 @@ export function fromMoinMoin(moin, limits) {
   function inline(s, linked = false, depth = 0) {
     if (!meter.spend(s.length + 1) || depth >= MAX_VALUE_DEPTH) return [text(s)];
     const found = new Map();
+    // Code as the loop below reads it: `{{{ }}}` and ` ` spans, read past links, macros, images and addresses as
+    // the loop reads past them. inCode[k] is the end of the span k stands in, 0 out of code; a mark's closer is
+    // never there, so ''a `b''c` d'' is one italic. Each opener's closer is searched for once from where it stopped.
+    let inCode = null;
+    if (s.includes('`') || s.includes('{{{')) {
+      inCode = new Int32Array(s.length);
+      const seen = new Map();
+      const next = (tok, at) => {
+        let e = seen.get(tok);
+        if (e === undefined || (e !== -1 && e < at)) seen.set(tok, (e = s.indexOf(tok, at)));
+        return e;
+      };
+      for (let k = 0; k < s.length; k++) {
+        let end = -1;
+        let code = false;
+        if (s.startsWith('{{{', k)) {
+          const e = next('}}}', k + 3);
+          if (e === -1) k += 2;
+          else [end, code] = [e + 3, true];
+        } else if (s[k] === '`') {
+          const e = next('`', k + 1);
+          if (e > k + 1) [end, code] = [e + 1, true];
+        } else if (PAIRS[s.slice(k, k + 2)]) {
+          const e = next(PAIRS[s.slice(k, k + 2)], k + 2);
+          if (e !== -1) end = e + 2;
+        } else if (s[k] === 'h' && !WEB_BEFORE.test(s.slice(Math.max(0, k - 2), k))) {
+          WEB.lastIndex = k;
+          const url = urlEnd(WEB.exec(s)?.[0] ?? '');
+          if (url.length > url.indexOf('://') + 3) end = k + url.length;
+        }
+        if (end === -1) continue;
+        if (code) inCode.fill(end, k, end);
+        k = end - 1;
+      }
+    }
     // A run of ' at `at` that closes `m`: exactly that many ', or twice that many, which closes the mark and
     // opens it again (toMoinMoin writes two runs side by side so, '''a''''''b''', and MoinMoin reads it so).
     const closes = (m, at) => {
@@ -124,7 +159,8 @@ export function fromMoinMoin(moin, limits) {
       let at = found.get(m);
       if (at === undefined || (at !== -1 && at < from)) {
         at = s.indexOf(m, from);
-        if (m[0] === "'") while (at !== -1 && !closes(m, at)) at = s.indexOf(m, at + m.length);
+        const code = m !== '}}}' && m !== '`' && inCode;
+        while (at !== -1 && ((code && inCode[at]) || (m[0] === "'" && !closes(m, at)))) at = s.indexOf(m, code && inCode[at] ? inCode[at] : at + m.length);
         found.set(m, at);
       }
       return at;
