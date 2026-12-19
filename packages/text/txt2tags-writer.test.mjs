@@ -5,6 +5,7 @@
 // one escape, so txt2tags marks in it stay text in "" raw marks, and { } < > stay text.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { fromTxt2tags } from './txt2tags-import.js';
 import { keeps, toTxt2tags, writer } from './writers/txt2tags.js';
 
@@ -153,4 +154,35 @@ test('a mark next to one copy of its own sign keeps it: the copy goes in "" raw 
   }
   // A sign that touches no mark of its own is written as it was.
   assert.equal(toTxt2tags([p(t('a*'), t('b', ['em']), t('/c'), t('d', ['strong']))]), `\na*//b//${r('/')}c**d**\n`);
+});
+
+test('leaves side by side under one mark go in it once, and code side by side is one span, so the row reads back whole', () => {
+  const back = (content) => fromTxt2tags(toTxt2tags([p(...content)])).doc.blocks[0].content;
+  const cases = [
+    // Each wrapped on its own, the closer and the next opener make one run of four: **a****b**.
+    [[t('a', ['bold']), t('b', ['bold'])], '**ab**', [{ type: 'strong', children: [t('ab')] }]],
+    [[t('a', ['italic']), t('b', ['italic'])], '//ab//', [{ type: 'em', children: [t('ab')] }]],
+    [[t('a', ['strike']), t('b', ['strike'])], '--ab--', [{ type: 'strikethrough', children: [t('ab')] }]],
+    [[t('a', ['underline']), t('b', ['underline'])], '__ab__', [{ type: 'underline', children: [t('ab')] }]],
+    [[t('a', ['code']), t('b', ['code'])], '``ab``', [{ type: 'code', value: 'ab' }]],
+    // A row that shares one mark goes in it once, the other marks inside.
+    [[t('a', ['strike']), t('b', ['italic', 'strike'])], '--a//b//--', [{ type: 'strikethrough', children: [t('a'), { type: 'em', children: [t('b')] }] }]],
+    [[t('a', ['italic', 'code']), t('b', ['italic'])], '//``a``b//', [{ type: 'em', children: [{ type: 'code', value: 'a' }, t('b')] }]],
+    [[t('a', ['bold']), t('b', ['bold', 'italic']), t('c', ['italic'])], '**a//b//**//c//', [{ type: 'strong', children: [t('a'), { type: 'em', children: [t('b')] }] }, { type: 'em', children: [t('c')] }]],
+    [[t('a', ['bold', ...a('https://x.io/a')]), t('b', ['bold'])], '**[a https://x.io/a]b**', [{ type: 'strong', children: [{ type: 'link', href: 'https://x.io/a', children: [t('a')] }, t('b')] }]],
+  ];
+  for (const [content, line, read] of cases) {
+    assert.equal(toTxt2tags([p(...content)]), `\n${line}\n`);
+    assert.deepEqual(back(content), read, line);
+  }
+  // A lone leaf, or leaves that share no mark, are written as before.
+  assert.equal(toTxt2tags([p(t('a', ['bold']), t(' and '), t('b', ['bold']))]), '\n**a** and **b**\n');
+  assert.equal(toTxt2tags([p(t('a', ['bold']), t('b', ['italic']))]), '\n**a**//b//\n');
+});
+
+test('a long row of leaves under shared marks is written in linear time', () => {
+  const n = 20000;
+  const row = Array.from({ length: n }, (_, i) => t('x', i % 2 ? ['bold', 'italic'] : ['bold']));
+  const out = underBudget(250, () => toTxt2tags([p(...row)]));
+  assert.equal(out, `\n**${'x//x//'.repeat(n / 2)}**\n`);
 });

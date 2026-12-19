@@ -115,11 +115,53 @@ function leaf(n, linked) {
   return out;
 }
 
+// The wrap signs of a text leaf whose marks are wraps, code or a link, none that sets its words; else null.
+function signsOf(n) {
+  if (!isMap(n) || n.type !== 'text') return null;
+  const signs = new Set();
+  for (const m of asList(n.marks)) {
+    const name = markName(m);
+    if (Object.hasOwn(MARK_OF, name)) { if (MARK_OF[name] !== '') signs.add(MARK_OF[name]); }
+    else if (name !== 'code' && name !== 'link') return null;
+  }
+  return signs;
+}
+const markedAs = (n, name) => asList(n.marks).some((m) => markName(m) === name);
+const isBareCode = (n, signs) => signs !== null && signs.size === 0 && markedAs(n, 'code') && !markedAs(n, 'link');
+const without = (n, sign) => ({ ...n, marks: asList(n.marks).filter((m) => !(Object.hasOwn(MARK_OF, markName(m)) && MARK_OF[markName(m)] === sign)) });
+
+// Inline pieces side by side. Leaves under the same mark, each wrapped on its own, would put a closer
+// right before an opener: **a****b** makes one run of four, which txt2tags reads as bold a** then b**,
+// and ``a````b`` as code a`` then b``; txt2tags has no empty mark to part them. So a row of leaves that
+// share a mark goes in it once (**a//b//**), the longest row first, and code side by side is one span.
+// Each level takes one sign away, so the work stays linear in the row.
+function row(nodes, depth, linked) {
+  const signs = nodes.map(signsOf);
+  const parts = [];
+  for (let i = 0; i < nodes.length;) {
+    let end = i + 1;
+    let best = null;
+    for (const s of signs[i] ?? []) {
+      let j = i + 1;
+      while (j < nodes.length && signs[j]?.has(s)) j++;
+      if (j > end) [end, best] = [j, s];
+    }
+    if (best !== null) parts.push(wrap(best, row(nodes.slice(i, end).map((n) => without(n, best)), depth, linked)));
+    else if (isBareCode(nodes[i], signs[i])) {
+      while (end < nodes.length && isBareCode(nodes[end], signs[end])) end++;
+      const value = nodes.slice(i, end).map(leafValue).join('');
+      parts.push(inline(end - i > 1 ? { ...nodes[i], value } : nodes[i], depth, linked));
+    } else parts.push(inline(nodes[i], depth, linked));
+    i = end;
+  }
+  return glue(parts);
+}
+
 /** Inline content as txt2tags, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
 function inline(nodes, depth = 0, linked = false) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP, 'piece');
   if (typeof nodes === 'string' || typeof nodes === 'number') return esc(str(nodes), 'piece');
-  if (Array.isArray(nodes)) return glue(unwrap(nodes).map((n) => inline(n, depth + 1, linked)));
+  if (Array.isArray(nodes)) return row(unwrap(nodes), depth + 1, linked);
   if (!isMap(nodes)) return '';
   const n = nodes;
   const kids = () => inline(asList(n.children), depth + 1, linked);
