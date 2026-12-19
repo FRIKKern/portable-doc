@@ -29,3 +29,12 @@ test('a later callout is not read once the card has its colour, so a tone with n
   ];
   assert.deepEqual(colours(blocks), ['4']);
 });
+
+test('constructor followed by a tone with no text form leaves the colour free for a warning', () => {
+  const blocks = [
+    callout('constructor', 'Hello'),
+    callout({ toString: null }, 'World'),
+  ];
+  assert.deepEqual(colours(blocks), [null]);
+  assert.deepEqual(colours([...blocks, callout('warning', 'Careful.')]), ['2']);
+});

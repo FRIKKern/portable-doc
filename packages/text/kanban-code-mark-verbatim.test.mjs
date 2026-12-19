@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // toKanban writes a text run under a code mark as a code span holding its words as they are, as it
 // writes a code node: no \{ \} \> and no @{date} inside the backticks, where Markdown shows each backslash.
-// Its markers are private-use characters no string in the card holds, so no field's own private-use
-// characters (U+E000 to U+E005 among them) are dropped, rewritten or read as a marker.
+// A literal marker prefix in any field must survive, even when another field starts with a marker suffix.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { growthRatio } from '../../scripts/lib/growth-ratio.mjs';
+import { threadMicros } from '../../scripts/lib/thread-cpu.mjs';
 import { writer } from './writers/kanban.js';
 
 const write = (content) => writer.format.write({ blocks: [{ type: 'bulletList', task: true, items: [{ content }] }] });
@@ -74,7 +75,6 @@ test('a card holding every private-use character keeps its code span whole and s
 });
 
 test('a card holding every private-use character, some of them twice and side by side, keeps every field whole', () => {
-  // U+E000 to U+E002 twice each, so the least held is U+E003; plain text holds it beside a letter.
   const extra = '\uE000\uE001\uE002';
   const out = card(write([
     { type: 'code', value: `${EVERY_PRIVATE}${extra}` },
@@ -87,4 +87,44 @@ test('a card holding every private-use character, some of them twice and side by
 test("a code node's words in its old children field are written as they are", () => {
   const out = write([{ type: 'code', children: [{ type: 'text', value: '{x} > 2024-01-02 #tag' }] }]);
   assert.equal(card(out), '- [ ] `{x} > 2024-01-02 #tag`');
+});
+
+test('two occurrences of a shared chip cannot form a marker with the next field', () => {
+  // The old counter visited the chip once, but the inline writer emits it twice.
+  const chip = { type: 'chip', text: '\uE000' };
+  const value = EVERY_PRIVATE.slice(1);
+  const out = write([{ type: 'code', value }, chip, chip, { type: 'text', value: 'c {x} > 2024-01-02' }]);
+  assert.ok(card(out) === `- [ ] \`${value}\`\uE000\uE000c \\{x\\} \\> @{2024-01-02}`, 'the two literal prefixes and c survive');
+});
+
+test('repeating every private-use character and a run of braces costs under 6x for 4x input', (t) => {
+  const [small, large] = [2, 8];
+  const measure = (n) => {
+    const prefix = EVERY_PRIVATE.repeat(n);
+    const count = 64_000 * n;
+    const value = prefix + '{'.repeat(count);
+    let out;
+    const cpu = threadMicros(() => { out = write([{ type: 'text', value }]); });
+    assert.ok(card(out) === `- [ ] ${prefix}${'\\{'.repeat(count)}`, 'the whole card survives with each brace escaped');
+    return cpu;
+  };
+  const ratio = growthRatio(measure, small, large);
+  t.diagnostic(`4x card took ${ratio.toFixed(2)}x CPU`);
+  assert.ok(ratio < 6, `4x card took ${ratio.toFixed(2)}x CPU`);
+
+  // Counting private-use characters can dominate CPU even when the intermediate text grows as n².
+  // Observe replacement lengths separately, outside the timed runs. The final card alone hides this growth.
+  const peak = (n) => {
+    const replace = t.mock.method(String.prototype, 'replace');
+    try {
+      measure(n);
+      return replace.mock.calls.reduce((max, { result }) => Math.max(max, result.length), 0);
+    } finally {
+      replace.mock.restore();
+    }
+  };
+  const before = peak(small);
+  const after = peak(large);
+  t.diagnostic(`Peak replacement lengths: ${before} and ${after}`);
+  assert.ok(before > 0 && after > 0 && after < 6 * before, `4x card grew from ${before} to ${after} characters during replacement`);
 });

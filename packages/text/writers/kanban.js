@@ -21,46 +21,38 @@ import { asList, isMap, isTagName, nonblank, str } from '../util.js';
 const RANKS = { h1: 1, h2: 2, h3: 3 };
 const isHeading = (type) => type === 'heading' || Object.hasOwn(RANKS, type);
 
-// Markers for what is written after the inline writer, so its escapes leave them alone: DATE wraps a
-// date, and the rest stand for { } > to escape. Each card builds its five from one private-use
-// character C, the one its strings hold least (most often none): C written one time more than the
-// card holds it in all, then a letter a to e. No run of C from the card's own strings, even ones the
-// inline writer puts side by side, is that long, so a marker is found only where it was put, and no
-// word, code, address or other field is dropped, rewritten or read as a marker. A marker is at most
-// one character longer than the card's length divided by the 137,000-odd private-use characters.
 const DATE = /(?<![\p{N}{-])(\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]))(?![\p{N}-])/gu;
 const TAG = /(^|\s)#([\p{L}\p{N}_-][\p{L}\p{N}_\-/]*)/gu;
-const PRIVATE = /[\uE000-\uF8FF\u{F0000}-\u{FFFFD}\u{100000}-\u{10FFFD}]/gu;
-const PRIVATE_RANGES = [[0xe000, 0xf8ff], [0xf0000, 0xffffd], [0x100000, 0x10fffd]];
 
-/** The card's five markers, from the private-use character its strings, at any depth and under any name, hold least. */
-function markersFor(content) {
-  const counts = new Map();
-  const seen = new Set();
-  const stack = [content];
+// Reserve a two-character escape for a literal U+E000 and five more for the edits made after
+// renderInline. Even a card holding every private-use character uses two characters per marker.
+const PREFIX = '\uE000';
+const LITERAL = '\uE000\uE001';
+const OPEN = '\uE000a';
+const CLOSE = '\uE000b';
+const ESCAPES = { '{': '\uE000c', '}': '\uE000d', '>': '\uE000e' };
+
+// Protect every field, including code, link addresses and strings the inline writer may join.
+// Copy without changing the caller's nodes. Walk iteratively and copy each container only once.
+function protect(content) {
+  const copies = new Map();
+  const stack = [];
+  function copy(x) {
+    if (typeof x === 'string') return x.replaceAll(PREFIX, LITERAL);
+    if (!x || typeof x !== 'object') return x;
+    if (!copies.has(x)) {
+      const clone = Array.isArray(x) ? [...x] : { ...x };
+      copies.set(x, clone);
+      stack.push(clone);
+    }
+    return copies.get(x);
+  }
+  const result = copy(content);
   while (stack.length) {
-    const x = stack.pop();
-    if (typeof x === 'string') {
-      for (const m of x.matchAll(PRIVATE)) {
-        const cp = m[0].codePointAt(0);
-        counts.set(cp, (counts.get(cp) ?? 0) + 1);
-      }
-    } else if (x && typeof x === 'object' && !seen.has(x)) {
-      seen.add(x);
-      for (const v of Object.values(x)) stack.push(v);
-    }
+    const node = stack.pop();
+    for (const key of Object.keys(node)) node[key] = copy(node[key]);
   }
-  let best = PRIVATE_RANGES[0][0];
-  let fewest = Infinity;
-  for (const [lo, hi] of PRIVATE_RANGES) {
-    for (let cp = lo; cp <= hi && fewest > 0; cp++) {
-      const n = counts.get(cp) ?? 0;
-      if (n < fewest) [best, fewest] = [cp, n];
-    }
-  }
-  const run = String.fromCodePoint(best).repeat(fewest + 1);
-  const [open, close, curlyOpen, curlyClose, greater] = ['a', 'b', 'c', 'd', 'e'].map((l) => run + l);
-  return { open, close, curlyOpen, curlyClose, greater };
+  return result;
 }
 
 /** A tag's name without the / it ends in: a walk back from the end, since /\/+$/ on a long run of / not at the end is quadratic. */
@@ -71,10 +63,10 @@ function trimSlashes(name) {
 }
 
 /** A text value split into text and tag nodes, a date and each { } > marked for after the inline writer. */
-function textNodes(n, value, k) {
+function textNodes(n, value) {
   const marked = value
-    .replace(DATE, `${k.open}$1${k.close}`)
-    .replace(/[{}>]/g, (c) => (c === '{' ? k.curlyOpen : c === '}' ? k.curlyClose : k.greater));
+    .replace(DATE, `${OPEN}$1${CLOSE}`)
+    .replace(/[{}>]/g, (c) => ESCAPES[c]);
   const out = [];
   let at = 0;
   for (const m of marked.matchAll(TAG)) {
@@ -92,16 +84,16 @@ function textNodes(n, value, k) {
 const isCodeRun = (n) => asList(n.marks).some((m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '') === 'code');
 
 /** Inline content with each text node's dates, tags and { } > marked; code, code-marked text and addresses as they are. */
-function marked(nodes, k, depth = 0) {
-  if (typeof nodes === 'string') return textNodes({ type: 'text' }, nodes, k);
+function marked(nodes, depth = 0) {
+  if (typeof nodes === 'string') return textNodes({ type: 'text' }, nodes);
   if (!Array.isArray(nodes) || depth > 64) return nodes;
   return nodes.flatMap((n) => {
-    if (typeof n === 'string') return textNodes({ type: 'text' }, n, k);
+    if (typeof n === 'string') return textNodes({ type: 'text' }, n);
     if (!isMap(n)) return [n];
-    if (n.type === 'text' && typeof n.value === 'string') return isCodeRun(n) ? [n] : textNodes(n, n.value, k);
+    if (n.type === 'text' && typeof n.value === 'string') return isCodeRun(n) ? [n] : textNodes(n, n.value);
     // A code node is written as its words, whether in value or in its old children: neither is marked.
     if (n.type === 'code') return [n];
-    return Array.isArray(n.children) ? [{ ...n, children: marked(n.children, k, depth + 1) }] : [n];
+    return Array.isArray(n.children) ? [{ ...n, children: marked(n.children, depth + 1) }] : [n];
   });
 }
 
@@ -109,27 +101,27 @@ function marked(nodes, k, depth = 0) {
  * Each date marker pair as @{…}: an open marker up to the first close marker after it, in one walk,
  * where a regex would start again from each open marker with no close after it, a square in a long run.
  */
-function dates(s, k) {
+function dates(s) {
   let out = '';
   let at = 0;
   for (;;) {
-    const open = s.indexOf(k.open, at);
+    const open = s.indexOf(OPEN, at);
     if (open === -1) break;
-    const close = s.indexOf(k.close, open + k.open.length);
+    const close = s.indexOf(CLOSE, open + OPEN.length);
     if (close === -1) break;
-    out += `${s.slice(at, open)}@{${s.slice(open + k.open.length, close)}}`;
-    at = close + k.close.length;
+    out += `${s.slice(at, open)}@{${s.slice(open + OPEN.length, close)}}`;
+    at = close + CLOSE.length;
   }
   return out + s.slice(at);
 }
 
 /** Inline content as one line of card Markdown: the inline writer's escapes, then dates, { } and >. */
 function cardText(content) {
-  const k = markersFor(content);
-  return dates(renderInline(marked(content, k), true, { oneLine: true, lineStart: true }), k)
-    .replaceAll(k.curlyOpen, '\\{')
-    .replaceAll(k.curlyClose, '\\}')
-    .replaceAll(k.greater, '\\>');
+  return dates(renderInline(marked(protect(content)), true, { oneLine: true, lineStart: true }))
+    .replaceAll(ESCAPES['{'], '\\{')
+    .replaceAll(ESCAPES['}'], '\\}')
+    .replaceAll(ESCAPES['>'], '\\>')
+    .replaceAll(LITERAL, PREFIX);
 }
 
 /** The cards of a list and the lists under its items: each task item a card, its parent item's words after ←. */
