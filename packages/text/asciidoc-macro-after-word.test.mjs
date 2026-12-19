@@ -108,6 +108,42 @@ test('the doc title, which import reads as is, keeps its macro words as written'
   }
 });
 
+test("a doc's own _ or * just before an escaped name, inside a mark written with it, is a reference, so the mark holds", () => {
+  const cases = [
+    [t('snake_link:x[y]', ['italic']), '_snake&#95;\\link:x[y]_\n', 'em'],
+    [t('_link:x[y]', ['italic']), '_&#95;\\link:x[y]_\n', 'em'],
+    [t('a*link:x[y]', ['bold']), '*a&#42;\\link:x[y]*\n', 'strong'],
+  ];
+  for (const [leaf, want, type] of cases) {
+    const adoc = write(leaf);
+    assert.equal(adoc, want, leaf.value);
+    assert.deepEqual(back(adoc), [p({ type, children: [t(leaf.value)] })], leaf.value);
+  }
+  // A name import reads no macro of (kbd:, stem:) is left as main writes it, so * then kbd:[2] in bold holds.
+  assert.equal(write(t('*kbd:[2]', ['bold'])), '*\\*kbd:[2]*\n');
+  assert.deepEqual(back(write(t('*kbd:[2]', ['bold']))), [p({ type: 'strong', children: [t('*kbd:[2]')] })]);
+});
+
+test('a name in a later leaf is escaped seeing the address before it: escaped with its scheme, or left to an address import reads', () => {
+  for (const leaves of [['ftp://', 'stem:[2]'], ['see https://e.com/', 'link:x[2]'], ['see https://e.com/', 'link:x[y]']]) {
+    const adoc = write(...leaves.map((v) => t(v)));
+    assert.doesNotMatch(adoc, /:\/\/\\/, leaves.join('|'));
+    assert.deepEqual(back(adoc), [p(t(leaves.join('')))], leaves.join('|'));
+  }
+  // Inside an address import reads, a name is the address's: no backslash in its href.
+  const adoc = write(t('see https://e.com/'), t('link:x'));
+  assert.equal(adoc, 'see https://e.com/link:x\n');
+  assert.equal(back(adoc)[0].content[1].href, 'https://e.com/link:x');
+});
+
+test("an image's .title, which import reads as is as its alt, keeps its macro words as written", () => {
+  for (const caption of ['blink:x[y]', 'a link:x[y]']) {
+    const adoc = toAsciiDoc({ blocks: [{ type: 'figure', child: { type: 'image', src: 'https://example.com/a.png' }, caption }] });
+    assert.equal(adoc.split('\n')[0], `.${caption}`);
+    assert.equal(back(adoc)[0].alt, caption);
+  }
+});
+
 test('macro names just after words are written and read in linear time', () => {
   const N = 20_000;
   const value = 'alink:'.repeat(N) + 'x[y]';
