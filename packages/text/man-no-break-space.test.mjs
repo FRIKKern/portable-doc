@@ -58,6 +58,15 @@ test('a bold no-break space stays bold, and a code line of one stays code', () =
   assert.deepEqual(fromMan('.EX\n\\~\n.EE\n').doc.blocks, [{ type: 'code', value: NB }]);
 });
 
+test('a code block of only a no-break space, alone or among plain spaces, is written and reads back', () => {
+  assert.deepEqual(back([{ type: 'code', value: NB }]), [{ type: 'code', value: NB }]);
+  assert.deepEqual(back([{ type: 'code', value: `  ${NB}  ` }]), [{ type: 'code', value: `  ${NB}  ` }]);
+});
+
+test('a wikilink of words edged with no-break spaces keeps them', () => {
+  assert.deepEqual(back([{ type: 'paragraph', content: [t('a '), { type: 'wikilink', target: 'x', alias: ` ${NB}b${NB} ` }, t(' c')] }]), [{ type: 'paragraph', content: [t(`a ${NB}b${NB} c`)] }]);
+});
+
 test('fromMan reads \\~ and \\(space) as no-break spaces', () => {
   assert.deepEqual(fromMan('.PP\na\\~b c\\ d\n  e\n').doc.blocks, [{ type: 'paragraph', content: [t(`a${NB}b c${NB}d e`)] }]);
 });
