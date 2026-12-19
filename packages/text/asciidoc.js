@@ -185,6 +185,36 @@ function inAddress(toks) {
  * false for a line import reads as is (the doc's = title, an image's .title as its alt): there the
  * doc's own backslashes stay backslashes, as an &#92; would read back as those five characters.
  */
+/**
+ * The macro names esc could not see whole: a name or the [ after it in another leaf of the same run
+ * (bli then nk:x[y], blink: then x[y]) or past a footnote marker's split (blink:x[1]). Read over the
+ * run as written, our own syntax in place, each doc's own name with a [ before the next space and no
+ * backslash before it gets one (`esc` on its token), as escMacros writes it in one leaf. Our own
+ * macros are literals, never the doc's words, so they stay as written. One pass each way.
+ */
+function escSplitMacros(toks) {
+  let vis = '';
+  const owner = [];
+  for (let i = 0; i < toks.length; i++) {
+    const t = toks[i];
+    const v = t.k === LIT ? t.s : t.k === OPEN ? `${MARK[t.key][1] ? '[' : ''}${MARK[t.key][0]}` : t.k === CLOSE ? MARK[t.key][0] : t.ch;
+    for (let j = 0; j < v.length; j++) owner.push(t.k === '' ? i : -1);
+    vis += v;
+  }
+  let ahead;
+  MACROS.lastIndex = 0;
+  for (let m = MACROS.exec(vis); m; m = MACROS.exec(vis)) {
+    const at = m.index + m[1].length;
+    if (m[0] === '') MACROS.lastIndex++;
+    if (SCHEME_NAME.test(m[2]) && WORD_CHAR.test(m[1])) continue;
+    if (!(ahead ??= bracketAhead(vis))[at]) continue;
+    // Every character of the name and its colon the doc's own, so none of it is our syntax.
+    let own = true;
+    for (let k = at; k <= at + m[2].length && own; k++) own = owner[k] !== -1;
+    if (own) toks[owner[at]].esc = true;
+  }
+}
+
 function finish(raw, decoded = true) {
   const toks = [];
   for (let i = 0; i < raw.length; i++) {
@@ -226,6 +256,7 @@ function finish(raw, decoded = true) {
   // The doc's own backslashes import would read as an escape and drop (a\ then *b* written a\*b*
   // read as a*b*): each is written &#92;, read before the marks, as its ; is no word to a mark after it.
   if (decoded) inAddress(toks);
+  if (decoded) escSplitMacros(toks);
   toks.forEach((t, i) => {
     if (decoded && t.k === LIT && t.s === '\\' && !t.bare && ESCAPES.test(ahead(i))) t.ref = true;
   });
@@ -247,6 +278,7 @@ function finish(raw, decoded = true) {
     const afterRefs = refs;
     refs = false;
     // The doc's own backslash as a reference where import would drop it, else as is: C:\Users stays.
+    if (t.esc) parts.push('\\');
     if (t.ref) {
       parts.push('&#92;');
       refs = true;

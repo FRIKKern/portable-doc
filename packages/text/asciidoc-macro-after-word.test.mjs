@@ -47,6 +47,19 @@ test("a doc's own macro words just after a word are written escaped and read bac
   assert.equal(write(t('ahttps://x[y]')), 'ahttps://x[y]\n');
 });
 
+test("a doc's own macro words split across leaves or before a [n] are escaped in the run as written", () => {
+  for (const leaves of [['blink:x[1]'], ['bli', 'nk:x[y]'], ['blink:', 'x[y]'], ['b', 'link:x[y]'], ['blink:x', '[y]']]) {
+    const adoc = write(...leaves.map((v) => t(v)));
+    assert.equal(adoc, `b\\link:x[${leaves.join('').endsWith('[1]') ? 1 : 'y'}]\n`, leaves.join('|'));
+    assert.deepEqual(back(adoc), [p(t(leaves.join('')))], leaves.join('|'));
+  }
+  // Split by a footnote marker the doc's notes hold: the name before it is escaped, the footnote kept.
+  const adoc = toAsciiDoc({ blocks: [p(t('blink:x[1]')), { type: 'footnote', notes: [{ text: 'n' }] }] });
+  assert.equal(adoc, 'b\\link:xfootnote:fn-1[n]\n');
+  // Our own link just after a word is never escaped.
+  assert.equal(write(t('bli'), linked('nk')), `blilink:${href}[nk]\n`);
+});
+
 test('macro names just after words are written and read in linear time', () => {
   const N = 20_000;
   const value = 'alink:'.repeat(N) + 'x[y]';
@@ -57,6 +70,11 @@ test('macro names just after words are written and read in linear time', () => {
   assert.ok(adoc.length > N);
   assert.deepEqual(blocks[0], p(t(value)));
   assert.equal(blocks[1].content.filter((n) => n.type === 'link').length, N / 4);
+  const split = [];
+  for (let i = 0; i < N / 4; i++) split.push(t('bli'), t('nk:'));
+  split.push(t('x[y]'));
+  const splitAdoc = underBudget(250, () => write(...split));
+  assert.equal(splitAdoc, `${'b\\link:'.repeat(N / 4)}x[y]\n`);
   const open = 'alink:'.repeat(N) + 'x['.repeat(N);
   const read = underBudget(250, () => back(`${open}\n`));
   assert.equal(read.length, 1);
