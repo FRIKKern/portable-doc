@@ -182,6 +182,54 @@ test("two bold or two italic runs side by side, which toMoinMoin writes as '''a'
   }
 });
 
+test("a mark's closer inside ` ` or {{{ }}} code ends no mark, so an italic or bold toMoinMoin writes around code holding its '' or ''' reads back whole", () => {
+  const code = (value) => ({ type: 'code', value });
+  const para = (...content) => [{ type: 'paragraph', content }];
+  for (const [type, close] of [['em', "''"], ['strong', "'''"]]) {
+    // Code with no ` goes in ` `; code holding a ` goes in {{{ }}}.
+    for (const value of [`b${close}c`, `{b${close}`, close, `\`b${close}c`, `b${close}\``]) {
+      const blocks = para({ type, children: [t('a '), code(value), t(' d')] });
+      const moin = toMoinMoin({ blocks });
+      const back = fromMoinMoin(moin);
+      assert.deepEqual(back.notices, [], moin);
+      assert.equal(validate(back.doc).ok, true, moin);
+      assert.deepEqual(back.doc.blocks, blocks, moin);
+    }
+  }
+  const read = (moin) => fromMoinMoin(moin).doc.blocks[0].content;
+  const mark = (type, ...children) => ({ type, children });
+  assert.deepEqual(read("''a {{{b''c}}} d''"), [mark('em', t('a '), code("b''c"), t(' d'))]);
+  assert.deepEqual(read("'''''a `b'''''c` d'''''"), [mark('strong', mark('em', t('a '), code("b'''''c"), t(' d')))]);
+  assert.deepEqual(read('__a {{{b__c}}} d__'), [mark('underline', t('a '), code('b__c'), t(' d'))]);
+  assert.deepEqual(read('--(a `b)--c` d)--'), [mark('strikethrough', t('a '), code('b)--c'), t(' d'))]);
+  assert.deepEqual(read('^a `b^` c^'), [{ type: 'text', value: 'a b^ c', marks: ['sup'] }]);
+  // Code before or after a mark, or in a link's words, still lets the mark close where it did.
+  assert.deepEqual(read("x `a ''b` ''c''"), [t('x '), code("a ''b"), t(' '), mark('em', t('c'))]);
+  assert.deepEqual(read("''a''x`''`"), [mark('em', t('a')), t('x'), code("''")]);
+  assert.deepEqual(read("''[[https://e.com/|`a]]'' b `c`"), [mark('em', { type: 'link', href: 'https://e.com/', children: [t('`a')] }), t(' b '), code('c')]);
+  // Code in a link's words, and an address that a mark's closer ends, read as toMoinMoin writes them.
+  const link = (href, ...children) => ({ type: 'link', href, children });
+  // [what toMoinMoin is given, what it writes, what reads back]: an address in the words reads back as its link.
+  const round = [
+    [[mark('em', t('a '), link('https://e.com/', code("b''c")), t(' d'))], "''a [[https://e.com/|`b''c`]] d''\n"],
+    [[mark('underline', t('https://e.com/x')), code('a b'), t(' '), mark('em', t('c')), t(' '), code('d')], "__https://e.com/x__`a b` ''c'' `d`\n", [mark('underline', link('https://e.com/x', t('https://e.com/x'))), code('a b'), t(' '), mark('em', t('c')), t(' '), code('d')]],
+    [[mark('em', t('go http://e.com/`a')), t(' and '), code('b')], "''go http://e.com/`a'' and `b`\n", [mark('em', t('go '), link('http://e.com/`a', t('http://e.com/`a'))), t(' and '), code('b')]],
+  ];
+  for (const [given, moin, back = given] of round) {
+    assert.equal(toMoinMoin({ blocks: para(...given) }), moin);
+    assert.deepEqual(fromMoinMoin(moin).doc.blocks, para(...back), moin);
+  }
+  assert.deepEqual(read("''a [[u|x]] `b''c` d''"), [mark('em', t('a '), link('./u.json', t('x')), t(' '), code("b''c"), t(' d'))]);
+  assert.deepEqual(read("''a {{https://e.com/i.png|`b''c`}} d''"), [mark('em', t("a b''c d"))]);
+  // A mark whose only closer is in code stays words, and the code reads as code.
+  assert.deepEqual(read("''a `b''`"), [t("''a "), code("b''")]);
+  // 300 kB of marks and code side by side, or of unclosed code with marks, reads in under 1 s.
+  for (const unit of ["''a `b''c` d'' ", "''a {{{b''c}}} '' ", "`''a ", "{{{''a ", "''`a ", "''{{{a ", '[[`a ', "''[[a `b ''", "''[[u|`b''c`]] ", '[[a|`b ', '[[a|b|`c ', "__http://a__`b ''c'' ", 'http://a__', 'http://a__http://b,,`c ', "''http://a.b/`c '' "]) {
+    const { doc } = underBudget(1000, () => fromMoinMoin(unit.repeat(Math.ceil(300_000 / unit.length))));
+    assert.equal(validate(doc).ok, true, unit);
+  }
+});
+
 test('100,000 started lists and a #n of 300,000 digits read in under 1 s', () => {
   const many = Array.from({ length: 100_000 }, (_, i) => ` 1.#${i + 2} w\n\n`).join('');
   const { doc } = underBudget(1000, () => fromMoinMoin(many));
