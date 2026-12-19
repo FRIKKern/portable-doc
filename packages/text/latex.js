@@ -72,7 +72,7 @@ const wrap = (cmd, s) => (s.trim() === '' ? s : `${cmd}{${inMark(s)}}`);
 function href(url, label) {
   if (url === null) return label;
   if (url.startsWith('#')) return label;
-  return `\\href{${addr(url)}}{${label.trim() === '' ? esc(url) : label}}`;
+  return `\\href{${addr(url)}}{${label.trim() === '' ? esc(url) : inMark(label)}}`;
 }
 
 // Plain words, each [n] that names a note of the doc's footnote block written as that note,
