@@ -59,3 +59,9 @@ test('an empty text run between two code runs writes nothing, so it parts nothin
   assert.equal(toMarkdown(blocks), '`ab`\n');
   assert.deepEqual(read(blocks), [code('ab')]);
 });
+
+test('an empty run under its own marks between two code runs writes nothing, so it parts nothing', () => {
+  const blocks = para([code('a'), { type: 'text', value: '', marks: ['strong', 'code'] }, code('b')]);
+  assert.equal(toMarkdown(blocks), '`ab`\n');
+  assert.deepEqual(read(blocks), [code('ab')]);
+});
