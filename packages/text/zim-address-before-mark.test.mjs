@@ -30,16 +30,19 @@ test('an address right before a mark is written in [[ ]] and reads back as the l
   // An address whose words are two runs.
   assert.equal(write(t('go https://a.b/'), t('c'), t('x', 'em')), 'go [[https://a.b/c]]//x//\n');
   // A [ just before the address is parted from its [[ by a zero-width space, so [[[ opens no link early.
+  // That is the separator toZim already writes between a [ and any link after it ([ then a link to
+  // https://a.b/c is [\u200b[[https://a.b/c]]), and fromZim keeps it in the words, as it keeps every
+  // zero-width space toZim parts runs with: the [ comes back, then the link and the italic.
   assert.equal(write(t('[https://a.b/c'), t('x', 'em')), '[\u200b[[https://a.b/c]]//x//\n');
+  assert.equal(write(t('['), t('https://a.b/c', { type: 'link', href: 'https://a.b/c' })), '[\u200b[[https://a.b/c]]\n');
   assert.deepEqual(read(t('[https://a.b/c'), t('x', 'em')), [{ type: 'text', value: '[\u200b' }, link('https://a.b/c'), { type: 'em', children: [{ type: 'text', value: 'x' }] }]);
+  assert.deepEqual(read(t('[https://a.b/c'), t('x', 'em')).slice(1), read(t('https://a.b/c'), t('x', 'em')));
 });
 
 test('a scheme split over two runs, which glue() parts with a zero-width space, is no bare address', () => {
-  const out = write(t('https:/'), t('/a.b'), t('x', 'em'));
-  assert.ok(!out.includes('[['), out);
-  const back = read(t('https:/'), t('/a.b'), t('x', 'em'));
-  assert.ok(!back.some((n) => n.type === 'link'), JSON.stringify(back));
-  assert.deepEqual(back.at(-1), { type: 'em', children: [{ type: 'text', value: 'x' }] });
+  // Written as before: the words, glue()'s zero-width space between the two /, then the italic.
+  assert.equal(write(t('https:/'), t('/a.b'), t('x', 'em')), 'https:/\u200b/a.b//x//\n');
+  assert.deepEqual(read(t('https:/'), t('/a.b'), t('x', 'em')), [{ type: 'text', value: 'https:/\u200b/a.b' }, { type: 'em', children: [{ type: 'text', value: 'x' }] }]);
 });
 
 test('words that end in no bare address are written as before', () => {
