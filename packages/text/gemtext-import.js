@@ -3,8 +3,9 @@
 //   # ## ###              headings; a # on the page's first line is its title
 //   => address words      a link: a run of them right after a paragraph whose every link's words are in
 //                         that paragraph, in order, are links on those words (how a page written from
-//                         prose lists its links); any other run is a list of links. An address that ends
-//                         .png .jpg .jpeg .gif .webp .svg or .avif is an image, its words the alt
+//                         prose lists its links; a link with no words has its address as its words);
+//                         any other run is a list of links. An address that ends .png .jpg .jpeg
+//                         .gif .webp .svg or .avif is an image, its words the alt
 //   * words               a list item; a run of them one list
 //   > words               a quote; a run of them one blockquote
 //   ``` alt               opens and closes a preformatted block: code, the alt its lang when it is one word.
@@ -78,14 +79,16 @@ export function fromGemtext(gemtext, limits) {
     const content = [];
     let from = 0;
     for (const link of para.links) {
-      const at = link.words && address(link.url) !== null && meter.spend(said.length - from + link.words.length) ? said.indexOf(link.words, from) : -1;
+      // A => line with no words reads as its address (linkNode), as toGemtext writes a link whose words are it.
+      const words = link.words || link.url;
+      const at = address(link.url) !== null && meter.spend(said.length - from + words.length) ? said.indexOf(words, from) : -1;
       if (at === -1) {
         open('links', { type: 'list', ordered: false, items: para.links.map((l) => [linkNode(l)]) });
         return void (para = null);
       }
       if (at > from) content.push(text(said.slice(from, at)));
       content.push(linkNode(link));
-      from = at + link.words.length;
+      from = at + words.length;
     }
     if (from < said.length) content.push(text(said.slice(from)));
     para.block.content = content;
