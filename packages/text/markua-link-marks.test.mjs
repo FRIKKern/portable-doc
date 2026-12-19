@@ -193,3 +193,48 @@ test('10,000 underlines side by side, each round an italic and a bold, are writt
   const out = underBudget(400, () => toMarkua(p(...doc)));
   assert.ok(out === `${'_a_**b**'.repeat(n)}\n`, 'each italic is written _a_');
 });
+
+test('an italic holding bold a, b and bold c is written _…_, so the bold on c reads back and no ** is left as words', () => {
+  const under = (...children) => ({ type: 'underline', children });
+  const italic = { type: 'em', children: [mark('strong', 'a'), t('b'), mark('strong', 'c')] };
+  assert.equal(toMarkua(p(italic)), '_**a**b**c**_\n');
+  assert.deepEqual(back(toMarkua(p(italic))), [italic]);
+  assert.equal(toMarkua(p(link(italic))), `[_**a**b**c**_](${U})\n`);
+  assert.deepEqual(back(toMarkua(p(link(italic)))), [link(italic)]);
+  // The same words through underlines, which Markua writes as their words.
+  const wrapped = [{ type: 'em', children: [under(mark('strong', 'a')), t('b')] }, under({ type: 'em', children: [under(mark('strong', 'c'))] })];
+  assert.equal(toMarkua(p(...wrapped)), '_**a**b**c**_\n');
+  assert.deepEqual(back(toMarkua(p(...wrapped))), [italic]);
+  assert.deepEqual(back(toMarkua(p(link(...wrapped)))), [link(italic)]);
+  // Words on either side, and a bold beside it.
+  assert.deepEqual(back(toMarkua(p(t('x'), italic, t('y')))), [t('x'), italic, t('y')]);
+  assert.deepEqual(back(toMarkua(p(mark('strong', 'z'), italic))), [mark('strong', 'z'), italic]);
+});
+
+test('a bold or italic nested in one of its own kind is that one mark, at any depth, so no **** or __ is written', () => {
+  // Bold round italic round bold a, then b: a is bold and italic, b bold.
+  const one = p({ type: 'strong', children: [{ type: 'em', children: [mark('strong', 'a')] }, t('b')] });
+  assert.equal(toMarkua(one), '**_a_&#98;**\n');
+  assert.deepEqual(back(toMarkua(one)), [{ type: 'strong', children: [mark('em', 'a'), t('b')] }]);
+  // Italic in italic, and a run marked italic inside an italic.
+  assert.equal(toMarkua(p({ type: 'em', children: [mark('em', 'a'), t('b')] })), '*ab*\n');
+  assert.equal(toMarkua(p({ type: 'em', children: [{ type: 'text', value: 'a', marks: ['em', 'strong'] }, t('b')] })), '_**a**b_\n');
+  // Bold round a, then italic round b and bold c: c is bold already, so it is written inside the italic as words.
+  assert.equal(toMarkua(p({ type: 'strong', children: [t('a'), { type: 'em', children: [t('b'), mark('strong', 'c')] }] })), '**&#97;_bc_**\n');
+});
+
+test('10,000 italics each holding bold a, b and bold c, and a bold and italic 400 levels deep, are written in linear time', () => {
+  const n = 10_000;
+  const italic = () => ({ type: 'em', children: [mark('strong', 'a'), t('b'), mark('strong', 'c')] });
+  const wide = [];
+  for (let i = 0; i < n; i++) {
+    if (i) wide.push(t(' '));
+    wide.push(italic());
+  }
+  const out = underBudget(600, () => toMarkua(p(...wide)));
+  assert.ok(out === `${Array.from({ length: n }, () => '_**a**b**c**_').join(' ')}\n`, 'each italic is written _…_');
+  let deep = t('w');
+  for (let i = 0; i < 400; i++) deep = { type: i % 2 ? 'em' : 'strong', children: [deep, t('x')] };
+  const written = underBudget(400, () => toMarkua(p(deep)));
+  assert.ok(!written.includes('****') && !written.includes('__'), 'no stars or _ run together');
+});

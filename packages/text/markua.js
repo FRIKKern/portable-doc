@@ -354,6 +354,14 @@ function endsInMark(s, c) {
   while (k > 0 && s[k - 1] === '\\') k--;
   return (s.length - 1 - k) % 2 === 0;
 }
+/** Whether written words, spaces aside, open with a `c` or end in one that is markup. */
+function edged(s, c) {
+  const core = s.trim();
+  return core[0] === c || endsInMark(core, c);
+}
+const starEdged = (s) => edged(s, '*');
+// An italic's _ beside an _ of the words inside it would run into it as __, so such an italic keeps its *.
+const underEdged = (s) => edged(s, '_');
 /**
  * Whether a node is written as one italic outside all else: an italic span (effect('*', …)), or a run whose
  * outermost mark is italic. leaf() wraps its marks from the last to the first, so the first bold, italic,
@@ -442,7 +450,28 @@ function seeThrough(nodes, room, out = []) {
   }
   return out;
 }
-/** Inline content as Markua, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
+// Spans whose words dropKind looks into: bold, italic, strike and links. Each is copied, never changed.
+const HOLDERS = new Set(['strong', 'bold', 'em', 'italic', 'strike', 's', 'strikethrough', 'link']);
+/**
+ * The words of a bold (or italic) span with the bold (or italic) inside them taken off, at any depth to
+ * `room` levels: a span of the same kind is its words, a run's same mark is dropped, and another span is
+ * copied with its words so. Markua reads bold in bold as one bold, and written nested their stars run
+ * together (****), or a bold inside an italic inside a bold ends the outer one. Once a bold's words are
+ * looked through no bold is left in them, so each node is looked at once for bold and once for italic.
+ */
+function dropKind(nodes, kind, room, out = []) {
+  for (const n of unwrap(nodes)) {
+    if (room > 1 && (spanKind(n) === kind || (isMap(n) && n.type === 'underline'))) dropKind(asList(n.children), kind, room - 1, out);
+    else if (leafWith(n, kind)) out.push(without(n, kind));
+    else if (room > 1 && isMap(n) && HOLDERS.has(n.type) && Array.isArray(n.children)) out.push({ ...n, children: dropKind(n.children, kind, room - 1) });
+    else out.push(n);
+  }
+  return out;
+}
+/**
+ * Inline content as Markua, counting levels to MAX_VALUE_DEPTH as the plain-text writer does, but for an
+ * underline: its words stand in its place (seeThrough), so it adds no level of its own.
+ */
 function inline(nodes, depth = 0, linked = false, starred = false) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
   if (typeof nodes === 'string' || typeof nodes === 'number') return text(str(nodes));
@@ -457,8 +486,11 @@ function inline(nodes, depth = 0, linked = false, starred = false) {
     case 'text': return leaf(n, linked);
     // A bold's stars and those of an italic at the edge of its words would run together: bold holding
     // italic b, x, italic c is ***b*x*c***, which reads the stars wrong. That italic is written _…_ (parted).
-    case 'strong': case 'bold': return effect('**', inline(asList(n.children), depth + 1, linked, true));
-    case 'em': case 'italic': return effect('*', kids());
+    case 'strong': case 'bold': return effect('**', inline(dropKind(asList(n.children), 'strong', MAX_VALUE_DEPTH - depth), depth + 1, linked, true));
+    // An italic whose words open or end in a * mark (a bold at their edge) is written _…_, so its own *
+    // never runs into the bold's: italic round bold a, b, bold c is _**a**b**c**_, not ***a**b**c***;
+    // unless those words open or end in an _ of their own.
+    case 'em': case 'italic': { const k = inline(dropKind(asList(n.children), 'em', MAX_VALUE_DEPTH - depth), depth + 1, linked); return effect(starEdged(k) && !underEdged(k) ? '_' : '*', k); }
     case 'strike': case 's': case 'strikethrough': return effect('~~', kids());
     case 'underline': return kids();
     case 'code': return mono(codeValue(n));
