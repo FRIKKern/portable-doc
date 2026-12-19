@@ -35,6 +35,16 @@ const WORDY = /[\p{L}\p{N}]/u;
 
 const t = (value) => [{ type: 'text', value }];
 const words = (s) => s.replace(/\s+/g, ' ').trim();
+// A title without its closing #s and the space after them, as s.replace(/#+\s*$/, '') but walked from
+// the end: that regex tries again from each # of a long run that is not at the end, a square.
+const SPACE = /\s/;
+const unclosed = (s) => {
+  let j = s.length;
+  while (j > 0 && SPACE.test(s[j - 1])) j--;
+  let k = j;
+  while (k > 0 && s[k - 1] === '#') k--;
+  return k < j ? s.slice(0, k) : s;
+};
 const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 /** Whether a file name is a real .env file (.env, .env.local, .env.production), not an example of one. */
@@ -80,7 +90,7 @@ export function fromDotenv(source, limits, { name } = {}) {
     const key = trimmed[0] === '#' ? null : KEY.exec(trimmed);
     if (!trimmed) note = [];
     else if (title && WORDY.test(title[1])) {
-      sections.push((section = { title: words(title[1].replace(/#+\s*$/, '')), line: here, vars: [] }));
+      sections.push((section = { title: words(unclosed(title[1])), line: here, vars: [] }));
       note = [];
     } else if (trimmed[0] === '#') {
       const c = trimmed.replace(/^#+/, '').trim();
