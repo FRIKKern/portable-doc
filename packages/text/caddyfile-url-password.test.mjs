@@ -144,3 +144,30 @@ test('a run of :// with no address in it is read once and kept as written', () =
   const { doc: big } = underBudget(1000, () => fromCaddyfile(`example.com {\n\tredir /old ${long}\n}\n`));
   assert.ok(walk(big).includes(long));
 });
+
+for (const href of ['https://foo.example;token=bar.example:8443/path', 'https://foo.example&token=bar.example:8443/path']) {
+  test(`a name=value in a host is no secret pair: ${href} is kept as written`, () => {
+    const { doc } = fromCaddyfile(`example.com {\n\tredir /old ${href}\n\theader X-Up ${href}\n\tbackend_note ${href}\n}\n`);
+    assert.deepEqual(linksOf(doc), [href]);
+    const all = walk(doc);
+    assert.ok(all.includes(href), all.join('\n'));
+    assert.ok(all.includes(`X-Up ${href}`), all.join('\n'));
+    assert.ok(!all.join('\n').includes(HIDDEN), all.join('\n'));
+  });
+}
+
+test('a password before a host holding a name=value is hidden, the host kept', () => {
+  const { doc } = fromCaddyfile('example.com {\n\tredir /old https://u:p@foo.example;token=bar.example:8443/x\n}\n');
+  assert.deepEqual(linksOf(doc), [`https://u:${HIDDEN}@foo.example;token=bar.example:8443/x`]);
+});
+
+test('a secret pair after the host is still hidden when the host holds a name=value', () => {
+  const { doc } = fromCaddyfile('example.com {\n\tredir /old https://foo.example;token=bar.example:8443/p?token=REAL\n}\n');
+  assert.deepEqual(linksOf(doc), [`https://foo.example;token=bar.example:8443/p?token=${HIDDEN}`]);
+});
+
+test('many hosts holding a name=value are read in linear time', () => {
+  const words = 'https://h.example;token=x '.repeat(50000);
+  const { doc } = underBudget(1000, () => fromCaddyfile(`example.com {\n\theader X-Up ${words}\n}\n`, { budget: 1e9 }));
+  assert.ok(!walk(doc).join('\n').includes(HIDDEN));
+});

@@ -53,6 +53,8 @@ const SECRET_PAIR = /pass(?:word|wd)?$|^pwd$|secret|token|api[-_]?key|^key$|^aut
 function hideAddressSecrets(s) {
   let out = '';
   let from = 0;
+  // Each address's host and port as [start, end) in `out`: a name=value there (foo.example;token=bar) is no secret pair.
+  const hosts = [];
   for (let at = s.indexOf('://'); at !== -1; ) {
     let end = at + 3;
     let authAt = -1;
@@ -67,12 +69,21 @@ function hideAddressSecrets(s) {
         from = userEnd;
       }
     }
+    const hostStart = Math.max(userEnd + 1, at + 3);
+    hosts.push([out.length + hostStart - from, out.length + end - from]);
     // The next address: an authority that stopped at the / of a :// (https://https://u:p@h, a:p@h1;https://b:q@h2)
     // leaves that :// one back, so the search starts at its :. That : is past `at`, so the walk always moves on.
     at = s.indexOf('://', Math.max(s[end - 1] === ':' ? end - 1 : end, at + 1));
   }
   out += s.slice(from);
-  return out.replace(PAIR, (all, lead, name, value) => (value && value !== HIDDEN && SECRET_PAIR.test(name) ? `${lead}${name}=${HIDDEN}` : all));
+  // PAIR's matches and the hosts both run forward, so one pointer walks the hosts once: linear.
+  let h = 0;
+  return out.replace(PAIR, (all, lead, name, value, i) => {
+    const p = i + lead.length;
+    while (h < hosts.length && hosts[h][1] <= p) h++;
+    const inHost = h < hosts.length && hosts[h][0] <= p;
+    return value && value !== HIDDEN && SECRET_PAIR.test(name) && !inHost ? `${lead}${name}=${HIDDEN}` : all;
+  });
 }
 
 // Every word shown goes through hideAddressSecrets, so an upstream or a redirect written https://user:pass@host shows
