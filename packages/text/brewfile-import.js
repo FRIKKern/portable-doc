@@ -21,7 +21,9 @@ export const RUNTIME = 'brewfile_runtime';
 const CUT = "The rest of this Brewfile was not read: the import's work budget ran out.";
 const KINDS = { tap: 'Taps', brew: 'Formulae', cask: 'Casks', mas: 'App Store', vscode: 'VS Code extensions', whalebrew: 'Whalebrew' };
 const HEAD = { tap: 'Tap', brew: 'Formula', cask: 'Cask', mas: 'App', vscode: 'Extension', whalebrew: 'Image' };
-export const OPENS = /^\s*(?:if|unless|case|while|until|begin|def|class|module|for)\b|\bdo\s*(?:\|[^|]*\|)?\s*$/;
+// A line that opens a block: a keyword first, or a do (and its |args|) last. The spaces after |args| are
+// read once, inside that group: a \s* on each side of it split a run of spaces every way, so took time squared.
+export const OPENS = /^\s*(?:if|unless|case|while|until|begin|def|class|module|for)\b|\bdo\s*(?:\|[^|]*\|\s*)?$/;
 const ESC = { a: '\x07', b: '\b', e: '\x1b', f: '\f', n: '\n', r: '\r', s: ' ', t: '\t', v: '\v' };
 const isOct = (c) => c >= '0' && c <= '7';
 const isHex = (c) => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
