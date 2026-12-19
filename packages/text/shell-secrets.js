@@ -388,12 +388,16 @@ function header(value) {
   return `${name}: ${scheme ? `${scheme[1]} ` : ''}${HIDDEN}`;
 }
 
+// Where a password's tail after an @ stops: the host's /, a query, a fragment, a pair or white space.
+const PASSWORD_TAIL_END = /[/?#&;,=\s]/;
+
 /**
  * `word` with each URL's user and password (scheme://user:password@host) hidden. From each //, to the end of its
- * word: the first @ before the host's first / ends the user part (https://TOKEN@host/mod@v1 keeps its path); with
- * user:password (a : before that @), the last @ before the host's / ends it, so a password holding @ is hidden whole;
- * with no @ before the /, the last @ does when a : comes before that first / (a password holding / # ? , or @). Each
- * character is read once per //.
+ * word: the first @ before the host's first / ends the user part (https://TOKEN@host/mod@v1 keeps its path); with none
+ * there, the last @ does when a : comes before that first / (a password holding / # ? , or @). With user:password (a :
+ * before that first @), the user part runs on over a password holding @ to the last @ before the host: over text with
+ * no / ? # & ; , = or white space, so it never reaches into a pair (?token=a@b keeps its pair for hidePairs). Each
+ * character is read at most twice per //.
  */
 export function urlCredentials(word) {
   if (!word.includes('@')) return word;
@@ -404,9 +408,9 @@ export function urlCredentials(word) {
     // once whatever the number of URLs.
     let firstSlash = -1;
     let atBeforeSlash = -1;
-    let lastAtBeforeSlash = -1;
     let lastAt = -1;
-    let colonBeforeSlash = -1;
+    let colonBeforeSlash = false;
+    let firstColon = -1;
     let j = i + 2;
     for (; j < word.length && word[j] !== ' ' && word[j] !== '\t' && word[j] !== '\n' && !(word[j] === '/' && word[j + 1] === '/'); j++) {
       const c = word[j];
@@ -414,11 +418,16 @@ export function urlCredentials(word) {
       else if (c === '@') {
         lastAt = j;
         if (firstSlash === -1 && atBeforeSlash === -1) atBeforeSlash = j;
-        if (firstSlash === -1) lastAtBeforeSlash = j;
-      } else if (c === ':' && firstSlash === -1 && colonBeforeSlash === -1) colonBeforeSlash = j;
+      } else if (c === ':' && firstSlash === -1) {
+        colonBeforeSlash = true;
+        if (firstColon === -1) firstColon = j;
+      }
     }
-    const passwordAt = colonBeforeSlash !== -1 && colonBeforeSlash < lastAtBeforeSlash;
-    const end = passwordAt ? lastAtBeforeSlash : atBeforeSlash !== -1 ? atBeforeSlash : colonBeforeSlash !== -1 ? lastAt : -1;
+    let end = atBeforeSlash !== -1 ? atBeforeSlash : colonBeforeSlash ? lastAt : -1;
+    // user:pass@word@host: the password holds the @, so the last @ before the host ends it.
+    if (atBeforeSlash !== -1 && firstColon !== -1 && firstColon < atBeforeSlash) {
+      for (let k = atBeforeSlash + 1; k < j && !PASSWORD_TAIL_END.test(word[k]); k++) if (word[k] === '@') end = k;
+    }
     if (end > i + 2) {
       out += word.slice(at, i + 2) + HIDDEN;
       at = end;
