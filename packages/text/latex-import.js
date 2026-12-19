@@ -3,7 +3,7 @@
 // the whole file) is read; \title, \author and \date, wherever they are, give the title and meta.
 //   \section to \subparagraph (starred too)       headings, a \label after one its id
 //   blank lines, \par                              paragraphs
-//   \textbf \emph \textit \texttt \sout \underline marks; \href{url}{words} and \url links, \ref a #link
+//   \textbf \emph \textit \texttt \sout \underline \uline marks; \href{url}{words} and \url links, \ref a #link
 //   itemize, enumerate, description                lists (a description item: its bold term, then its text;
 //                                                  an enumerate's \setcounter{enumi} its start)
 //   equation, align, gather, \[ \], $$ $$          display equations, their TeX kept (align as aligned)
@@ -24,7 +24,7 @@ import { safeUrl } from './util.js';
 // A comment line's place: it keeps the line count for notices and never makes a blank line.
 const HIDDEN = '\uE000';
 const SECTIONS = { section: 1, subsection: 2, subsubsection: 3, paragraph: 4, subparagraph: 5 };
-const MARKS = { textbf: 'strong', emph: 'em', textit: 'em', sout: 'strikethrough', underline: 'underline' };
+const MARKS = { textbf: 'strong', emph: 'em', textit: 'em', sout: 'strikethrough', underline: 'underline', uline: 'underline' };
 const REFS = new Set(['ref', 'eqref', 'autoref', 'cref', 'Cref', 'pageref', 'nameref']);
 const META = new Set(['title', 'author', 'date']);
 // Commands that are their words, and accents that go on the next letter.

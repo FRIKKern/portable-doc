@@ -109,6 +109,7 @@ function leaf(n, c, linked) {
       case 'bold': case 'strong': wraps.push('\\textbf'); break;
       case 'italic': case 'em': wraps.push('\\emph'); break;
       case 'strike': case 's': case 'strikethrough': wraps.push('\\sout'); break;
+      case 'underline': wraps.push('\\uline'); break;
       case 'code': code = true; break;
       case 'link': if (i === firstLink && !linked) url = safeUrl(markAttr(m, 'href')); break;
       case 'wikilink': text = markAttr(m, 'alias') || text; break;
@@ -119,7 +120,9 @@ function leaf(n, c, linked) {
     }
   }
   let out = code ? wrap('\\texttt', esc(text)) : words(text, c);
-  for (const w of wraps) out = wrap(w, out);
+  // Blank words take no wrap; else every wrap at once, the first innermost, so a leaf with many
+  // marks is checked for blankness once and built in one join, not trimmed and copied per mark.
+  if (wraps.length && out.trim() !== '') out = `${wraps.map((w) => `${w}{`).reverse().join('')}${out}${'}'.repeat(wraps.length)}`;
   return url === undefined ? out : href(url, out);
 }
 
@@ -145,7 +148,7 @@ function inline(nodes, c, depth = 0, linked = false) {
     case 'strong': case 'bold': return wrap('\\textbf', kids());
     case 'em': case 'italic': return wrap('\\emph', kids());
     case 'strike': case 's': case 'strikethrough': return wrap('\\sout', kids());
-    case 'underline': return kids();
+    case 'underline': return wrap('\\uline', kids());
     case 'code': return cites(codeValue(n), c) ?? wrap('\\texttt', esc(codeValue(n)));
     case 'link': return linked ? kids() : href(safeUrl(str(n.href)), kids(true));
     case 'wikilink': return words((str(n.alias) || inlineText(n.children) || str(n.target)).trim(), c);
