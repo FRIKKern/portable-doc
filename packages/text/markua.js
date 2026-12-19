@@ -348,6 +348,31 @@ function flanked(pieces, inside = false) {
 const SPAN_BIT = { strong: BIT.strong, bold: BIT.strong, em: BIT.em, italic: BIT.em, strike: BIT.s, s: BIT.s, strikethrough: BIT.s, underline: 0 };
 const transparent = (n, open) =>
   isMap(n) && Array.isArray(n.children) && Object.hasOwn(SPAN_BIT, str(n.type)) && (SPAN_BIT[n.type] === 0 || (open & SPAN_BIT[n.type]) !== 0);
+const SPAN_OF = { bold: 'strong', strong: 'strong', italic: 'em', em: 'em', strike: 'strike', s: 'strike', strikethrough: 'strike' };
+/**
+ * A text run marked only bold, italic and strike, as the spans its marks are: then runs joins it with the
+ * bold or italic beside it, leaf or span, as one. Left a leaf, a bold struck a beside a bold b is
+ * **~~a~~****b**, read back with a literal ** between them. Each mark adds the two levels a span is, so a
+ * run whose spans would pass MAX_VALUE_DEPTH stays a leaf, cut where it was.
+ */
+function markSpans(n, depth) {
+  if (!isMap(n) || n.type !== 'text' || !only(n, ['type', 'value', 'marks'])) return n;
+  const marks = asList(n.marks);
+  if (!marks.length) return n;
+  const order = [];
+  for (const m of marks) {
+    const name = typeof m === 'string' ? m : isMap(m) && only(m, ['type']) ? str(m.type) : '';
+    if (!Object.hasOwn(SPAN_OF, name)) return n;
+    if (!order.includes(SPAN_OF[name])) order.push(SPAN_OF[name]);
+  }
+  // Struck, in the marks' own order, as leaf writes them; bold and italic alone, bold outermost, so a bold
+  // italic beside an italic bold is still one span, as runs joined them as leaves.
+  const kinds = order.includes('strike') ? order : ['strong', 'em'].filter((k) => order.includes(k));
+  if (depth + 2 * kinds.length + 1 >= MAX_VALUE_DEPTH) return n;
+  let out = { type: 'text', value: n.value };
+  for (let i = kinds.length - 1; i >= 0; i--) out = { type: kinds[i], children: [out] };
+  return out;
+}
 /**
  * Nodes with each such span's children set in its place, at any depth (to MAX_VALUE_DEPTH), so runs joins
  * what then sits side by side: bold a beside an underlined bold b is one **ab**, not **a****b**. Nested marks
@@ -357,7 +382,8 @@ function spread(nodes, open, depth, depths, out = [], bases = undefined) {
   for (let j = 0; j < nodes.length; j++) {
     // Each node at its own depth: bases[j] when a joined span gave its children theirs (runs), else the list's.
     const d = bases?.[j] ?? depth;
-    for (const n of unwrap([nodes[j]])) {
+    for (const node of unwrap([nodes[j]])) {
+      const n = markSpans(node, d);
       // Two levels a span, its node and its children, as inline counts them, so the cut at MAX_VALUE_DEPTH stays
       // where it was; each node keeps its own depth, so a deep one cuts only its own words.
       if (d + 2 < MAX_VALUE_DEPTH && transparent(n, open)) spread(n.children, open, d + 2, depths, out);
