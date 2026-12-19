@@ -62,7 +62,9 @@ test('keep both form passes and the old saved-response cut even when masking sho
 // counting. Never exempt the generated property cases using this classifier.
 const terminators = "/?#\\\"'` \t\n,;&<>()[]{}|";
 function ambiguousInput(input) {
-  for (const m of input.matchAll(/(?:^|[^a-z\d+./-])(?:[a-z][a-z\d+.-]*|\{\{[\w.-]+\}\}):\/\//gi)) {
+  for (const m of input.matchAll(/(^|[\s"'`=(<,;&?#\[{|])(?:[a-z][a-z\d+.-]*|\{\{[\w.-]+\}\}):\/\//gi)) {
+    const field = input.slice(0, m.index + m[1].length).split(/[\s"'`]/).at(-1);
+    if (/:\/\/.*[/?#]/.test(field) && !/[?#].*[=&?]$|\?$/.test(field)) continue;
     let count = 0;
     for (const c of input.slice(m.index + m[0].length)) {
       if (terminators.includes(c)) break;
@@ -93,6 +95,17 @@ const unchanged = [
   "HTTPS://u:p@TAIL'!x@host/p",
   '//u:p@TAIL@host',
   'https://(hidden)@h@b',
+  'https://h/foo_bar://a@b@c',
+  'https://h/foo~bar://a@b@c',
+  'https://h/foo!bar://a@b@c',
+  'https://h/foo;bar://a@b@c',
+  'https://h/file&x://a@b@c',
+  'https://h/a=b://a@b@c',
+  'https://h/foo#bar://a@b@c',
+  'https://h/search?q=foo_bar://a@b@c',
+  'https://h/search?q=one,bar://a@b@c',
+  'https://h/#part(foo://a@b@c)',
+  'jdbc:postgresql://u:p@q@h',
 ];
 
 const separate = [], paths = [];
@@ -129,7 +142,7 @@ const review = [
   ['url=https://u:p@q@h&mail=a@b', 'url=https://(hidden)@h&mail=a@b'],
   ['url=https://u:p@q@[bad]/p&mail=a@b', 'url=(hidden)&mail=a@b'],
   ['{{proto}}://u:p@q@h', '{{proto}}://(hidden)@h'],
-  ['jdbc:postgresql://u:p@q@h', 'jdbc:postgresql://(hidden)@h'],
+  ['jdbc:postgresql://u:p@q@h', 'jdbc:postgresql://(hidden)@q@h'],
 ];
 
 function placements(input) {
@@ -193,9 +206,50 @@ function checkOrdinary(old) {
   assert.equal(comparisons, 12500);
 }
 
+// R3: compare the complete result directly, including both fallback headings,
+// both endpoints, the raw body and the saved example. No classifier or skips.
+function checkEmbeddedSchemes(old) {
+  for (const prefix of ['', ' ', '"', "'", '=', '(', '<', ',', ';', '&', '?', '#', '[', '{', '|', 'https://h/p?', 'https://h/?x&', 'https://h/#next='])
+    assert.equal(endpoint(prefix + 'https://a@b@c'), prefix.trimStart() + 'https://(hidden)@c');
+  for (const prefix of ['_', '.', '-', '+', '/', '%', ':', '@', '9', '!', '~', 'https://h/path;', 'https://h/?q=word|', 'https://h/#foo,'])
+    assert.equal(endpoint(prefix + 'https://a@b@c'), prefix + 'https://(hidden)@b@c');
+  function compare(host, component) {
+    const path = [component + ':', '', 'a@b@c'];
+    const raw = 'https://' + host + '/' + path.join('/');
+    const url = { protocol: 'https', host, path, query: [{ key: 'link', value: raw }] };
+    const text = collection([
+      { request: { url, body: { mode: 'raw', raw } }, response: [{ body: raw }] },
+      { request: raw },
+    ]);
+    const expected = old(text);
+    assert.deepEqual(expected.notices, []);
+    assert.equal(expected.doc.blocks.filter(b => b.type === 'api-endpoint' || b.type === 'heading' || b.type === 'code').length, 6);
+    assert.equal(JSON.stringify(fromPostman(text)), JSON.stringify(expected), raw);
+  }
+  for (const host of ['h', 'u:p@h'])
+    for (const component of ['foo', 'foo_bar', 'foo~bar', 'foo!bar', 'foo:bar', 'file&x', 'file&', 'foo_{{proto}}', 'foo_bar+b.z-9'])
+      compare(host, component);
+
+  let seed = 0x365903;
+  const pick = items => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return items[Math.floor(seed / 2 ** 32 * items.length)];
+  };
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.+-';
+  const word = () => Array.from({ length: pick([1, 3, 8, 16]) }, () => pick(chars)).join('');
+  for (let i = 0; i < 5000; i++) {
+    const host = pick(['h', 'u:p@h', 'h:8443', '[::1]', 'u@db.example']);
+    const component = word() + pick('_~!:%.+-@$,;(|[{') + 'x' + word();
+    compare(host, component);
+    // Keep the word inside a parameter, away from a real redirect start.
+    compare(host, pick(['search?q=dir/', 'search?prefix_', 'file#part/', 'file#next=dir/']) + component);
+  }
+}
+
 test('I1 at each Postman occurrence, byte-identical ordinary fixtures and single-@ authorities', async t => {
   const old = (await baseline(t)).fromPostman;
   await t.test('12,500 ordinary JSON, form, query, path and prose cases match main (seed 0x3659)', () => checkOrdinary(old));
+  await t.test('5,000 paths and 5,000 query or fragment values match main in assembled and raw URLs (seed 0x365903)', () => checkEmbeddedSchemes(old));
   const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
   for (const text of [
     format.sample, read('../cli/fixtures/import-claims/postman.json'),

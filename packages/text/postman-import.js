@@ -38,9 +38,23 @@ const QUERY_PAIR = /([?&#;])([^=?&#;\s"']*)=([^&#;\s"']*)/g;
 // Return sorted half-open ranges. Never count @ signs in a path or sibling.
 function strictMasks(text) {
   const ranges = [];
-  const scheme = /(?<![a-z\d+./-])(?:[a-z][a-z\d+.-]*|\{\{[\w.-]+\}\}):\/\//gi;
+  const scheme = /(?:^|(?<=[\s"'`=(<,;&?#\[{|]))(?:[a-z][a-z\d+.-]*|\{\{[\w.-]+\}\}):\/\//gi;
   const stop = /[/?#\\'"`\s,;&<>()\[\]{}|]/;
+  let cursor = -1, part = 'authority';
   for (let m; (m = scheme.exec(text)); ) {
+    // A delimiter inside an open path is still path text. Walk only the
+    // gap since the previous candidate, even when repeatedly rejecting one.
+    for (; cursor >= 0 && cursor < m.index; cursor++) {
+      const c = text[cursor];
+      if (/[\s"'`]/.test(c)) {
+        part = 'authority';
+        break;
+      }
+      if (c === '?' || c === '#') part = 'parameters';
+      else if (c === '/' && part === 'authority') part = 'path';
+    }
+    cursor = scheme.lastIndex;
+    if (part === 'path' || (part === 'parameters' && !/[=?&]/.test(text[m.index - 1]))) continue;
     const at = scheme.lastIndex;
     let end = at, first = -1, last = -1;
     while (end < text.length && !stop.test(text[end])) {
