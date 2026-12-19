@@ -60,6 +60,32 @@ test("a doc's own macro words split across leaves or before a [n] are escaped in
   assert.equal(write(t('bli'), linked('nk')), `blilink:${href}[nk]\n`);
 });
 
+test("a mark's own characters just before a split name see its backslash, so they open no mark", () => {
+  const cases = [
+    [['_a_link:x[1]'], '\\_a_\\link:x[1]\n'],
+    [['*a*link:x[1]'], '\\*a*\\link:x[1]\n'],
+    [['`a`link:x[1]'], '\\`a`\\link:x[1]\n'],
+    [['*a*li', 'nk:x[y]'], '\\*a*\\link:x[y]\n'],
+  ];
+  for (const [leaves, want] of cases) {
+    const adoc = write(...leaves.map((v) => t(v)));
+    assert.equal(adoc, want, leaves.join('|'));
+    assert.deepEqual(back(adoc), [p(t(leaves.join('')))], leaves.join('|'));
+  }
+  // Written as the same name in one leaf is.
+  assert.equal(write(t('_a_link:x[y]')), '\\_a_\\link:x[y]\n');
+});
+
+test("a doc's own backslash just before a split name is &#92; and the name is still escaped after it", () => {
+  for (const leaves of [['b\\li', 'nk:x[y]'], ['b\\link:x[1]'], ['\\link:x[1]'], ['b\\', 'link:x[y]']]) {
+    const adoc = write(...leaves.map((v) => t(v)));
+    assert.match(adoc, /&#92;\\link:x\[/, leaves.join('|'));
+    assert.deepEqual(back(adoc), [p(t(leaves.join('')))], leaves.join('|'));
+  }
+  // The same as in one leaf.
+  assert.equal(write(t('b\\link:x[y]')), 'b&#92;\\link:x[y]\n');
+});
+
 test('macro names just after words are written and read in linear time', () => {
   const N = 20_000;
   const value = 'alink:'.repeat(N) + 'x[y]';

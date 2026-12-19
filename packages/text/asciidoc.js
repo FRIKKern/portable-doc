@@ -197,7 +197,9 @@ function escSplitMacros(toks) {
   const owner = [];
   for (let i = 0; i < toks.length; i++) {
     const t = toks[i];
-    const v = t.k === LIT ? t.s : t.k === OPEN ? `${MARK[t.key][1] ? '[' : ''}${MARK[t.key][0]}` : t.k === CLOSE ? MARK[t.key][0] : t.ch;
+    // A doc's own backslash (a LIT of one \\) is written &#92; before a name, which escapes nothing,
+    // so the name after it is escaped as after any other character, as esc sees it.
+    const v = t.k === LIT ? (t.s === '\\' ? SLASH_SEEN : t.s) : t.k === OPEN ? `${MARK[t.key][1] ? '[' : ''}${MARK[t.key][0]}` : t.k === CLOSE ? MARK[t.key][0] : t.ch;
     for (let j = 0; j < v.length; j++) owner.push(t.k === '' ? i : -1);
     vis += v;
   }
@@ -226,7 +228,10 @@ function finish(raw, decoded = true) {
       i = end;
     } else toks.push({ k: '', ch });
   }
-  const first = (t) => (!t ? '' : t.k === LIT ? (t.s[0] ?? '') : t.k === OPEN ? (MARK[t.key][1] ? '[' : MARK[t.key][0]) : t.k === CLOSE ? MARK[t.key][0] : t.ch);
+  // A doc's own macro name escaped across leaves (escSplitMacros) is written after its backslash, so the
+  // marks and references around it are decided seeing that backslash.
+  if (decoded) escSplitMacros(toks);
+  const first = (t) => (!t ? '' : t.esc ? '\\' : t.k === LIT ? (t.s[0] ?? '') : t.k === OPEN ? (MARK[t.key][1] ? '[' : MARK[t.key][0]) : t.k === CLOSE ? MARK[t.key][0] : t.ch);
   const last = (t) => (!t ? '' : t.ref ? ';' : t.k === LIT ? (t.s.at(-1) ?? '') : t.k === '' ? t.ch : MARK[t.key][0]);
   // Whether `t` closes a mark written with `ch`.
   const closes = (t, ch) => t?.k === CLOSE && MARK[t.key][0] === ch;
@@ -248,7 +253,7 @@ function finish(raw, decoded = true) {
     for (let k = i + 1; k < toks.length && s.length < ESCAPE_LOOK; k++) {
       const t = toks[k];
       if (t.k === LIT) s += t.s.slice(0, ESCAPE_LOOK);
-      else if (t.k === '') s += t.ch;
+      else if (t.k === '') s += t.esc ? `\\${t.ch}` : t.ch;
       else return s + first(t);
     }
     return s;
@@ -256,7 +261,6 @@ function finish(raw, decoded = true) {
   // The doc's own backslashes import would read as an escape and drop (a\ then *b* written a\*b*
   // read as a*b*): each is written &#92;, read before the marks, as its ; is no word to a mark after it.
   if (decoded) inAddress(toks);
-  if (decoded) escSplitMacros(toks);
   toks.forEach((t, i) => {
     if (decoded && t.k === LIT && t.s === '\\' && !t.bare && ESCAPES.test(ahead(i))) t.ref = true;
   });
