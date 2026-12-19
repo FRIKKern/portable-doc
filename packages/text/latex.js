@@ -63,7 +63,11 @@ const LISTINGS = {
 const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');
 const markAttr = (m, k) => (isMap(m) ? str((isMap(m.attrs) ? m.attrs[k] : undefined) ?? m[k]) : '');
 const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.content) && n.content.length ? n.content : [n]));
-const wrap = (cmd, s) => (s.trim() === '' ? s : `${cmd}{${s}}`);
+// A blank line inside a mark's braces would part the paragraph there and leave each half's brace
+// unclosed: inside a mark it is one line break, as toTypst's effect keeps it.
+const PARA_BREAK = /\n[ \t]*\n\s*/g;
+const inMark = (s) => s.replace(PARA_BREAK, '\n');
+const wrap = (cmd, s) => (s.trim() === '' ? s : `${cmd}{${inMark(s)}}`);
 
 function href(url, label) {
   if (url === null) return label;
@@ -122,7 +126,7 @@ function leaf(n, c, linked) {
   let out = code ? wrap('\\texttt', esc(text)) : words(text, c);
   // Blank words take no wrap; else every wrap at once, the first innermost, so a leaf with many
   // marks is checked for blankness once and built in one join, not trimmed and copied per mark.
-  if (wraps.length && out.trim() !== '') out = `${wraps.map((w) => `${w}{`).reverse().join('')}${out}${'}'.repeat(wraps.length)}`;
+  if (wraps.length && out.trim() !== '') out = `${wraps.map((w) => `${w}{`).reverse().join('')}${inMark(out)}${'}'.repeat(wraps.length)}`;
   return url === undefined ? out : href(url, out);
 }
 
