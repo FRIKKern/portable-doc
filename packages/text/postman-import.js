@@ -80,21 +80,33 @@ function legacyMasks(text, form) {
 // Only remove text from the finished legacy output. A saved example may
 // shrink, but nothing past its old cut can move into view.
 function hideAmbiguous({ text, swallowed }, { limit = text.length, bareHost = false } = {}) {
-  const start = bareHost ? /^|:\/\//g : /(?:^|:)\/\//g;
+  // Start at a field boundary, never at // or :// in an existing path.
+  // Capture an unquoted assignment separately so its siblings stay outside.
+  const start = /(?:^|(?<=[\s,|;&"'(<>?#]))([\w.%[\]-]+=)?(?:(?:[a-z][a-z\d+.-]*:)+|\{\{[\w.-]+\}\}:)?\/\//gi;
+  const sibling = /[&;][^=?&#;\s/"']*=/y;
   let out = '', from = 0;
-  for (let m; (m = start.exec(text)) && m.index < limit; ) {
-    const at = start.lastIndex;
+  for (;;) {
+    const m = bareHost ? { index: 0 } : start.exec(text);
+    if (!m) break;
+    bareHost = false;
+    const at = start.lastIndex, scheme = m.index + (m[1]?.length ?? 0);
+    if (at >= limit) break; // even the slashes may straddle the old cut
+    const quote = text[scheme - 1];
+    const boundary = (i) => {
+      // An apostrophe in an unquoted password isn't a closing quote.
+      if ((quote === '"' || quote === "'") && text[i] === quote && text[i - 1] !== '\\') return true;
+      sibling.lastIndex = i;
+      return !!m[1] && sibling.test(text);
+    };
     let end = at, last = -1, ambiguous = false, pair = -1, separator = -1;
     // Scan each authority once. A second :// (u://v:pass@host) makes
     // the split ambiguous even when only the inner pass found a user.
-    while (end < text.length && !/[\s/?#]/.test(text[end])) {
-      // Quotes can wrap an entire field or occur inside credentials.
-      if (/['"]/.test(text[end]) && !/[\w@.-]/.test(text.charAt(end + 1))) break;
+    while (end < text.length && !/[\s/?#]/.test(text[end]) && !boundary(end)) {
       if (text[end] === '@') {
         ambiguous ||= last !== -1;
         last = end;
       }
-      if (/[=,|;&]/.test(text[end])) separator = end;
+      if (/[,|;&]/.test(text[end])) separator = end;
       if (last >= at && swallowed?.has(end)) pair = end;
       if (text.startsWith('://', end)) {
         // A new URL in another field is independent, e.g. &next=https://...
@@ -107,22 +119,22 @@ function hideAmbiguous({ text, swallowed }, { limit = text.length, bareHost = fa
       } else end++;
     }
     start.lastIndex = Math.max(end, m.index + 1);
-    if (last < at || (!ambiguous && pair < 0)) continue;
-    let scheme = m.index;
-    while (scheme > from && /[\w+.{}:-]/.test(text[scheme - 1])) scheme--;
-    if (pair > last && text[scheme - 1] !== '=') {
-      out += text.slice(from, at) + HIDDEN + '@' + HIDDEN;
+    if (last < at) continue;
+    if (pair > last) {
+      out += text.slice(from, at) + HIDDEN;
+      if (last < limit) out += '@' + HIDDEN;
       from = pair;
       continue;
     }
     if (!ambiguous) continue;
     const host = text.slice(last + 1, end);
-    if (/^(?:\[[\da-f:.]+\]|[^\s:[\]\\]+)(?::\d+)?$/i.test(host)) {
+    // Parse only the host and port. Never reserialize the supplied URL.
+    if (!host.includes('\\') && !host.endsWith(':') && URL.canParse('https://' + host)) {
       out += text.slice(from, at) + HIDDEN;
       from = last; // retain the final @ and host, subject to the original cut
     } else {
       // No trustworthy host. Drop this URL, including scheme, path and query.
-      while (end < text.length && !/[\s'"]/.test(text[end])) end++;
+      while (end < text.length && !/[\s'"]/.test(text[end]) && !boundary(end)) end++;
       out += text.slice(from, scheme) + HIDDEN;
       from = start.lastIndex = end;
     }

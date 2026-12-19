@@ -52,7 +52,58 @@ test('keep both form passes and the old saved-response cut even when masking sho
   const fill = 'x'.repeat(EXAMPLE_CUT - 'https://(hidden)@tail@h/'.length);
   assert.equal(saved(prefix + fill + 'OMITTED'), 'https://(hidden)@h/' + fill + '\n...');
   assert.equal(saved('https://u:p@' + 'z'.repeat(EXAMPLE_CUT) + '@h'), 'https://(hidden)\n...');
+  for (const [padding, visible] of [[4060, ' https:'], [4059, ' https:/']]) {
+    const fill = 'x'.repeat(padding);
+    assert.equal(saved('https://u:p@LONGTAIL@h/ ' + fill + ' https://v:q@tail@b'), 'https://(hidden)@h/ ' + fill + visible + '\n...');
+  }
 });
+
+// Count @ signs in a single fixture field. A path containing :// is not a
+// scheme. Quoted URLs can contain literal & and ; even inside a form.
+function ambiguousInput(input) {
+  for (const match of input.matchAll(/(^|[\s"'=,|;&?#])(?:[a-z][a-z\d+.:-]*:|\{\{\w+\}\}:)?\/\/([^\s/?#]*)/gi)) {
+    const [start, prefix, tail] = match;
+    let authority = tail;
+    if (prefix === '=') authority = tail.split(/[&;][^=&;]+=/, 1)[0];
+    if (prefix === '"') authority = tail.split(/(?<!\\)"/, 1)[0];
+    if (prefix === "'") authority = tail.split(/(?<!\\)'/, 1)[0];
+    if (authority.split('@').length > 2) return true;
+    // The nested u://v:pass exception can have just one @.
+    if (authority.endsWith(':') && input.startsWith('//', match.index + start.length)) return true;
+  }
+  return false;
+}
+
+const separate = [], paths = [];
+for (const host of ['h', 'h:8443', '[::1]', '[2001:db8::3]:8080', 'db.example']) {
+  const url = 'https://u:p@' + host;
+  for (const prefix of ['url=', 'https://outer/?next='])
+    for (const sep of ['&', ';']) separate.push(prefix + url + sep + 'mail=a@b');
+  paths.push(url + '/://a@b@c');
+}
+
+const review = [
+  ['https://h?next=//u:p@TAIL@host', 'https://h?next=//(hidden)@host'],
+  ['url=//u:p@TAIL@host&mail=a@b', 'url=//(hidden)@host&mail=a@b'],
+  ['url="https://u:p@h"&mail=a@b', 'url="https://(hidden)@h"&mail=a@b'],
+  ['url=https://u:p@h&x=a@b', 'url=https://(hidden)@h&x=a@b'],
+  ['https://u:p@h/foo://a@b@c', 'https://(hidden)@h/foo://(hidden)@b@c'],
+  ['{"url":"//u:p@TAIL@host"}', '{"url":"//(hidden)@host"}'],
+  ["HTTPS://u:p@TAIL'!x@host/p", 'HTTPS://(hidden)@host/p'],
+  ["https://u:p@TAIL'%40x@host/p", 'https://(hidden)@host/p'],
+  ["https://u:p@TAIL'&x@host/p", 'https://(hidden)@host/p'],
+  ...['h:99999', '[bad]', 'h%2Fbad', 'h|x', '[::1]:65536'].map(h => ['https://u:p@TAIL@' + h + '/p', '(hidden)']),
+  ['https://u:p@TAIL@[::1]:65535/p', 'https://(hidden)@[::1]:65535/p'],
+  ...[',', '&next=', '?next='].map(sep => ['https://u:p@TAIL@h' + sep + 'https://v:q@y@b', 'https://(hidden)@h' + sep + 'https://(hidden)@b']),
+  ['https://h?next=https://u:p@TAIL;token=x@host', 'https://h?next=https://(hidden)@TAIL;token=(hidden)'],
+  ['p=1&url=https://u:p@TAIL;token=x@host', 'p=1&url=https://(hidden)@TAIL;token=(hidden)'],
+  ['https://u://v:pass@host', 'https://(hidden)@host'],
+  ['https://u:p@TAIL@h?token=syn@z', 'https://(hidden)@h?token=(hidden)'],
+  ['url=https://u:p@q@h&mail=a@b', 'url=https://(hidden)@h&mail=a@b'],
+  ['url=https://u:p@q@[bad]/p&mail=a@b', 'url=(hidden)&mail=a@b'],
+  ['{{proto}}://u:p@q@h', '{{proto}}://(hidden)@h'],
+  ['jdbc:postgresql://u:p@q@h', 'jdbc:postgresql://(hidden)@h'],
+];
 
 function placements(input) {
   const pair = [{ key: 'link', value: input }];
@@ -96,15 +147,21 @@ test('I1 at each Postman occurrence, byte-identical ordinary fixtures and single
     assert.equal(JSON.stringify(result), JSON.stringify(old(text)));
   }
   assert.deepEqual(outputs(fromPostman, placements('https://u:p@q@h')).rows, Array(23).fill('https://(hidden)@h'));
-  const rows = [...passwords.flatMap(p => casesFor(p)), ...overlaps, ...regressions, ...sweep(), ...verdicts.map(v => v.row), ...history.map(r => r.slice(2))];
-  assert.equal(rows.length, 5585);
+  const corpus = [...passwords.flatMap(p => casesFor(p)), ...overlaps, ...regressions, ...sweep(), ...verdicts.map(v => v.row), ...history.map(r => r.slice(2))];
+  assert.equal(corpus.length, 5585);
+  assert.deepEqual([separate.length, paths.length], [20, 5]);
+  for (const input of [...separate, ...paths]) {
+    assert.equal(ambiguousInput(input), false, input);
+    assert.deepEqual(fromPostman(placements(input)), old(placements(input)), input);
+  }
+  for (const [input, expected] of review)
+    assert.deepEqual(outputs(fromPostman, placements(input)).rows, Array(23).fill(expected), input);
+  const rows = [...corpus, ...review, ...[...separate, ...paths].map(input => [input])];
   let ordinary = 0, changes = 0;
   for (const [input] of rows) {
     const text = placements(input);
     const { rows: before, raw } = outputs(old, text), { rows: after } = outputs(fromPostman, text);
-    // The explicit u://v:pass exception is ambiguous even with a single @.
-    const ambiguous = /:\/\/[^\s/?#]*(?:@[^\s/?#]*@|:\/\/)/.test(input);
-    if (!ambiguous) {
+    if (!ambiguousInput(input)) {
       assert.equal(JSON.stringify(after), JSON.stringify(before), input);
       ordinary++;
     }

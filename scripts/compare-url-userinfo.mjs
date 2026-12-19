@@ -79,9 +79,21 @@ await test('replay the pinned URL masks at every exit and reproduce all six revi
     return compare(before, matrix(live, row), fixture, delta, index);
   }
   const table = [...passwords.flatMap((p) => casesFor(p)), ...overlaps, ...regressions];
+  // KNOWN GAPS for the redesign. In these unquoted form/query values
+  // ;more= starts a sibling. The historical target treats it as password
+  // text instead. Keep that target and count all six raw exits as gaps.
+  const generated = [...sweep()];
+  const siblingGaps = [310, 311, 314, 534, 535, 538];
+  for (const n of siblingGaps) {
+    const [input, shown, target] = matrix(live, generated[n - 1]).raw;
+    assert.ok(input.includes('@TAIL;more=abc9@host/x'));
+    assert.ok(shown.includes('(hidden)@TAIL;more=abc9@host/x'));
+    assert.notEqual(shown, target);
+  }
+  t.diagnostic('KNOWN GAPS for sibling fields in #3653 sweep rows ' + siblingGaps.join(', '));
   for (const [name, rows, count, gaps, digest, additions] of [
     ['table', table, 209, 157, 'f424dd8b8c032264fb1470c727b76bfb3a763a44f1e4f05fb4fdef82d1531540', 'fdcc7e2d8c467296c01cf86c057e8a349672bfad65794beb6ee2c2b6061e35f6'],
-    ['sweep', [...sweep()], 5314, 2486, '9365f0e56b1b0ab7e7a7765b418689bb1ce794cec2e8462df755440f2786abc3', '6cafcb9f3220e925f0f5333b29c7658578d861a7eb3f981b9da61a6db67426a6'],
+    ['sweep', generated, 5314, 2488, '9365f0e56b1b0ab7e7a7765b418689bb1ce794cec2e8462df755440f2786abc3', '0261dc2d2aa884a8643a2b1d2194121dc36245fa1367471689aa4ecc56972b58'],
   ]) {
     const inputs = rows.map(([input]) => input);
     assert.equal(new Set(inputs).size, count);
