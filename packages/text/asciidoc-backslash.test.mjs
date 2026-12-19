@@ -150,3 +150,34 @@ test('many bare addresses holding backslashes are written in linear time', () =>
   const out = underBudget(250, () => write(t(value)));
   assert.ok(out.length > N);
 });
+
+test('an address in a link\'s words, or right after a word character or an italic, is no bare address: its backslash is &#92;', () => {
+  const U = 'https://example.com/a\\_b';
+  const E = 'https://e.com/a\\_b';
+  const linked = (href, value) => ({ type: 'link', href, children: [t(value)] });
+  // Import reads no bare address in a link's words, so their \ is read as an escape there.
+  for (const content of [[{ type: 'link', href: U, children: [t(U)] }], [t(U, [{ type: 'link', attrs: { href: U } }])]]) {
+    const out = write(...content);
+    assert.equal(out, `link:${U}[https://example.com/a&#92;_b]\n`);
+    assert.deepEqual(back(out), [p(linked(U, U))]);
+  }
+  // After a word character, here the x of another text node or the _ closing an italic, no address opens.
+  assert.equal(write(t('x'), t(E)), 'xhttps://e.com/a&#92;_b\n');
+  assert.deepEqual(back(write(t('x'), t(E))), words(`x${E}`));
+  assert.equal(write(t('a', ['italic']), t(E)), '__a__https://e.com/a&#92;_b\n');
+  assert.deepEqual(back(write(t('a', ['italic']), t(E))), [p({ type: 'em', children: [t('a')] }, t(E))]);
+  // After a bold's * or a space it is a bare address, read whole, its \ as written.
+  assert.deepEqual(back(write(t('a', ['bold']), t(E))), [p({ type: 'strong', children: [t('a')] }, linked(E, E))]);
+  assert.deepEqual(back(write(t('see '), t(E))), [p(t('see '), linked(E, E))]);
+  // An address over two text nodes is read as import reads it, whole.
+  assert.equal(write(t('https://e.com/'), t('a\\_b')), `${E}\n`);
+});
+
+test('link words and addresses side by side are read for addresses in linear time', () => {
+  const N = 10_000;
+  const href = 'https://example.com/a\\_b';
+  const content = [];
+  for (let i = 0; i < N / 4; i++) content.push(t(`${href} x\\_`, [{ type: 'link', attrs: { href } }]), t(` ${href} `), t('a', ['italic']), t(href));
+  const out = underBudget(250, () => write(...content));
+  assert.ok(out.length > N);
+});

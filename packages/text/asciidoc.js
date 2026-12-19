@@ -34,6 +34,12 @@ const SLASH = lit('\\');
 const ESCAPES = /^(?:[*_`<#+\\[\]~^&]|\(\(|(?:link|mailto|xref|image|icon|footnote|footnoteref|kbd|btn|menu|pass|stem|latexmath|asciimath|anchor|indexterm2?|https?|ftp|irc|file):)/;
 // The longest of those: footnoteref: is 12 characters.
 const ESCAPE_LOOK = 12;
+// A bare address as fromAsciiDoc reads one, whole and escapes and all, outside a link's words: after no
+// word character and no backslash (\https: is escMacros' escape, which import reads as words).
+const BARE_URL = /(?<![\p{L}\p{N}_\\])(?:https?|ftp|irc):\/\/[^\s[\]<>]*[^\s[\]<>.,;:!?)'"]/gu;
+// In the text finish reads bare addresses in, each of the doc's own backslashes: no word, no space and
+// no backslash, so it neither starts an address nor ends one early, as \ or &#92; is written in one.
+const SLASH_SEEN = '%';
 
 const oneLine = (s) => str(s).replace(/\s+/g, ' ').trim();
 const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
@@ -73,32 +79,60 @@ const escOpen = (s, open, close) =>
       return out + line.slice(from);
     })
     .join('\n');
-// A bare address as fromAsciiDoc reads one whole, escapes and all: after no word character, and with
-// no [ before the next space (escMacros escapes those, and import then reads the address as words).
-const BARE_URL = /(?<![\p{L}\p{N}_])(?:https?|ftp|irc):\/\/[^\s[\]<>]*[^\s[\]<>.,;:!?)'"]/gu;
-/** `s` with each of the doc's own backslashes as SLASH, but in a bare address, which import reads whole. */
-function slashes(s) {
-  let ahead;
-  let out = '';
-  let from = 0;
-  for (const m of s.matchAll(BARE_URL)) {
-    if (!m[0].includes('\\') || (ahead ??= bracketAhead(s))[m.index]) continue;
-    out += s.slice(from, m.index).replace(/\\/g, SLASH) + m[0];
-    from = m.index + m[0].length;
-  }
-  return out + s.slice(from).replace(/\\/g, SLASH);
-}
 /**
  * The doc's words as AsciiDoc text: our placeholders out, and each macro, {name}, &entity;, <<, [[ and ((
  * kept as written. `decoded` is false for a line import reads as is (see finish): its backslashes stay text.
  */
 function esc(s, decoded = true) {
   const plain = str(s).replace(/[\u0001-\u0004]/g, '');
-  const words = escMacros(decoded ? slashes(plain) : plain)
+  const words = escMacros(decoded ? plain.replace(/\\/g, SLASH) : plain)
     .replace(/\{(?=[\w-]+\})/g, '\\{')
     .replace(/&(?=(?:[a-zA-Z][a-zA-Z]+\d{0,2}|#\d{2,6}|#x[\da-fA-F]{2,5});)/g, '\\&');
   return escOpen(escOpen(escOpen(words, '<<', '>>'), '[[', ']]'), '((', '))')
     .replace(/(\S)(:{2,4}|;;)(?=[ \t]|$)/gm, (m, a, b) => `${a}${b[0]}{empty}${b.slice(1)}`);
+}
+
+/**
+ * Marks `bare` on each of the doc's own backslashes (a LIT of one \) that fromAsciiDoc reads inside a
+ * bare address: import reads one whole, so its backslashes stay as written, never &#92;. The run is
+ * read as import sees it, marks and our own syntax in place, and a link's words, where import reads
+ * no address (link:u[…], xref:u[…], mailto:u[…], <<id,…>>), are left out. One pass, then one regex.
+ */
+function inAddress(toks) {
+  const parts = [];
+  const at = [];
+  let length = 0;
+  // The link words and footnote texts open here, innermost last, and how many are link words.
+  const open = [];
+  let linkWords = 0;
+  for (const t of toks) {
+    at.push(length);
+    let part;
+    if (t.k === OPEN) part = MARK[t.key][1] ? `[.${MARK[t.key][1]}]${MARK[t.key][0]}` : MARK[t.key][0];
+    else if (t.k === CLOSE) part = MARK[t.key][0];
+    else if (t.k === '') part = t.ch;
+    else if (t.s === '\\') part = SLASH_SEEN;
+    else {
+      part = t.s;
+      if (t.s === ']' || t.s === '>>') linkWords -= open.pop() ? 1 : 0;
+      else if (t.s.endsWith('[') || (t.s.startsWith('<<') && t.s.endsWith(','))) {
+        const link = !t.s.startsWith('footnote:');
+        open.push(link);
+        if (link) linkWords++;
+      }
+    }
+    // In a link's words import reads no bare address: they are read as spaces here.
+    if (linkWords > 0 && t.k !== LIT) part = ' '.repeat(part.length);
+    parts.push(part);
+    length += part.length;
+  }
+  const seen = parts.join('');
+  let k = 0;
+  for (const m of seen.matchAll(BARE_URL)) {
+    const end = m.index + m[0].length;
+    while (k < toks.length && at[k] < m.index) k++;
+    for (; k < toks.length && at[k] < end; k++) if (toks[k].k === LIT && toks[k].s === '\\') toks[k].bare = true;
+  }
 }
 
 /**
@@ -147,8 +181,9 @@ function finish(raw, decoded = true) {
   };
   // The doc's own backslashes import would read as an escape and drop (a\ then *b* written a\*b*
   // read as a*b*): each is written &#92;, read before the marks, as its ; is no word to a mark after it.
+  if (decoded) inAddress(toks);
   toks.forEach((t, i) => {
-    if (decoded && t.k === LIT && t.s === '\\' && ESCAPES.test(ahead(i))) t.ref = true;
+    if (decoded && t.k === LIT && t.s === '\\' && !t.bare && ESCAPES.test(ahead(i))) t.ref = true;
   });
   const stack = [];
   toks.forEach((t, i) => {
