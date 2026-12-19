@@ -116,6 +116,7 @@ export const verdicts = [
   credential(1, whole, 'u:p@TAIL==;more', 'host/x'),
   credential(1, whole + ' shared', 'u://AB=CD', 'host'),
   credential(1, whole + ' shared', 'u://AB', 'host?to=a@b'),
+  credential(1, whole + ' shared', 'u://v:pass', 'host'),
   credential(2, '', 'u:123;ab=cd', 'host/x'),
   credential(2, whole, 'u:p@TAIL;more=abc', 'host/x'),
   credential(2, 'raw postman', 'u:pa/ss/', 'host'),
@@ -151,3 +152,40 @@ export const verdicts = [
 // Reconstruct #3653's original order and its three obsolete whole-field targets.
 export const regressions = [5, 4, 3].flatMap(round => verdicts.filter(v => v.round === round).map(({ row: [input, target, ...rest] }) =>
   [input, target.replace(/@\(hidden\)[#?;]token=\(hidden\)$/, ''), ...rest]));
+
+// Other URL expectations added or changed in #3653 outside its generated
+// matrix. Pin the final historical targets, including superseded port rules.
+// Round 0 is the opening patch. These are evidence, not activation criteria.
+const overlap = 'https://u:ab@h;password=x@Synth9';
+const port = 'https://a.example:8443';
+export const history = [
+  [0, 'raw', 'url=https://u:p@h;token=abc@TAIL', 'url=https://(hidden)@h;token=(hidden)'],
+  ...['&', ';'].map(sep => [0, 'raw', `url=https://u:pa${sep}ss@h&token=abc@TAIL`, 'url=https://(hidden)@h&token=(hidden)']),
+  ...['=', '=='].map(pad => [0, 'shell bare environment', `https://u:p@TAIL${pad}@host/x`, masked]),
+  [0, 'shared', 'https://u://AB==@host/x', shared],
+  ...['|', ','].flatMap(sep => ['', '?token=Synth8'].map(query => {
+    const next = sep + 'https://docs.example/guide';
+    return [0, 'shared', overlap + next + query, 'https://u:(hidden)' + next + (query && '?token=(hidden)')];
+  })),
+  ...['', ',more|still-secret'].map(tail => [0, 'shared', overlap + tail, 'https://u:(hidden)']),
+  [0, 'shared', 'password=https://u:a#Synth9@host', 'password=(hidden)@host'],
+  ...['?token', '&token', '?password', ';key'].map(pair => [2, 'command', `https://u:p@h${pair}=abc@SYNTHETIC`, 'https://(hidden)']),
+  [2, 'command', 'https://u:p@h,secret=abc@SYNTHETIC', 'https://(hidden)@h,secret=(hidden)'],
+  ...['#frag', '?q=1'].map(tail => [2, 'shell', `https://u:p@h${tail}@x`, 'https://(hidden)@x']),
+  [2, 'shared', 'https://h:8443/a//u/@me', 'https://h:(hidden)@me'],
+  [2, 'shared', 'jdbc:sqlserver://db.example:1433;user=sa;password=ab//cd@Synth9', 'jdbc:sqlserver://db.example:(hidden)'],
+  [2, 'shared', port + '//p&password=user@Synth9', 'https://a.example:(hidden)'],
+  [2, 'shared', port + '//password=user@Synth9', 'https://a.example:(hidden)@Synth9'],
+  ...['//users/@me', '//users@me'].map(path => [2, 'shared', port + path, 'https://a.example:(hidden)@me']),
+  [2, 'shared', 'https://a.example:p//a/b/@c', 'https://a.example:(hidden)@c'],
+  [2, 'shared', 'https://h:8443/u/@me ?access_token=(hidden)', 'https://h:(hidden)@me ?access_token=(hidden)'],
+  [3, 'shell bare environment', 'https://ghp_abcdefghijklmnop1234@github.com/mod@v1', 'https://(hidden)@github.com/mod@v1'],
+  [6, 'shell', 'https://TOKEN@host:8443/u/@me', 'https://(hidden)@host:8443/u/@me'],
+  [6, 'shared', port + '?next=//h&password=user@Synth9#frag', port + '?next=//h&password=(hidden)#frag'],
+  [6, 'postman', 'https://ann@api.example.com/a@b', 'https://(hidden)@api.example.com/a@b'],
+  [6, 'postman', 'https://api.example.com/u/@me?to=a@b#x@y', 'https://api.example.com/u/@me?to=a@b#x@y'],
+  [6, 'postman', 'https://alice:s3c@ret@api.example.com/items?page=2', 'https://(hidden)@api.example.com/items?page=2'],
+  [6, 'variable', 'postgres://app:va@r@db.example.com/app', 'postgres://(hidden)@db.example.com/app'],
+  [6, 'header', 'DB=postgres://u:hd@r@db.example.com', 'DB=postgres://(hidden)@db.example.com'],
+  [6, 'raw', '{"dsn": "mysql://u:bo@dy@db.example.com/app"}', '{"dsn": "mysql://(hidden)@db.example.com/app"}'],
+];

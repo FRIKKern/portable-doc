@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { baseline, exits, load, matrix, trace, traces } from './lib/url-userinfo-baseline.mjs';
-import { casesFor, destinations, overlaps, passwords, prefixes, punctuation, regressions, sweep, verdicts } from './lib/url-userinfo-cases.mjs';
+import { baseline, exits, historicalOutputs, load, matrix, trace, traces } from './lib/url-userinfo-baseline.mjs';
+import { casesFor, destinations, history, overlaps, passwords, prefixes, punctuation, regressions, sweep, verdicts } from './lib/url-userinfo-cases.mjs';
 
 // The fixture supplies the owners. Old masks may already cross a boundary.
 function verify(before, after, owners) {
@@ -21,7 +21,7 @@ function verify(before, after, owners) {
   }
 }
 
-let comparisons = 0;
+let comparisons = 0, counts = 0;
 await test('replay the pinned URL masks at every exit and reproduce all six review rounds', async (t) => {
   const [old, live] = await Promise.all([baseline(t), load()]);
   for (const group of [passwords, destinations, overlaps, regressions, prefixes, punctuation]) assert.ok(group.length);
@@ -36,7 +36,7 @@ await test('replay the pinned URL masks at every exit and reproduce all six revi
   function compare(before, current, fixture) {
     assert.deepEqual(current, before);
     const gaps = [];
-    for (const [key, { source, shown, target, hidden }] of Object.entries(traces(before))) {
+    for (const [key, { source, shown, target, hidden, hiddenCount }] of Object.entries(traces(before))) {
       assert.equal(typeof target, 'string');
       if (fixture) {
         const offset = source.length - fixture.row[0].length;
@@ -48,6 +48,7 @@ await test('replay the pinned URL masks at every exit and reproduce all six revi
       }
       if (shown !== target) gaps.push(key);
       comparisons++;
+      if (hiddenCount !== undefined) counts++;
     }
     return gaps.join(' ');
   }
@@ -60,18 +61,32 @@ await test('replay the pinned URL masks at every exit and reproduce all six revi
   }
   const table = [...passwords.flatMap((p) => casesFor(p)), ...overlaps, ...regressions];
   for (const [name, rows, count, gaps, digest] of [
-    ['table', table, 209, 168, 'b5cf3ac50738e861b4dba95fe5e7c8f7ba0020736f604586a42b50cf45c167d0'],
-    ['sweep', [...sweep()], 5314, 3315, '13ab17cb1082c111a0f7efc8028a47985ee73359229bdaec6a1700596cce45d7'],
+    ['table', table, 209, 168, 'f424dd8b8c032264fb1470c727b76bfb3a763a44f1e4f05fb4fdef82d1531540'],
+    ['sweep', [...sweep()], 5314, 3315, '9365f0e56b1b0ab7e7a7765b418689bb1ce794cec2e8462df755440f2786abc3'],
   ]) {
     const inputs = rows.map(([input]) => input);
     assert.equal(new Set(inputs).size, count);
-    const hash = createHash('sha256'); // Inputs, routes, original bytes and historical targets, in #3653 order.
+    const hash = createHash('sha256'); // Inputs, routes, original bytes, counts and historical targets, in #3653 order.
     assert.equal(rows.filter((row) => check(row, undefined, hash)).length, gaps);
     assert.equal(hash.digest('hex'), digest);
     t.diagnostic(`#3653 ${name}: ${count - gaps} exact matches, ${gaps} differences from historical targets`);
   }
   for (const v of verdicts) assert.equal(check(v.row, v), v.gaps, `round ${v.round} ${v.row[0]}`);
-  assert.deepEqual([1, 2, 3, 4, 5, 6, 'stopgap'].map(r => verdicts.filter(v => v.round === r).length), [4, 3, 4, 4, 6, 2, 1]);
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 'stopgap'].map(r => verdicts.filter(v => v.round === r).length), [5, 3, 4, 4, 6, 2, 1]);
+  // The archived expectations include superseded rules. Keep their differences
+  // separate from the gaps against the approved targets above.
+  const historyHash = createHash('sha256');
+  for (const [round, size, differences] of [[0, 13, 10], [2, 15, 14], [3, 1, 0], [6, 8, 4]]) {
+    const rows = history.filter(([r]) => r === round);
+    assert.equal(rows.length, size);
+    const changed = rows.filter(row => {
+      const before = historicalOutputs(old, row);
+      historyHash.update(JSON.stringify([round, before]));
+      return compare(before, historicalOutputs(live, row));
+    });
+    assert.equal(changed.length, differences);
+  }
+  assert.equal(historyHash.digest('hex'), '75f37ae119d87356db86fc8ab9fc1ef9d829a9afa510fc361054efdcfbaa868a');
   const fields = exits(old);
   const names = [
     'collection',
@@ -82,8 +97,10 @@ await test('replay the pinned URL masks at every exit and reproduce all six revi
   ];
   assert.deepEqual(Object.keys(fields), names);
   assert.equal(compare(fields, exits(live)), '');
+  t.diagnostic(`${comparisons} output comparisons including ${counts} shell counts`);
   const gapCount = verdicts.filter(v => v.gaps).length;
   t.diagnostic(`Fixed cases including the stopgap and three round-six probes: ${gapCount} gaps, ${verdicts.length + 3 - gapCount} passing`);
 });
 // Outside the test so a skipped run cannot pass.
-assert.equal(comparisons, 1439 + 13216 + 132 + 45, 'URL baseline skipped or incomplete');
+assert.equal(comparisons, 1439 + 13216 + 139 + 43 + 45, 'URL baseline skipped or incomplete');
+assert.equal(counts, 615 + 3951 + 57 + 11 + 1, 'missing shell counts');

@@ -68,8 +68,15 @@ export function trace(source, shown, marker = '(hidden)', prefix = '', suffix = 
 
 // Preserve the occurrence ID alongside every trace, including duplicate values.
 export function traces(rows) {
-  return Object.fromEntries(Object.entries(rows).map(([key, [source, shown, target, ...format]]) =>
-    [key, { ...trace(source, shown, ...format), target }]));
+  return Object.fromEntries(Object.entries(rows).map(([key, [source, result, target, ...format]]) => {
+    // A literal marker in an unchanged shared input needs no partition.
+    // The independent urlPasswords comparison must confirm zero spans.
+    if (key === 'shared' && source === result && source.includes('(hidden)'))
+      return [key, { source, shown: result, hidden: [], target }];
+    if (!['command', 'bare', 'environment', 'jwt'].includes(key)) return [key, { ...trace(source, result, ...format), target }];
+    assert.ok(Number.isSafeInteger(result.hidden) && result.hidden >= 0, key);
+    return [key, { ...trace(source, result.text), hiddenCount: result.hidden, target }];
+  }));
 }
 
 function postman(api, value, raw) {
@@ -84,12 +91,24 @@ export function matrix(api, [input, masked, shared, { shell = masked, bare = she
   if (shared !== undefined) Object.assign(rows, {
     postman: [input, postman(api, input, false), masked],
     shell: [input, api.urlCredentials(input), shell],
-    command: ['curl --url ' + input, api.hideShellSecrets('curl --url ' + input).text, 'curl --url ' + shell],
-    bare: ['curl ' + input, api.hideShellSecrets('curl ' + input).text, 'curl ' + bare],
-    environment: ['DB=' + input, api.hideValueSecrets('DB=' + input).text, 'DB=' + shell],
+    command: ['curl --url ' + input, api.hideShellSecrets('curl --url ' + input), 'curl --url ' + shell],
+    bare: ['curl ' + input, api.hideShellSecrets('curl ' + input), 'curl ' + bare],
+    environment: ['DB=' + input, api.hideValueSecrets('DB=' + input), 'DB=' + shell],
     shared: [input, api.hideUrlPassword(input), shared],
   });
   return rows;
+}
+
+export function historicalOutputs(api, [, routes, input, target]) {
+  if (routes === 'header' || routes === 'variable') {
+    const pair = [{ key: routes === 'header' ? 'X-Up' : 'db', value: input }];
+    const request = { method: 'POST', url: 'h', header: routes === 'header' ? pair : [] };
+    const collection = { info: { name: 'Synthetic' }, variable: routes === 'variable' ? pair : [], item: [{ name: 'r', request }] };
+    const table = api.fromPostman(JSON.stringify(collection)).doc.blocks.find(b => b.type === 'table');
+    return { [routes]: [input, table.rows[0][1][0].value, target] };
+  }
+  const rows = matrix(api, [input, target, target]);
+  return Object.fromEntries(routes.split(' ').map(key => [key, rows[key]]));
 }
 
 // Each entry names a single occurrence, even where one input feeds several
@@ -128,7 +147,8 @@ export function exits(api) {
   rows.assembled = [url, extra[4].path, shown];
   rows.response = [url, extra[6].value, shown];
 
-  const unit = api.fromSystemd(`[Unit]\nDocumentation=${url}\n[Service]\nExecStart=curl ${url}\nEnvironment=DB=${url}\nOptions=${url}`).doc.blocks;
+  const { doc: { blocks: unit }, notices } = api.fromSystemd(`[Unit]\nDocumentation=${url}\n[Service]\nExecStart=curl ${url}\nEnvironment=DB=${url}\nOptions=${url}`);
+  assert.match(notices.find(n => n.code === 'systemd_values_hidden').fix, /^4 values /);
   const link = unit[1].rows[0][1][0];
   rows.documentation = [url, link.children[0].value, shown];
   rows.href = [url, link.href, shown];
@@ -146,7 +166,7 @@ export function exits(api) {
   rows.openapi = [url, api.fromOpenApi(JSON.stringify(spec)).doc.blocks[2].items[0].content[0].value, shared];
 
   const cmd = 'curl --url https://h/Synth9?jwt=eyJSynthetic.eyJSynthetic.Synthetic';
-  rows.jwt = [cmd, api.hideShellSecrets(cmd).text, 'curl --url (hidden)'];
+  rows.jwt = [cmd, api.hideShellSecrets(cmd), 'curl --url (hidden)'];
   const value = 'https://u:Syn9@one/path@two';
   const marker = '[redacted secret]';
   const protectedText = 'https://u:[redacted secret]@one/path@two';
