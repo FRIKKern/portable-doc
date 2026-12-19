@@ -96,7 +96,17 @@ export function mystCode(b, ctx, source, lang) {
   const file = ctx.text(oneLine(b.filename), { oneLine: true });
   if (file === '') return null;
   const word = /^[\w+#.-]+$/.test(lang) ? lang : '';
-  return directive('code-block', word, [['caption', file]], source.replace(/\n+$/, ''));
+  return directive('code-block', word, [['caption', file]], dropTrailingBreaks(source));
+}
+
+/**
+ * `s` without its trailing line breaks, as `s.replace(/\n+$/, '')` gives it, by a walk back from the end:
+ * that regex retries from each break of a long run in the middle of a source, a square on a hostile one.
+ */
+function dropTrailingBreaks(s) {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end--;
+  return s.slice(0, end);
 }
 
 /** A figure of an image as a figure directive, its alt an option and its caption the body; else null. */
