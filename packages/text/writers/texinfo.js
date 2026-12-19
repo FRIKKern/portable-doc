@@ -26,8 +26,6 @@ const LIGATURE = /-(?=-)|`(?=`)|'(?=')/g;
 const PAIR = /^(?:--|``|'')$/;
 /** Text as Texinfo shows it as written: the one escape every word of the doc goes through. */
 const esc = (s) => escCode(s).replace(LIGATURE, '$&@w{}');
-// Two written runs side by side, an @w{} where one ends and the next starts a pair.
-const glue = (a, b) => (PAIR.test(a.slice(-1) + b.slice(0, 1)) ? `${a}@w{}${b}` : a + b);
 const oneLine = (s) => str(s).replace(/\s+/g, ' ').trim();
 // One argument of a command whose arguments a comma parts (@uref, @image): escaped, its commas @comma{}.
 const arg = (s) => esc(oneLine(s)).replace(/,/g, '@comma{}');
@@ -41,15 +39,19 @@ const lines = (s) => join(s.split(/\n[ \t]*\n\s*/).map(para));
 // without reading either again, so a word deep in nested marks, a long run of white space under many
 // marks and a text with many marks are written in linear time: trimming the whole string at each mark
 // read it all again, a square in the marks.
+// A piece also carries the first and last character of its words, so two pieces that meet with
+// nothing between are parted where they make a pair (a- and -b) without reading the joined words:
+// slicing the grown words at each join made V8 flatten them each time, a square in the runs.
 const piece = (s) => {
   const core = s.trim();
-  if (core === '') return [s, '', ''];
+  if (core === '') return [s, '', '', '', ''];
   const lead = s.length - s.trimStart().length;
-  return [s.slice(0, lead), core, s.slice(lead + core.length)];
+  return [s.slice(0, lead), core, s.slice(lead + core.length), core[0], core[core.length - 1]];
 };
-const cat = (a, b) => (a[1] === '' ? [a[0] + b[0], b[1], b[2]] : b[1] === '' ? [a[0], a[1], a[2] + b[0]] : [a[0], a[2] + b[0] === '' ? glue(a[1], b[1]) : a[1] + a[2] + b[0] + b[1], b[2]]);
+const joined = (a, b) => (a[2] + b[0] === '' && PAIR.test(a[4] + b[3]) ? `${a[1]}@w{}${b[1]}` : a[1] + a[2] + b[0] + b[1]);
+const cat = (a, b) => (a[1] === '' ? [a[0] + b[0], b[1], b[2], b[3], b[4]] : b[1] === '' ? [a[0], a[1], a[2] + b[0], a[3], a[4]] : [a[0], joined(a, b), b[2], a[3], b[4]]);
 // A mark around the words, the white space around them left outside; none around white space alone.
-const wrap = (cmd, r) => (!cmd || r[1] === '' ? r : [r[0], `@${cmd}{${r[1]}}`, r[2]]);
+const wrap = (cmd, r) => (!cmd || r[1] === '' ? r : [r[0], `@${cmd}{${r[1]}}`, r[2], '@', '}']);
 const bold = (s) => (nonblank(s) ? `@strong{${esc(oneLine(s))}}` : '');
 
 // The doc's notes, which a [n] after a word writes as @footnote, and the ones written: set for one call.
@@ -118,8 +120,8 @@ function inline(nodes, depth = 0, linked = false) {
 function pieces(nodes, depth, linked) {
   if (depth >= MAX_VALUE_DEPTH) return piece(esc(TOO_DEEP));
   if (typeof nodes === 'string' || typeof nodes === 'number') return piece(text(str(nodes)));
-  if (Array.isArray(nodes)) return unwrap(nodes).reduce((out, n) => cat(out, pieces(n, depth + 1, linked)), ['', '', '']);
-  if (!isMap(nodes)) return ['', '', ''];
+  if (Array.isArray(nodes)) return unwrap(nodes).reduce((out, n) => cat(out, pieces(n, depth + 1, linked)), piece(''));
+  if (!isMap(nodes)) return piece('');
   const n = nodes;
   const kids = () => pieces(asList(n.children), depth + 1, linked);
   const type = str(n.type);

@@ -3,6 +3,7 @@
 // meet; code, a formula and an address are set as written already and keep their pairs.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { toTexinfo } from './writers/texinfo.js';
 
 const t = (value, marks) => (marks ? { type: 'text', value, marks } : { type: 'text', value });
@@ -30,4 +31,13 @@ test('code, code blocks and maths keep their pairs as written', () => {
   assert.equal(body({ type: 'paragraph', content: [t('--force', ['code'])] }), '@code{--force}\n');
   assert.equal(body({ type: 'code', value: "a -- b ``c''" }), "@example\na -- b ``c''\n@end example\n");
   assert.equal(body({ type: 'equation', tex: "f''" }), "@math{f''}\n");
+});
+
+test('many marked runs side by side are joined in linear time, each pair seam still parted', () => {
+  // Each join reads only the two runs' end characters, never the words joined so far.
+  const content = Array.from({ length: 80_000 }, (_, i) => t(i % 2 ? '-w-' : 'w', [i % 2 ? 'em' : 'strong']));
+  const out = underBudget(250, () => body({ type: 'paragraph', content }));
+  assert.equal(out, `${'@strong{w}@emph{-w-}'.repeat(40_000)}\n`);
+  assert.equal(body({ type: 'paragraph', content: [t('a-', ['em']), t('-b')] }), '@emph{a-}-b\n');
+  assert.equal(body({ type: 'paragraph', content: [t('a-'), t('-b-'), t('-c')] }), 'a-@w{}-b-@w{}-c\n');
 });
