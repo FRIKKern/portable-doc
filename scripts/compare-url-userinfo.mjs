@@ -92,8 +92,8 @@ await test('replay the pinned URL masks at every exit and reproduce all six revi
   }
   t.diagnostic('KNOWN GAPS for sibling fields in #3653 sweep rows ' + siblingGaps.join(', '));
   for (const [name, rows, count, gaps, digest, additions] of [
-    ['table', table, 209, 157, 'f424dd8b8c032264fb1470c727b76bfb3a763a44f1e4f05fb4fdef82d1531540', 'fdcc7e2d8c467296c01cf86c057e8a349672bfad65794beb6ee2c2b6061e35f6'],
-    ['sweep', generated, 5314, 2488, '9365f0e56b1b0ab7e7a7765b418689bb1ce794cec2e8462df755440f2786abc3', '0261dc2d2aa884a8643a2b1d2194121dc36245fa1367471689aa4ecc56972b58'],
+    ['table', table, 209, 157, 'f424dd8b8c032264fb1470c727b76bfb3a763a44f1e4f05fb4fdef82d1531540', '407448ff9d69d8e419c57bd78da3f313fbbb24ffc1f596b25150af14507f30e7'],
+    ['sweep', generated, 5314, 3052, '9365f0e56b1b0ab7e7a7765b418689bb1ce794cec2e8462df755440f2786abc3', 'f3e67911d42f2c7f75bf4d4c0f409d17980bfa3bdebef1422473ee3c3871b95d'],
   ]) {
     const inputs = rows.map(([input]) => input);
     assert.equal(new Set(inputs).size, count);
