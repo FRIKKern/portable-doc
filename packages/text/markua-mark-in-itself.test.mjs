@@ -78,6 +78,26 @@ test('a bold beside an italic that holds a bold reads back as one bold, not **a*
   assert.deepEqual(back(out), [em(strong(t('ab')))]);
 });
 
+test('a one-letter word after a bold closer in an italic stays as written, so the italic still ends before the next bold', () => {
+  const out = toMarkua([p(em(strong(t('cc')), t('é')), strong(t('b')))]);
+  assert.equal(out, '***cc**é***b**\n');
+  assert.deepEqual(back(out), [em(strong(t('cc')), t('é')), strong(t('b'))]);
+});
+
+test('the same in a strike: struck bold a and b, then struck c, read back struck, with no ~~ left over', () => {
+  const out = toMarkua([p(em(strike(strong(t('a')), t('b')), strike(t('c'))))]);
+  assert.equal(out, '*~~**a**b~~~~c~~*\n');
+  assert.deepEqual(back(out), [em(strike(strong(t('a')), t('b')), strike(t('c')))]);
+});
+
+test('a span nested too deep cuts only its own words, not a shallow neighbour', () => {
+  let deep = t('u');
+  for (let i = 0; i < 499; i++) deep = underline(deep);
+  const out = toMarkua([p(strong(t('keep')), t(' '), deep)]);
+  assert.equal(out, '**keep** u\n');
+  assert.deepEqual(back(out), [strong(t('keep')), t(' u')]);
+});
+
 test('a deep nest of italics is written in linear time as one italic', () => {
   const N = 200;
   let node = t('core');

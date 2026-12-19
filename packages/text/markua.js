@@ -172,24 +172,31 @@ function blank(n, depth = 0) {
  * holding a literal **, and `a``b` as code holding ``. Only nodes with nothing else on them join; what writes nothing between them is
  * dropped first, and their words join before any is written (parts joined once, so the join stays linear).
  */
-function runs(nodes) {
+function runs(nodes, depths = [], at = []) {
   const out = [];
+  // at[i]: the depth of out[i], the deepest of the nodes joined into it; depths[j] that of nodes[j].
+  const deeper = (d) => { at[out.length - 1] = Math.max(at[out.length - 1] ?? 0, d); };
   let words = null;
+  let wordsAt = 0;
   let kind = '';
   let parts = null;
   const flushWords = () => {
-    if (words) out.push({ type: 'text', value: words.join('') });
+    if (words) out.push({ type: 'text', value: words.join('') }), deeper(wordsAt);
     words = null;
+    wordsAt = 0;
   };
   const flushParts = () => {
     if (parts) out[out.length - 1].value = parts.join('');
     parts = null;
   };
-  for (const n of nodes) {
+  for (let j = 0; j < nodes.length; j++) {
+    const n = nodes[j];
+    const d = depths[j] ?? 0;
     if (blank(n)) continue;
     if (typeof n === 'string' || (isMap(n) && n.type === 'text' && asList(n.marks).length === 0)) {
       flushParts();
       (words ??= []).push(typeof n === 'string' ? n : leafValue(n));
+      wordsAt = Math.max(wordsAt, d);
       kind = '';
       continue;
     }
@@ -201,6 +208,7 @@ function runs(nodes) {
     if (now && now === kind) {
       if (span) for (const c of n.children) out[out.length - 1].children.push(c);
       else parts.push(codeNode(n) ? n.value : leafValue(n));
+      deeper(d);
       continue;
     }
     flushParts();
@@ -209,6 +217,7 @@ function runs(nodes) {
       out.push(marked === 'code' ? { type: 'code', value: '' } : { type: 'text', value: '', marks: n.marks });
       parts = [codeNode(n) ? n.value : leafValue(n)];
     } else out.push(n);
+    deeper(d);
     kind = now;
   }
   flushParts();
@@ -278,7 +287,9 @@ const pointBefore = (s, i) => {
  * of one mark character (as long as the marks nest there) and one character past it, so it stays linear.
  * `inside` an italic or bold, a * run with a word on both sides gets its outside word as a reference too: there
  * it could close the span around it (*** opening italic and bold, ** then ending the italic at a**b**c), not only
- * open or end the run beside it.
+ * open or end the run beside it. A word after a closer is left as written when it is its whole piece: its far
+ * side is the next run, which a ; before it would keep from closing (***cc**é***b** stays so); a run opening
+ * after it gives it its reference from that side.
  */
 function flanked(pieces, inside = false) {
   let prev = -1;
@@ -298,7 +309,7 @@ function flanked(pieces, inside = false) {
         let slashes = k;
         while (slashes > 0 && a[slashes - 1] === '\\') slashes--;
         if ((k - slashes) % 2 === 1) k++;
-        if (k > 0 && k < a.length && ((inside && end === '*') || !isWord(pointBefore(a, k)))) pieces[i] = ref(first) + b.slice(first.length);
+        if (k > 0 && k < a.length && ((inside && end === '*' && b.length > first.length) || !isWord(pointBefore(a, k)))) pieces[i] = ref(first) + b.slice(first.length);
       }
       // An opener starting b (text writes every * and ~ escaped, so one leading b is a mark): the character after its run.
       const now = pieces[i];
@@ -324,12 +335,12 @@ const transparent = (n, open) =>
  * what then sits side by side: bold a beside an underlined bold b is one **ab**, not **a****b**. Nested marks
  * thus write at most one level per kind of mark, so the strings joined stay linear in the words.
  */
-function spread(nodes, open, depth, seen, out = []) {
-  seen.depth = Math.max(seen.depth, depth);
+function spread(nodes, open, depth, depths, out = []) {
   for (const n of unwrap(nodes)) {
-    // Two levels a span, its node and its children, as inline counts them, so the cut at MAX_VALUE_DEPTH stays where it was.
-    if (depth + 2 < MAX_VALUE_DEPTH && transparent(n, open)) spread(n.children, open, depth + 2, seen, out);
-    else out.push(n);
+    // Two levels a span, its node and its children, as inline counts them, so the cut at MAX_VALUE_DEPTH stays where
+    // it was; each node keeps its own depth, so a deep one cuts only its own words.
+    if (depth + 2 < MAX_VALUE_DEPTH && transparent(n, open)) spread(n.children, open, depth + 2, depths, out);
+    else out.push(n), depths.push(depth);
   }
   return out;
 }
@@ -339,8 +350,9 @@ function inline(nodes, depth = 0, linked = false, open = 0) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
   if (typeof nodes === 'string' || typeof nodes === 'number') return text(str(nodes));
   if (Array.isArray(nodes)) {
-    const seen = { depth };
-    const pieces = runs(spread(nodes, open, depth, seen)).map((n) => inline(n, seen.depth + 1, linked, open));
+    const depths = [];
+    const at = [];
+    const pieces = runs(spread(nodes, open, depth, depths), depths, at).map((n, i) => inline(n, at[i] + 1, linked, open));
     // Inside an italic or bold, a * run between two words is no closer of it either: see flanked.
     return joined(flanked(pieces, (open & (BIT.em | BIT.strong)) !== 0));
   }
