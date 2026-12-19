@@ -73,20 +73,28 @@ const verbatim = (s) => normNl(s).split('\n').map((l) => (l.trim() === '' ? '' :
 
 // A file name or a path, which F<> marks, else code in C<>.
 const FILE = /^(?:~?\.{0,2}\/)?[\w.-]+(?:\/[\w.-]+)+\/?$|^[\w-]+\.(?:pm|pl|pod|t|json|md|txt|ya?ml|toml|js|mjs|sh|conf|cfg|ini|xml|html|csv)$/i;
+// A space at either edge of a code's or a link's words goes beside it, so a, then " b ", then c reads a b c, not abc.
+const beside = (raw, out) => `${/^\s/.test(raw) ? ' ' : ''}${out}${/\s$/.test(raw) ? ' ' : ''}`;
 // C<code>, or C<< code >> when the code holds a >: as many brackets as end no run of > in it.
 function mono(v) {
   const s = oneLine(str(v));
   if (s === '') return v === '' ? '' : ' ';
   const code = FILE.test(s) ? 'F' : 'C';
-  if (!s.includes('>')) return `${code}<${esc(s)}>`;
+  if (!s.includes('>')) return beside(str(v), `${code}<${esc(s)}>`);
   const n = Math.max(2, maxOf((s.match(/>+/g) ?? []).map((r) => r.length + 1), 0));
-  return `${code}${'<'.repeat(n)} ${esc(s, { gt: false })} ${'>'.repeat(n)}`;
+  return beside(str(v), `${code}${'<'.repeat(n)} ${esc(s, { gt: false })} ${'>'.repeat(n)}`);
 }
 
 const urlEsc = (u) => u.replace(/[\s|<>"]/g, (ch) => encodeURIComponent(ch));
 // L<words|address> for an address with a scheme, L<words|/"section"> for a heading section of this doc,
 // the words and the address in F<> for a relative one, and the words alone for a refused or missing one.
 function link(href, label, c) {
+  const raw = str(label);
+  const out = linkWords(href, label, c);
+  // Words all spaces with nothing to show still part the words around them.
+  return out === '' ? (/\s/.test(raw) ? ' ' : '') : beside(raw, out);
+}
+function linkWords(href, label, c) {
   const words = oneLine(str(label));
   const url = safeUrl(href);
   if (url === null || url === '') return esc(words);
