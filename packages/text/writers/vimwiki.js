@@ -36,17 +36,60 @@ function edgeHyphensCut(t) {
   while (end > start && t[end - 1] === '-') end--;
   return t.slice(start, end);
 }
+// A bare web address as the VimWiki import reads one: http:// or https:// after a non-word, up to a
+// space or one of " ' < > ` [ ] { } |, its sentence's stop left out. Its words, a word character the
+// import tests code unit by code unit.
+const WEB = /https?:\/\/[^\s<>"'`[\]{}|]+/y;
+const WORD = /[\p{L}\p{N}]/u;
+// Where the address the import reads at t[i] ends, when it can be written as it stands, else -1, and
+// where the search for the next one starts. The import reads such an address whole, so the markup in
+// it is the address's own; it is written as it stands only when nothing in it could close a mark
+// written round it: no ~~ ^ or ,, and each * and _ in it followed by a word character, as the import
+// closes * and _ only before a non-word. Else every character of the match is escaped, as before.
+function webAt(t, i) {
+  WEB.lastIndex = i;
+  const m = WEB.exec(t);
+  if (m === null) return [-1, i + 1];
+  let url = m[0];
+  let end = url.length;
+  while (end > 0 && '.,;:!?'.includes(url[end - 1])) end--;
+  if (url[end - 1] === ')' && !url.slice(0, end).includes('(')) end--;
+  url = url.slice(0, end);
+  const skip = i + m[0].length;
+  if (url.length <= url.indexOf('://') + 3 || safeUrl(url) === null) return [-1, skip];
+  if (url.includes('~~') || url.includes('^') || url.includes(',,')) return [-1, skip];
+  for (let k = 0; k < url.length; k++) {
+    if ((url[k] === '*' || url[k] === '_') && !WORD.test(url[k + 1] ?? '')) return [-1, skip];
+  }
+  return [i + url.length, i + url.length];
+}
+const TAG_AFTER = /(\s)(:+)(?=\S)/g;
+// Words with no address in them, escaped; `first` when they start the escaped text, where a : opens a tag.
+const plainEsc = (t, first) => t.replace(TICK, LOOK_ALIKE).replace(MARKUP, code).replace(first ? TAG_OPEN : TAG_AFTER, (_, pad, c) => `${pad}${code(c)}`);
 /**
  * Text as VimWiki shows it as written: the one escape every word of the doc goes through. Each run of
- * markup goes in `code`, whose words VimWiki never reads as markup. `where` is 'line' for whole lines,
- * 'piece' for part of one (the line it ends up in escapes its start), 'link' for a link's or image's
- * words (as written, or null when they hold what the link cannot) and 'tag' for a :tag: name.
+ * markup goes in `code`, whose words VimWiki never reads as markup; a bare web address the import reads
+ * whole is written as it stands (webAt), so an _ in it never cuts the address the link goes to.
+ * `where` is 'line' for whole lines, 'piece' for part of one (the line it ends up in escapes its
+ * start), 'link' for a link's or image's words (as written, or null when they hold what the link
+ * cannot) and 'tag' for a :tag: name. `afterWord`: the text is written right after a word character,
+ * where the import reads no address at its start.
  */
-function esc(s, where = 'line') {
+function esc(s, where = 'line', afterWord = false) {
   const t = str(s);
   if (where === 'link') return LINK_UNSAFE.test(t) ? null : t;
   if (where === 'tag') return edgeHyphensCut(t.replace(/[\s:]+/g, '-').replace(/[`[\]|{}<>]/g, ''));
-  const out = t.replace(TICK, LOOK_ALIKE).replace(MARKUP, code).replace(TAG_OPEN, (_, pad, c) => `${pad}${code(c)}`);
+  const parts = [];
+  let from = 0;
+  for (let i = t.indexOf('http'); i !== -1; i = t.indexOf('http', i)) {
+    const [end, next] = (i === 0 ? afterWord : WORD.test(t[i - 1])) ? [-1, i + 1] : webAt(t, i);
+    if (end !== -1) {
+      parts.push(plainEsc(t.slice(from, i), from === 0), t.slice(i, end));
+      from = end;
+    }
+    i = next;
+  }
+  const out = from === 0 ? plainEsc(t, true) : `${parts.join('')}${plainEsc(t.slice(from), false)}`;
   return where === 'line' ? starts(out) : out;
 }
 const oneLine = (s) => str(s).replace(/\s+/g, ' ').trim();
@@ -69,13 +112,14 @@ const PAGE = /^(?:\.\/)?([\w./-]+)\.json(#[^\s]*)?$/;
 
 // The doc's notes, which a [n] after a word marks: set for one call.
 let notes = [];
-function text(s) {
+function text(s, afterWord = false) {
   const parts = str(s).split(/(\[\d+\])/);
   let out = '';
   for (let i = 0; i < parts.length; i++) {
     const n = i % 2 ? Number(parts[i].slice(1, -1)) : 0;
     if (n && notes[n - 1] !== undefined && /[\p{L}\p{N}_\])]/u.test(parts[i - 1].at(-1) ?? '')) out += `[${n}]`;
-    else out += esc(parts[i], 'piece');
+    // After the first part, a ] (a note's [n], or one in `code`) stands before it.
+    else out += esc(parts[i], 'piece', i === 0 && afterWord);
   }
   return out;
 }
@@ -84,16 +128,16 @@ function text(s) {
 
 // [[address|words]]; a doc beside this one is its page, [[slug#anchor|words]]. Words the link cannot
 // hold are written before it, escaped; a refused address is its words alone.
-function link(href, label) {
+function link(href, label, afterWord = false) {
   const words = oneLine(label);
   const url = safeUrl(href);
-  if (url === null) return esc(words, 'piece');
+  if (url === null) return esc(words, 'piece', afterWord);
   const page = PAGE.exec(url);
   const target = page && !page[1].split('/').includes('..') ? `${page[1]}${page[2] ?? ''}` : url;
   const to = addr(target);
   if (words === '' || words === target || words === url || `#${words}` === target) return `[[${to}]]`;
   const held = esc(words, 'link');
-  return held === null ? `${esc(words, 'piece')} [[${to}]]` : `[[${to}|${held}]]`;
+  return held === null ? `${esc(words, 'piece', afterWord)} [[${to}]]` : `[[${to}|${held}]]`;
 }
 // `code`, its backticks the look-alike; an empty code mark writes nothing.
 const mono = (v) => {
@@ -108,7 +152,7 @@ const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.cont
 // Underline has no VimWiki mark: its words stay, unmarked.
 const MARK_OF = { bold: '*', strong: '*', italic: '_', em: '_', underline: '', u: '', strike: '~~', s: '~~', strikethrough: '~~', sup: '^', superscript: '^', sub: ',,', subscript: ',,', var: '_' };
 
-function leaf(n, linked) {
+function leaf(n, linked, afterWord) {
   let value = leafValue(n);
   let isCode = false;
   const wraps = [];
@@ -127,40 +171,55 @@ function leaf(n, linked) {
     else if (name === 'tag') value = `#${markAttr(m, 'name')}`;
     else if (name === 'valueref') value = markAttr(m, 'fallback');
   }
-  let out = url !== undefined ? link(url, value) : isCode ? mono(value) : text(value);
+  // A mark written round the words stands between them and a word before.
+  const after = afterWord && !wraps.some(Boolean);
+  let out = url !== undefined ? link(url, value, after) : isCode ? mono(value) : text(value, after);
   for (const w of [...new Set(wraps)]) out = wrap(w, out);
   return out;
 }
 
-/** Inline content as VimWiki, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
-function inline(nodes, depth = 0, linked = false) {
-  if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP, 'piece');
-  if (typeof nodes === 'string' || typeof nodes === 'number') return text(str(nodes));
-  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, depth + 1, linked)).join('');
+/**
+ * Inline content as VimWiki, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH.
+ * `afterWord`: it is written right after a word character, so the import reads no address at its start.
+ */
+function inline(nodes, depth = 0, linked = false, afterWord = false) {
+  if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP, 'piece', afterWord);
+  if (typeof nodes === 'string' || typeof nodes === 'number') return text(str(nodes), afterWord);
+  if (Array.isArray(nodes)) {
+    // Each node's last character, a code unit as the import reads it, tells the next one what stands before it.
+    const parts = [];
+    let after = afterWord;
+    for (const n of unwrap(nodes)) {
+      const part = inline(n, depth + 1, linked, after);
+      if (part !== '') after = WORD.test(part[part.length - 1]);
+      parts.push(part);
+    }
+    return parts.join('');
+  }
   if (!isMap(nodes)) return '';
   const n = nodes;
-  const kids = () => inline(asList(n.children), depth + 1, linked);
   const type = str(n.type);
+  const kids = () => inline(asList(n.children), depth + 1, linked, afterWord && !MARK_OF[type]);
   if (Object.hasOwn(MARK_OF, type)) return wrap(MARK_OF[type], kids());
   switch (type) {
-    case 'text': return leaf(n, linked);
+    case 'text': return leaf(n, linked, afterWord);
     case 'code': return mono(codeValue(n));
-    case 'link': return linked ? kids() : link(str(n.href), inlineText(asList(n.children)));
+    case 'link': return linked ? kids() : link(str(n.href), inlineText(asList(n.children)), afterWord);
     case 'hardBreak': case 'break': return '<br>\n';
     case 'wikilink': {
       const words = (str(n.alias) || inlineText(n.children) || str(n.target)).trim();
       const page = str(n.target).replace(/[[\]|\\{}`]/g, '').trim();
-      if (linked || page === '') return esc(words, 'piece');
+      if (linked || page === '') return esc(words, 'piece', afterWord);
       const held = esc(words, 'link');
-      return words === page ? `[[${page}]]` : held === null ? `${esc(words, 'piece')} [[${page}]]` : `[[${page}|${held}]]`;
+      return words === page ? `[[${page}]]` : held === null ? `${esc(words, 'piece', afterWord)} [[${page}]]` : `[[${page}|${held}]]`;
     }
     case 'blockref': return esc(`^${str(n.anchor)}`, 'piece');
     case 'tag': return esc(`#${str(n.name)}`, 'piece');
-    case 'chip': return esc([str(n.text), str(n.note)].filter(Boolean).join(' — '), 'piece');
-    case 'valueref': return esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback), 'piece');
+    case 'chip': return esc([str(n.text), str(n.note)].filter(Boolean).join(' — '), 'piece', afterWord);
+    case 'valueref': return esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback), 'piece', afterWord);
     default: {
       const run = unknownRun(n);
-      return run ? inline(run, depth + 1, linked) : esc(objectText(n), 'piece');
+      return run ? inline(run, depth + 1, linked, afterWord) : esc(objectText(n), 'piece', afterWord);
     }
   }
 }
