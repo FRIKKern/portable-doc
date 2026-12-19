@@ -44,12 +44,38 @@ test('Markua, read through the same Markdown reader, keeps a struck address toMa
   assert.deepEqual(back.doc.blocks[0].content, [t('x '), strike(link(U)), t(' y')]);
 });
 
+/** Every link's address in inline nodes, in order. */
+const hrefs = (nodes) => nodes.flatMap((n) => [...(n.type === 'link' ? [n.href] : []), ...hrefs(n.children ?? [])]);
+
+test('a ~~ run that would leave no host after :// is no address, so nothing links to https:// alone', () => {
+  for (const md of ['https://~~', 'x ~~https://~~ y', '~~https://~~']) assert.ok(!hrefs(read(md)).includes('https://'), md);
+  assert.deepEqual(read('x ~~https://~~ y'), [t('x '), strike(t('https://')), t(' y')]);
+});
+
+test('the . , : ; ! ? before the closing ~~ are left out of the address too, as GFM leaves them out', () => {
+  assert.deepEqual(read('~~https://example.com/a.~~'), [strike(link(U), t('.'))]);
+  assert.deepEqual(read('~~https://example.com/a?!~~'), [strike(link(U), t('?!'))]);
+  assert.deepEqual(read('x ~~https://example.com/a,;:~~ y'), [t('x '), strike(link(U), t(',;:')), t(' y')]);
+  assert.deepEqual(read('https://example.com/a.*'), [link(U), t('.*')]);
+});
+
+test('a ~ after an even run of backslashes is bare and closes the strike; after an odd run it is escaped and stays', () => {
+  const even = 'https://example.com/a\\\\';
+  assert.deepEqual(read(`~~${even}~~`), [strike(link(even))]);
+  assert.deepEqual(read(`x ~~${even}~~ y`), [t('x '), strike(link(even)), t(' y')]);
+  assert.deepEqual(read('https://example.com/a\\~'), [link('https://example.com/a\\~')]);
+  assert.ok(!read('~~https://example.com/a\\~~').some((n) => n.type === 'strikethrough'));
+});
+
 test('a long paragraph of struck addresses, and an address ending in a long run of ~ and *, read in linear time', () => {
   const many = Array.from({ length: 20000 }, (_, i) => `~~https://example.com/${i}~~`).join(' ');
   const content = underBudget(1500, () => read(many));
   assert.equal(content.filter((n) => n.type === 'strikethrough').length, 20000);
   assert.deepEqual(content[0], strike(link('https://example.com/0')));
-  const run = '~*'.repeat(100000);
-  const tail = underBudget(1000, () => read(`${U}${run}`));
-  assert.deepEqual(tail[0], link(U));
+  // A run of one closer, or of ~ and punctuation; ~ and * taking turns is markdown-it's own delimiter cost.
+  for (const run of ['~'.repeat(200000), '*'.repeat(200000), '.~,!'.repeat(50000)]) {
+    assert.deepEqual(underBudget(1000, () => read(`${U}${run}`))[0], link(U));
+  }
+  const slashed = Array.from({ length: 100 }, () => `~~https://example.com/a${'\\'.repeat(2000)}~~`).join(' ');
+  assert.equal(underBudget(1000, () => read(slashed)).filter((n) => n.type === 'strikethrough').length, 100);
 });
