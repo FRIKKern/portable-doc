@@ -476,3 +476,29 @@ test("a [[ ]]'s words are read for code as wiki() reads them, so a close in a <c
   assert.deepEqual(read('<b>[[P|<code>]] y</b> <code>z</code>'), para({ type: 'strong', children: [wikilink('P', t('<code>')), t(' y')] }, t(' '), code('z')));
   for (const unit of ['[[P|a <code>]] ', '[[File:x.png|thumb|<tt>|b]] ']) underBudget(1000, () => fromWikitext(`<b>${unit.repeat(20_000)}</code></b>`));
 });
+
+test("a link in a link's words, and a [[ ]] with no page, are words as inline and wiki() read them, so no <code> in them hides a mark's close", () => {
+  const read = (s) => {
+    const { doc } = fromWikitext(s);
+    assert.equal(validate(doc).ok, true, s);
+    return doc.blocks;
+  };
+  const para = (...content) => [{ type: 'paragraph', content }];
+  const strong = (...children) => ({ type: 'strong', children });
+  // In a wikilink's words a [url words] link is its words: its <code> opens nothing, so the first </b> is the bold's.
+  assert.deepEqual(read('<b>[[Page|x [https://b.org <code></b></code>] y</b>]]'), para(
+    strong(t('[[Page|x ['), { type: 'link', href: 'https://b.org', children: [t('https://b.org')] }, t(' <code>')),
+    t('</code>] y</b>]]'),
+  ));
+  assert.deepEqual(read('<b>[[Page|x [[Q|<code></b></code>]] y</b>]]'), para(strong(t('[[Page|x [[Q|<code>')), t('</code>]] y</b>]]')));
+  // A [[ ]] with no page is written as words: nothing in it is read.
+  assert.deepEqual(read('<b>[[|<code></b></code>]]</b>'), para(strong(t('[[|<code>')), t('</code>]]</b>')));
+  assert.deepEqual(read('<b>[[:|<code></b></code>]]</b>'), para(strong(t('[[:|<code>')), t('</code>]]</b>')));
+  // A link's own words still read their code.
+  assert.deepEqual(read('<b>[https://a.org <code></b></code>]</b>'), para(strong({ type: 'link', href: 'https://a.org', children: [{ type: 'code', value: '</b>' }] })));
+});
+
+test('a file option of upright and many spaces with no number after them is read in linear time, and upright = 1.5 is still an option', () => {
+  underBudget(100, () => fromWikitext(`[[File:x.png|upright${' '.repeat(50_000)}x|cap]]`));
+  for (const opt of ['upright', 'upright=1.5', 'upright = 1.5', 'upright 2']) assert.deepEqual(fromWikitext(`[[File:x.png|${opt}|cap]]`).doc.blocks, [{ type: 'image', src: 'x.png', alt: 'cap' }], opt);
+});

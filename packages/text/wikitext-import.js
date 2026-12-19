@@ -40,7 +40,7 @@ const TAIL_ENTITY = /^&(?:[a-z]+|#x[\da-f]+|#\d+)$/i;
 const text = (value) => ({ type: 'text', value });
 const blank = (l) => /^[ \t]*$/.test(l);
 const lines = (s) => '\n'.repeat((s.match(/\n/g) ?? []).length);
-const FILE_OPT = /^(?:thumb|thumbnail|frame|framed|frameless|border|left|right|center|centre|none|baseline|middle|sub|super|top|text-top|bottom|text-bottom|upright(?:\s*=?\s*[\d.]+)?|\d*(?:x\d+)?\s*px|(?:alt|link|page|class|lang|upright)\s*=.*)$/is;
+const FILE_OPT = /^(?:thumb|thumbnail|frame|framed|frameless|border|left|right|center|centre|none|baseline|middle|sub|super|top|text-top|bottom|text-bottom|upright(?:\s*(?:=\s*)?[\d.]+)?|\d*(?:x\d+)?\s*px|(?:alt|link|page|class|lang|upright)\s*=.*)$/is;
 const FRAMED = /^(?:thumb|thumbnail|frame|framed)$/i;
 const MARKS = /^([*#;:]+)[ \t]*(.*)$/;
 const FIRST = /^(?:={1,6}.*=[ \t]*$|-{4,}|[*#;:]|[ \t]*\{\||[ \t]*__TOC__[ \t]*$| |\uE003\d+\uE003[ \t]*$|[ \t]*\uE004)/;
@@ -200,7 +200,7 @@ const LINE_END = /[\n\r\u2028\u2029]/g;
  * from INLINE: an <s>, <u>, <b> or <i> closes at the close that balances it, not the first, and with
  * `marks` false neither is read (their tags are words).
  */
-function inlineMatches(s, marks = true) {
+function inlineMatches(s, marks = true, linked = false) {
   const lists = new Map();
   const at = new Map();
   const firstIn = (key, make, from) => {
@@ -231,41 +231,46 @@ function inlineMatches(s, marks = true) {
   // so no scan there runs past their close, and a <code> they swallow holds nothing. Each level
   // reads its runs' words once, as inline does, to MAX_DEPTH.
   let codeRuns;
-  const codeIn = (run, offset, depth) => {
+  const codeIn = (run, offset, depth, inLink) => {
     if (depth >= MAX_DEPTH) return;
     const flat = inlineMatches(run, false);
     for (let from = 0, r; (r = flat.exec(from)); from = r.end) {
       const { m } = r;
+      // In a link's words a link is its words as written, as inline reads it: no code opens in it.
+      if (inLink && (m[4] !== undefined || m[6] !== undefined || m[8] !== undefined)) continue;
       const quotes = m[1] !== undefined ? 1 : m[2] !== undefined ? 2 : m[3] !== undefined ? 3 : 0;
-      if (quotes) codeIn(m[quotes], offset + m.index + [0, 5, 3, 2][quotes], depth + 1);
+      if (quotes) codeIn(m[quotes], offset + m.index + [0, 5, 3, 2][quotes], depth + 1, inLink);
       else if (m[6] !== undefined && m[7]?.trim()) {
         const words = m[7].trim();
-        codeIn(words, offset + r.end - 1 - m[7].length + m[7].indexOf(words), depth + 1);
-      } else if (m[4] !== undefined) wikiCode(m[4], offset + m.index + 2, depth + 1);
+        codeIn(words, offset + r.end - 1 - m[7].length + m[7].indexOf(words), depth + 1, true);
+      } else if (m[4] !== undefined) wikiCode(m[4], offset + m.index + 2, depth + 1, inLink);
       else if (m[9] !== undefined) codeRuns.push([offset + m.index, offset + r.end]);
     }
   };
   // A [[ ]]'s words as wiki() reads them, each read for code as its own string at its place in the
-  // run: a file's caption, a wikilink's words after its first |, else its page; a category has none,
-  // and a page name holding a held piece is read whole, as inline then reads it.
-  const wikiCode = (inner, offset, depth) => {
+  // run: a file's caption, a wikilink's words after its first |, else its page (both in a link); a
+  // category and an empty page have none (wiki() writes the latter as words), and a page name holding
+  // a held piece is read whole, as inline then reads it.
+  const wikiCode = (inner, offset, depth, inLink) => {
     const parts = pipes(inner);
     const at = [0];
     for (let k = 1; k < parts.length; k++) at.push(at[k - 1] + parts[k - 1].length + 1);
-    const read = (k, words) => words && codeIn(words, offset + at[k] + parts[k].indexOf(words), depth);
+    const read = (k, words, linkWords) => words && codeIn(words, offset + at[k] + parts[k].indexOf(words), depth, linkWords);
     const target = parts[0].trim();
-    if (HOLDS.test(parts[0])) codeIn(inner, offset, depth);
+    const page = target.replace(/^:/, '');
+    if (HOLDS.test(parts[0])) codeIn(inner, offset, depth, inLink);
     else if (/^(?:Category):/i.test(target)) return;
     else if (/^(?:File|Image):/i.test(target)) {
       const k = parts.findLastIndex((o, j) => j > 0 && o.trim() !== '' && !FILE_OPT.test(o.trim()));
-      if (k > 0) read(k, parts[k].trim());
-    } else if (parts.length > 1 && parts.slice(1).join('|').trim() !== '') codeIn(inner.slice(at[1]), offset + at[1], depth);
-    else read(0, target.replace(/^:/, ''));
+      if (k > 0) read(k, parts[k].trim(), false);
+    } else if (page === '') return;
+    else if (parts.length > 1 && parts.slice(1).join('|').trim() !== '') codeIn(inner.slice(at[1]), offset + at[1], depth, true);
+    else read(0, page, true);
   };
   const codeSpans = () => {
     if (!codeRuns) {
       codeRuns = [];
-      codeIn(s, 0, 0);
+      codeIn(s, 0, 0, linked);
     }
     return codeRuns;
   };
@@ -515,7 +520,7 @@ export function fromWikitext(wikitext, limits) {
     if (!meter.spend(s.length + 1)) return s ? [text(decode(plainText(s)))] : [];
     const out = [];
     let at = 0;
-    const matches = inlineMatches(s, depth < MAX_DEPTH);
+    const matches = inlineMatches(s, depth < MAX_DEPTH, linked);
     const inner = (run, inLink = linked) => unfile(inline(run, inLink, depth + 1));
     for (let r; (r = matches.exec(at));) {
       const { m } = r;
