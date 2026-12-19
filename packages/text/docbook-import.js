@@ -2,7 +2,8 @@
 // fromDocBook: a DocBook 5 article, book, chapter or section as a doc.
 //   <info><title>, author, pubdate      the doc's title, meta.author and meta.date
 //   section, chapter, sectN, appendix  a heading by its depth (h2 first), its xml:id the heading's id
-//   para, simpara, formalpara           a paragraph; emphasis (role="strong" bold), literal and kin as code
+//   para, simpara, formalpara           a paragraph; emphasis (role="strong" bold, role="strikethrough" struck
+//                                       through, role="underline" its words, never italic), literal and kin as code
 //   link xlink:href, link/xref linkend  a link, or a #link to the id in the doc
 //   itemizedlist, orderedlist           a list (startingnumber kept), variablelist a list of terms;
 //                                       role="checklist" a checklist, a listitem role="checked" ticked;
@@ -54,6 +55,9 @@ const HOLD_REF = /&#(?:0*65535|x0*ffff);/i;
 
 const squash = (s) => s.replace(/\s+/g, ' ').trim();
 const strong = (n) => /^(?:strong|bold)$/i.test(n.attrs.get('role') ?? '');
+// toDocBook writes a strike as role="strikethrough" and an underline as role="underline": neither is italic.
+const struck = (n) => /^(?:strikethrough|strike|line-through)$/i.test(n.attrs.get('role') ?? '');
+const underlined = (n) => /^underline$/i.test(n.attrs.get('role') ?? '');
 const esc = (s) => s.replace(PUNCT, '\\$&');
 const newlines = (s, from, to) => {
   let n = 0;
@@ -236,8 +240,38 @@ export function fromDocBook(text, limits) {
 
   // An element's children as one line of Markdown. Kids of one mark side by side, as <emphasis>a</emphasis><emphasis>b</emphasis>,
   // are one run: written apart they touch as *a**b* or `a``b`, and Markdown reads those markers as words.
-  const runOf = (k) => (typeof k === 'string' ? '' : k.name === 'emphasis' ? (strong(k) ? '**' : '*') : CODE.has(k.name) ? '`' : '');
-  const wordsOf = (kids) => {
+  // A strike is written <del>, which Markdown reads as a strike wherever it stands: ~~ beside punctuation and a
+  // letter (a~~!~~b) is no strike. An underline, and a strike inside a strike, add nothing Markdown can say, so
+  // they are their kids, read in their parent's row: `a` then an underlined `b` is one code run, and their
+  // spaces stay. `striking` counts the strikes being written.
+  let striking = 0;
+  const STRIKE = '<del>';
+  const see = (k) => typeof k !== 'string' && k.name === 'emphasis' && !strong(k) && (underlined(k) || (struck(k) && striking > 0));
+  const flat = (kids, out = []) => {
+    for (const k of kids) {
+      if (see(k)) flat(k.kids, out);
+      else out.push(k);
+    }
+    return out;
+  };
+  // A strike's words, its edge spaces kept outside it: a<del> b </del>c is a b c, with b struck.
+  const strike = (kids) => {
+    striking++;
+    const raw = wordsOf(kids);
+    striking--;
+    const said = squash(raw);
+    const lead = /^\s/.test(raw) ? ' ' : '';
+    if (!said) return lead;
+    return `${lead}<del>${said}</del>${/\s$/.test(raw) ? ' ' : ''}`;
+  };
+  // A bold or italic round a strike's <del> is written <strong> or <em>: ** or * between a letter and < (x**<del>a</del>**)
+  // is no mark, as ~~ beside punctuation is none. Tags pair wherever they stand, nested in any order.
+  const TAGS = { '**': 'strong', '*': 'em' };
+  const wrap = (run, said) => (said[0] === '<' || said.at(-1) === '>' ? `<${TAGS[run]}>${said}</${TAGS[run]}>` : `${run}${said}${run}`);
+  const emphasisRun = (k) => (strong(k) ? '**' : struck(k) ? STRIKE : '*');
+  const runOf = (k) => (typeof k === 'string' ? '' : k.name === 'emphasis' ? emphasisRun(k) : CODE.has(k.name) ? '`' : '');
+  const wordsOf = (given) => {
+    const kids = flat(given);
     const out = [];
     for (let i = 0; i < kids.length; ) {
       const k = kids[i];
@@ -246,10 +280,11 @@ export function fromDocBook(text, limits) {
       while (run && j < kids.length && runOf(kids[j]) === run) j++;
       if (j - i === 1) out.push(typeof k === 'string' ? esc(k) : mark(k));
       else if (run === '`') out.push(codeSpan(kids.slice(i, j).map(textOf).join('')));
+      else if (run === STRIKE) out.push(strike(kids.slice(i, j).flatMap((e) => e.kids)));
       else {
         // Their kids as one row, read once, so kids of one mark inside them join too: *`ab`*, not *`a``b`*.
         const said = squash(wordsOf(kids.slice(i, j).flatMap((e) => e.kids)));
-        if (said) out.push(`${run}${said}${run}`);
+        if (said) out.push(wrap(run, said));
       }
       i = j;
     }
@@ -262,8 +297,12 @@ export function fromDocBook(text, limits) {
     const end = n.attrs.get('linkend') ?? '';
     if (SKIP.has(n.name)) return '';
     if (n.name === 'emphasis') {
+      // An underline, or a strike in a strike, read alone (a cell's only kid) is its words.
+      if (see(n)) return inline(n);
+      const run = emphasisRun(n);
+      if (run === STRIKE) return strike(n.kids);
       const said = words(); // once: a second read would double each level's work, and its footnotes
-      return said && (strong(n) ? `**${said}**` : `*${said}*`);
+      return said && wrap(run, said);
     }
     if (CODE.has(n.name)) return codeSpan(textOf(n));
     if ((n.name === 'link' || n.name === 'ulink' || n.name === 'xref') && (href || end) && !/[<>\s]/.test(href || end)) return `[${words() || esc(href || end)}](<${href || `#${end}`}>)`;
