@@ -140,14 +140,14 @@ const MARKS = { strong: '**', em: '//', u: '__', sup: '^^', sub: ',,' };
 const MARK_OF = { bold: 'strong', strong: 'strong', italic: 'em', em: 'em', underline: 'u', sup: 'sup', superscript: 'sup', sub: 'sub', subscript: 'sub' };
 // Inline code on one line in {{{ }}}, as written; code holding }}}, which would end it early, is
 // ##mono## with its markup escaped, a # at either end too, so it reads back as code, not plain words.
-// Its spaces and tabs stay as written, each line break a space; the white space at either end, which
-// the import trims from a mark, goes outside it, as an effect's does. Code of only spaces is a space,
-// so the words beside it stay apart.
+// Its spaces and tabs stay as written, each line break a space. In {{{ }}}, which the import reads as
+// written, the white space at either end stays inside too; in ##mono##, which the import trims as a
+// mark, it goes outside, as an effect's does. Code of only spaces is a space, so the words beside it
+// stay apart.
 function mono(v) {
-  const s = oneLine(str(v));
-  if (s === '') return v === '' ? '' : ' ';
-  if (!s.includes('}}}')) return `{{{${s}}}}`;
   const line = str(v).replace(/\r\n?|\n/g, ' ');
+  if (line.trim() === '') return v === '' ? '' : ' ';
+  if (!line.includes('}}}')) return `{{{${line}}}}`;
   const core = line.trim();
   const lead = line.length - line.trimStart().length;
   const words = edge(escRun(core), '#');
