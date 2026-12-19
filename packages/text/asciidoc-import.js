@@ -283,7 +283,9 @@ export function asciidocInline(s, meter = null, depth = 0, linked = false) {
       continue;
     }
     // A link macro's target runs to its [, and its words to a ] no backslash escapes: without both it is no macro.
-    const name = linked || WORD.test(prev) ? null : at(MACRO_NAME, i);
+    // It opens after a word character too, as Asciidoctor reads blink:x[y] (toAsciiDoc writes a link
+    // just after a word so, and a doc's own blink:x[y] as b\link:x[y]).
+    const name = linked ? null : at(MACRO_NAME, i);
     const t = name ? i + name[0].length : -1;
     const open = name ? find.targetEnd(t) : -1;
     const m = open > t && s[open] === '[' && find.closes(open) ? at(MACRO_LINK, i) : null;

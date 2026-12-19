@@ -1,0 +1,63 @@
+// AsciiDoc and a macro just after a word: Asciidoctor opens link:, mailto: and xref: (and every other
+// inline macro) after a letter or digit too, so blink:x[y] is the letter b and a link. toAsciiDoc
+// writes a link just after a word that way, and fromAsciiDoc reads it back as the word and the link,
+// not as the words blink: and a bare address. A doc's own blink:x[y] is written b\link:x[y] and reads
+// back as those words. An address (https://…) still opens after no word, so ahttps://x[y] stays as is.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { fromAsciiDoc } from './asciidoc-import.js';
+import { toAsciiDoc } from './asciidoc.js';
+
+const t = (value, marks) => (marks ? { type: 'text', value, marks } : { type: 'text', value });
+const p = (...content) => ({ type: 'paragraph', content });
+const href = 'https://example.com/a';
+const linked = (value, marks = []) => t(value, [...marks, { type: 'link', attrs: { href } }]);
+const write = (...content) => toAsciiDoc({ blocks: [p(...content)] });
+const back = (adoc) => fromAsciiDoc(adoc).doc.blocks;
+const link = (...children) => ({ type: 'link', href, children });
+
+test('a link just after a letter, digit or _ reads back as that word and the link', () => {
+  for (const before of ['a', 'é', '1', '_', 'go😀x']) {
+    const adoc = write(t(before), linked('docs'));
+    assert.equal(adoc, `${before}link:${href}[docs]\n`);
+    assert.deepEqual(back(adoc), [p(t(before), link(t('docs')))], before);
+  }
+});
+
+test('a marked link and a link inside a mark just after a word read back whole', () => {
+  assert.deepEqual(back(write(t('see'), linked('the docs', ['bold']), t(' now'))), [
+    p(t('see'), link({ type: 'strong', children: [t('the docs')] }), t(' now')),
+  ]);
+  assert.deepEqual(back('**see link:https://example.com/a[docs]**\n'), [p({ type: 'strong', children: [t('see '), link(t('docs'))] })]);
+});
+
+test('link:, mailto: and xref: open after a word as Asciidoctor reads them', () => {
+  assert.deepEqual(back('alink:https://example.com/a[docs]\n'), [p(t('a'), link(t('docs')))]);
+  assert.deepEqual(back('write tomailto:a@example.com[us]\n'), [p(t('write to'), { type: 'link', href: 'mailto:a@example.com', children: [t('us')] })]);
+  assert.deepEqual(back('seexref:other.adoc[other]\n'), [p(t('see'), { type: 'link', href: './other.adoc', children: [t('other')] })]);
+});
+
+test("a doc's own macro words just after a word are written escaped and read back as those words", () => {
+  for (const value of ['blink:x[y]', 'unlink:x[y] now', 'amailto:a@b.c[d]', 'axref:x[y]', 'aimage:x.png[y]', 'a link:x[y]', 'ahttps://x[y]']) {
+    assert.deepEqual(back(write(t(value))), [p(t(value))], value);
+  }
+  assert.equal(write(t('blink:x[y]')), 'b\\link:x[y]\n');
+  // An address opens after no word, so its scheme after one needs no escape.
+  assert.equal(write(t('ahttps://x[y]')), 'ahttps://x[y]\n');
+});
+
+test('macro names just after words are written and read in linear time', () => {
+  const N = 20_000;
+  const value = 'alink:'.repeat(N) + 'x[y]';
+  const content = [];
+  for (let i = 0; i < N / 4; i++) content.push(t('a'), linked('b'));
+  const adoc = underBudget(250, () => write(t(value)) + write(...content));
+  const blocks = underBudget(250, () => [...back(write(t(value))), ...back(write(...content))]);
+  assert.ok(adoc.length > N);
+  assert.deepEqual(blocks[0], p(t(value)));
+  assert.equal(blocks[1].content.filter((n) => n.type === 'link').length, N / 4);
+  const open = 'alink:'.repeat(N) + 'x['.repeat(N);
+  const read = underBudget(250, () => back(`${open}\n`));
+  assert.equal(read.length, 1);
+});

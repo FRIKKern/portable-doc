@@ -54,7 +54,11 @@ const userMap = (raw, f) => raw.split(/([\u0001\u0002][\s\S]|\u0003[^\u0004]*\u0
 // Inline macros and addresses with words, which a backslash before them keeps as text: a name and its
 // colon, then a [ before the next space. Where a [ comes is read once from the end (bracketAhead), as
 // a lookahead to it from each name read the rest of the words again: link:link:link:… took seconds.
-const MACROS = /(^|[^\p{L}\p{N}_\\])(?=(?:link|mailto|xref|image|icon|footnote|footnoteref|kbd|btn|menu|pass|stem|latexmath|asciimath|anchor|indexterm2?|https?|ftp|irc|file):)/gu;
+// A macro opens after a word character too, as Asciidoctor reads blink:x[y], so its name is escaped
+// there as well; an address opens after none, so its scheme is escaped only away from a word.
+const MACROS = /(^|[^\\])(?=(link|mailto|xref|image|icon|footnote|footnoteref|kbd|btn|menu|pass|stem|latexmath|asciimath|anchor|indexterm2?|https?|ftp|irc|file):)/gu;
+const SCHEME_NAME = /^(?:https?|ftp|irc|file)$/;
+const WORD_CHAR = /[\p{L}\p{N}_]/u;
 /** For each place in `s`, whether a [ comes there or after it before any space (/\S*?\[/ from it). */
 function bracketAhead(s) {
   const ahead = new Uint8Array(s.length + 1);
@@ -63,7 +67,9 @@ function bracketAhead(s) {
 }
 function escMacros(s) {
   let ahead;
-  return s.replace(MACROS, (m, before, at) => ((ahead ??= bracketAhead(s))[at + before.length] ? `${before}\\` : m));
+  return s.replace(MACROS, (m, before, name, at) =>
+    (SCHEME_NAME.test(name) && WORD_CHAR.test(before)) || !(ahead ??= bracketAhead(s))[at + before.length] ? m : `${before}\\`,
+  );
 }
 /**
  * A backslash before each `open` with a `close` after it on its line, as /open(?=[^\n]*close)/g: from the
