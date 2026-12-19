@@ -50,6 +50,16 @@ test('code the two-space form cannot hold keeps its escaped lines', () => {
   }
 });
 
+test('a first line that opens a heading once trimmed of any space (\\u00a0, \\f) is never written two spaces in', () => {
+  for (const value of ['\u00a0====== T ======\n</code></file>', '\f== h ==\n| a |\n</code></file>', '\u2003----\n</code></file>', '\u00a0> q\n</code></file>']) {
+    const out = toDokuWiki({ blocks: [code(value)] });
+    assert.ok(!out.startsWith('  '), `${JSON.stringify(value)} written as ${JSON.stringify(out)}`);
+    const { doc } = fromDokuWiki(out);
+    assert.equal(doc.title, undefined, `${JSON.stringify(value)} reads back with a title`);
+    assert.deepEqual(doc.blocks.filter((b) => b.type === 'heading' || b.type === 'table').length, 0, `${JSON.stringify(value)} reads back as ${JSON.stringify(doc.blocks)}`);
+  }
+});
+
 test('code holding one closer still goes in the other tag', () => {
   assert.equal(toDokuWiki({ blocks: [code('</code>', 'html')] }), '<file html>\n</code>\n</file>\n');
 });

@@ -290,12 +290,13 @@ function callout(b, c) {
 
 // DokuWiki's other code: each line two spaces in, which it reads as written. Only when every line reads
 // back so: no ~~macro~~ (import leaves those out), no line DokuWiki reads as a list item, and a first line
-// that opens no other block (a blank, a heading, a divider, <code>, a table row or a quote).
+// that opens no other block (a blank, a heading, a divider, <code>, a table row or a quote), tested trimmed
+// of every space (\u00a0, \f and the rest) as import tests a heading.
 const PRE_UNSAFE = /~~[A-Z][A-Z_]*(?::[^~\n]*)?~~|^[ \t]*[*-](?:[ \t]|$)/m;
 const PRE_FIRST_UNSAFE = /^[ \t]*(?:$|[\^|>]|==|<(?:code|file)\b|-{4,}[ \t]*$)/i;
 function preformatted(src) {
   const rows = src.split(/\r\n?|\n/);
-  if (PRE_FIRST_UNSAFE.test(rows[0]) || rows.some((l) => PRE_UNSAFE.test(l))) return null;
+  if (PRE_FIRST_UNSAFE.test(rows[0].trim()) || rows.some((l) => PRE_UNSAFE.test(l))) return null;
   return rows.map((l) => `  ${l}`).join('\n');
 }
 
