@@ -146,8 +146,9 @@ function leaf(n, linked, held = '') {
   }
   let out = url !== undefined ? link(url, value) : code ? mono(value) : text(value);
   // One mark of each kind, and none the words are already in: Muse reads *** as strong emphasis, never
-  // as two marks of one kind.
-  for (const w of [...new Set(wraps)]) if (!held.includes(` ${w} `)) out = wrap(w, out);
+  // as two marks of one kind. The leaf's words are one piece, so its strong and em join as ***both***
+  // (code in them too: ***=a*b=***), never parted, where a * in the code would close the em.
+  for (const w of [...new Set(wraps)]) if (!held.includes(` ${w} `)) out = wrap(w, out, true);
   return out;
 }
 

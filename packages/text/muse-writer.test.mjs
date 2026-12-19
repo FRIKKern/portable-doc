@@ -205,3 +205,20 @@ test('a * mark at the edge of another * mark, or beside one, is parted from it, 
   // A mark inside its own kind is written once: Muse has no way to mark words twice with one mark.
   assert.equal(toMuse([p(strong(strong(t('x')), t(' y')))]), '**x y**\n');
 });
+
+test('a leaf in strong, em and code stays ***=code=***, so a * in the code ends no mark', () => {
+  // Parted as **<verbatim></verbatim>*=a*b=*<verbatim></verbatim>**, the * in a*b closed the em.
+  const out = toMuse([p(t('Run '), t('a*b', ['strong', 'em', 'code']), t(' now.'))]);
+  assert.equal(out, 'Run ***=a*b=*** now.\n');
+  const back = fromMuse(out).doc;
+  assert.equal(validate(back).ok, true, out);
+  assert.deepEqual(back.blocks, [p(t('Run '), { type: 'strong', children: [{ type: 'em', children: [{ type: 'code', value: 'a*b' }] }] }, t(' now.'))], out);
+});
+
+test('a long run of * marks side by side is parted in linear time', () => {
+  // Each piece's last character is kept as pieces are joined, so no joined text is looked at again.
+  const N = 40_000;
+  const nodes = Array.from({ length: N }, () => ({ type: 'em', children: [t('a')] }));
+  const want = `${Array.from({ length: N }, () => '*a*').join('<verbatim></verbatim>')}\n`;
+  assert.equal(underBudget(500, () => toMuse([p(...nodes)])), want);
+});
