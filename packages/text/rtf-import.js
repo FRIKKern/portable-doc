@@ -6,9 +6,10 @@
 //   \sN, \outlinelevelN          a paragraph in a style named heading 1 to 6, or at outline level 0 to 5, is a heading
 //   {\pntext …} {\listtext …}    the paragraph is a list item (ordered when the marker is a number, starting at the first one's)
 //   \trowd … \cell … \row        table rows, \trhdr a head row
-//   {\field{\*\fldinst HYPERLINK "url"}{\fldrslt words}}   a link (the address kept, never fetched); an \ul set in the same
-//                                  group as a \cfN colour in the link's words is the link's look (toRtf and Word write
-//                                  {\ul\cf1 words}), not an underline mark; an \ul on its own there is one
+//   {\field{\*\fldinst HYPERLINK "url"}{\fldrslt words}}   a link (the address kept, never fetched); an \ul and a \cfN
+//                                  (N > 0) set together at the start of a group in the link's words, before any text, are
+//                                  the link's look (toRtf and Word write {\ul\cf1 words}): the words keep the underline
+//                                  of the groups round them, and gain none; an \ul on its own there is an underline
 //   \chftn {\footnote …}           a [n] marker, the note's words in a footnote block at the end
 //   \'hh, \uN (\ucN), \ansicpg   8-bit text in the code page, Unicode, and the fallback skipped after it
 // \fonttbl, \colortbl, headers and footers and every \* destination are skipped; \stylesheet is read for
@@ -107,8 +108,9 @@ export function fromRtf(text, limits) {
   const notes = []; // each {\footnote}'s words, in the order they come
   const styles = new Map(); // \sN → { name, outline }
   const stack = [];
-  // result: inside a link's {\fldrslt}; ulHere, cfHere: an \ul or a \cfN (N > 0) set in this group itself, never inherited.
-  let st = { b: false, i: false, s: false, u: false, href: null, dest: 'body', uc: 1, field: null, fresh: false, star: false, entry: null, result: false, ulHere: false, cfHere: false };
+  // Per group, never inherited: ulHere, cfHere, an \ul or a \cfN (N > 0) set in this group before its first text;
+  // texted, text read in this group; uOuter, the underline the group opened with, what a link's look leaves.
+  let st = { b: false, i: false, s: false, u: false, href: null, dest: 'body', uc: 1, field: null, fresh: false, star: false, entry: null, ulHere: false, cfHere: false, texted: false, uOuter: false };
   let para = { pieces: [], style: 0, outline: null, intbl: false, marker: null };
   let decoder = decoderFor(1252);
   let bytes = [];
@@ -132,6 +134,7 @@ export function fromRtf(text, limits) {
   const put = (value) => {
     if (skip > 0) return void (skip -= 1);
     const last = para.pieces.at(-1);
+    if (st.dest === 'body') st.texted = true;
     if (st.dest === 'body' && last && same(last, st)) last.text += value;
     else if (st.dest === 'body') para.pieces.push({ text: value, b: st.b, i: st.i, s: st.s, u: st.u, href: st.href });
     else if (st.dest === 'listtext') para.marker = (para.marker ?? '') + value;
@@ -194,7 +197,7 @@ export function fromRtf(text, limits) {
     if (name === 'pict' || name === 'object') object(name);
     if (st.dest === 'info') st.dest = name === 'title' || name === 'author' ? name : 'skip';
     else if (name === 'stylesheet' || name === 'info' || name === 'fldinst') st.dest = name;
-    else if (name === 'fldrslt') st = { ...st, result: true, href: safeUrl([LINK.exec(st.field?.inst ?? '')].map((m) => m && (m[1] ? `#${m[1]}` : m[2] ?? m[3]))[0]) };
+    else if (name === 'fldrslt') st = { ...st, href: safeUrl([LINK.exec(st.field?.inst ?? '')].map((m) => m && (m[1] ? `#${m[1]}` : m[2] ?? m[3]))[0]) };
     else if (name === 'pntext' || name === 'listtext') st.dest = 'listtext';
     else if (name === 'footnote') st = { ...st, dest: 'footnote', note: notes.push('') - 1 };
     else if (st.star || SKIP.has(name) || name === 'pict' || name === 'object') st.dest = 'skip';
@@ -218,15 +221,15 @@ export function fromRtf(text, limits) {
     else if (name === 's') para.style = param ?? 0;
     else if (name === 'outlinelevel') para.outline = param;
     else if (name === 'intbl') para.intbl = true;
-    else if (name === 'plain') st = { ...st, b: false, i: false, s: false, u: false };
+    else if (name === 'plain') st = { ...st, b: false, i: false, s: false, u: false, ulHere: false, cfHere: false, uOuter: false };
     else if (name === 'b' || name === 'i') st[name] = on;
     else if (name === 'strike') st.s = on;
-    else if (name === 'ul' || (name === 'cf' && st.result)) {
-      if (name === 'ul') st.u = st.ulHere = on;
-      else st.cfHere = (param ?? 0) > 0;
-      // The link's look, an underline and a colour set together in its words, is no mark of the words.
-      if (st.result && st.ulHere && st.cfHere) st.u = false;
-    } else if (name === 'ulnone') st.u = false;
+    else if (name === 'ul' || (name === 'cf' && st.href)) {
+      if (name === 'ul') st.u = on;
+      if (!st.texted) st[name === 'ul' ? 'ulHere' : 'cfHere'] = name === 'ul' ? on : (param ?? 0) > 0;
+      // A link's look, an underline and a colour set together before its words, is no mark of the words.
+      if (st.href && st.ulHere && st.cfHere) st.u = st.uOuter;
+    } else if (name === 'ulnone') st.u = st.ulHere = false;
     else if (name === 'u' && param !== undefined) {
       put(String.fromCharCode(param < 0 ? param + 65536 : param & 0xffff));
       skip = st.uc;
@@ -285,7 +288,7 @@ export function fromRtf(text, limits) {
     if (run) run();
     else if (c === 123) {
       stack.push(st);
-      st = { ...st, fresh: true, star: false, ulHere: false, cfHere: false };
+      st = { ...st, fresh: true, star: false, ulHere: false, cfHere: false, texted: false, uOuter: st.u };
       if (st.dest === 'stylesheet') st = { ...st, dest: 'entry', entry: { num: 0, name: '', outline: undefined } };
     } else if (c === 125) {
       if (st.dest === 'entry' && st.entry.num !== null && stack.at(-1)?.dest === 'stylesheet') styles.set(st.entry.num, { name: st.entry.name.replace(/;\s*$/, ''), outline: st.entry.outline });

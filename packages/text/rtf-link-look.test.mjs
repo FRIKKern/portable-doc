@@ -1,7 +1,7 @@
 // fromRtf: the underline and colour toRtf writes for a link's look ({\fldrslt {\ul\cf1 words}}, as Word writes
-// its Hyperlink style) are the link's look, not an underline mark on its words. An \ul on its own in a link's
-// words, or an \ul and a \cf in different groups, is still the words' underline, and outside a link \ul\cf1
-// is an underline as before.
+// its Hyperlink style) are the link's look, not an underline mark on its words; the words keep the underline of
+// the groups round the link. An \ul on its own in a link's words, an \ul and a \cf in different groups or after
+// the group's first words, and \ul\cf1 outside a link or in a field that is no link, are an underline as before.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
@@ -67,6 +67,34 @@ test('an \\ul in a link with no colour set in its own group, or with \\cf0, is s
 test('\\ul\\cf1 outside a link, and after the link ends, is an underline as before', () => {
   assert.deepEqual(read('{\\ul\\cf1 red} words'), [para(under(t('red')), t(' words'))]);
   assert.deepEqual(read(`${field('https://example.com/a', '{\\ul\\cf1 site}')} {\\ul\\cf1 after}`), [para(link('https://example.com/a', t('site')), t(' '), under(t('after')))]);
+});
+
+test('a link inside an underline toRtf writes keeps the underline round it: the link\'s look takes off only its own', () => {
+  // {\ul {\field…{\fldrslt {\ul\cf1 x}}}}: the look's group opens underlined, and stays so.
+  const whole = toRtf({ blocks: [para(under(link('https://example.com/a', t('x'))))] });
+  assert.ok(whole.includes('{\\ul {\\field'));
+  assert.deepEqual(fromRtf(whole).doc.blocks, [para(link('https://example.com/a', under(t('x'))))]);
+  const middle = toRtf({ blocks: [para(under(t('a '), link('https://example.com/b', t('b')), t(' c')))] });
+  assert.deepEqual(fromRtf(middle).doc.blocks, [para(under(t('a ')), link('https://example.com/b', under(t('b'))), under(t(' c')))]);
+});
+
+test('\\plain and \\ulnone in a link\'s words, and an \\ul or \\cf after its first words, read as they say', () => {
+  const href = 'https://example.com/a';
+  // \plain ends the look: an \ul after it is the words' underline.
+  assert.deepEqual(read(field(href, '{\\ul\\cf1 a\\plain\\ul b}')), [para(link(href, t('a'), under(t('b'))))]);
+  assert.deepEqual(read(field(href, '{\\cf1 a\\plain\\ul b}')), [para(link(href, t('a'), under(t('b'))))]);
+  // \ulnone ends the underline, and the look with it: an \ul after it underlines.
+  assert.deepEqual(read(field(href, '{\\ul\\cf1 a\\ulnone b\\ul c}')), [para(link(href, t('ab'), under(t('c'))))]);
+  // A colour after the words began is no look: b is underlined as a is.
+  assert.deepEqual(read(field(href, '{\\ul a \\cf1 b}')), [para(link(href, under(t('a b'))))]);
+  // An \ul after the words began, beside a colour set before them, is an underline too.
+  assert.deepEqual(read(field(href, '{\\cf1 a \\ul b}')), [para(link(href, t('a '), under(t('b'))))]);
+});
+
+test('\\ul\\cf1 in a field that is no link, as a PAGE field\'s result, is an underline', () => {
+  assert.deepEqual(read('{\\field{\\*\\fldinst PAGE}{\\fldrslt {\\ul\\cf1 7}}}'), [para(under(t('7')))]);
+  // A HYPERLINK to an address import keeps no link to: its words, underlined as written.
+  assert.deepEqual(read(field('javascript:alert(1)', '{\\ul\\cf1 this}')), [para(under(t('this')))]);
 });
 
 test('20,000 links toRtf writes read back in linear time, none underlined', () => {
