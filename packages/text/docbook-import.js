@@ -453,7 +453,9 @@ export function fromDocBook(text, limits) {
       return [...(title ? para(wrap('**', squash(inline(title))), n.line) : []), ...(lines.length ? [{ lines }] : [])];
     }
     if (n.name === 'programlisting' || n.name === 'screen' || n.name === 'literallayout' || n.name === 'synopsis') {
-      const code = textOf(n).replace(/\r\n?/g, '\n').replace(/^[ \t]*\n/, '').replace(/\s+$/, '');
+      // trimEnd, not /\s+$/: the two drop the same characters, but the regex tries again from every space of a
+      // run inside the code and scans to its end, a square in the run's length.
+      const code = textOf(n).replace(/\r\n?/g, '\n').replace(/^[ \t]*\n/, '').trimEnd();
       const fence = '`'.repeat(Math.max(3, longest(code, /`+/g) + 1));
       const lang = /^[\w+#.-]{1,32}$/.test(n.attrs.get('language') ?? '') ? n.attrs.get('language') : '';
       const lines = [fence + lang, ...code.split('\n'), fence].map((md, k) => ({ md, at: n.line + Math.max(0, k - 1) }));
