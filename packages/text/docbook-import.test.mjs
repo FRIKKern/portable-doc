@@ -316,3 +316,56 @@ test('marked runs side by side that hold code side by side read back as one code
   const { doc } = fromDocBook(toDocBook({ title: 'Runs', blocks: [{ type: 'paragraph', content: [t('a'), t('b')] }] }));
   assert.equal(JSON.stringify(doc.blocks).includes('`'), false);
 });
+
+test('a strike mark, which toDocBook writes as <emphasis role="strikethrough">, reads back struck through, not as italic', () => {
+  const t = (value, marks) => (marks ? { type: 'text', value, marks } : { type: 'text', value });
+  const words = (value) => [{ type: 'text', value }];
+  const blocks = [{ type: 'paragraph', content: [t('Old '), t('price', ['strike']), t(', '), t('new', ['italic']), t(' and '), t('gone', ['strike', 'bold']), t('.')] }];
+  const { doc, notices } = fromDocBook(toDocBook({ title: 'Prices', blocks }));
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(notices, []);
+  assert.deepEqual(doc.blocks, [
+    {
+      type: 'paragraph',
+      content: [
+        { type: 'text', value: 'Old ' },
+        { type: 'strikethrough', children: words('price') },
+        { type: 'text', value: ', ' },
+        { type: 'em', children: words('new') },
+        { type: 'text', value: ' and ' },
+        { type: 'strikethrough', children: [{ type: 'strong', children: words('gone') }] },
+        { type: 'text', value: '.' },
+      ],
+    },
+  ]);
+});
+
+test('a struck-through run beside an italic run stays its own run: two marks, never one italic of both words', () => {
+  const read = (para) => fromDocBook(`<article><para>${para}</para></article>`).doc.blocks;
+  const words = (value) => [{ type: 'text', value }];
+  assert.deepEqual(read('<emphasis role="strikethrough">s</emphasis><emphasis>i</emphasis>'), [
+    { type: 'paragraph', content: [{ type: 'strikethrough', children: words('s') }, { type: 'em', children: words('i') }] },
+  ]);
+  assert.deepEqual(read('<emphasis>i</emphasis><emphasis role="strikethrough">s</emphasis>'), [
+    { type: 'paragraph', content: [{ type: 'em', children: words('i') }, { type: 'strikethrough', children: words('s') }] },
+  ]);
+  // Struck runs side by side are one run, as italic and bold ones are; role="strike" and "line-through", as other DocBook tools write it, read the same.
+  for (const role of ['strikethrough', 'Strike', 'line-through']) {
+    assert.deepEqual(read(`<emphasis role="${role}">ab</emphasis><emphasis role="strikethrough">cd</emphasis> end`), [
+      { type: 'paragraph', content: [{ type: 'strikethrough', children: words('abcd') }, { type: 'text', value: ' end' }] },
+    ]);
+  }
+  // A ~ of the file's own words is a word, never a marker.
+  assert.deepEqual(read('a~~b~~c <emphasis role="strikethrough">x~~y</emphasis>'), [
+    { type: 'paragraph', content: [{ type: 'text', value: 'a~~b~~c ' }, { type: 'strikethrough', children: words('x~~y') }] },
+  ]);
+});
+
+test('50,000 struck-through runs side by side are read in linear time, as one run', () => {
+  const { doc } = underBudget(3000, () => fromDocBook(`<article><para>${'<emphasis role="strikethrough">a</emphasis>'.repeat(50_000)}</para></article>`));
+  assert.ok(validate(doc).ok);
+  const [run, ...more] = doc.blocks[0].content;
+  assert.equal(more.length, 0);
+  assert.equal(run.type, 'strikethrough');
+  assert.ok(run.children.length === 1 && run.children[0].value === 'a'.repeat(50_000), 'one run of 50,000 a, no ~ among them');
+});

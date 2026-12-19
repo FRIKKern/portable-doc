@@ -2,7 +2,8 @@
 // fromDocBook: a DocBook 5 article, book, chapter or section as a doc.
 //   <info><title>, author, pubdate      the doc's title, meta.author and meta.date
 //   section, chapter, sectN, appendix  a heading by its depth (h2 first), its xml:id the heading's id
-//   para, simpara, formalpara           a paragraph; emphasis (role="strong" bold), literal and kin as code
+//   para, simpara, formalpara           a paragraph; emphasis (role="strong" bold, role="strikethrough"
+//                                       struck through), literal and kin as code
 //   link xlink:href, link/xref linkend  a link, or a #link to the id in the doc
 //   itemizedlist, orderedlist           a list (startingnumber kept), variablelist a list of terms;
 //                                       role="checklist" a checklist, a listitem role="checked" ticked;
@@ -54,6 +55,10 @@ const HOLD_REF = /&#(?:0*65535|x0*ffff);/i;
 
 const squash = (s) => s.replace(/\s+/g, ' ').trim();
 const strong = (n) => /^(?:strong|bold)$/i.test(n.attrs.get('role') ?? '');
+// The role toDocBook writes for a strike mark, and the names DocBook tools give it.
+const struck = (n) => /^(?:strikethrough|strike|line-through)$/i.test(n.attrs.get('role') ?? '');
+/** An emphasis's Markdown marker: ** bold, ~~ struck through, * any other role. */
+const emMarker = (n) => (strong(n) ? '**' : struck(n) ? '~~' : '*');
 const esc = (s) => s.replace(PUNCT, '\\$&');
 const newlines = (s, from, to) => {
   let n = 0;
@@ -236,7 +241,7 @@ export function fromDocBook(text, limits) {
 
   // An element's children as one line of Markdown. Kids of one mark side by side, as <emphasis>a</emphasis><emphasis>b</emphasis>,
   // are one run: written apart they touch as *a**b* or `a``b`, and Markdown reads those markers as words.
-  const runOf = (k) => (typeof k === 'string' ? '' : k.name === 'emphasis' ? (strong(k) ? '**' : '*') : CODE.has(k.name) ? '`' : '');
+  const runOf = (k) => (typeof k === 'string' ? '' : k.name === 'emphasis' ? emMarker(k) : CODE.has(k.name) ? '`' : '');
   const wordsOf = (kids) => {
     const out = [];
     for (let i = 0; i < kids.length; ) {
@@ -263,7 +268,8 @@ export function fromDocBook(text, limits) {
     if (SKIP.has(n.name)) return '';
     if (n.name === 'emphasis') {
       const said = words(); // once: a second read would double each level's work, and its footnotes
-      return said && (strong(n) ? `**${said}**` : `*${said}*`);
+      const run = emMarker(n);
+      return said && `${run}${said}${run}`;
     }
     if (CODE.has(n.name)) return codeSpan(textOf(n));
     if ((n.name === 'link' || n.name === 'ulink' || n.name === 'xref') && (href || end) && !/[<>\s]/.test(href || end)) return `[${words() || esc(href || end)}](<${href || `#${end}`}>)`;
