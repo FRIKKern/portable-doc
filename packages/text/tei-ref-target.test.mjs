@@ -1,6 +1,7 @@
 // toTei: TEI reads a <ref target> as a list of addresses split at white space, and fromTei keeps no
-// address holding { } < or >. A link's address with a space, a no-break space, a tab or one of those
-// signs is written with each of them encoded, so the link reads back to the whole address, not its first piece.
+// address holding { } < or >. A link's address with a space, a no-break space, a tab, a line end or one
+// of those signs is written with each of them encoded, so the link reads back to the whole address, not its
+// first piece. safeUrl still judges the address as given, so java<tab>script: is never a link.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
@@ -44,8 +45,41 @@ test('a link to a heading in the doc still points at the heading', () => {
   assert.match(body(out), /<ref target="#intro">see<\/ref>/);
 });
 
-test('a long address full of spaces is written in linear time', () => {
-  const href = `https://e.x/${'a b{c}<d> '.repeat(40_000)}`;
+test('a tab, a line feed and a carriage return in an address are written %09, %0A and %0D, not dropped', () => {
+  for (const [href, want] of [
+    ['https://e.x/a\tb', 'https://e.x/a%09b'],
+    ['https://e.x/a\nb', 'https://e.x/a%0Ab'],
+    ['https://e.x/a\rb', 'https://e.x/a%0Db'],
+    ['https://e.x/a\r\n\tb', 'https://e.x/a%0D%0A%09b'],
+  ]) {
+    const out = toTei({ blocks: [p(t('w', [link(href)]))] });
+    assert.ok(body(out).includes(`<ref target="${want}">w</ref>`), href);
+    assert.equal(first(out)[0].href, want, href);
+    // A link node, not a link mark, is written the same way.
+    const node = toTei({ blocks: [p({ type: 'link', href, children: [t('w')] })] });
+    assert.ok(body(node).includes(`<ref target="${want}">w</ref>`), href);
+  }
+});
+
+test('an address safeUrl turns down stays words, a tab or a line end in its scheme included', () => {
+  for (const href of ['java\tscript:alert(1)', 'java\nscript:alert(1)', ' \tjavascript:alert(1)', 'data:text/html,x']) {
+    const out = toTei({ blocks: [p(t('w', [link(href)]))] });
+    assert.ok(!body(out).includes('<ref'), href);
+    assert.deepEqual(first(out), [{ type: 'text', value: 'w' }], href);
+  }
+});
+
+test('spaces, tabs and line ends at the two ends of an address are cut, as fromTei trims a target', () => {
+  const out = toTei({ blocks: [p(t('w', [link(' \t\nhttps://e.x/a b \r\n')]))] });
+  assert.ok(body(out).includes('<ref target="https://e.x/a%20b">w</ref>'));
+  assert.equal(first(out)[0].href, 'https://e.x/a%20b');
+});
+
+test('a long address full of spaces, tabs and long runs of them is written in linear time', () => {
+  const piece = 'a b{c}<d>\te ';
+  const href = `https://e.x/${piece.repeat(30_000)}z${' '.repeat(100_000)}y`;
+  const want = `https://e.x/${'a%20b%7Bc%7D%3Cd%3E%09e%20'.repeat(30_000)}z${'%20'.repeat(100_000)}y`;
   const out = underBudget(400, () => toTei({ blocks: [p(t('w', [link(href)]))] }));
-  assert.ok(!/target="[^"]*[\s{}<>]/.test(out));
+  assert.ok(body(out).includes(`<ref target="${want}">w</ref>`));
+  assert.equal(first(out)[0].href, want);
 });
