@@ -244,8 +244,9 @@ function figure(b, c) {
 }
 
 // |caption|c, then |head|head|h, then |cell|cell|, one row a line; an empty cell holds a space, and a
-// cell's own opening ! (a head cell's mark) is escaped.
-const cell = (x) => atStart(oneLine(inline(cellContent(x)))) || ' ';
+// cell's own opening ! (a head cell's mark), ^ or , (TiddlyWiki's top and bottom alignment marks,
+// which it drops) is escaped.
+const cell = (x) => oneLine(inline(cellContent(x))).replace(/^[!^,]/, entity) || ' ';
 function table(b, caption = '') {
   const parts = tableParts(b);
   if (parts === null) return fallback(b);
