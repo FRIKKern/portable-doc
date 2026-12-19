@@ -21,3 +21,11 @@ for (const tone of ['__proto__', 'constructor']) {
 test('the named tones keep their colours, in any case', () => {
   assert.deepEqual(colours([h(2, 'A'), callout('Warning', 'a'), h(2, 'B'), callout('tip', 'b'), h(2, 'C'), callout('NOTE', 'c')]), ['2', '4', '5']);
 });
+
+test('a later callout is not read once the card has its colour, so a tone with no text form does not stop the board', () => {
+  const blocks = [
+    { type: 'callout', tone: 'tip', text: 'Hello' },
+    { type: 'paragraph', text: 'World', extra: { type: 'callout', tone: { toString: null } } },
+  ];
+  assert.deepEqual(colours(blocks), ['4']);
+});
