@@ -76,15 +76,17 @@ const bold = (s) => (nonblank(s) ? effect('**', esc(oneLine(str(s)))) : '');
 
 /* ── inline ── */
 
-// An address as written: what would end or break it percent-encoded, and a \ or an & that opens a character
-// reference (&amp; &#65; &#x41;) led by a backslash, since a reader unescapes and decodes the address too.
-const urlEsc = (u) => u.replace(/[\s()<>[\]{}"]/g, (c) => encodeURIComponent(c)).replace(/\\|&(?=[A-Za-z][A-Za-z\d]{0,31};|#\d{1,7};|#[Xx][\dA-Fa-f]{1,6};)/g, '\\$&');
+const urlEsc = (u) => u.replace(/[\s()<>[\]{}"]/g, (c) => encodeURIComponent(c));
+// A link's address as written: urlEsc's, then a \ ( ) or an & that opens a character reference (&amp; &#65;
+// &#x41;) led by a backslash, since a reader unescapes and decodes a link's address, and a ( or ) after a
+// doubled \ would open or close it. An image's address is read as it stands, so it keeps urlEsc alone.
+const linkEsc = (u) => urlEsc(u).replace(/[\\()]|&(?=[A-Za-z][A-Za-z\d]{0,31};|#\d{1,7};|#[Xx][\dA-Fa-f]{1,6};)/g, '\\$&');
 /** [words](address) for a safe address; else the words alone. */
 function link(href, words) {
   const url = safeUrl(str(href).trim());
   const w = esc(oneLine(str(words)));
   if (url === null) return w;
-  return `[${w || esc(url)}](${urlEsc(url)})`;
+  return `[${w || esc(url)}](${linkEsc(url)})`;
 }
 
 const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');
