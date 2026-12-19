@@ -90,8 +90,10 @@ export function fromZim(zim, limits, { page } = {}) {
     const target = (bar < 0 ? inner : inner.slice(0, bar)).trim();
     const words = (bar < 0 ? '' : inner.slice(bar + 1).trim()) || target;
     let href = null;
-    if (linked || target.includes('?')) href = null;
+    // A web or mail address keeps its ?query; a ? in a page or file name names nothing import writes.
+    if (linked) href = null;
     else if (/^[a-z][a-z0-9+.-]*:\/\/|^mailto:/i.test(target)) href = safeUrl(target);
+    else if (target.includes('?')) href = null;
     else if (/^\.{0,2}[/\\]|^~/.test(target)) href = inFolder(target) ? target : null;
     else {
       const [id, part] = target.split('#');

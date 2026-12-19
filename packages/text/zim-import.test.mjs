@@ -218,3 +218,41 @@ test('a page holding 100,000 different @tags, in a quote cite or a paragraph, re
     assert.deepEqual([doc.meta.tags[0], doc.meta.tags.at(-1)], ['t0', 't99999']);
   }
 });
+
+test('a web or mail address with a ?query, which toZim writes in [[ ]], reads back as that link', () => {
+  const link = (value, href) => ({ type: 'link', href, children: [t(value)] });
+  const doc = {
+    blocks: [
+      {
+        type: 'paragraph',
+        content: [
+          link('search', 'https://example.com/find?q=beans&page=2'),
+          t(' and '),
+          link('mail', 'mailto:desk@example.com?subject=Hi'),
+          t(' and '),
+          link('https://example.com/?a=1', 'https://example.com/?a=1'),
+        ],
+      },
+    ],
+  };
+  const out = toZim(doc);
+  assert.equal(
+    out,
+    `${HEAD}\n[[https://example.com/find?q=beans&page=2|search]] and [[mailto:desk@example.com?subject=Hi|mail]] and [[https://example.com/?a=1]]\n`,
+  );
+  const back = noFetch(() => fromZim(out));
+  assert.deepEqual(back.doc.blocks, doc.blocks);
+  assert.deepEqual(back.notices, []);
+  assert.ok(validate(back.doc).ok);
+  // A ? in a page or file name still names nothing, an address safeUrl refuses keeps its words, and inside
+  // a link's words an address with a query is words.
+  const read = (s) => fromZim(`${HEAD}\n${s}\n`).doc.blocks[0].content;
+  assert.deepEqual(read('[[Home?x|home]]'), [t('home')]);
+  assert.deepEqual(read('[[./notes.txt?x|notes]]'), [t('notes')]);
+  assert.deepEqual(read('[[+Child?x|child]]'), [t('child')]);
+  assert.deepEqual(read('[[javascript://x?alert(1)|trap]]'), [t('trap')]);
+  assert.deepEqual(read('[[https://example.com/a|see [[https://example.com/b?c=1|b]]]]').filter((n) => n.type === 'link').length, 1);
+  // 100,000 such links read in linear time.
+  const many = `${HEAD}\n${'[[https://e.example/p?q=1&r=2|w]] '.repeat(100_000)}\n`;
+  assert.equal(underBudget(1000, () => fromZim(many)).doc.blocks[0].content.filter((n) => n.type === 'link').length, 100_000);
+});
