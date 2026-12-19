@@ -3,7 +3,7 @@
 // (https://TOKEN@host), and a secret query or ;-pair value (?password=x, &token=x, jdbc:...;password=x;). Found by
 // urlPasswords as spans and shown as (hidden) by hideUrlPassword; the user name, host, port, path and other pairs are
 // kept as written. The one masker: the importers and redact (packages/cli/commands/redact.js) use it.
-// Linear in the text: from each ://, the walk reads to the end of its word or to the next // (the next URL of a list
+// Linear in the text: from each ://, the walk reads to the end of its word or to the next :// (the next URL of a list
 // joined by , or |), so each character is read once; the pair pass reads each word once.
 
 const SCHEME = /[A-Za-z0-9+.-]/;
@@ -32,7 +32,8 @@ export function urlPasswords(text) {
     let colonBeforeSlash = -1;
     let lastAtBeforeSlash = -1;
     let j = at + 3;
-    for (; j < text.length && !WORD_END.test(text[j]) && !(text[j] === '/' && text[j + 1] === '/'); j++) {
+    // Only a :// starts the next URL; a // with no : before it is part of this one (a password like pa//ss).
+    for (; j < text.length && !WORD_END.test(text[j]) && !(text[j] === '/' && text[j + 1] === '/' && text[j - 1] === ':'); j++) {
       const c = text[j];
       if (c === '/' && firstSlash === -1) firstSlash = j;
       else if (c === '@') {
