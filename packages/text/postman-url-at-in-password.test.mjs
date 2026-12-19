@@ -25,7 +25,7 @@ test('a variable, a header and a raw body with an @ in a URL password are hidden
 test('an @ after the host stays as written, and a long run of @ after // reads in linear time', () => {
   const json = textOf([{ name: 'r', request: { method: 'GET', url: 'https://api.example.com/u/@me?to=a@b#x@y' } }, { name: 's', request: { method: 'GET', url: 'https://ann@api.example.com/a@b' } }]);
   assert.match(json, /https:\/\/api\.example\.com\/u\/@me\?to=a@b#x@y/);
-  assert.match(json, /https:\/\/ann@api\.example\.com\/a@b/);
+  assert.match(json, /https:\/\/\(hidden\)@api\.example\.com\/a@b/);
   for (const raw of [`//${'@'.repeat(200_000)}`, `//${'a@'.repeat(100_000)}`, '//a@'.repeat(70_000)]) {
     underBudget(1000, () => fromPostman(collection([{ name: 'r', request: { method: 'POST', url: 'h', body: { mode: 'raw', raw } } }])));
   }

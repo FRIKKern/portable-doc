@@ -34,7 +34,7 @@ test('a token stays masked and a plain username before a port keeps its path', (
   assert.equal(urlCredentials(token), 'https://(hidden)@github.com/mod@v1');
   assert.equal(hideShellSecrets(`curl ${token}`).text, 'curl https://(hidden)@github.com/mod@v1');
   assert.equal(hideValueSecrets(`DB=${token}`).text, 'DB=https://(hidden)@github.com/mod@v1');
-  assert.equal(urlCredentials('https://TOKEN@host:8443/u/@me'), 'https://TOKEN@host:8443/u/@me');
+  assert.equal(urlCredentials('https://TOKEN@host:8443/u/@me'), 'https://(hidden)@host:8443/u/@me');
   assert.equal(urlCredentials('https://u:p/ss@host'), 'https://(hidden)@host');
 });
 

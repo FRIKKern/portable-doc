@@ -14,6 +14,7 @@ import { readMarkdown } from './heading-attrs.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { hideUrlUserinfo } from './url-secret.js';
+import { postmanPairs, postmanUsers } from './url-secret-legacy.js';
 import { numberText } from './number-text.js';
 
 /** The work of one folder or request's heading and endpoint. */
@@ -27,9 +28,6 @@ const SECRET = /KEY|TOKEN|SECRET|PASSWORD|AUTH|^\s*cookie\s*$/i;
 const LANG = [[/json/i, 'json'], [/graphql/i, 'graphql'], [/html/i, 'html'], [/xml/i, 'xml'], [/javascript/i, 'javascript']];
 // A JSON key (at most 256 characters, so a run of quotes is never scanned twice) and the colon after it.
 const JSON_KEY = /"((?:[^"\\\n]|\\.){0,256})"(\s*:\s*)/g;
-// A query, fragment or form pair: after ? & # ; or the start of a form body.
-// A name never holds ? & # ; or =, so a run of them is never scanned from each start; a value stops at a quote.
-const QUERY_PAIR = /([?&#;])([^=?&#;\s"']*)=([^&#;\s"']*)/g;
 
 /** The key `raw` (as written between its quotes) as JSON reads it: password is password. */
 function jsonKey(raw) {
@@ -133,14 +131,14 @@ export function fromPostman(text, limits, { title } = {}) {
     }
     return out + s.slice(from);
   };
-  const hideUrl = (url, form = false) => hideUrlUserinfo(url, { form, secretField: secret }).replace(QUERY_PAIR, (m, sep, name) => (secret(name) ? `${sep}${name}=${HIDDEN}` : m));
+  const urlChecks = [postmanUsers, (s) => postmanPairs(s, secret)];
+  // The original second pass on a raw body also checks its first key.
+  const rawChecks = [...urlChecks, postmanUsers, (s) => postmanPairs('&' + s, secret)
+    .map(({ start, end }) => ({ start: start - 1, end: end - 1 }))];
+  const hideUrl = (url) => hideUrlUserinfo(url, urlChecks, secret);
   // A raw body: secret JSON keys hidden, URL credentials hidden, and a form-encoded one (not starting { [ or <) read as pairs.
   const hideLine = (s) => {
-    // Only reserve a following &token= or ;key= as a separate field when the
-    // body starts with a form pair. A bare URL can contain those characters.
-    const form = /^\s*[^=?&#;:/\s"'{[<]+=/.test(s);
-    const line = hideUrl(s, form);
-    return /^\s*[{[<]/.test(s) ? line : hideUrl(`&${line}`, form).slice(1);
+    return hideUrlUserinfo(s, /^\s*[{[<]/.test(s) ? urlChecks : rawChecks, secret);
   };
   // Mask structured JSON first, then classify each line independently without changing line endings.
   const hideBody = (s) => hideJson(s).replace(/[^\r\n]+/g, hideLine);

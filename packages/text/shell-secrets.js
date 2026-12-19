@@ -4,7 +4,9 @@
 // rescan it. Only whole values are hidden, as "(hidden)"; every other character is kept as written. Used by the
 // systemd import for Exec lines, Environment values and other key values; nothing is run or expanded.
 
-import { hideUrlUserinfo } from './url-secret.js';
+import { hideUrlUserinfo, isForm } from './url-secret.js';
+import { shellTails, shellUsers } from './url-secret-legacy.js';
+import { mask } from './url-secret-spans.js';
 
 export const HIDDEN = '(hidden)';
 
@@ -226,7 +228,7 @@ export function hideShellSecrets(line, depth = 0) {
       const last = flagTail(name);
       if (name === 'user' || name === 'proxy-user') take(value === undefined ? value : userPassword(value));
       else if (name === 'env' || name === 'build-arg' || name === 'set-env') take(value === undefined ? value : namedPair(value));
-      else if (ADDRESS_LAST.has(last)) take(value === undefined ? value : userAtHost(urlCredentialsBase(value)));
+      else if (ADDRESS_LAST.has(last)) take(value === undefined ? value : address(value));
       else if (name === 'cookie') take(HIDDEN);
       else if (name === 'header') take(value === undefined ? value : header(value));
       // A --key or --tls-key that names a file (/etc/k, ./k) is a path, not the key.
@@ -309,7 +311,7 @@ export function hideShellSecrets(line, depth = 0) {
     } else if (v.length > 8 && v.includes('eyJ') && holdsJwt(v)) set(k, HIDDEN);
     else if (v.includes('=') || v.includes('//')) {
       // Pairs anywhere in a word (a connection string, a ?api_key= query, -o a,password=X) and a URL's user and password.
-      const shown = scrub(v);
+      const shown = hideUrlUserinfo(v, [pairSpans, shellUsers, shellTails], secretName);
       if (shown !== v) set(k, shown);
       scrubbed.add(k);
     }
@@ -332,18 +334,29 @@ export function hideShellSecrets(line, depth = 0) {
     at = words[k].end;
   }
   const text = out + line.slice(at);
-  // A nested script's words are scrubbed again by the line around it, so the tail is hidden once, at the top, last.
-  return { text: depth ? text : hideAtTail(text), hidden };
+  // Retain the final tail check across nested script replacements.
+  return { text: depth ? text : mask(text, shellTails(text)), hidden };
 }
 
-/** `word` with a JWT after its first = (or the whole word when it holds one), URL credentials and secret pairs hidden. */
-function scrub(word) {
+// An address flag originally ran the user check once before the common
+// scrub pass. Preserve that order, including JWT and pair checks on its tail.
+function address(value) {
+  if (!value.includes('//')) return userAtHost(value);
+  const passes = [shellUsers, jwtSpans, shellUsers, pairSpans, shellTails];
+  return userAtHost(hideUrlUserinfo(value, passes, secretName));
+}
+
+function jwtSpans(word) {
   const eq = word.indexOf('=');
   if (word.includes('eyJ')) {
-    if (eq > 0 && holdsJwt(word.slice(eq + 1))) return `${word.slice(0, eq)}=${HIDDEN}`;
-    if (holdsJwt(word)) return HIDDEN;
+    if (eq > 0 && holdsJwt(word.slice(eq + 1))) return [{ start: eq + 1, end: word.length }];
+    if (holdsJwt(word)) return [{ start: 0, end: word.length }];
   }
-  return word.includes('=') ? hidePairs(urlCredentialsBase(word)) : urlCredentialsBase(word);
+  return [];
+}
+
+function scrub(word) {
+  return hideUrlUserinfo(word, [jwtSpans, shellUsers, pairSpans, shellTails], secretName);
 }
 
 /** NAME=value with the value hidden when NAME is a secret one. */
@@ -360,17 +373,22 @@ function userAtHost(value) {
  * The NAME=value pairs in `s` (split at spaces, ; , & and ?) with each secret one's value hidden; a pair's name is what
  * comes between its last = and the = before it (--from-literal=password=X, db.password=X, -opassword=X).
  */
-function hidePairs(s) {
+function pairSpans(s) {
   // Check for the words used by SECRET_NAME before splitting runs of ordinary pairs. Boundaries
   // such as PASS at the end of a name are checked below, within each name.
-  if (!/key|token|secret|pass|pwd|auth|cookie|session|credential|private|sid|pat/i.test(s)) return s;
-  return s.replace(/[^;\s,&?]+/g, (part) => {
+  if (!/key|token|secret|pass|pwd|auth|cookie|session|credential|private|sid|pat/i.test(s)) return [];
+  const spans = [];
+  for (const m of s.matchAll(/[^;\s,&?]+/g)) {
+    const part = m[0];
     const last = part.lastIndexOf('=');
-    if (last <= 0 || last === part.length - 1) return part;
+    if (last <= 0 || last === part.length - 1) continue;
     const name = part.slice(part.lastIndexOf('=', last - 1) + 1, last).replace(/^-+/, '');
-    return name && secretName(name) ? `${part.slice(0, last + 1)}${HIDDEN}` : part;
-  });
+    if (name && secretName(name)) spans.push({ start: m.index + last + 1, end: m.index + part.length });
+  }
+  return spans;
 }
+
+const hidePairs = (s) => mask(s, pairSpans(s));
 
 /** A user:password value with its password hidden; a numeric uid:gid (docker -u 1000:1000) or a bare user stays. */
 function userPassword(value) {
@@ -392,13 +410,9 @@ function header(value) {
   return `${name}: ${scheme ? `${scheme[1]} ` : ''}${HIDDEN}`;
 }
 
-// Keep the tail visible to the JWT and pair checks until the final pass.
-const urlCredentialsBase = (word) => hideUrlUserinfo(word, { deferTail: true, secretField: secretName });
-const hideAtTail = (text) => text.includes('//(hidden):@') ? hideUrlUserinfo(text, { secretField: secretName }) : text;
-
 /** A standalone URL needs no intermediate pass. */
 export function urlCredentials(word) {
-  return hideUrlUserinfo(word, { secretField: secretName });
+  return hideUrlUserinfo(word, [shellUsers, shellTails], secretName);
 }
 
 /**
@@ -407,14 +421,20 @@ export function urlCredentials(word) {
  */
 export function hideValueSecrets(value) {
   let hidden = 0;
-  // URL credentials first, over the whole value, so a password holding , is not split before it is read.
-  const urls = urlCredentialsBase(value);
-  if (urls !== value) hidden++;
-  const text = urls.replace(/[^,\s]+/g, (part) => {
-    const eq = part.startsWith('//(hidden):@') ? part.indexOf('=') : part.search(/[=:]/);
-    if (eq > 0 && part[eq] === '=' && secretName(part.slice(0, eq))) return hidden++, `${part.slice(0, eq + 1)}${HIDDEN}`;
-    if (holdsJwt(part)) return hidden++, HIDDEN;
-    return part;
-  });
-  return { text: hideAtTail(text), hidden };
+  const values = (s) => {
+    if (s !== value) hidden++;
+    const spans = [];
+    for (const m of s.matchAll(/[^,\s]+/g)) {
+      const part = m[0];
+      const eq = part.search(/[=:]/);
+      const named = eq > 0 && part[eq] === '=' && secretName(part.slice(0, eq));
+      if (named || holdsJwt(part)) spans.push({ start: m.index + (named ? eq + 1 : 0), end: m.index + part.length });
+    }
+    hidden += spans.length;
+    return spans;
+  };
+  const form = isForm(value) && isForm(value.slice(value.indexOf('=') + 1));
+  const text = hideUrlUserinfo(value, [shellUsers, values, shellTails], secretName, form);
+  if (!hidden && text !== value) hidden++;
+  return { text, hidden };
 }

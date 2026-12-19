@@ -37,10 +37,10 @@ test('a long password holding // and a long run of / are each read in linear tim
   underBudget(2000, () => urlPasswords(slashes));
 });
 
-test('a port-like prefix and its overlapping query secret stay hidden', () => {
+test('a protocol-relative URL and the next query field are separate tokens', () => {
   assert.equal(
     hideUrlPassword('https://a.example:8443?next=//h&password=user@Synth9#frag'),
-    'https://a.example:(hidden)#frag',
+    'https://a.example:8443?next=//h&password=(hidden)#frag',
   );
 });
 
