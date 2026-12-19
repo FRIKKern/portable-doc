@@ -18,8 +18,16 @@ import { MAX_DEPTH, TOO_DEEP, asList, isMap, nonblank, safeImageUrl, safeUrl, st
 import { cellContent, heldText, itemContent, listChildren, tableParts } from '../confluence.js';
 import { slug } from '../heading-anchors.js';
 
+// Code, a TeX formula or an address as written: @ { } become @@ @{ @}, so none is read as a command.
+const escCode = (s) => str(s).replace(/[@{}]/g, '@$&');
+// Pairs makeinfo and TeX set as one mark in running text: -- and --- dashes, `` and '' quotes. An
+// empty @w{} between the two keeps each character as written (code is set as written, unpaired).
+const LIGATURE = /-(?=-)|`(?=`)|'(?=')/g;
+const PAIR = /^(?:--|``|'')$/;
 /** Text as Texinfo shows it as written: the one escape every word of the doc goes through. */
-const esc = (s) => str(s).replace(/[@{}]/g, '@$&');
+const esc = (s) => escCode(s).replace(LIGATURE, '$&@w{}');
+// Two written runs side by side, an @w{} where one ends and the next starts a pair.
+const glue = (a, b) => (PAIR.test(a.slice(-1) + b.slice(0, 1)) ? `${a}@w{}${b}` : a + b);
 const oneLine = (s) => str(s).replace(/\s+/g, ' ').trim();
 // One argument of a command whose arguments a comma parts (@uref, @image): escaped, its commas @comma{}.
 const arg = (s) => esc(oneLine(s)).replace(/,/g, '@comma{}');
@@ -39,7 +47,7 @@ const piece = (s) => {
   const lead = s.length - s.trimStart().length;
   return [s.slice(0, lead), core, s.slice(lead + core.length)];
 };
-const cat = (a, b) => (a[1] === '' ? [a[0] + b[0], b[1], b[2]] : b[1] === '' ? [a[0], a[1], a[2] + b[0]] : [a[0], a[1] + a[2] + b[0] + b[1], b[2]]);
+const cat = (a, b) => (a[1] === '' ? [a[0] + b[0], b[1], b[2]] : b[1] === '' ? [a[0], a[1], a[2] + b[0]] : [a[0], a[2] + b[0] === '' ? glue(a[1], b[1]) : a[1] + a[2] + b[0] + b[1], b[2]]);
 // A mark around the words, the white space around them left outside; none around white space alone.
 const wrap = (cmd, r) => (!cmd || r[1] === '' ? r : [r[0], `@${cmd}{${r[1]}}`, r[2]]);
 const bold = (s) => (nonblank(s) ? `@strong{${esc(oneLine(s))}}` : '');
@@ -67,10 +75,10 @@ function link(href, label) {
   const words = oneLine(label);
   const url = safeUrl(href);
   if (url === null || url.startsWith('#')) return esc(words);
-  const to = esc(url).replace(/,/g, '%2C');
+  const to = escCode(url).replace(/,/g, '%2C');
   return words === '' || words === url ? `@uref{${to}}` : `@uref{${to}, ${arg(words)}}`;
 }
-const mono = (v) => (oneLine(v) === '' ? (v === '' ? '' : ' ') : `@code{${esc(oneLine(v))}}`);
+const mono = (v) => (oneLine(v) === '' ? (v === '' ? '' : ' ') : `@code{${escCode(oneLine(v))}}`);
 
 const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');
 const markAttr = (m, k) => (isMap(m) ? str((isMap(m.attrs) ? m.attrs[k] : undefined) ?? m[k]) : '');
@@ -179,9 +187,9 @@ function code(source, lang = '') {
   const src = all.slice(0, end);
   if (src.trim() === '') return '';
   const l = str(lang).trim();
-  return join([/^[\w+#.-]{1,40}$/.test(l) ? `@c ${l}` : '', `@example\n${esc(src)}\n@end example`], '\n');
+  return join([/^[\w+#.-]{1,40}$/.test(l) ? `@c ${l}` : '', `@example\n${escCode(src)}\n@end example`], '\n');
 }
-const inlineMath = (tex) => `@math{${esc(oneLine(tex))}}`;
+const inlineMath = (tex) => `@math{${escCode(oneLine(tex))}}`;
 function equation(b) {
   const tex = str(b.tex).trim();
   return tex === '' ? '' : b.display === true ? code(tex) : inlineMath(tex);
@@ -199,7 +207,7 @@ function image(b, caption = '') {
   const ext = cut && !/^[a-z][a-z0-9+.-]*:\/\/[^/]*$/i.test(url) ? cut[1] : '';
   const file = ext ? url.slice(0, -ext.length - 1) : url;
   // The extension with its dot, as makeinfo joins it to the file: @image{rose,,,A rose,.png}.
-  const args = [esc(file).replace(/,/g, '%2C'), '', '', alt && arg(alt), ext && `.${ext}`];
+  const args = [escCode(file).replace(/,/g, '%2C'), '', '', alt && arg(alt), ext && `.${ext}`];
   while (args.at(-1) === '') args.pop();
   return join([`@image{${args.join(',')}}`, cap && `@emph{${esc(cap)}}`]);
 }
