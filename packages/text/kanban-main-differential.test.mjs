@@ -6,6 +6,8 @@
 // difference. Resolve the remaining helper imports relative to this package as usual.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { writer } from './writers/kanban.js';
@@ -14,13 +16,26 @@ const base = '9273e84c6f0d8a65500dbb0b446d9a4c999354f5';
 const dir = new URL('.', import.meta.url);
 const source = (file) => execFileSync('git', ['show', `${base}:packages/text/${file}`], { cwd: dir, encoding: 'utf8' });
 const moduleUrl = (js) => `data:text/javascript;base64,${Buffer.from(js).toString('base64')}`;
-const inline = source('inline.js')
+const pinnedInline = source('inline.js');
+const pinnedKanban = source('writers/kanban.js');
+
+const inline = pinnedInline
   .replace("from '@portable-doc/validate'", `from '${import.meta.resolve('@portable-doc/validate')}'`)
   .replaceAll("from './", `from '${dir.href}`);
-const kanban = source('writers/kanban.js')
+const kanban = pinnedKanban
   .replace("from '../inline.js'", `from '${moduleUrl(inline)}'`)
   .replaceAll("from '../", `from '${dir.href}`);
 const { writer: main } = await import(moduleUrl(kanban));
+
+// Compare the bytes actually exercised, before rewriting imports for the archive.
+// Keep this separate so a replay of the old writer also runs the literal checks.
+test('the live Kanban and inline writers each differ from their pinned source', () => {
+  assert.notEqual(writer.format.write, main.format.write, 'the pinned writer must be loaded separately');
+  const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+  for (const [file, pinned] of [['writers/kanban.js', pinnedKanban], ['inline.js', pinnedInline]]) {
+    assert.notEqual(hash(readFileSync(new URL(file, dir))), hash(pinned), `${file} is identical to the reference`);
+  }
+});
 
 const board = (items) => [{ type: 'list', task: true, items }];
 const card = (...content) => board([{ content }]);
@@ -46,7 +61,7 @@ function compare(make, label) {
     assert.deepEqual(markers(actual.out), markers(expected.out), `leaked or altered marker: ${label}`);
   }
   assert.deepEqual(actual, expected, label);
-  return expected;
+  return actual;
 }
 
 const examples = [
@@ -103,6 +118,7 @@ test('Kanban quotes only literal fields when a spread drops the type or text', (
         return card({ type: 'code', value: '\uE000\uE001' }, node);
       }, JSON.stringify({ type, value, text, words }));
       assert.equal(cards(out).length, 1);
+      if (type === 'own' && words === '{') assert.deepEqual(cards(out), ['- [ ] `\uE000\uE001`\\{']);
       count++;
     }
   }
@@ -142,7 +158,7 @@ test('Kanban matches main across alias, mark, ownership and getter combinations'
       for (const children of [false, true]) for (const own of [false, true]) for (const enumerable of [false, true]) {
         for (const change of ['none', 'delete', 'replace', 'append']) {
           const label = JSON.stringify({ key, value, marks, children, own, enumerable, change });
-          compare(() => {
+          const result = compare(() => {
             const proto = {};
             const node = Object.assign(Object.create(proto), { type: 'text', marks });
             if (children) node.children = [];
@@ -159,6 +175,9 @@ test('Kanban matches main across alias, mark, ownership and getter combinations'
             });
             return board(items);
           }, label);
+          // Only own aliases count. Copying a node with children drops hidden fields.
+          if (key === 'text' && !marks.length && change === 'none')
+            assert.deepEqual(cards(result.out), own && (!children || enumerable) ? ['- [ ] Review'] : [], label);
           count++;
         }
       }
@@ -183,6 +202,8 @@ test('Kanban matches both successful writes and thrown errors from proxy traps',
             },
           }));
         }, `${type} ${trap} ${enumerable}`);
+        if (type === 'text' && trap === 'has') assert.deepEqual(cards(result.out), ['- [ ] Review']);
+        if (trap === 'get' && enumerable) assert.deepEqual(result, { name: 'TypeError', message: 'get on unused' });
         if ('out' in result) ok++;
         else errors++;
       }
@@ -231,14 +252,15 @@ test('Kanban keeps shared and hidden literals even when the card uses every priv
       const chip = { type: 'chip', text: '\uD800' };
       return card({ type: 'code', value: all.repeat(2) + otherHighs }, chip, chip, { type: 'text', value: 'c' });
     };
-    const { out: expected } = compare(make, hidden ? 'hidden prefix' : 'shared prefix');
-    assert.ok(cards(expected)[0].endsWith(hidden ? '\uD800c' : '\uD800\uD800c'));
+    const { out } = compare(make, hidden ? 'hidden prefix' : 'shared prefix');
+    assert.ok(cards(out)[0].endsWith(hidden ? '\uD800c' : '\uD800\uD800c'));
   }
 });
 
 test('Kanban matches main for lone surrogates, runs and marker look-alikes across inline fields', (t) => {
+  const textRun = (value) => [{ type: 'text', value }];
   const shapes = [
-    (value) => [{ type: 'text', value }],
+    textRun,
     (value) => [{ type: 'code', value }],
     (value) => [{ type: 'text', value, marks: ['code'] }],
     (value) => [{ type: 'chip', text: value, note: value }],
@@ -264,6 +286,7 @@ test('Kanban matches main for lone surrogates, runs and marker look-alikes acros
         const make = () => card({ type: 'code', value: '\uE000\uE001\uE002' }, ...shape(value), ' {x} > 2026-03-14');
         const result = compare(make, JSON.stringify({ value, count }));
         assert.ok(result.out.includes('\\{x\\} \\> @{2026-03-14}'));
+        if (shape === textRun) assert.deepEqual(cards(result.out), ['- [ ] `\uE000\uE001\uE002`' + value + ' \\{x\\} \\> @{2026-03-14}']);
         count++;
       }
     }
@@ -277,7 +300,9 @@ test('the chosen prefix from a hidden getter is literal, including at a shared c
   // Give it the same words as enumerable text so it picks a different marker.
   const literal = '\uE000c';
   const hidden = Object.defineProperty({ type: 'chip' }, 'text', { get: () => literal });
-  assert.equal(writer.format.write(card(hidden), {}), main.format.write(card({ type: 'chip', text: literal }), {}));
+  const actual = writer.format.write(card(hidden), {});
+  assert.deepEqual(cards(actual), ['- [ ] \uE000c']);
+  assert.equal(actual, main.format.write(card({ type: 'chip', text: literal }), {}));
 
   for (const split of [true, false]) {
     const make = () => {

@@ -40,6 +40,7 @@ function checkHtml(html, words, label) {
 function checkExact(blocks) {
   const original = structuredClone(blocks);
   const { markdown, lost } = toMarkdown(blocks, { mode: 'round-trip' });
+  assert.equal(typeof markdown, 'string', 'round-trip writer must return text');
   assert.deepEqual(lost, []);
   assert.deepEqual(fromMarkdown(markdown), original, 'round-trip Markdown');
   assert.deepEqual(blocks, original, 'source unchanged');
@@ -90,6 +91,34 @@ function check(words, shape) {
   }
   return blocks;
 }
+
+// Anchor both directions to literals so a matching writer and reader error
+// cannot redefine the example. The HTML contract concerns tags and text, not CSS.
+test('literal code and link have the expected spelling and read-back', () => {
+  assert.notEqual(parser.render.toString(), fromMarkdown.toString());
+  assert.notEqual(JSDOM.fragment.toString(), fromHtml.toString());
+  const expected = [{ type: 'paragraph', content: [
+    { type: 'code', value: 'x' }, { type: 'text', value: ' / ' },
+    { type: 'link', href: 'https://example.test/', children: [{ type: 'text', value: 'go' }] },
+  ] }];
+  const doc = structuredClone(expected);
+  const markdown = '`x` / [go](https://example.test/)\n';
+  const plain = 'x / go (https://example.test/)\n';
+  assert.equal(toMarkdown(doc), markdown);
+  assert.deepEqual(toMarkdown(doc, { mode: 'round-trip' }), { markdown, lost: [] });
+  assert.deepEqual(fromMarkdown(markdown), expected);
+  assert.equal(toPlainText(doc), plain);
+  assert.deepEqual(fromPlainText(plain).doc.blocks, [{ type: 'paragraph', content: [
+    { type: 'text', value: 'x / go (https://example.test/)' },
+  ] }]);
+  const words = [{ type: 'code', value: 'x' }, { type: 'link', value: 'go', href: 'https://example.test/' }];
+  checkHtml(parser.render(markdown), words, 'stock markdown-it');
+  for (const html of [toRevealJs(doc), renderPortableDocument(doc)]) {
+    checkHtml(html, words, 'HTML');
+    assert.deepEqual(fromHtml(html), expected);
+  }
+  assert.deepEqual(doc, expected);
+});
 
 // Shrunk from case 0 with own.push(STRONG) removed in inline.js.
 test('strong survives escaped brackets in a single run', () => {
