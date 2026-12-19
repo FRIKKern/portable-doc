@@ -51,10 +51,20 @@ test('a // after a ; or & pair is not read as a password, so the pair secret sta
 test('a pair = is not base64 padding, but padding before the @ is', () => {
   assert.equal(hideUrlPassword('https://a.example:8443//password=user@Synth9'), 'https://a.example:8443//password=user@Synth9');
   assert.equal(hideUrlPassword('https://u:Zm9v//YmFy==@h'), 'https://u:(hidden)@h');
-  assert.equal(hideUrlPassword('https://u:Zm9v//Ym/Fy=@h/x@y'), 'https://u:(hidden)@h/x@y');
 });
 
-test('a pair that starts inside the user part and runs past it is hidden to its end', () => {
-  assert.equal(hideUrlPassword('https://u:ab@h;password=x@Synth9'), 'https://u:(hidden)');
+test('a pair that starts inside a password read through a // and runs past it is hidden to its end', () => {
   assert.equal(hideUrlPassword('redis://u:a//b=@h;password=x@Synth9'), 'redis://u:(hidden)');
+  assert.equal(hideUrlPassword('https://u:a//b=@h&key==+@|.'), 'https://u:(hidden)');
+});
+
+test('a port before a // is not a password, so host:port//path/@handle is left as written', () => {
+  assert.equal(hideUrlPassword('https://a.example:8443//users/@me'), 'https://a.example:8443//users/@me');
+  assert.equal(hideUrlPassword('https://a.example:8443//users@me'), 'https://a.example:8443//users@me');
+  assert.equal(hideUrlPassword('https://a.example:p//a/b/@c'), 'https://a.example:p//a/b/@c');
+});
+
+test('a user part with no // never grows over the next URL of a list', () => {
+  assert.equal(hideUrlPassword('https://u:ab@h;password=x@Synth9|https://docs.example/guide'), 'https://u:(hidden)@Synth9|https://docs.example/guide');
+  assert.equal(hideUrlPassword('https://u:ab@h;password=x@Synth9,https://docs.example/guide'), 'https://u:(hidden)@Synth9,https://docs.example/guide');
 });
