@@ -18,7 +18,7 @@ import { codeValue, inlineText, leafValue, objectText, unknownRun } from './inli
 import { LIST_TYPES, body, codeSource } from './blocks-prose.js';
 import { calloutLabel } from './callout-tone.js';
 import { fieldOf, itemOf } from './read-aliases.js';
-import { MAX_DEPTH, TOO_DEEP, asList, isMap, nonblank, safeImageUrl, safeUrl, str } from './util.js';
+import { MAX_DEPTH, TOO_DEEP, asList, barePath, isMap, nonblank, safeImageUrl, safeUrl, str } from './util.js';
 import { cellContent, heldText, itemContent, listChildren, tableParts } from './confluence.js';
 
 const ZWSP = '\u200b';
@@ -31,6 +31,19 @@ const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
 /** Text as gemtext lines: each paragraph of it one line, escaped, a blank line between. */
 const lines = (s) => join(str(s).split(/\n[ \t]*\n\s*/).map((p) => esc(oneLine(p))));
 const textLine = (s) => esc(oneLine(s));
+
+// A link's address as fromGemtext keeps it: gemini:// and a relative path with no .. step as written, any
+// other only when safeUrl keeps it. safeUrl alone knows no gemini:// and no bare path, so a capsule's own links
+// were dropped on the way back out.
+const CONTROL = /[\x00-\x1f\x7f]/;
+const gemini = (t) => /^gemini:\/\/[^/\s]/i.test(t) && !CONTROL.test(t);
+const DOT_DOT = /(?:^|[/\\])\.\.(?:[/\\]|$)/;
+function gemUrl(href) {
+  const t = str(href).trim();
+  if (gemini(t)) return t;
+  return safeUrl(str(href)) ?? (barePath(t) && !DOT_DOT.test(t) ? t : null);
+}
+const gemImageUrl = (src) => (gemini(str(src).trim()) ? str(src).trim() : safeImageUrl(src));
 
 // The links of the block writing now, each { url, words }, written as => lines after it.
 let links = [];
@@ -61,7 +74,7 @@ function leaf(n, linked) {
   for (let i = raw.length - 1; i >= 0; i--) {
     const m = raw[i];
     switch (markName(m)) {
-      case 'link': if (i === firstLink && !linked) url = safeUrl(markAttr(m, 'href')); break;
+      case 'link': if (i === firstLink && !linked) url = gemUrl(markAttr(m, 'href')); break;
       case 'wikilink': text = markAttr(m, 'alias') || text; break;
       case 'blockref': text = `^${markAttr(m, 'anchor')}`; break;
       case 'tag': text = `#${markAttr(m, 'name')}`; break;
@@ -84,7 +97,7 @@ function inline(nodes, depth = 0, linked = false) {
     case 'text': return leaf(n, linked);
     case 'strong': case 'bold': case 'em': case 'italic': case 'strike': case 's': case 'strikethrough': case 'underline': return kids();
     case 'code': return str(codeValue(n));
-    case 'link': return linked ? kids() : link(safeUrl(str(n.href)), kids(true));
+    case 'link': return linked ? kids() : link(gemUrl(n.href), kids(true));
     case 'wikilink': return (str(n.alias) || inlineText(n.children) || str(n.target)).trim();
     case 'blockref': return `^${str(n.anchor)}`;
     case 'tag': return `#${str(n.name)}`;
@@ -162,7 +175,7 @@ function equation(b) {
 // => address alt for an image; an unsafe one its alt alone; a caption a line after.
 function image(b, caption = '') {
   const src = str(b.src).trim();
-  const url = src === '' ? null : safeImageUrl(src);
+  const url = src === '' ? null : gemImageUrl(src);
   const alt = oneLine(str(b.alt));
   return join([url === null ? textLine(alt) : linkLine(url, alt), textLine(caption)], '\n');
 }
