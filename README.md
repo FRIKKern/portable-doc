@@ -59,9 +59,9 @@ The [specification](SPEC.md) defines the blocks. [Conformance reports](conforman
 ## What happened
 
 <!-- timeline:start -->
-- **Today** · 18 changes · DokuWiki import: a mark's closer inside %% %% or &lt;nowiki> no longer ends it ([#3201](https://github.com/FRIKKern/portable-doc/pull/3201))
-- **Yesterday** · 9 changes · Markdown inline import: a comment opener in an enclosing link's suffix keeps the trailing word; never-closed labels are walked once ([#3182](https://github.com/FRIKKern/portable-doc/pull/3182))
-- **This week** · 22 changes, 2 milestones closed · Sync Barkpark ac11094cf6d7 and validate nested inline field references (Decision 0013) ([#3172](https://github.com/FRIKKern/portable-doc/pull/3172))
+- **Today** · 123 changes · import reads a CocoaPods Podfile (*.podfile, or --from podfile) as an iOS dependency doc: a facts table of platform, sources (credentials hidden) and flags, per target a heading nested under its abstract target and a pods table (pod, constraint, source, subspecs, note), hooks shown as code and other Ruby listed under "Evaluated at runtime", never run ([#3032](https://github.com/FRIKKern/portable-doc/pull/3032))
+- **Yesterday** · 71 changes, 1 milestone closed · LaTeX import: an enumerate's \setcounter{enumi} reads back as its start, so a list toLatex numbers from 3 keeps it ([#3260](https://github.com/FRIKKern/portable-doc/pull/3260))
+- **This week** · 31 changes, 2 milestones closed · Markdown inline import: a comment opener in an enclosing link's suffix keeps the trailing word; never-closed labels are walked once ([#3182](https://github.com/FRIKKern/portable-doc/pull/3182))
 - **Last week** · 76 changes
 - **This month** · 1239 changes, 1 milestone closed
 - **Last month** · 477 changes, 101 milestones closed
