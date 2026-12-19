@@ -361,6 +361,11 @@ test('a mark right after a mark, a link or code that toNorg writes (/a//b/, {url
   // Code right after a mark ends before the next code the line holds, and inside the mark around it.
   assert.deepEqual(read('/a/`b `c` d`'), [mark('em', 'a'), t('`b '), mark('code', 'c'), t(' d`')]);
   assert.deepEqual(read('*x /a/`b* c`*'), [{ type: 'strong', children: [t('x '), mark('em', 'a'), t('`b')] }, t(' c`*')]);
+  // Code holding a backtick, which toNorg writes in free form, reads back without its bars after a mark too.
+  const free = [mark('em', 'a'), mark('code', 'b`c')];
+  assert.equal(toNorg({ blocks: [{ type: 'paragraph', content: free }] }, { body: true }), '/a/`|b`c|`\n');
+  assert.deepEqual(read('/a/`|b`c|`'), free);
+  assert.deepEqual(read('/a/`|b|` x'), [mark('em', 'a'), mark('code', '|b|'), t(' x')]);
   // Many italic runs side by side: read in linear time.
   const n = 40_000;
   const doc = underBudget(1000, () => fromNorg(`x ${'/a/'.repeat(n)} end`));
