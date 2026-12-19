@@ -6,7 +6,7 @@
 // as [[slug|words]] and anchors as [[#anchor]]; {{src|alt}} images; - and 1. lists nested by indent,
 // [ ] and [X] boxes, term:: definition for bold terms; | rows with a |---| line after the head row;
 // {{{lang ... }}} code; quotes and callouts (the tone in bold first) as lines indented four spaces;
-// [n] notes with their texts at the end; ---- for a divider. Doc text goes through one escape, esc.
+// [n] notes with their texts at the end; ---- for a divider; a line break as <br>. Doc text goes through one escape, esc.
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { codeValue, inlineText, leafValue, objectText, unknownRun } from '../inline.js';
 import { LIST_TYPES, body, codeSource } from '../blocks-prose.js';
@@ -137,7 +137,8 @@ function text(s, afterWord = false, endFree = false) {
     // After the first part, a ] (a note's [n], or one in `code`) stands before it.
     else out += esc(parts[i], 'piece', i === 0 && afterWord, i === parts.length - 1 && endFree);
   }
-  return out;
+  // A line break in the words is written <br> as a hardBreak is: a bare newline VimWiki reads as a space.
+  return out.replace(/\n/g, '<br>\n');
 }
 
 /* ── inline ── */

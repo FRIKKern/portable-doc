@@ -7,6 +7,7 @@
 //   [[page]] [[page|words]] [[dir/page]] [[#anchor]]  links: a page its doc beside this one (./slug.json), an
 //                                             address through safeUrl; out of the folder: words; never fetched
 //   http:// and https:// addresses            links, the sentence's stop left out
+//   <br> <br/> <br />                         a line break (a \n in the words), the spaces after it dropped
 //   {{src}} {{src|alt}}                       images through safeImageUrl, never read; out of the folder: words
 //   - * # 1. 1) items, nested by indent       lists; [ ] [.] [o] [O] [X] boxes a checklist, only [X] done
 //   term:: definition, :: more                a list of a bold term and its definition
@@ -38,6 +39,8 @@ const QUOTE = /^(?:[ \t]*>[ \t]?| {4,}|\t)/;
 // An address ends at a ` too: no address holds one as written, so `code` written right after it stays code.
 const WEB = /https?:\/\/[^\s<>"'`[\]{}|]+/y;
 const WORD = /[\p{L}\p{N}]/u;
+// A line break as toVimwiki writes one; the spaces after it are where its line was joined to the next.
+const BR = /<br[ \t]*\/?>[ \t]*/iy;
 // Marks that open only after a non-word and close before one: *bold* and _italic_, never snake_case.
 const MARKS = { '*': ['*', 'strong'], _: ['_', 'em'], '~~': ['~~', 'strikethrough'], '^': ['^', 'sup'], ',,': [',,', 'sub'] };
 // A path that leaves the page's folder: a .. step, or led by / or \.
@@ -186,6 +189,8 @@ export function fromVimwiki(wiki, limits) {
         const kids = flat(inline(s.slice(i + mark.length, end), linked, depth + 1));
         const nodes = type === 'sup' || type === 'sub' ? [{ type: 'text', value: plain(unblock(kids)), marks: [type] }] : [{ type, children: unblock(kids) }];
         i = put(i, end + shut.length, nodes);
+      } else if (c === '<' && ((BR.lastIndex = i), BR.test(s))) {
+        i = put(i, BR.lastIndex, [text('\n')]);
       } else if (c === 'h' && !linked && !WORD.test(s[i - 1] ?? '')) {
         WEB.lastIndex = i;
         const m = WEB.exec(s);
