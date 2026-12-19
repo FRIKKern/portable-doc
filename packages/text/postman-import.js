@@ -133,11 +133,14 @@ export function fromPostman(text, limits, { title } = {}) {
     }
     return out + s.slice(from);
   };
-  const hideUrl = (url) => hideUrlUserinfo(url).replace(QUERY_PAIR, (m, sep, name) => (secret(name) ? `${sep}${name}=${HIDDEN}` : m));
+  const hideUrl = (url, form = false) => hideUrlUserinfo(url, { form, secretField: secret }).replace(QUERY_PAIR, (m, sep, name) => (secret(name) ? `${sep}${name}=${HIDDEN}` : m));
   // A raw body: secret JSON keys hidden, URL credentials hidden, and a form-encoded one (not starting { [ or <) read as pairs.
   const hideBody = (s) => {
-    const json = hideUrl(hideJson(s));
-    return /^\s*[{[<]/.test(s) ? json : hideUrl(`&${json}`).slice(1);
+    // Only reserve a following &token= or ;key= as a separate field when the
+    // body starts with a form pair. A bare URL can contain those characters.
+    const form = /^\s*[^=?&#;:/\s"'{[<]+=/.test(s);
+    const json = hideUrl(hideJson(s), form);
+    return /^\s*[{[<]/.test(s) ? json : hideUrl(`&${json}`, form).slice(1);
   };
   function markdown(value) {
     const md = isObject(value) ? str(value.content) : str(value);

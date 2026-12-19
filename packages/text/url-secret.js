@@ -22,18 +22,20 @@ function hasScheme(text, i) {
   return false;
 }
 
-// A separator may start a new URL in a list or a new field in a form. The field name
-// stops at the next @ or path boundary, so an = in a path cannot end the password.
+// A list may contain more than one URL. A trailing recipient query after userinfo
+// has its own @. Require the whole address to reach the word's end, so another @
+// or a path after it makes the token ambiguous again.
 const NEXT_URL = /[,|](?:[a-z][a-z0-9+.-]*:)?\/\//iy;
-const NEXT_FIELD = /[&;,][^=?&#;,\s"'@/]*=/y;
+const RECIPIENT = /\?to=[\w.+%-]+@[\w.-]+(?=$|[\s"'`<>\\])/iy;
+const FIELD = /[&;]([^=?&#;\s"'@/]+)=/y;
 
 /**
- * User parts in order. Postman and shell also accept // without a scheme and read form
- * fields around a URL. A bare host or a numeric port ends at / ? #. After user: those
- * characters can belong to a password until an @ has been seen. Then the first / ? #
- * ends the authority and the last @ so far separates the password from the host.
+ * Scan each word once. A colon in the authority may start a password even if
+ * followed by digits. Until the last @, / ? # ; and = can all be password text.
+ * With no colon, a plain user or token still ends before the path or query.
+ * Postman can reserve a field that its next pass will mask in full.
  */
-function* userParts(text, embedded = false) {
+function* userParts(text, embedded = false, formSecret = null) {
   for (let i = text.indexOf('//'); i !== -1; ) {
     const start = i + 2;
     // In an embedded value, // can start an address on its own. A // within a path
@@ -46,30 +48,32 @@ function* userParts(text, embedded = false) {
     let colon = -1;
     let firstAt = -1;
     let end = -1;
-    let firstSlash = -1;
-    let digits = true;
+    // The shell's first pass may have hidden the colon while leaving the tail
+    // for JWT and secret-name checks. Finish that same password on the last pass.
+    const partial = embedded && text.startsWith('(hidden)@', start);
     let j = start;
     for (; j < text.length && !WORD_END.test(text[j]); j++) {
       const c = text[j];
-      const port = colon !== -1 && j > colon + 1 && digits;
-      if (colon !== -1 && (c < '0' || c > '9')) digits = false;
       if (c === '@') {
         if (firstAt === -1) firstAt = j;
         end = j;
       } else if (c === ':' && colon === -1 && end === -1 && text[start] !== '[') {
         colon = j;
-      } else if (c === '/' || c === '?' || c === '#') {
-        if (end !== -1 || colon === -1 || port) break;
-        // A /@handle after earlier path segments is a path, as in host:p//a/b/@me.
-        if (c === '/') {
-          if (firstSlash === -1) firstSlash = j;
-          else if (j > firstSlash + 1 && text[j - 1] !== '/' && text[j + 1] === '@') break;
-        }
-      } else if (c === ',' || c === '|' || c === ';' || c === '&') {
-        NEXT_URL.lastIndex = NEXT_FIELD.lastIndex = j;
+      } else if (c === ',' || c === '|') {
+        NEXT_URL.lastIndex = j;
         if (NEXT_URL.test(text)) break;
-        const afterHost = end !== -1 ? embedded : colon === -1 || port;
-        if (afterHost && NEXT_FIELD.test(text)) break;
+      } else if (c === '?' || c === '/' || c === '#' || c === '&' || c === ';') {
+        if (colon === -1 && !partial) break;
+        if (end === -1) continue;
+        if (c === '?') {
+          RECIPIENT.lastIndex = j;
+          if (RECIPIENT.test(text)) break;
+        }
+        if (formSecret) {
+          FIELD.lastIndex = j;
+          const field = FIELD.exec(text);
+          if (field && formSecret(field[1])) break;
+        }
       }
     }
     if (end > start) yield { start, colon, firstAt, end };
@@ -77,14 +81,29 @@ function* userParts(text, embedded = false) {
   }
 }
 
+// A secret pair beginning inside the password may extend past its last @.
+// Keep its full value covered even when the user part is removed before pair redaction.
+const FIELD_AT = new RegExp(PAIR.source, 'y');
+function coveredEnd(text, start, at, secretField) {
+  const user = text.slice(start, at);
+  const sep = Math.max(user.lastIndexOf('?'), user.lastIndexOf('&'), user.lastIndexOf(';'));
+  if (sep < 0) return at;
+  FIELD_AT.lastIndex = start + sep;
+  const pair = FIELD_AT.exec(text);
+  return pair && secretField(pair[2]) ? Math.max(at, FIELD_AT.lastIndex) : at;
+}
+
 /** Hide the whole user part. Shell may defer the tail until its JWT and name checks have read it. */
-export function hideUrlUserinfo(text, deferTail = false) {
+export function hideUrlUserinfo(text, { deferTail = false, form = false, secretField = (name) => SECRET_PAIR.test(name) } = {}) {
   if (!text.includes('@')) return text;
   let out = '';
   let from = 0;
-  for (const { start, firstAt, end } of userParts(text, true)) {
+  for (const { start, firstAt, end } of userParts(text, true, form ? secretField : null)) {
     out += text.slice(from, start) + '(hidden)';
-    from = deferTail ? firstAt : end;
+    // A pair check can remove the last @. Cover an overlap before deferring
+    // any tail, otherwise the next pass could leave the middle of it visible.
+    const through = coveredEnd(text, start, end, secretField);
+    from = deferTail && through === end ? firstAt : through;
   }
   return from ? out + text.slice(from) : text;
 }

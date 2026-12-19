@@ -309,7 +309,7 @@ export function hideShellSecrets(line, depth = 0) {
     } else if (v.length > 8 && v.includes('eyJ') && holdsJwt(v)) set(k, HIDDEN);
     else if (v.includes('=') || v.includes('//')) {
       // Pairs anywhere in a word (a connection string, a ?api_key= query, -o a,password=X) and a URL's user and password.
-      const shown = urlCredentialsBase(v.includes('=') ? hidePairs(v) : v);
+      const shown = scrub(v);
       if (shown !== v) set(k, shown);
       scrubbed.add(k);
     }
@@ -393,12 +393,12 @@ function header(value) {
 }
 
 // Keep the tail visible to the JWT and pair checks until the final pass.
-const urlCredentialsBase = (word) => hideUrlUserinfo(word, true);
-const hideAtTail = (text) => text.includes('//(hidden)@') ? hideUrlUserinfo(text) : text;
+const urlCredentialsBase = (word) => hideUrlUserinfo(word, { deferTail: true, secretField: secretName });
+const hideAtTail = (text) => text.includes('//(hidden)@') ? hideUrlUserinfo(text, { secretField: secretName }) : text;
 
 /** A standalone URL needs no intermediate pass. */
 export function urlCredentials(word) {
-  return hideUrlUserinfo(word);
+  return hideUrlUserinfo(word, { secretField: secretName });
 }
 
 /**

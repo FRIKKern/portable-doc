@@ -25,9 +25,9 @@ test('a scheme-like password stays hidden from its leading // through its colon'
   assert.equal(hideUrlPassword('https://u://v:pass@host'), 'https://u:(hidden)@host');
 });
 
-test('a // in a path is not a password', () => {
+test('only a colon before the path can start a password', () => {
   assert.equal(hideUrlPassword('https://h/a//b@c'), 'https://h/a//b@c');
-  assert.equal(hideUrlPassword('https://h:8443/a//u/@me'), 'https://h:8443/a//u/@me');
+  assert.equal(hideUrlPassword('https://h:8443/a//u/@me'), 'https://h:(hidden)@me');
 });
 
 test('a long password holding // and a long run of / are each read in linear time', () => {
@@ -37,10 +37,10 @@ test('a long password holding // and a long run of / are each read in linear tim
   underBudget(2000, () => urlPasswords(slashes));
 });
 
-test('a // in a query, after a port, is not read as a password, so the query secret stays hidden', () => {
+test('a port-like prefix and its overlapping query secret stay hidden', () => {
   assert.equal(
     hideUrlPassword('https://a.example:8443?next=//h&password=user@Synth9#frag'),
-    'https://a.example:8443?next=//h&password=(hidden)#frag',
+    'https://a.example:(hidden)#frag',
   );
 });
 
@@ -49,16 +49,16 @@ test('a protocol-relative URL after , is not joined to the URL before it', () =>
   assert.equal(hideUrlPassword('https://u:Zm9v//YmFy==@h/x'), 'https://u:(hidden)@h/x');
 });
 
-test('a // after a ; or & pair is not read as a password, so the pair secret stays hidden', () => {
+test('a port-like prefix and its overlapping pair stay hidden', () => {
   assert.equal(
     hideUrlPassword('jdbc:sqlserver://db.example:1433;user=sa;password=ab//cd@Synth9'),
-    'jdbc:sqlserver://db.example:1433;user=sa;password=(hidden)',
+    'jdbc:sqlserver://db.example:(hidden)',
   );
-  assert.equal(hideUrlPassword('https://a.example:8443//p&password=user@Synth9'), 'https://a.example:8443//p&password=(hidden)');
+  assert.equal(hideUrlPassword('https://a.example:8443//p&password=user@Synth9'), 'https://a.example:(hidden)');
 });
 
-test('a pair = is not base64 padding, but padding before the @ is', () => {
-  assert.equal(hideUrlPassword('https://a.example:8443//password=user@Synth9'), 'https://a.example:8443//password=user@Synth9');
+test('a password can start with digits and include an equals sign', () => {
+  assert.equal(hideUrlPassword('https://a.example:8443//password=user@Synth9'), 'https://a.example:(hidden)@Synth9');
   assert.equal(hideUrlPassword('https://u:Zm9v//YmFy==@h'), 'https://u:(hidden)@h');
 });
 
@@ -67,10 +67,10 @@ test('a pair that starts inside a password read through a // and runs past it is
   assert.equal(hideUrlPassword('https://u:a//b=@h&key==+@|.'), 'https://u:(hidden)');
 });
 
-test('a port before a // is not a password, so host:port//path/@handle is left as written', () => {
-  assert.equal(hideUrlPassword('https://a.example:8443//users/@me'), 'https://a.example:8443//users/@me');
-  assert.equal(hideUrlPassword('https://a.example:8443//users@me'), 'https://a.example:8443//users@me');
-  assert.equal(hideUrlPassword('https://a.example:p//a/b/@c'), 'https://a.example:p//a/b/@c');
+test('digits before // and a path handle are ambiguous, so mask to the last @', () => {
+  assert.equal(hideUrlPassword('https://a.example:8443//users/@me'), 'https://a.example:(hidden)@me');
+  assert.equal(hideUrlPassword('https://a.example:8443//users@me'), 'https://a.example:(hidden)@me');
+  assert.equal(hideUrlPassword('https://a.example:p//a/b/@c'), 'https://a.example:(hidden)@c');
 });
 
 test('an overlapping password is hidden to its end while the next URL stays readable', () => {
