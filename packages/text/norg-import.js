@@ -200,7 +200,8 @@ export function fromNorg(norg, limits) {
     // Code a / or - may end a mark right before (/a/`?`. `b`, toNorg's italic run then code ?; /a/`|?`y|` with
     // a ` in it): only reading the mark shows it is code, so here each ` up to and including its closing one
     // opens code only by the rules without the sign before it, and the ` after the . is the next code's opener,
-    // as the read finds. It only moves forward, so a ` inside never pulls it back.
+    // as the read finds. Only a ` past it starts another wait, so it only moves forward, and a / or - before the
+    // closer (/a/`x-`. ?`b`) holds no ` after it: the ? still leads the code b.
     let maybeCloses = -1;
     for (let j = 0; j < s.length; j++) {
       let stop = -1;
@@ -224,9 +225,10 @@ export function fromNorg(norg, limits) {
         if (end !== -1 && [...chain].every((m) => past(m, end + 1) !== -1)) {
           codeEnd.set(j, code);
           stop = end + 1;
-        } else if (chain !== '' && opens(j, '`', j, s.length, true)) {
+        } else if (chain !== '' && j > maybeCloses && opens(j, '`', j, s.length, true)) {
+          // Only a ` past the code already waiting: one inside it or its closer is that code's, never a new one.
           const later = codeAt(j, ahead, raw);
-          if (later !== null && later[2] - 1 > maybeCloses) maybeCloses = later[2] - 1;
+          if (later !== null) maybeCloses = later[2] - 1;
         }
       }
       if (stop !== -1) {

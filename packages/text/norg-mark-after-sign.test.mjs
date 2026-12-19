@@ -104,3 +104,20 @@ test('free-form code holding a ` right after a / or - mark reads back whole, and
   assert.deepEqual(read('https://a/`x`'), [t('https://a/`x`')]);
   assert.deepEqual(read('foo-`|?`y|`. `b`'), [t('foo-`|?`y|`. '), mark('code', 'b')]);
 });
+
+test('code ending in / or - after a / or - mark holds no ` past its closer, so a sign still leads code after it (/a/`x-`. ?`b`)', () => {
+  for (const type of ['em', 'strikethrough', 'strong', 'underline']) {
+    for (const value of ['x-', 'x/', '?`y-', 'x-`y` z-']) {
+      const content = [mark(type, 'a'), mark('code', value), t('. ?'), mark('code', 'b')];
+      const norg = toNorg({ blocks: [{ type: 'paragraph', content }] }, { body: true });
+      assert.deepEqual(read(norg), content, `${type} then code ${value}: ${norg}`);
+    }
+  }
+  assert.deepEqual(read('/a/`x-`. ?`b`'), [mark('em', 'a'), mark('code', 'x-'), t('. ?'), mark('code', 'b')]);
+  assert.deepEqual(read('/a/`x/`. ?`b`'), [mark('em', 'a'), mark('code', 'x/'), t('. ?'), mark('code', 'b')]);
+  assert.deepEqual(read('-a-`x-`. ?`b`'), [mark('strikethrough', 'a'), mark('code', 'x-'), t('. ?'), mark('code', 'b')]);
+  assert.deepEqual(read('/a/`|x-`y` z|`. ?`b`'), [mark('em', 'a'), mark('code', 'x-`y` z'), t('. ?'), mark('code', 'b')]);
+  // The earlier holds stay: a ` inside the waiting code, or a sign before its closer, opens nothing.
+  assert.deepEqual(read('/a/`|?`y|`'), [mark('em', 'a'), mark('code', '?`y')]);
+  assert.deepEqual(read('/a/`?`. `b`'), [mark('em', 'a'), mark('code', '?'), t('. '), mark('code', 'b')]);
+});
