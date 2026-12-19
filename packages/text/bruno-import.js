@@ -109,7 +109,7 @@ export function fromBruno(text, limits, { title } = {}) {
   }
   // The method block names a form's kind as formUrlEncoded or multipartForm; its block is body:form-urlencoded or body:multipart-form.
   const mode = method ? get(method, 'body') : '';
-  const bodyMode = FORM_MODES[mode] ?? mode;
+  const bodyMode = Object.hasOwn(FORM_MODES, mode) ? FORM_MODES[mode] : mode;
   for (const name of [...blocks.keys()].filter((n) => n.startsWith('body:') && (!bodyMode || n === `body:${bodyMode}` || n === `body:${bodyMode}:vars`))) {
     const kind = name.slice(5);
     const heading = kind === 'graphql:vars' ? 'GraphQL variables' : 'Body';
@@ -117,7 +117,7 @@ export function fromBruno(text, limits, { title } = {}) {
     if (!body) table(heading, ['Field', 'Value'], entries(name).map((e) => [t(named(e)), value(e.key, e.value)]));
     else {
       section(heading);
-      out.push({ type: 'code', value: body, ...(LANGS[kind] ? { lang: LANGS[kind] } : {}) });
+      out.push({ type: 'code', value: body, ...(Object.hasOwn(LANGS, kind) && LANGS[kind] ? { lang: LANGS[kind] } : {}) });
     }
   }
   for (const name of [...blocks.keys()].filter((n) => n.startsWith('vars:'))) {
