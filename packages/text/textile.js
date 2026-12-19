@@ -44,7 +44,11 @@ const esc = (s, marked = false) => {
   }
   return out + escRun(t.slice(at));
 };
-const oneLine = (s) => s.replace(/\s+/g, ' ').trim();
+// Words on one line: each run of line breaks, tabs and spaces one space, cut at both ends. A no-break
+// space (U+00A0, U+202F) or another Unicode space is a character of the words, kept as written: \s
+// takes them too, so 10 km in a heading, an item, a cell or an alt read back with a plain space.
+const LINE_SPACE = /[ \t\n\v\f\r\u2028\u2029]+/g;
+const oneLine = (s) => s.replace(LINE_SPACE, ' ').replace(/^ | $/g, '');
 const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
 // A line that opens a block: a signature with its attributes and one or two dots. fn takes one digit: the
 // attributes run takes the rest, where fn\d+ would hand each digit back and forth with it, a square on a long one.

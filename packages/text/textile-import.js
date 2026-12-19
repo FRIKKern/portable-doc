@@ -27,6 +27,9 @@ import { safeImageUrl, safeUrl } from './util.js';
 const text = (value) => ({ type: 'text', value });
 const BLANK = /^[ \t]*$/;
 // A block signature: its name, attributes led by ( { [ < > or =, and one dot or two.
+// A heading's or a note's line breaks, tabs and spaces, each run read as one space. Not \s: a no-break
+// space (U+00A0, U+202F) or another Unicode space is a character of the words and is kept as written.
+const LINE_SPACE = /[ \t\n\v\f\r\u2028\u2029]+/g;
 const SIG = /^(h[1-6]|p|bq|bc|pre|notextile|fn\d{1,4}\^?)((?:[({[<>=][^\s.]*)?)(\.\.?)(?:[ \t]+|$)/;
 const LIST = /^[ \t]*([*#]+)[ \t]+/;
 const ROW = /^[ \t]*\|/;
@@ -362,11 +365,11 @@ export function fromTextile(textile, limits) {
         if (content.length) own({ type: 'blockquote', content });
       } else if (name[0] === 'h') {
         const id = /\([^()#]*#([A-Za-z][\w-]*)\)/.exec(attrs)?.[1];
-        const content = flat(unfile(inline(words.replace(/\s+/g, ' '))));
+        const content = flat(unfile(inline(words.replace(LINE_SPACE, ' '))));
         if (content.length) own({ type: 'heading', level: Number(name[1]), ...(id ? { id } : {}), content });
       } else if (name.startsWith('fn')) {
         const n = name.replace(/\D/g, '');
-        notes.push({ text: plain(unfile(inline(words.replace(/\s+/g, ' ')))).trim() });
+        notes.push({ text: plain(unfile(inline(words.replace(LINE_SPACE, ' ')))).trim() });
         if (!numbers.has(n)) numbers.set(n, notes.length);
       } else paragraph(words);
     } else if (RULE.test(l)) {
