@@ -224,7 +224,7 @@ export function hideShellSecrets(line, depth = 0) {
       const last = flagTail(name);
       if (name === 'user' || name === 'proxy-user') take(value === undefined ? value : userPassword(value));
       else if (name === 'env' || name === 'build-arg' || name === 'set-env') take(value === undefined ? value : namedPair(value));
-      else if (ADDRESS_LAST.has(last)) take(value === undefined ? value : userAtHost(urlCredentials(value)));
+      else if (ADDRESS_LAST.has(last)) take(value === undefined ? value : userAtHost(urlCredentialsBase(value)));
       else if (name === 'cookie') take(HIDDEN);
       else if (name === 'header') take(value === undefined ? value : header(value));
       // A --key or --tls-key that names a file (/etc/k, ./k) is a path, not the key.
@@ -307,7 +307,7 @@ export function hideShellSecrets(line, depth = 0) {
     } else if (v.length > 8 && v.includes('eyJ') && holdsJwt(v)) set(k, HIDDEN);
     else if (v.includes('=') || v.includes('//')) {
       // Pairs anywhere in a word (a connection string, a ?api_key= query, -o a,password=X) and a URL's user and password.
-      const shown = urlCredentials(v.includes('=') ? hidePairs(v) : v);
+      const shown = urlCredentialsBase(v.includes('=') ? hidePairs(v) : v);
       if (shown !== v) set(k, shown);
       scrubbed.add(k);
     }
@@ -329,7 +329,9 @@ export function hideShellSecrets(line, depth = 0) {
     out += line.slice(at, words[k].start) + replace.get(k);
     at = words[k].end;
   }
-  return { text: out + line.slice(at), hidden };
+  const text = out + line.slice(at);
+  // A nested script's words are scrubbed again by the line around it, so the tail is hidden once, at the top, last.
+  return { text: depth ? text : hideAtTail(text), hidden };
 }
 
 /** `word` with a JWT after its first = (or the whole word when it holds one), URL credentials and secret pairs hidden. */
@@ -339,7 +341,7 @@ function scrub(word) {
     if (eq > 0 && holdsJwt(word.slice(eq + 1))) return `${word.slice(0, eq)}=${HIDDEN}`;
     if (holdsJwt(word)) return HIDDEN;
   }
-  return word.includes('=') ? hidePairs(urlCredentials(word)) : urlCredentials(word);
+  return word.includes('=') ? hidePairs(urlCredentialsBase(word)) : urlCredentialsBase(word);
 }
 
 /** NAME=value with the value hidden when NAME is a secret one. */
@@ -394,7 +396,7 @@ function header(value) {
  * there, the last @ does when a : comes before that first / (a password holding / # ? , or @). Each character is read
  * once per //.
  */
-export function urlCredentials(word) {
+function urlCredentialsBase(word) {
   if (!word.includes('@')) return word;
   let out = '';
   let at = 0;
@@ -424,6 +426,21 @@ export function urlCredentials(word) {
   return at ? out + word.slice(at) : word;
 }
 
+// Where a password's tail after an @ stops: the host's /, a query, a fragment, a pair, white space or a quote.
+const AT_TAIL = /\/\/\(hidden\)@[^/?#&;,=\s"'`\\]*@/g;
+
+/**
+ * `text` with the rest of a password holding a raw @ hidden: after each //(hidden)@ that urlCredentialsBase wrote, up
+ * to the last @ before the host (https://(hidden)@ret@example.com/a reads https://(hidden)@example.com/a). It only takes
+ * text away, and it runs after every other pass, so no other check sees less than it did; one pass over the text.
+ */
+const hideAtTail = (text) => (text.includes('(hidden)@') ? text.replace(AT_TAIL, `//${HIDDEN}@`) : text);
+
+/** `word` with each URL's user and password hidden, a password holding @ hidden whole (urlCredentialsBase, hideAtTail). */
+export function urlCredentials(word) {
+  return hideAtTail(urlCredentialsBase(word));
+}
+
 /**
  * A key's value (an Environment pair's, a mount's Options, a SetCredential) with its secrets hidden: comma- or
  * space-separated NAME=value or NAME:value pairs whose name is secret, a JWT, URL credentials.
@@ -431,7 +448,7 @@ export function urlCredentials(word) {
 export function hideValueSecrets(value) {
   let hidden = 0;
   // URL credentials first, over the whole value, so a password holding , is not split before it is read.
-  const urls = urlCredentials(value);
+  const urls = urlCredentialsBase(value);
   if (urls !== value) hidden++;
   const text = urls.replace(/[^,\s]+/g, (part) => {
     const eq = part.search(/[=:]/);
@@ -439,5 +456,5 @@ export function hideValueSecrets(value) {
     if (holdsJwt(part)) return hidden++, HIDDEN;
     return part;
   });
-  return { text, hidden };
+  return { text: hideAtTail(text), hidden };
 }
