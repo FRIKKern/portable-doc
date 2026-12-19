@@ -399,9 +399,24 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, mys
  * With `notion` (flavor 'notion'), Markdown escapes what Notion would read as maths or a toggle.
  * With `marks` ({ strong, em }, toMarkdown's style), Markdown writes those markers; a _ one beside a word is * instead.
  */
+// Two code runs side by side under the same marks are one code span in Markdown: `a` then `b` would
+// write `a``b`, whose `` is no closer, so it reads back as the one span a``b. Their words are joined
+// and written once, `ab`, in one walk over the leaves.
+const sameMarks = (a, b) => a.length === b.length && a.every((m, i) => m.key === b[i].key && m.url === b[i].url);
+function joinCode(leaves) {
+  const out = [];
+  for (const leaf of leaves) {
+    const prev = out.at(-1);
+    if (leaf.code && prev?.code && sameMarks(prev.marks, leaf.marks)) prev.text += leaf.text;
+    else out.push(leaf.code ? { ...leaf } : leaf);
+  }
+  return out;
+}
+
 export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null, embeds = false, wikilink = null, page = null, obsidian = null, myst = null, jekyll = false, gitlab = false, notion = false, marks = null } = {}) {
-  const leaves = [];
+  let leaves = [];
   flatten(nodes, [], leaves, 0);
+  if (md) leaves = joinCode(leaves);
   const esc = myst ? mystLineStart : jekyll ? jekyllLineStart : gitlab ? gitlabLineStart : notion ? notionLineStart : escLineStart;
   const s = emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, myst, jekyll, gitlab, notion, marks).replace(/\r\n?/g, '\n');
   if (oneLine) {
