@@ -88,10 +88,13 @@ const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : ''
 const markAttr = (m, k) => (isMap(m) ? str((isMap(m.attrs) ? m.attrs[k] : undefined) ?? m[k]) : '');
 const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.content) && n.content.length ? n.content : [n]));
 const MARKS = { strong: '**', em: '*', s: '~~', sup: '^', sub: '~' };
+// Each mark as a bit of the marks already open around a node: one open again inside itself is written once,
+// as an em in an em written ** would read back as bold, and a strike in a strike ~~~~ as no strike.
+const BIT = { strong: 1, em: 2, s: 4, sup: 8, sub: 16 };
 // Code on one line; code of only spaces a space, so the words around it stay apart.
 const mono = (v) => (oneLine(str(v)) === '' ? (str(v) === '' ? '' : ' ') : codeSpan(oneLine(str(v))));
 
-function leaf(n, linked) {
+function leaf(n, linked, open = 0) {
   let words = leafValue(n);
   let code = false;
   const wraps = [];
@@ -116,7 +119,11 @@ function leaf(n, linked) {
     }
   }
   let out = href !== undefined ? link(href, words) : code ? mono(words) : text(words);
-  for (const w of wraps) out = effect(MARKS[w], out);
+  for (const w of wraps) {
+    if (open & BIT[w]) continue;
+    open |= BIT[w];
+    out = effect(MARKS[w], out);
+  }
   return out;
 }
 
@@ -306,18 +313,20 @@ function flanked(pieces) {
 }
 
 /** Inline content as Markua, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
-function inline(nodes, depth = 0, linked = false) {
+function inline(nodes, depth = 0, linked = false, open = 0) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
   if (typeof nodes === 'string' || typeof nodes === 'number') return text(str(nodes));
-  if (Array.isArray(nodes)) return joined(flanked(runs(unwrap(nodes)).map((n) => inline(n, depth + 1, linked))));
+  if (Array.isArray(nodes)) return joined(flanked(runs(unwrap(nodes)).map((n) => inline(n, depth + 1, linked, open))));
   if (!isMap(nodes)) return '';
   const n = nodes;
-  const kids = () => inline(asList(n.children), depth + 1, linked);
+  const kids = (bit = 0) => inline(asList(n.children), depth + 1, linked, open | bit);
+  // A mark already open around this span: its words alone, the mark written once by the outer span.
+  const mark = (w) => (open & BIT[w] ? kids() : effect(MARKS[w], kids(BIT[w])));
   switch (str(n.type)) {
-    case 'text': return leaf(n, linked);
-    case 'strong': case 'bold': return effect('**', kids());
-    case 'em': case 'italic': return effect('*', kids());
-    case 'strike': case 's': case 'strikethrough': return effect('~~', kids());
+    case 'text': return leaf(n, linked, open);
+    case 'strong': case 'bold': return mark('strong');
+    case 'em': case 'italic': return mark('em');
+    case 'strike': case 's': case 'strikethrough': return mark('s');
     case 'underline': return kids();
     case 'code': return mono(codeValue(n));
     case 'link': return linked ? kids() : link(n.href, inlineText(asList(n.children)));
@@ -328,7 +337,7 @@ function inline(nodes, depth = 0, linked = false) {
     case 'valueref': return esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback));
     default: {
       const run = unknownRun(n);
-      return run ? inline(run, depth + 1, linked) : esc(objectText(n));
+      return run ? inline(run, depth + 1, linked, open) : esc(objectText(n));
     }
   }
 }
