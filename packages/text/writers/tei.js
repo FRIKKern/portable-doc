@@ -53,10 +53,14 @@ const REND = { bold: 'bold', strong: 'bold', italic: 'italic', em: 'italic', und
 const hi = (rend, s) => wrap('hi', s, ` rend="${rend}"`);
 
 // A link to a section of this doc is #its xml:id; any other safe address as it is.
+// TEI reads @target as a list of addresses split at white space, and fromTei keeps none holding { } < or >:
+// each of those in an address is written encoded, so a link to https://e.x/a b reads back whole, not as https://e.x/a.
+const pointer = (url) => url.replace(/[\s{}<>]/g, (ch) => encodeURIComponent(ch));
+
 function ref(url, label, c) {
   if (url === null) return label;
   const id = url.startsWith('#') ? url.slice(1) : '';
-  const target = c.ids.has(id) ? `#${c.ids.get(id)}` : url;
+  const target = c.ids.has(id) ? `#${c.ids.get(id)}` : pointer(url);
   return `<ref target="${esc(target)}">${label.trim() === '' ? esc(url) : label}</ref>`;
 }
 
