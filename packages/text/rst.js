@@ -254,9 +254,11 @@ function list(b, c, ordered = b.ordered === true) {
 const ADMONITIONS = new Set(['attention', 'caution', 'danger', 'error', 'hint', 'important', 'note', 'tip', 'warning']);
 const TONES = { info: 'note', neutral: 'note', success: 'tip', check: 'tip', question: 'hint', warn: 'warning', alert: 'warning', loss: 'danger', critical: 'danger', failure: 'error', fail: 'error' };
 // .. note:: and its kin: the title in bold, the content, then every block of the body, indented.
+// A tone is looked up among TONES' own names only, so constructor or __proto__ is a note, not a directive
+// named after an inherited member.
 function callout(b, c) {
   const tone = str(b.tone).trim().toLowerCase();
-  const kind = ADMONITIONS.has(tone) ? tone : TONES[tone] ?? 'note';
+  const kind = ADMONITIONS.has(tone) ? tone : Object.hasOwn(TONES, tone) ? TONES[tone] : 'note';
   const inner = { ...c, depth: c.depth + 1, top: false };
   const title = oneLine(nonblank(b.title));
   const parts = join([title && bold(title, c), para(body(b), c), ...asList(isMap(b.slots) ? b.slots.body : []).map((k) => block(k, inner))]);
