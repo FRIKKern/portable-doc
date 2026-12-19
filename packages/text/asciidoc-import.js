@@ -28,7 +28,7 @@ const ATTR_ENTRY = /^:(!?[\w][\w-]*!?):(?:[ \t]+(.*))?$/;
 const ANCHOR = /^\[\[([\w:.-]+)(?:,[^\]]*)?\]\]$/;
 const ATTRS = /^\[([^[\]].*)?\]$/;
 const BLOCK_TITLE = /^\.([^.\s].*)$/;
-const ADMONITION = /^(NOTE|TIP|IMPORTANT|WARNING|CAUTION):[ \t]+(.*)$/;
+const ADMONITION = /^(NOTE|TIP|IMPORTANT|WARNING|CAUTION):[ \t]+(.*)$/s;
 const ITEM = /^[ \t]*(\*{1,5}|-|\.{1,5}|\d+\.)[ \t]+(\S.*)$/;
 const MACRO_START = /^([a-z][\w-]*)::/;
 const LINE_END = /[\n\r\u2028\u2029]/;
@@ -704,7 +704,12 @@ export function fromAsciiDoc(adoc, limits) {
     const words = [line];
     let k = i + 1;
     for (; k < to && !ends(lines[k]); k++) if (!comment(lines[k])) words.push(lines[k]);
-    const joined = words.map((w) => w.replace(/[ \t]\+$/, '').trim()).join(' ');
+    // A line ending in " +" is AsciiDoc's hard line break, a "\n" in the text; other lines join with a space.
+    let joined = '';
+    for (let w = 0; w < words.length; w++) {
+      const hard = /[ \t]\+$/.test(words[w]);
+      joined += words[w].replace(/[ \t]\+$/, '').trim() + (w === words.length - 1 ? '' : hard ? '\n' : ' ');
+    }
     const adm = ADMONITION.exec(joined);
     const tone = adm ? adm[1] : STYLES.has(style.toUpperCase()) ? style.toUpperCase() : '';
     if (tone) {
