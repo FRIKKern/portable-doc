@@ -39,3 +39,22 @@ test('a protocol-relative URL after , is not joined to the URL before it', () =>
   assert.equal(hideUrlPassword('https://a.example:8443,//b.example/p@q'), 'https://a.example:8443,//b.example/p@q');
   assert.equal(hideUrlPassword('https://u:Zm9v//YmFy==@h/x'), 'https://u:(hidden)@h/x');
 });
+
+test('a // after a ; or & pair is not read as a password, so the pair secret stays hidden', () => {
+  assert.equal(
+    hideUrlPassword('jdbc:sqlserver://db.example:1433;user=sa;password=ab//cd@Synth9'),
+    'jdbc:sqlserver://db.example:1433;user=sa;password=(hidden)',
+  );
+  assert.equal(hideUrlPassword('https://a.example:8443//p&password=user@Synth9'), 'https://a.example:8443//p&password=(hidden)');
+});
+
+test('a pair = is not base64 padding, but padding before the @ is', () => {
+  assert.equal(hideUrlPassword('https://a.example:8443//password=user@Synth9'), 'https://a.example:8443//password=user@Synth9');
+  assert.equal(hideUrlPassword('https://u:Zm9v//YmFy==@h'), 'https://u:(hidden)@h');
+  assert.equal(hideUrlPassword('https://u:Zm9v//Ym/Fy=@h/x@y'), 'https://u:(hidden)@h/x@y');
+});
+
+test('a pair that starts inside the user part and runs past it is hidden to its end', () => {
+  assert.equal(hideUrlPassword('https://u:ab@h;password=x@Synth9'), 'https://u:(hidden)');
+  assert.equal(hideUrlPassword('redis://u:a//b=@h;password=x@Synth9'), 'redis://u:(hidden)');
+});

@@ -3,10 +3,13 @@
 // (https://TOKEN@host), and a secret query or ;-pair value (?password=x, &token=x, jdbc:...;password=x;). Found by
 // urlPasswords as spans and shown as (hidden) by hideUrlPassword; the user name, host, port, path and other pairs are
 // kept as written. The one masker: the importers and redact (packages/cli/commands/redact.js) use it.
-// Linear in the text: from each ://, the walk reads to the end of its word or to the next :// (the next URL of a list
-// joined by , or |), so each character is read once; the pair pass reads each word once.
+// Linear in the text: from each ://, the walk reads to the end of its word or to the next // (the next URL of a list
+// joined by , or |; one // inside a base64 password is read through), so each character is read once; the pair pass
+// reads each word once.
 
 const SCHEME = /[A-Za-z0-9+.-]/;
+// A character a base64 or URL-safe password holds (= is padding, checked apart).
+const PASSWORD_CHAR = /[A-Za-z0-9+_.~%-]/;
 // Where a URL's word ends: white space, a quote or a character a written URL does not hold.
 const WORD_END = /[\s"'`<>\\]/;
 // A password already shown hidden, by these importers or by redact: not one to find again.
@@ -32,21 +35,29 @@ export function urlPasswords(text) {
     let colonBeforeSlash = -1;
     let lastAtBeforeSlash = -1;
     let j = at + 3;
-    // A // stops the walk (the next URL of a list), but one // inside a password (base64: user:ab//cd@host) is read
-    // through: only while the walk is still in user:password, past a : and before any / ? # , | or @. Once past it, a ?
-    // # , | or another // stops the walk, so a query, a fragment or the next URL is never read as the user part.
+    // A // stops the walk (the next URL of a list), but one // inside a base64 password (user:Zm9v//YmFy==@host) is
+    // read through: only when every character from the word's start to the @ is a letter, digit or + _ . ~ % -, the
+    // one : and the // itself, with = only as padding (before another = or the @). Any other character (/ ? # , | ; &,
+    // a pair's =) before or after the // stops the walk as a // would, so a query, a pair or the next URL is never read
+    // as the user part.
     let plain = true;
+    let inPassword = false;
     let pastSlashes = false;
     for (; j < text.length && !WORD_END.test(text[j]); j++) {
       const c = text[j];
       if (c === '/' && text[j + 1] === '/') {
         if (pastSlashes || !plain || colonBeforeSlash === -1 || text[j - 1] === ':') break;
-        pastSlashes = true;
+        pastSlashes = inPassword = true;
         j++;
         continue;
       }
-      if (pastSlashes && (c === '?' || c === '#' || c === ',' || c === '|')) break;
-      if (c === '/' || c === '?' || c === '#' || c === ',' || c === '|' || c === '@') plain = false;
+      const passwordChar = PASSWORD_CHAR.test(c) || (c === '=' && (text[j + 1] === '=' || text[j + 1] === '@'));
+      if (inPassword) {
+        // Past the //: a / is the password's, the @ ends it, and any other character not a password's stops the walk.
+        if (c === '@') inPassword = false;
+        else if (c === '/') continue;
+        else if (!passwordChar) break;
+      } else if (plain && !passwordChar && !(c === ':' && colonBeforeSlash === -1)) plain = false;
       if (c === '/' && firstSlash === -1) firstSlash = j;
       else if (c === '@') {
         lastAt = j;
@@ -82,11 +93,16 @@ export function urlPasswords(text) {
     pairs.push({ start, end: start + m[3].length });
   }
   if (!pairs.length) return spans;
-  // Merge the two ordered lists, dropping a pair inside a user-part span.
+  // Merge the two ordered lists. A pair that starts inside a user-part span and ends past it (u:p@h;password=x@y)
+  // grows the span to its end, so none of the pair's value is shown.
   const all = [];
   for (let a = 0, b = 0; a < spans.length || b < pairs.length; ) {
     const take = b >= pairs.length || (a < spans.length && spans[a].start <= pairs[b].start) ? spans[a++] : pairs[b++];
-    if (all.length && take.start < all.at(-1).end) continue;
+    const last = all.at(-1);
+    if (last && take.start < last.end) {
+      if (take.end > last.end) all[all.length - 1] = { start: last.start, end: take.end };
+      continue;
+    }
     all.push(take);
   }
   return all;
