@@ -69,14 +69,22 @@ const comment = (l) => /^\/\/(?!\/\/)/.test(l);
 
 /* ── inline ── */
 
-const WORD = /[\p{L}\p{N}_]/u;
+// A word character. The edge before a macro name (MACRO_EDGE) is one too: it stands just before the
+// name's first letter, so every mark, role and code span reads the characters around it as main did.
+const WORD = /[\p{L}\p{N}_\u0001]/u;
 // A single (constrained) mark opens after none of these, as in Asciidoctor and as toAsciiDoc writes it:
 // a word character, or ; : } (so a:*b* stays as written; a mark there is written double, a:**b**).
 const NO_OPEN = /[\p{L}\p{N}_;:}]/u;
 const XREF = /<<([\w:.#/-]+)(?:,[ \t]*([^>]*?))?>>/y;
 const MACRO_NAME = /(link|mailto|xref):/y;
 const MACRO_LINK = /(link|mailto|xref):([^\s[\]]+)\[((?:\\[\s\S]|[^\]\\])*)\]/y;
-const BARE_URL = /(?:https?|ftp|irc):\/\/[^\s[\]<>]*[^\s[\]<>.,;:!?)'"]/y;
+const BARE_URL = /(?:https?|ftp|irc):\/\/[^\s[\]<>\u0001]*[^\s[\]<>.,;:!?)'"\u0001]/y;
+// What a {empty} just before link:, mailto: or xref: is read as in a run: no character of the text, and
+// the one place the macro after it opens though a word comes before (toAsciiDoc writes a link just after
+// a word as a{empty}link:u[w]; Asciidoctor, which replaces {empty} before it reads macros, reads the
+// link there too). A doc's own blink:x[y] still opens no macro.
+const MACRO_EDGE = '\u0001';
+const EDGE_BEFORE = /(?<!\\)\{empty\}(?=(?:link|mailto|xref):)/g;
 const BRACKET = /\[((?:\\[\s\S]|[^\]\\])*)\]/y;
 // The two roles toAsciiDoc writes on a # mark: [.underline]#u# and [.line-through]#s#.
 const ROLE = /\[\.(underline|line-through)\](?=#)/y;
@@ -246,6 +254,11 @@ export function asciidocInline(s, meter = null, depth = 0, linked = false) {
   for (let i = 0; i < s.length;) {
     const c = s[i];
     const prev = i > 0 ? s[i - 1] : ' ';
+    if (c === MACRO_EDGE) {
+      flush();
+      i++;
+      continue;
+    }
     // A character reference after a run of backslashes: the last one escapes it, so it stays as
     // written, and the others are the text's own, as Asciidoctor reads them (toAsciiDoc writes one
     // more before a doc's own &#43;). The run's end is found once, however many of its backslashes
@@ -283,14 +296,15 @@ export function asciidocInline(s, meter = null, depth = 0, linked = false) {
       continue;
     }
     // A link macro's target runs to its [, and its words to a ] no backslash escapes: without both it is no macro.
-    // It opens after a word character too, as Asciidoctor reads blink:x[y] (toAsciiDoc writes a link
-    // just after a word so, and a doc's own blink:x[y] as b\link:x[y]).
-    const name = linked ? null : at(MACRO_NAME, i);
+    const name = linked || (WORD.test(prev) && prev !== MACRO_EDGE) ? null : at(MACRO_NAME, i);
     const t = name ? i + name[0].length : -1;
     const open = name ? find.targetEnd(t) : -1;
     const m = open > t && s[open] === '[' && find.closes(open) ? at(MACRO_LINK, i) : null;
     if (m) {
-      put(link(address(m[1], m[2]), m[3], m[2], meter, depth + roles.length));
+      // A macro edge in its target (a doc's own link: whose target runs on into a link of ours) is no
+      // character of it, as {empty} is none: the target as main read it.
+      const target = m[2].includes(MACRO_EDGE) ? m[2].replaceAll(MACRO_EDGE, '') : m[2];
+      put(link(address(m[1], target), m[3], target, meter, depth + roles.length));
       i += m[0].length;
       continue;
     }
@@ -473,7 +487,9 @@ export function fromAsciiDoc(adoc, limits) {
     subs.cut = true;
     return out.slice(0, cap);
   };
-  const inline = (s) => asciidocInline(subs(s), meter);
+  // A {empty} just before a macro name is its edge, unless the doc gives empty a value of its own.
+  const edges = (s) => (attrs.has('empty') ? s : s.replace(EDGE_BEFORE, MACRO_EDGE));
+  const inline = (s) => asciidocInline(subs(edges(s)), meter);
   const kept = (kind, i, fix) => {
     if (kinds.has(kind)) return;
     kinds.add(kind);
@@ -568,7 +584,7 @@ export function fromAsciiDoc(adoc, limits) {
     };
     const sec = SECTION.exec(line);
     if (sec) {
-      const words = subs(sec[2]);
+      const words = subs(edges(sec[2]));
       const inner = /^\[\[([\w:.-]+)\]\][ \t]*(.*)$/.exec(words);
       const level = sec[1].length;
       if (inner && !pend.id) pend = { ...pend, id: inner[1] };

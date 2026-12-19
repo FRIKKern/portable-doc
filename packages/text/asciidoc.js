@@ -26,6 +26,8 @@ const MARK = { '*': ['*', ''], _: ['_', ''], C: ['`', ''], S: ['#', 'line-throug
 // A mark written single (constrained) cannot open after these, nor close before a word character.
 const BEFORE = /[\p{L}\p{N}_;:}]/u;
 const AFTER = /[\p{L}\p{N}_]/u;
+// Written text that ends in a word character.
+const WORD_END = /[\p{L}\p{N}_]$/u;
 const USER = '*_`#^~+';
 // The doc's own backslash, as a LIT token of its own, so finish can tell it from the ones esc writes.
 const SLASH = lit('\\');
@@ -89,8 +91,7 @@ const escOpen = (s, open, close) =>
  */
 function esc(s, decoded = true) {
   const plain = str(s).replace(/[\u0001-\u0004]/g, '');
-  // A line import reads as is keeps its words as written: a backslash there would read back as one.
-  const words = (decoded ? escMacros(plain.replace(/\\/g, SLASH)) : plain)
+  const words = escMacros(decoded ? plain.replace(/\\/g, SLASH) : plain)
     .replace(/\{(?=[\w-]+\})/g, '\\{')
     .replace(/&(?=(?:[a-zA-Z][a-zA-Z]+\d{0,2}|#\d{2,6}|#x[\da-fA-F]{2,5});)/g, '\\&');
   return escOpen(escOpen(escOpen(words, '<<', '>>'), '[[', ']]'), '((', '))')
@@ -168,10 +169,7 @@ function inAddress(toks) {
     while (end < cap && !ADDRESS_STOP.test(seen[end])) end++;
     while (end > i + scheme.length && !ADDRESS_LAST.test(seen[end - 1])) end--;
     while (k < toks.length && at[k] < i) k++;
-    for (; k < toks.length && at[k] < end; k++) {
-      toks[k].address = true;
-      if (toks[k].k === LIT && toks[k].s === '\\') toks[k].bare = true;
-    }
+    for (; k < toks.length && at[k] < end; k++) if (toks[k].k === LIT && toks[k].s === '\\') toks[k].bare = true;
     // Marks the address read through are no marks to import: their words are its.
     i = end - 1;
   }
@@ -183,85 +181,6 @@ function inAddress(toks) {
  * false for a line import reads as is (the doc's = title, an image's .title as its alt): there the
  * doc's own backslashes stay backslashes, as an &#92; would read back as those five characters.
  */
-// The macro names import reads, and opens after a word too: link: mailto: xref:.
-const READ_NAMES = /(?:link|mailto|xref):/g;
-const NAME_WORD = /[\p{L}\p{N}_]/u;
-// A line import keeps as its words, read as a term:: or term;; line (asciidoc-import's DESCRIPTION).
-const KEPT_LINE = /\S(?::{2,4}|;;)(?:[ \t]|$)/;
-
-/**
- * The macro names fromAsciiDoc now reads just after a word, as Asciidoctor does (blink:x[y] is b and a
- * link), which esc, as on main, leaves as written there: so main read them as words. Each one the doc
- * holds gets a backslash (`esc` on its first token), so it still reads back as words, where import
- * would read the macro and main did not:
- * - link:, mailto: or xref:, all of it the doc's own words (our own macros are literals);
- * - just after a word character: a letter, digit or _, the doc's own or a mark's closer (_a_link:x[y]),
- *   never first in a mark's words, where import and main read it alike;
- * - with a [ before the next space and before the end of the mark whose words it is in, as import
- *   reads a * or _ mark's words as a run of their own (a [ past that edge gives it no words);
- * - in no bare address import reads (there it is the address's), no code, and on no line import keeps
- *   as its words (a term:: line).
- * Everything else is left as esc writes it, as on main. One pass each way.
- */
-function escSplitMacros(toks) {
-  let vis = '';
-  const owner = [];
-  for (let i = 0; i < toks.length; i++) {
-    const t = toks[i];
-    const v = t.k === LIT ? (t.s === '\\' ? SLASH_SEEN : t.s) : t.k === OPEN ? `${MARK[t.key][1] ? '[' : ''}${MARK[t.key][0]}` : t.k === CLOSE ? MARK[t.key][0] : t.ch;
-    for (let j = 0; j < v.length; j++) owner.push(i);
-    vis += v;
-  }
-  const n = vis.length;
-  // Where the * or _ mark whose words each place is in ends (n outside any), and whether a code mark holds it.
-  const runEnd = new Int32Array(n).fill(n);
-  const inCode = new Uint8Array(n);
-  const stack = [];
-  let code = 0;
-  for (let at = 0; at < n;) {
-    const t = toks[owner[at]];
-    const len = t.k === LIT ? t.s.length : t.k === OPEN && MARK[t.key][1] ? 2 : 1;
-    if (t.k === CLOSE && (t.key === '*' || t.key === '_')) {
-      const open = stack.pop();
-      if (open !== undefined) for (let k = open; k < at; k++) if (runEnd[k] === n) runEnd[k] = at;
-    }
-    if (t.k === CLOSE && t.key === 'C') code = Math.max(0, code - 1);
-    for (let k = at; k < at + len; k++) inCode[k] = code > 0 ? 1 : 0;
-    if (t.k === OPEN && (t.key === '*' || t.key === '_')) stack.push(at + len);
-    if (t.k === OPEN && t.key === 'C') code++;
-    at += len;
-  }
-  // The first [ and the first white space at each place or after it.
-  const bracket = new Int32Array(n + 1).fill(n);
-  const space = new Int32Array(n + 1).fill(n);
-  for (let k = n - 1; k >= 0; k--) {
-    bracket[k] = vis[k] === '[' ? k : bracket[k + 1];
-    space[k] = /\s/.test(vis[k]) ? k : space[k + 1];
-  }
-  // Where each line starts and whether import keeps it as its words.
-  const keptLine = new Uint8Array(n);
-  for (let from = 0; from < n;) {
-    const nl = vis.indexOf('\n', from);
-    const to = nl === -1 ? n : nl;
-    if (KEPT_LINE.test(vis.slice(from, to))) keptLine.fill(1, from, to);
-    from = to + 1;
-  }
-  const names = [];
-  READ_NAMES.lastIndex = 0;
-  for (let m = READ_NAMES.exec(vis); m; m = READ_NAMES.exec(vis)) {
-    const at = m.index;
-    let own = true;
-    for (let k = at; k < at + m[0].length && own; k++) own = toks[owner[k]].k === '';
-    const prev = at > 0 ? toks[owner[at - 1]] : null;
-    if (!own || !prev || prev.k === OPEN || !NAME_WORD.test(vis[at - 1])) continue;
-    if (!(bracket[at] < Math.min(space[at], runEnd[at])) || inCode[at] || keptLine[at]) continue;
-    names.push(owner[at]);
-  }
-  // Bare addresses as main finds them (its backslashes stay as written there), and a name in one is the address's.
-  inAddress(toks);
-  for (const k of names) if (!toks[k].address) toks[k].esc = true;
-}
-
 function finish(raw, decoded = true) {
   const toks = [];
   for (let i = 0; i < raw.length; i++) {
@@ -273,10 +192,7 @@ function finish(raw, decoded = true) {
       i = end;
     } else toks.push({ k: '', ch });
   }
-  // A doc's own macro name escaped across leaves (escSplitMacros) is written after its backslash, so the
-  // marks and references around it are decided seeing that backslash.
-  if (decoded) escSplitMacros(toks);
-  const first = (t) => (!t ? '' : t.esc ? '\\' : t.k === LIT ? (t.s[0] ?? '') : t.k === OPEN ? (MARK[t.key][1] ? '[' : MARK[t.key][0]) : t.k === CLOSE ? MARK[t.key][0] : t.ch);
+  const first = (t) => (!t ? '' : t.k === LIT ? (t.s[0] ?? '') : t.k === OPEN ? (MARK[t.key][1] ? '[' : MARK[t.key][0]) : t.k === CLOSE ? MARK[t.key][0] : t.ch);
   const last = (t) => (!t ? '' : t.ref ? ';' : t.k === LIT ? (t.s.at(-1) ?? '') : t.k === '' ? t.ch : MARK[t.key][0]);
   // Whether `t` closes a mark written with `ch`.
   const closes = (t, ch) => t?.k === CLOSE && MARK[t.key][0] === ch;
@@ -298,13 +214,14 @@ function finish(raw, decoded = true) {
     for (let k = i + 1; k < toks.length && s.length < ESCAPE_LOOK; k++) {
       const t = toks[k];
       if (t.k === LIT) s += t.s.slice(0, ESCAPE_LOOK);
-      else if (t.k === '') s += t.esc ? `\\${t.ch}` : t.ch;
+      else if (t.k === '') s += t.ch;
       else return s + first(t);
     }
     return s;
   };
   // The doc's own backslashes import would read as an escape and drop (a\ then *b* written a\*b*
   // read as a*b*): each is written &#92;, read before the marks, as its ; is no word to a mark after it.
+  if (decoded) inAddress(toks);
   toks.forEach((t, i) => {
     if (decoded && t.k === LIT && t.s === '\\' && !t.bare && ESCAPES.test(ahead(i))) t.ref = true;
   });
@@ -313,9 +230,7 @@ function finish(raw, decoded = true) {
     if (t.k === OPEN) stack.push(i);
     else if (t.k === CLOSE && stack.length) {
       const o = stack.pop();
-      // From the doc's own character after it, not a backslash of ours before that: a mark written
-      // double there (__a_#__\xref:) closes on no _ of its words.
-      const n = BEFORE.test(last(toks[o - 1])) || AFTER.test(toks[i + 1]?.esc ? toks[i + 1].ch : first(toks[i + 1])) ? 2 : 1;
+      const n = BEFORE.test(last(toks[o - 1])) || AFTER.test(first(toks[i + 1])) ? 2 : 1;
       toks[o].n = n;
       t.n = n;
     }
@@ -323,23 +238,21 @@ function finish(raw, decoded = true) {
   const parts = [];
   // Whether the last token written was a pair as references: the ; they end in is no word to a reader.
   let refs = false;
-  // How many marks written with each character are open here: a doc's own one of them just before a
-  // backslash of ours (escSplitMacros' or esc's: _snake_\\link:x[y]_, _snake_\\{x}_) could close one,
-  // as import reads a mark's closer before any non-word, so it is a reference there.
-  const opened = {};
-  const shut = (ch, k) => (toks[k]?.esc === true || (toks[k]?.k === '' && toks[k].ch === '\\')) && (opened[ch] ?? 0) > 0;
   for (let i = 0; i < toks.length; i++) {
     const t = toks[i];
-    if (t.k === OPEN) opened[MARK[t.key][0]] = (opened[MARK[t.key][0]] ?? 0) + 1;
-    else if (t.k === CLOSE) opened[MARK[t.key][0]] = (opened[MARK[t.key][0]] ?? 1) - 1;
     const afterRefs = refs;
     refs = false;
     // The doc's own backslash as a reference where import would drop it, else as is: C:\Users stays.
-    if (t.esc) parts.push('\\');
     if (t.ref) {
       parts.push('&#92;');
       refs = true;
-    } else if (t.k === LIT) parts.push(t.s);
+    } else if (t.k === LIT) {
+      // A link or xref macro of ours just after a word character: {empty} first, which fromAsciiDoc reads
+      // as the macro's edge, as it opens none after a word (so a doc's own blink:x[y] stays its words).
+      // Asciidoctor reads the same: the link, after the word.
+      if (/^(?:link|xref):/.test(t.s) && WORD_END.test(parts.at(-1) ?? '')) parts.push('{empty}');
+      parts.push(t.s);
+    }
     else if (t.k === OPEN) parts.push(`${MARK[t.key][1] ? `[.${MARK[t.key][1]}]` : ''}${MARK[t.key][0].repeat(t.n ?? 1)}`);
     else if (t.k === CLOSE) parts.push(MARK[t.key][0].repeat(t.n ?? 1));
     else if (!USER.includes(t.ch)) parts.push(t.ch);
@@ -347,13 +260,12 @@ function finish(raw, decoded = true) {
       const ch = t.ch;
       const next = first(toks[i + 1]);
       if (next === '' || /\s/.test(next)) parts.push(ch);
-      else if (shut(ch, i + 1)) parts.push(`&#${ch.codePointAt(0)};`);
       else if (toks[i + 1].k === '' && next === ch) {
         // A pair of the doc's own, both written here: as two character references when a pair or a
         // single mark could close after it. A backslash keeps neither: \** opens *…* at its second *,
         // and Asciidoctor reads the pair it lets through again as a single mark.
         const ref = `&#${ch.codePointAt(0)};`;
-        refs = Math.max(pairAt[ch] ?? -1, closeAt[ch] ?? -1) > i + 1 || closes(toks[i + 2], ch) || shut(ch, i + 2);
+        refs = Math.max(pairAt[ch] ?? -1, closeAt[ch] ?? -1) > i + 1 || closes(toks[i + 2], ch);
         parts.push(refs ? ref + ref : ch + ch);
         i++;
       } else if (closes(toks[i + 1], ch)) {
