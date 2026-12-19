@@ -67,8 +67,23 @@ const spend = (c, n) => {
   if (!c.meter.spend(n)) throw CUT;
 };
 
+// Where the raw opened by a run of n backticks ending at s[from] closes: the first run of n or more after it,
+// as s.indexOf('`'.repeat(n), from) finds, but in one pass, as a search for a long run in runs a little
+// shorter is not. -1 when none.
+function rawEnd(s, from, n) {
+  for (let j = s.indexOf('`', from); j !== -1; j = s.indexOf('`', j)) {
+    const start = j;
+    while (s[j] === '`') j++;
+    if (j - start >= n) return start;
+  }
+  return -1;
+}
+
 // The index after the bracket or string opening at s[i]: [ ] content counts only its own brackets, ( ) and
-// { } code its brackets and strings. Each character costs the brackets open around it. -1 when it never closes.
+// { } code its brackets and strings. A `raw` span in [ ] content is passed whole, as inline reads it, so
+// the ] or [ in #link("u")[`a]b`] is the code's; one that never closes runs to the end, as it does there.
+// A #"string" or a call's ( ) in content is code, so the ` in #raw("a`b") opens no raw. Each character
+// costs the brackets open around it. -1 when it never closes.
 function closer(s, i, c) {
   const want = [s[i] === '"' ? '"' : PAIR[s[i]]];
   for (let j = i + 1; j < s.length; j++) {
@@ -76,7 +91,23 @@ function closer(s, i, c) {
     const ch = s[j];
     const top = want.at(-1);
     if (ch === '\\') j++;
-    else if (ch === top) {
+    else if (ch === '`' && top === ']') {
+      let n = 1;
+      while (s[j + n] === '`') n++;
+      const to = rawEnd(s, j + n, n);
+      if (to === -1) return (spend(c, (s.length - j) * want.length), -1);
+      spend(c, (to + n - j) * want.length);
+      j = to + n - 1;
+    } else if (ch === '#' && top === ']') {
+      NAME.lastIndex = j + 1;
+      const name = NAME.exec(s)[0];
+      const k = j + 1 + name.length;
+      if ((s[k] === '"' && !name) || (s[k] === '(' && !KEYWORD.has(name))) {
+        spend(c, name.length * want.length);
+        want.push(s[k] === '"' ? '"' : ')');
+        j = k;
+      }
+    } else if (ch === top) {
       want.pop();
       if (!want.length) return j + 1;
     } else if (top === '"') continue;
@@ -156,7 +187,7 @@ function inline(s, c, m = {}, out = [], depth = 0) {
     else if (ch === '`') {
       let n = 1;
       while (s[i + n] === '`') n++;
-      const to = s.indexOf('`'.repeat(n), i + n);
+      const to = rawEnd(s, i + n, n);
       spend(c, (to === -1 ? s.length : to) - i);
       const raw = s.slice(i + n, to === -1 ? s.length : to);
       codePiece(out, m, (n >= 3 ? raw.replace(/^\w*\s/, '') : raw).trim());
