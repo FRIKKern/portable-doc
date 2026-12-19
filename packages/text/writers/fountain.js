@@ -19,7 +19,7 @@ import { heldText } from '../confluence.js';
  * Doc text as Fountain shows it as written: the one escape every word of the doc goes through. Each [ or ]
  * that the same bracket follows, past any zero-width spaces, gets one zero-width space more, so a run of
  * brackets holds no [[ or ]] to read as a note and fromFountain, taking that one space out, reads the
- * doc's own spaces back as they were.
+ * doc's own spaces back as they were. Where two texts meet, bracketJoins does the same.
  */
 const esc = (s) => str(s).replace(/[\\*_]/g, '\\$&').replace(/([[\]])(?=\u200b*\1)/g, '$1\u200b');
 const SCENE = /^(?:INT\.?\/EXT|INT|EXT|EST|I\/E)[. ]/i;
@@ -42,6 +42,27 @@ function cut(s) {
   return [s.slice(0, lead), core, s.slice(lead + core.length)];
 }
 const wrap = (m, run) => (run[1] === '' ? run : [run[0], `${m}${run[1]}${m}`, run[2]]);
+// Runs side by side, with one zero-width space more before a bracket that, past any zero-width spaces, follows
+// the same bracket where the runs before it end: what esc gives such a bracket in one text, so two texts never
+// meet in a [[ or ]]. One pass, carrying the bracket the runs so far end in, so no joined text is read again.
+function bracketJoins(runs) {
+  let tail = '';
+  return runs.map((r) => {
+    if (r[0] !== '') tail = '';
+    const core = r[1];
+    if (core === '') return r;
+    let i = 0;
+    while (core[i] === '\u200b') i++;
+    if (i < core.length) {
+      if (core[i] === tail) r = [r[0], `\u200b${core}`, r[2]];
+      let j = core.length - 1;
+      while (core[j] === '\u200b') j--;
+      tail = core[j] === '[' || core[j] === ']' ? core[j] : '';
+    }
+    if (r[2] !== '') tail = '';
+    return r;
+  });
+}
 // Run b after run a, into a (a fresh run of the caller's).
 function append(a, b) {
   if (b[1] === '') a[a[1] === '' ? 0 : 2] += b[0];
@@ -104,7 +125,7 @@ function runOf(nodes, depth, linked) {
   if (typeof nodes === 'string' || typeof nodes === 'number') return cut(esc(str(nodes)));
   if (Array.isArray(nodes)) {
     const runs = unwrap(nodes).map((n) => runOf(n, depth + 1, linked));
-    return runs.reduce(append, ['', '', '']);
+    return bracketJoins(runs).reduce(append, ['', '', '']);
   }
   if (!isMap(nodes)) return ['', '', ''];
   const n = nodes;

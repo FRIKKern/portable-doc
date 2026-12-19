@@ -31,7 +31,7 @@ test('a run of three or more brackets holds no [[ for a note, so no words are dr
 });
 
 test('a doc\'s own zero-width spaces between brackets stay, one for one', () => {
-  for (const v of ['q [​[ r', 's ]​​] u', '[​[​[', 'a​b [​] c']) {
+  for (const v of ['q [\u200b[ r', 's ]\u200b\u200b] u', '[\u200b[\u200b[', 'a\u200bb [\u200b] c']) {
     assert.deepEqual(words(back([p(t(v))]).doc.blocks), [v]);
   }
 });
@@ -45,8 +45,33 @@ test('a note written by hand is still a note, and a long run of brackets and zer
   const { doc, notices } = fromFountain('Get in. [[Too blunt?]]\n');
   assert.deepEqual(words(doc.blocks), ['Get in.']);
   assert.deepEqual(notices.map((n) => n.code), ['fountain_notes_dropped']);
-  const many = `${'[​'.repeat(50_000)}${'​'.repeat(100_000)}${']'.repeat(50_000)} x`;
+  const many = `${'[\u200b'.repeat(50_000)}${'\u200b'.repeat(100_000)}${']'.repeat(50_000)} x`;
   const out = underBudget(500, () => toFountain([p(t(many))]));
   const read = underBudget(500, () => fromFountain(out));
   assert.deepEqual(words(read.doc.blocks), [many]);
+});
+
+test('brackets split across texts read back as one text would, so no [[ forms where two texts meet', () => {
+  for (const parts of [['a [', '[secret]', '] b'], ['[\u200b', '['], ['x ]', '\u200b]', ']'], ['[', '\u200b', '['], ['a', '[', '[', '[', 'b']]) {
+    const out = toFountain([p(...parts.map((v) => t(v)))]);
+    const { doc, notices } = fromFountain(out);
+    assert.deepEqual(words(doc.blocks), [parts.join('')], JSON.stringify(out));
+    assert.deepEqual(notices, []);
+    assert.equal(out, toFountain([p(t(parts.join('')))]), 'split texts are written as the one text');
+  }
+  const many = Array.from({ length: 100_000 }, (_, i) => t(i % 2 ? '\u200b' : '['));
+  const out = underBudget(500, () => toFountain([p(...many)]));
+  assert.deepEqual(words(underBudget(500, () => fromFountain(out)).doc.blocks), [many.map((n) => n.value).join('')]);
+});
+
+test('a note just after escaped brackets is cut whole, and the brackets before or after it stay', () => {
+  for (const [src, kept] of [['[\u200b[[[note]]\n', '[['], ['[[note]]]\u200b]\n', ']]'], ['a [\u200b[[[n]]]\u200b] b\n', 'a [[]] b'], ['[[n]\u200b]]]\n', '']]) {
+    const { doc, notices } = fromFountain(src);
+    assert.deepEqual(words(doc.blocks), kept ? [kept] : [], JSON.stringify(src));
+    assert.deepEqual(notices.map((n) => [n.code, n.count]), [['fountain_notes_dropped', 1]]);
+  }
+  // 50 001 [ then a note then 50 001 ], as toFountain writes a doc's words around a note: each pair escaped.
+  const many = `${'[\u200b'.repeat(50_000)}[[[n]]]${'\u200b]'.repeat(50_000)}\n`;
+  const { doc } = underBudget(500, () => fromFountain(many));
+  assert.deepEqual(words(doc.blocks), [`${'['.repeat(50_001)}${']'.repeat(50_001)}`]);
 });

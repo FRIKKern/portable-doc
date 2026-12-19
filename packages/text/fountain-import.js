@@ -53,6 +53,15 @@ function unnumbered(s) {
 // A cue's name: the @ that forces it and the ^ of dual dialogue dropped, its extensions kept.
 const cueName = (s) => (s.endsWith('^') ? s.slice(0, -1).trimEnd() : s).replace(/^@/, '');
 
+// Whether the bracket at `at` ends a pair toFountain escaped: zero-width spaces, then the same bracket, before it.
+// Each check walks back over the spaces just before one bracket, so the checks of a whole scan stay linear.
+function escapedAt(s, at) {
+  let i = at - 1;
+  if (s[i] !== '\u200b') return false;
+  while (s[i] === '\u200b') i--;
+  return s[i] === s[at];
+}
+
 /** A Fountain screenplay as { doc, notices }. `limits`: the import's limits or its work meter. Never throws. */
 export function fromFountain(fountain, limits) {
   const meter = meterFor(limits);
@@ -68,8 +77,13 @@ export function fromFountain(fountain, limits) {
     let from = 0;
     let count = 0;
     let first = -1;
+    const brackets = open === '[[';
     for (let at = src.indexOf(open); at !== -1; at = src.indexOf(open, from)) {
-      const end = src.indexOf(shut, at + open.length);
+      // A [ that ends toFountain's [\u200b[ is the doc's own, so no note opens there; likewise for ]\u200b].
+      while (brackets && at !== -1 && escapedAt(src, at)) at = src.indexOf(open, at + 1);
+      if (at === -1) break;
+      let end = src.indexOf(shut, at + open.length);
+      while (brackets && end !== -1 && escapedAt(src, end)) end = src.indexOf(shut, end + 1);
       if (end === -1 || !meter.spend(end + shut.length - from)) break;
       kept.push(src.slice(from, at));
       if (first === -1) first = kept.join('').split('\n').length;
