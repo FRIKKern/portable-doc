@@ -27,9 +27,8 @@ const LANG = [[/json/i, 'json'], [/graphql/i, 'graphql'], [/html/i, 'html'], [/x
 // A JSON key (at most 256 characters, so a run of quotes is never scanned twice) and the colon after it.
 const JSON_KEY = /"((?:[^"\\\n]|\\.){0,256})"(\s*:\s*)/g;
 // A URL's user and password, after its // whatever the scheme (jdbc:postgresql:, {{proto}}:), anywhere in the
-// text. Each match starts at a //, and the user part is bounded, so the scan is linear. The user part may hold an @
-// and runs to the last @ before the host, so a password holding an @ is hidden whole.
-const URL_CREDENTIALS = /\/\/[^\s/?#'"]{1,256}@/g;
+// text. Each match starts at a //, and the user part is bounded, so the scan is linear.
+const URL_CREDENTIALS = /\/\/[^\s/?#@'"]{1,256}@/g;
 // A query, fragment or form pair: after ? & # ; or the start of a form body.
 // A name never holds ? & # ; or =, so a run of them is never scanned from each start; a value stops at a quote.
 const QUERY_PAIR = /([?&#;])([^=?&#;\s"']*)=([^&#;\s"']*)/g;
