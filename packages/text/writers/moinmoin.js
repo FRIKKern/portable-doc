@@ -313,8 +313,15 @@ function table(b) {
   }).join('||')}||`;
   return [...(head.length ? [row(head, true)] : []), ...cells.map((r) => row(r, false))].join('\n');
 }
+// The source without its last line ends, cut in one walk back from the end: /\n+$/ tried again from
+// each line end of a long run inside the source, so a hostile one took time squared.
+function trimEndNewlines(s) {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end -= 1;
+  return s.slice(0, end);
+}
 function code(b) {
-  const text = codeSource(b).replace(/\n+$/, '');
+  const text = trimEndNewlines(codeSource(b));
   if (text.trim() === '') return '';
   const named = str(fieldOf(b, 'lang')).trim();
   const lang = /^[\w+-]+$/.test(named) ? named : text.startsWith('#!') ? 'text' : '';
