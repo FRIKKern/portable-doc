@@ -15,16 +15,21 @@
 // the registry's writers to every word, and a board keeps only its tasks.
 import { LIST_TYPES, body } from '../blocks-prose.js';
 import { itemContent } from '../confluence.js';
-import { renderInline } from '../inline.js';
+import { codeValue, renderInline } from '../inline.js';
 import { asList, isMap, isTagName, nonblank, str } from '../util.js';
 
 const RANKS = { h1: 1, h2: 2, h3: 3 };
 const isHeading = (type) => type === 'heading' || Object.hasOwn(RANKS, type);
 
 // A doc's own text never holds these: they stand for what is written after the inline writer, so
-// its escapes leave them alone. DATE wraps a date, and the rest are { } > to escape.
-const [DATE_OPEN, DATE_CLOSE, CURLY_OPEN, CURLY_CLOSE, GREATER] = ['\uE000', '\uE001', '\uE002', '\uE003', '\uE004'];
-const OWN = /[\uE000-\uE004]/g;
+// its escapes leave them alone. DATE wraps a date, and the rest are { } > to escape. KEPT, then a
+// letter a to f, stands for one of these six characters where code holds it as its own.
+const [DATE_OPEN, DATE_CLOSE, CURLY_OPEN, CURLY_CLOSE, GREATER, KEPT] = ['\uE000', '\uE001', '\uE002', '\uE003', '\uE004', '\uE005'];
+const OWN = /[\uE000-\uE005]/g;
+/** Code's own words with each stand-in character as KEPT and a letter, so none is read as a mark. */
+const keep = (s) => s.replace(OWN, (c) => `${KEPT}${'abcdef'[c.charCodeAt(0) - 0xe000]}`);
+/** Each KEPT and letter back as the character code held. */
+const unkeep = (s) => s.replace(/\uE005([a-f])/g, (_, l) => String.fromCharCode(0xe000 + l.charCodeAt(0) - 0x61));
 const DATE = /(?<![\p{N}{-])(\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]))(?![\p{N}-])/gu;
 const TAG = /(^|\s)#([\p{L}\p{N}_-][\p{L}\p{N}_\-/]*)/gu;
 
@@ -57,15 +62,27 @@ function textNodes(n, value) {
 // A text run under a code mark is written as a code span, as a code node is: its words stay as they are.
 const isCodeRun = (n) => asList(n.marks).some((m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '') === 'code');
 
-/** Inline content with each text node's dates, tags and { } > marked; code, code-marked text and addresses as they are. */
+/** A link mark with its address's stand-ins kept, under attrs or on the mark, as the inline writer reads it. */
+function keepHref(m) {
+  if (!isMap(m) || str(m.type) !== 'link') return m;
+  const out = typeof m.href === 'string' ? { ...m, href: keep(m.href) } : m;
+  return isMap(m.attrs) && typeof m.attrs.href === 'string' ? { ...out, attrs: { ...m.attrs, href: keep(m.attrs.href) } } : out;
+}
+
+/** Inline content with each text node's dates, tags and { } > marked; code, code-marked text and addresses as they are, their stand-ins kept. */
 function marked(nodes, depth = 0) {
   if (typeof nodes === 'string') return textNodes({ type: 'text' }, nodes);
   if (!Array.isArray(nodes) || depth > 64) return nodes;
   return nodes.flatMap((n) => {
     if (typeof n === 'string') return textNodes({ type: 'text' }, n);
     if (!isMap(n)) return [n];
-    if (n.type === 'text' && typeof n.value === 'string') return isCodeRun(n) ? [n] : textNodes(n, n.value);
-    return Array.isArray(n.children) ? [{ ...n, children: marked(n.children, depth + 1) }] : [n];
+    if (n.type === 'text' && typeof n.value === 'string') {
+      const own = { ...n, marks: asList(n.marks).map(keepHref) };
+      return isCodeRun(n) ? [{ ...own, value: keep(n.value) }] : textNodes(own, n.value);
+    }
+    if (n.type === 'code') return [{ ...n, value: keep(codeValue(n)) }];
+    const linked = n.type === 'link' && typeof n.href === 'string' ? { ...n, href: keep(n.href) } : n;
+    return Array.isArray(n.children) ? [{ ...linked, children: marked(n.children, depth + 1) }] : [linked];
   });
 }
 
@@ -90,10 +107,12 @@ function dates(s) {
 
 /** Inline content as one line of card Markdown: the inline writer's escapes, then dates, { } and >. */
 const cardText = (content) =>
-  dates(renderInline(marked(content), true, { oneLine: true, lineStart: true }))
-    .replace(/\uE002/g, '\\{')
-    .replace(/\uE003/g, '\\}')
-    .replace(/\uE004/g, '\\>');
+  unkeep(
+    dates(renderInline(marked(content), true, { oneLine: true, lineStart: true }))
+      .replace(/\uE002/g, '\\{')
+      .replace(/\uE003/g, '\\}')
+      .replace(/\uE004/g, '\\>'),
+  );
 
 /** The cards of a list and the lists under its items: each task item a card, its parent item's words after ←. */
 function cardsOf(list, parent, out, depth = 0) {
