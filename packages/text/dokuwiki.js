@@ -260,7 +260,7 @@ function list(b, c, ordered = b.ordered === true) {
       if (nested && /^ +[*-] /.test(s)) {
         if (line !== '') out.push(line);
         line = s;
-      } else if (!/\n|^(?:<|[>^|]|={2,}|-{4,}|\{\{)/.test(s)) line += ` ${s}`;
+      } else if (!/\n|^(?:<|[>^|]|={2,}|-{4,}|\{\{| )/.test(s)) line += ` ${s}`;
       else {
         out.push(line, `\n${s}\n`);
         line = '';
@@ -288,8 +288,20 @@ function callout(b, c) {
   return join(out);
 }
 
+// DokuWiki's other code: each line two spaces in, which it reads as written. Only when every line reads
+// back so: no ~~macro~~ (import leaves those out), no line DokuWiki reads as a list item, and a first line
+// that opens no other block (a blank, a heading, a divider, <code>, a table row or a quote).
+const PRE_UNSAFE = /~~[A-Z][A-Z_]*(?::[^~\n]*)?~~|^[ \t]*[*-](?:[ \t]|$)/m;
+const PRE_FIRST_UNSAFE = /^[ \t]*(?:$|[\^|>]|==|<(?:code|file)\b|-{4,}[ \t]*$)/i;
+function preformatted(src) {
+  const rows = src.split(/\r\n?|\n/);
+  if (PRE_FIRST_UNSAFE.test(rows[0]) || rows.some((l) => PRE_UNSAFE.test(l))) return null;
+  return rows.map((l) => `  ${l}`).join('\n');
+}
+
 // <code lang> (a terminal's <file lang>), the source as written; the other tag when it holds this one's
-// closer, so it cannot close early; its escaped lines when it holds both.
+// closer, so it cannot close early; when it holds both, its lines two spaces in (preformatted), else its
+// escaped lines.
 function code(source, lang, file = false) {
   // Its line ends at both ends dropped, walked by hand: /\n+$/ would try every run of them inside the code.
   const text = str(source);
@@ -302,7 +314,7 @@ function code(source, lang, file = false) {
   const l = str(lang).trim().toLowerCase();
   const tags = file ? ['file', 'code'] : ['code', 'file'];
   const tag = tags.find((t) => !src.toLowerCase().includes(`</${t}`));
-  if (tag === undefined) return lines(esc(src));
+  if (tag === undefined) return preformatted(src) ?? lines(esc(src));
   return `<${tag}${/^[a-z0-9][\w+#.-]*$/.test(l) ? ` ${l}` : ''}>\n${src}\n</${tag}>`;
 }
 
