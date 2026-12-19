@@ -196,7 +196,7 @@ function finish(raw, decoded = true) {
     } else toks.push({ k: '', ch });
   }
   const first = (t) => (!t ? '' : t.k === LIT ? (t.s[0] ?? '') : t.k === OPEN ? (MARK[t.key][1] ? '[' : MARK[t.key][0]) : t.k === CLOSE ? MARK[t.key][0] : t.ch);
-  const last = (t) => (!t ? '' : t.ref ? ';' : t.k === LIT ? (t.s.at(-1) ?? '') : t.k === '' ? t.ch : MARK[t.key][0]);
+  const last = (t) => (!t ? '' : t.ref || t.hash === true ? ';' : t.k === LIT ? (t.s.at(-1) ?? '') : t.k === '' ? t.ch : MARK[t.key][0]);
   // Whether `t` closes a mark written with `ch`.
   const closes = (t, ch) => t?.k === CLOSE && MARK[t.key][0] === ch;
   const has = (t, ch) => (t.k === LIT ? t.s.includes(ch) : first(t) === ch || last(t) === ch);
@@ -237,10 +237,16 @@ function finish(raw, decoded = true) {
       toks[o].n = n;
       toks[o].mate = t;
       t.n = n;
-      // The doc's own # just after a single # mark's closer: escaped, as [.underline]#a#\#, since
-      // [.underline]#a## reads as a mark with no end. A backslash, not &#35;, whose ; would make a
-      // doc's own ; after it a ;; that starts a description list.
-      if (n === 1 && MARK[t.key][0] === '#' && toks[i + 1]?.k === '' && toks[i + 1].ch === '#' && !toks[i + 1].address) toks[i + 1].hash = true;
+      // The doc's own run of # just after a single # mark's closer: each a character reference, as
+      // [.underline]#a#&#35;, since [.underline]#a## reads as a mark with no end. Not \#: a doc's own
+      // * _ or # after it would open a mark, where after the ; it stays its words. The last one just
+      // before a mark of ours is \#, as main wrote it: no doc's * _ or # follows it there, and a ; would
+      // make that mark's opener double.
+      if (n === 1 && MARK[t.key][0] === '#') {
+        let k = i + 1;
+        for (; toks[k]?.k === '' && toks[k].ch === '#' && !toks[k].address; k++) toks[k].hash = true;
+        if (k > i + 1 && toks[k]?.k === OPEN) toks[k - 1].hash = 'slash';
+      }
     }
   });
   const parts = [];
@@ -282,7 +288,11 @@ function finish(raw, decoded = true) {
     else {
       const ch = t.ch;
       const next = first(toks[i + 1]);
-      if (t.hash) parts.push('\\#');
+      if (t.hash === 'slash') parts.push('\\#');
+      else if (t.hash) {
+        parts.push('&#35;');
+        refs = true;
+      }
       else if (next === '' || /\s/.test(next)) parts.push(ch);
       else if (toks[i + 1].k === '' && next === ch) {
         // A pair of the doc's own, both written here: as two character references when a pair or a
