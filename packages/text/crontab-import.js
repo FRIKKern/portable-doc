@@ -121,7 +121,9 @@ export function describe(parts, meter) {
   const days = [];
   if (!all(dom)) days.push(`on day ${list(dom, 2)} of the month`);
   if (!all(dow)) days.push(`on ${list(dow, 4)}`);
-  if (days.length) out.push(days.join(' or '));
+  // cron runs a job on either day field only when neither opens with *: a */2 or *,5 field is a star field
+  // (cron's DOM_STAR and DOW_STAR flags), and then both fields must match.
+  if (days.length) out.push(days.join(parts[2][0] === '*' || parts[4][0] === '*' ? ' and ' : ' or '));
   else if (ones(min) && ones(hour)) out.push('every day');
   if (!all(mon)) out.push(`in ${list(mon, 3)}`);
   return { words: out.join(' ') };
