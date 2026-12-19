@@ -89,20 +89,26 @@ const lines = (s) => join(s.split(/\n[ \t]*\n\s*/).map(para));
 // A : just before a // mark, which Creole would read as an address's (http://), gets its ~. The : this
 // writer leaves at the end of written words is never escaped already: esc doubles every ~ before it.
 const colon = (s) => (s.endsWith(':') ? `${s.slice(0, -1)}~:` : s);
-// A lone , or ^ ending written words, just before a , or ^ that follows (a ,, or ^^ mark's, or the words
-// after), would join it into a mark run: it gets its ~. One a ~ escapes already, or ending a mark run, stays.
-function lone(s, c) {
-  if ((c !== ',' && c !== '^') || !s.endsWith(c) || s.endsWith(c + c)) return s;
+// A lone `c` ending written words, just before a `c` that follows, would join it into a mark run: it gets
+// its ~. One a ~ escapes already, or ending a mark run (a mark this writer wrote inside), stays.
+function edge(s, c) {
+  if (!s.endsWith(c) || s.endsWith(c + c)) return s;
   let k = s.length - 1;
   while (k > 0 && s[k - 1] === '~') k--;
   return (s.length - 1 - k) % 2 === 1 ? s : `${s.slice(0, -1)}~${c}`;
 }
-// A text effect: its marks hug the words, the spaces around them stay outside.
+// A lone , or ^ ending written words, just before a , or ^ that follows (a ,, or ^^ mark's, or the words
+// after), would join it into a mark run: it gets its ~.
+const lone = (s, c) => (c === ',' || c === '^' ? edge(s, c) : s);
+// A text effect: its marks hug the words, the spaces around them stay outside. The words' last
+// character, once the spaces are off, can be the closer's own (italic a/ then a space, bold a* then a
+// space): esc saw a space after it, so it is escaped here, or ** // __ would read one character early.
 function effect(m, s, end = m) {
   const core = s.trim();
   if (core === '') return s;
   const lead = s.length - s.trimStart().length;
-  return `${s.slice(0, lead)}${m}${end === '//' ? colon(core) : lone(core, end[0])}${end}${s.slice(lead + core.length)}`;
+  const words = edge(core, end[0]);
+  return `${s.slice(0, lead)}${m}${end === '//' ? colon(words) : words}${end}${s.slice(lead + core.length)}`;
 }
 const bold = (s) => (nonblank(s) ? effect('**', esc(oneLine(str(s)))) : '');
 
