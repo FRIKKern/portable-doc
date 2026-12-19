@@ -11,11 +11,13 @@
 //                      order (matcher, directive, target, note; handle, handle_path and route blocks opened)
 //                      and a TLS table
 // Key, token, secret and password values, dns provider tokens, basicauth hashes and Authorization or Cookie
-// header values are shown as "(hidden)". Every token and cell is drawn from the import's work meter
-// (import-work.js); where it runs out the rest is left out, said in a last paragraph and the budget notice.
+// header values, and the password in an address (https://user:pass@host), are shown as "(hidden)". Every token and
+// cell is drawn from the import's work meter (import-work.js); where it runs out the rest is left out, said in a
+// last paragraph and the budget notice.
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
+import { hideUrlPassword } from './url-secret.js';
 import { safeUrl } from './util.js';
 
 /** The work of one token over its length. */
@@ -32,8 +34,10 @@ const SECRET = /key|token|secret|password/i;
 const CONTAINERS = new Set(['handle', 'handle_path', 'route', 'handle_errors']);
 const NEEDS_TARGET = new Set(['redir', 'root', 'rewrite', 'reverse_proxy', 'uri']);
 
-const t = (value) => (value ? [{ type: 'text', value }] : []);
-const code = (s) => (s ? [{ type: 'code', value: s }] : []);
+// Every word shown goes through hideUrlPassword, so an upstream or a redirect written https://user:pass@host shows
+// its password as (hidden), one holding an @ too.
+const t = (value) => (value ? [{ type: 'text', value: hideUrlPassword(value) }] : []);
+const code = (s) => (s ? [{ type: 'code', value: hideUrlPassword(s) }] : []);
 const joined = (parts, sep = ', ') => parts.flatMap((p, i) => (i ? [...t(sep), ...p] : p));
 
 /** The tokens of `src`, each { k: 'nl' | 'note' | 'word', v, q (quoted), line }, charged to `meter`; `stop` set where it could not go on. */
@@ -240,7 +244,7 @@ function target(d, rest, matcher, root, names, spend) {
     return [...t(path ? 'serves files from ' : 'serves files'), ...code(path), ...t(rest.length ? ` (${all})` : '')];
   }
   if (d.name === 'redir') {
-    const href = /^https?:\/\//i.test(rest[0] ?? '') && !/[{}]/.test(rest[0]) ? safeUrl(rest[0]) : null;
+    const href = /^https?:\/\//i.test(rest[0] ?? '') && !/[{}]/.test(rest[0]) ? safeUrl(hideUrlPassword(rest[0])) : null;
     return [...t('redirects to '), ...(href ? [{ type: 'link', href, children: t(rest[0]) }] : code(rest[0] ?? '')), ...t(rest[1] ? ` (${rest[1]})` : '')];
   }
   if (d.name === 'respond') return [...t('responds '), ...code(all)];
