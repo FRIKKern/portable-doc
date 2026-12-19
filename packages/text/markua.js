@@ -252,6 +252,12 @@ const FLANKED = new Set(['*', '~']);
 const notWord = /[\s\p{P}\p{S}]/u;
 const isWord = (c) => c !== undefined && !notWord.test(c);
 const ref = (c) => `&#${c.codePointAt(0)};`;
+// What a reader decodes from &#n; as itself (markdown-it's isValidEntityCode): not a control but tab and
+// line breaks, a surrogate or a noncharacter, which it reads as U+FFFD. Such a word is left as written.
+const refable = (c) => {
+  const n = c.codePointAt(0);
+  return !(n <= 8 || n === 11 || (n >= 14 && n <= 31) || (n >= 127 && n <= 159) || (n >= 0xd800 && n <= 0xdfff) || (n >= 0xfdd0 && n <= 0xfdef) || (n & 0xfffe) === 0xfffe);
+};
 /** The code point of s at i, whole (a surrogate pair is one); undefined past its end. */
 const pointAt = (s, i) => (i < s.length ? String.fromCodePoint(s.codePointAt(i)) : undefined);
 /** The code point of s that ends at i, whole. */
@@ -274,16 +280,21 @@ function flanked(pieces) {
       // A closer ending a: the character before its run.
       const end = a[a.length - 1];
       const first = pointAt(b, 0);
-      if (FLANKED.has(end) && isWord(first)) {
+      if (FLANKED.has(end) && isWord(first) && refable(first)) {
         let k = a.length - 1;
         while (k > 0 && a[k - 1] === end) k--;
-        if (k > 0 && !isWord(pointBefore(a, k))) pieces[i] = ref(first) + b.slice(first.length);
+        // An odd run of \ before the run escapes its first character, a literal * or ~ (punctuation), and
+        // what is left of the run is the closer; with nothing left, a ends in text and ends no mark.
+        let slashes = k;
+        while (slashes > 0 && a[slashes - 1] === '\\') slashes--;
+        if ((k - slashes) % 2 === 1) k++;
+        if (k > 0 && k < a.length && !isWord(pointBefore(a, k))) pieces[i] = ref(first) + b.slice(first.length);
       }
       // An opener starting b (text writes every * and ~ escaped, so one leading b is a mark): the character after its run.
       const now = pieces[i];
       const start = now[0];
       const last = pointBefore(a, a.length);
-      if (FLANKED.has(start) && isWord(last)) {
+      if (FLANKED.has(start) && isWord(last) && refable(last)) {
         let k = 1;
         while (k < now.length && now[k] === start) k++;
         if (k < now.length && !isWord(pointAt(now, k))) pieces[prev] = a.slice(0, -last.length) + ref(last);

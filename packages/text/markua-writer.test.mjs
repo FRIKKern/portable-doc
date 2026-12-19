@@ -327,3 +327,38 @@ test('many marks with punctuation inside and words beside them are written in li
   const back = underBudget(2000, () => fromMarkua(out)).doc.blocks[0].content;
   assert.equal(back.filter((n) => n.type === 'strikethrough').length, 20_000);
 });
+
+test('a word beside a mark that no character reference reads back as is left as written, never turned to U+FFFD', () => {
+  const strong = (...children) => ({ type: 'strong', children });
+  // markdown-it reads &#133; (and any C0 or C1 control, surrogate or noncharacter) as U+FFFD.
+  for (const c of ['\u0085', '\u0001', '\u007f', '﷐', '￿', '\u{1fffe}']) {
+    const opens = toMarkua([p(t(`x${c}`), strong(t('.a')))]);
+    assert.equal(opens, `x${c}**.a**\n`, JSON.stringify(c));
+    assert.ok(!opens.includes('&#'), JSON.stringify(c));
+    const ends = toMarkua([p(strong(t('a.')), t(`${c}x`))]);
+    assert.equal(ends, `**a.**${c}x\n`, JSON.stringify(c));
+    for (const out of [opens, ends]) assert.ok(!JSON.stringify(fromMarkua(out).doc).includes('�'), JSON.stringify(c));
+  }
+});
+
+test('an escaped * or ~ ending a text is no closer, so the word after it stays a word', () => {
+  const strong = (...children) => ({ type: 'strong', children });
+  assert.equal(toMarkua([p(t('a*'), t('b', 'underline'))]), 'a\\*b\n');
+  assert.equal(toMarkua([p(t('a~'), t('b', 'underline'))]), 'a\\~b\n');
+  // A doc backslash before the * is an escaped backslash and an escaped *: three in all, still no closer.
+  assert.equal(toMarkua([p(t('a\\*'), t('b', 'underline'))]), 'a\\\\\\*b\n');
+  assert.deepEqual(fromMarkua(toMarkua([p(t('a\\*'), t('b', 'underline'))])).doc.blocks, [p(t('a\\*b'))]);
+  // A closer after an escaped backslash, or after an escaped *, is one: the word after it is a reference.
+  for (const words of ['a\\', 'a*']) {
+    const out = toMarkua([p(strong(t(words)), t('b'))]);
+    assert.ok(out.endsWith('**&#98;\n'), out);
+    assert.deepEqual(fromMarkua(out).doc.blocks, [p(strong(t(words)), t('b'))], out);
+  }
+});
+
+test('a long run of backslashes before a seam is read in linear time', () => {
+  let run = t(`${'\\'.repeat(200_000)}*`);
+  for (let i = 0; i < 8; i++) run = { type: 'underline', children: [run] };
+  const out = underBudget(1000, () => toMarkua([p(run, t('b', 'underline'))]));
+  assert.equal(out, `${'\\'.repeat(400_000)}\\*b\n`);
+});
