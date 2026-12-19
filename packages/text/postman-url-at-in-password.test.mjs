@@ -30,3 +30,12 @@ test('an @ after the host stays as written, and a long run of @ after // reads i
     underBudget(1000, () => fromPostman(collection([{ name: 'r', request: { method: 'POST', url: 'h', body: { mode: 'raw', raw } } }])));
   }
 });
+
+test('an @ in the next form field cannot hide its name from token redaction', () => {
+  for (const sep of ['&', ';']) {
+    const raw = `url=https://u:p@h${sep}token=abc@TAIL`;
+    const json = textOf([{ name: 'r', request: { method: 'POST', url: 'h', body: { mode: 'raw', raw } } }]);
+    assert.ok(json.includes(`url=https://(hidden)@h${sep}token=(hidden)`), json);
+    assert.doesNotMatch(json, /u:p|abc|TAIL/);
+  }
+});
