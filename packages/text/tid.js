@@ -39,6 +39,12 @@ const esc = (s) => {
 // A line that would open a heading, a list or a definition shows its first character as written.
 const atStart = (l) => l.replace(/^[!*#;:]/, entity);
 const oneLine = (s) => s.replace(/\s+/g, ' ').trim();
+// What a link or inline code writes, with a space beside it for each edge of its words that is
+// space, as effect keeps a mark's edge spaces outside it: a, a link to " b" and c reads a b c, not abc.
+function edged(raw, out) {
+  if (out === '' || raw.trim() === '') return out;
+  return `${raw.trimStart().length < raw.length ? ' ' : ''}${out}${raw.trimEnd().length < raw.length ? ' ' : ''}`;
+}
 const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
 // Inline content as one paragraph: each line guarded, a blank one dropped, <br> breaking them.
 const para = (s) => s.split('\n').map((l) => atStart(l.trim())).filter(Boolean).join('<br>\n');
@@ -58,7 +64,8 @@ const urlEsc = (u) => u.replace(/[\s|[\]{}"<>`~\\]/g, (ch) => encodeURIComponent
 const DOC = /^(?:\.\/)?([^?#:]*\.json)(?:#.*)?$/i;
 // [[words|target]]: another doc by its name, an address as is. Words a [[ ]] cannot hold (a | or a
 // bracket) go in a <$link> or <a>, escaped; a section of this doc or a refused address is its words.
-function link(href, label) {
+const link = (href, label) => edged(str(label), linkCore(href, label));
+function linkCore(href, label) {
   const words = oneLine(str(label));
   const doc = DOC.exec(str(href).trim());
   const url = doc ? null : safeUrl(href);
@@ -78,7 +85,7 @@ const MARK_OF = { bold: 'strong', strong: 'strong', italic: 'em', em: 'em', unde
 function mono(v) {
   const s = oneLine(str(v));
   if (s === '') return v === '' ? '' : ' ';
-  return !s.includes('`') ? `\`${s}\`` : !s.includes('``') ? `\`\` ${s} \`\`` : esc(s);
+  return edged(str(v), !s.includes('`') ? `\`${s}\`` : !s.includes('``') ? `\`\` ${s} \`\`` : esc(s));
 }
 
 function leaf(n, linked) {
