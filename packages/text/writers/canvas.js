@@ -100,7 +100,9 @@ function toCanvas(doc) {
     let color;
     eachMap(s.blocks, (m) => {
       if (m.type === 'image' && typeof m.src === 'string' && safeImageUrl(m.src)) images.push(m.src);
-      if (m.type === 'callout' && color === undefined) color = COLORS[String(m.tone ?? '').toLowerCase()];
+      // Only COLORS' own tones: a tone named like an inherited member (__proto__, constructor) is no colour.
+      const tone = m.type === 'callout' ? String(m.tone ?? '').toLowerCase() : '';
+      if (color === undefined && Object.hasOwn(COLORS, tone)) color = COLORS[tone];
     });
     const height = Math.min(600, Math.max(IMAGE_HEIGHT, 60 + 24 * text.split('\n').length));
     const below = height + images.length * (IMAGE_HEIGHT + 20);
