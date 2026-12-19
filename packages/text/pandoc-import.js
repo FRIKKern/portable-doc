@@ -40,7 +40,11 @@ const GRID_TOP = /^\+(?::?-+:?\+)+[ \t]*$/;
 const GRID_SEP = /^\+(?::?[-=]+:?\+)+[ \t]*$/;
 const DEF = /^[ ]{0,2}[:~][ \t]+\S/;
 const DEF_MORE = /^(?:[ ]{4}|[ ]{0,3}\t)/;
-const DELIM = /^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+// A pipe table's delimiter row. Its runs of white space never sit side by side: the old form
+// /^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/ put \s* then \|? then \s* at the end, and tried each
+// split of a long run of spaces two ways, a square on a line like '| -' with many spaces and then x.
+// This form matches the same lines.
+const DELIM = /^\|?\s*:?-+:?(?:\s*\|\s*:?-+:?)*\s*(?:\|\s*)?$/;
 const LINE = /^\|(?: |$)/;
 const NOT_TERM = /^(?:[ ]{4}|[ ]{0,3}\t|[ ]{0,3}(?:[-+*](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|[>#|:~<+{]|`{3}|={3}|!!!|\?\?\?|\[\^))/;
 const NOT_HEAD = /^[ ]{0,3}(?:[#>|]|[-+*](?:[ \t]|$))/;
