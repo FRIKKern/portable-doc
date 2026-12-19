@@ -78,28 +78,28 @@ const userAtHost = (text) =>
  * user part (so an @ in the password is hidden too). Each character is read once.
  */
 function hideUrls(text) {
-  // From each //: the last @ before the host's first / ends the user part (https://TOKEN@host/mod@v1 keeps its path, and
-  // https://u:p@ss@host hides p@ss whole); with none there, the last @ does when a : comes before that first / (a
-  // password holding / # ? or @).
+  // From each //: the last @ before the host's first / ? or # ends the user part (https://TOKEN@host/mod@v1 keeps its
+  // path, https://u:p@h?a=b@c its query, and https://u:p@ss@host hides p@ss whole); with none there, the last @ does
+  // when a : comes before that first / ? or # (a password holding / # ? or @).
   let out = '';
   let at = 0;
   for (let i = text.indexOf('//'); i !== -1; ) {
     // Read to the end of the word, or to the next // (the next URL of a list, a,b or a|b), so each character is read
     // once whatever the number of URLs.
-    let firstSlash = -1;
-    let atBeforeSlash = -1;
+    let hostEnd = -1; // the first / ? or # after the //
+    let atBeforeEnd = -1;
     let lastAt = -1;
-    let colonBeforeSlash = false;
+    let colonBeforeEnd = false;
     let j = i + 2;
     for (; j < text.length && text[j] !== ' ' && text[j] !== '\t' && text[j] !== '\n' && !(text[j] === '/' && text[j + 1] === '/'); j++) {
       const c = text[j];
-      if (c === '/' && firstSlash === -1) firstSlash = j;
+      if ((c === '/' || c === '?' || c === '#') && hostEnd === -1) hostEnd = j;
       else if (c === '@') {
         lastAt = j;
-        if (firstSlash === -1) atBeforeSlash = j;
-      } else if (c === ':' && firstSlash === -1) colonBeforeSlash = true;
+        if (hostEnd === -1) atBeforeEnd = j;
+      } else if (c === ':' && hostEnd === -1) colonBeforeEnd = true;
     }
-    const end = atBeforeSlash !== -1 ? atBeforeSlash : colonBeforeSlash ? lastAt : -1;
+    const end = atBeforeEnd !== -1 ? atBeforeEnd : colonBeforeEnd ? lastAt : -1;
     if (end > i + 2) {
       out += text.slice(at, i + 2) + HIDDEN;
       at = end;

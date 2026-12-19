@@ -23,3 +23,11 @@ test('an @ in the path still stays in the path', () => {
   assert.match(json, /https:\/\/\(hidden\)@host\/repo@v1\.2\.0/);
   assert.ok(!json.includes('TOKEN') && !json.includes('q@host'), json);
 });
+
+test('an @ in a query or a fragment with no path before it stays there, so the host shows', () => {
+  const token = doc('module m\nexclude x https://u:p@h?token=abc@SYNTHETIC\n');
+  assert.match(token, /https:\/\/\(hidden\)@h\?token=/);
+  assert.ok(!token.includes('abc'), token);
+  assert.match(doc('module m\nexclude x https://u:p@h?a=b@c\n'), /https:\/\/\(hidden\)@h\?a=b@c/);
+  assert.match(doc('module m\nexclude x https://u:p@h#frag@x\n'), /https:\/\/\(hidden\)@h#frag@x/);
+});
