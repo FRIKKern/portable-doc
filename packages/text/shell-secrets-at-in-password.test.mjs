@@ -77,3 +77,12 @@ test('a JWT inside a password is still seen by the JWT check before the tail is 
   const src = `[Service]\nExecStart=/usr/bin/curl --url "${url}"\nEnvironment=URL=${url}\n`;
   assert.doesNotMatch(JSON.stringify(fromSystemd(src)), /VALUE|eyJ/);
 });
+
+test('equals signs and base64 padding after an @ stay inside the password', () => {
+  for (const password of ['p@TAIL==', 'p@TAIL=', 'p@a=b']) {
+    const url = `https://u:${password}@host/x`;
+    assert.equal(urlCredentials(url), 'https://(hidden)@host/x');
+    assert.equal(hideShellSecrets(`curl ${url}`).text, 'curl https://(hidden)@host/x');
+    assert.equal(hideValueSecrets(`DB=${url}`).text, 'DB=https://(hidden)@host/x');
+  }
+});

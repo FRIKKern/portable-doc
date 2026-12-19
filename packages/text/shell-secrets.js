@@ -426,8 +426,9 @@ function urlCredentialsBase(word) {
   return at ? out + word.slice(at) : word;
 }
 
-// Where a password's tail after an @ stops: the host's /, a query, a fragment, a pair, white space or a quote.
-const AT_TAIL = /\/\/\(hidden\)@[^/?#&;,=\s"'`\\]*@/g;
+// Where a password's tail after an @ stops: the host's /, a query, a fragment, a pair separator, white space or a quote.
+// An equals sign can be part of the password, including base64 padding.
+const AT_TAIL = /\/\/\(hidden\)@[^/?#&;,\s"'`\\]*@/g;
 
 /**
  * `text` with the rest of a password holding a raw @ hidden: after each //(hidden)@ that urlCredentialsBase wrote, up
