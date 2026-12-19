@@ -21,7 +21,7 @@ export const SHORTCODE_OPTIONS_DROPPED = 'shortcode_options_dropped';
 // \s* before or after a slash is the only one there. With \s*\/?\s* twice and the arguments taken one
 // space at a time, a line of spaces that is no shortcode cost a cube: 2,000 of them took seconds.
 const MAX_LINE = 2048;
-const LINE = /^\{\{([<%])\s*(?:(\/)\s*)?([A-Za-z][\w./-]*)(?![\w./-])((?:[^"`<>%\s]|\s+(?!\s)|"(?:[^"\\]|\\.)*"|`[^`]*`)*?)\s*(?:\/\s*)?([>%])\}\}$/;
+const LINE = /^\{\{([<%])\s*(\/?)(?:(?<=\/)\s*)?([A-Za-z][\w./-]*)(?![\w./-])((?:[^"`<>%\s]|\s+(?!\s)|"(?:[^"\\]|\\.)*"|`[^`]*`)*?)\s*(?:\/\s*)?([>%])\}\}$/;
 const ARG = /(?:([A-Za-z_][\w-]*)\s*=\s*)?("(?:[^"\\]|\\.)*"|`[^`]*`|[^\s"`]+)/g;
 const PAIRED = new Set(['notice', 'alert', 'hint', 'callout', 'admonition']);
 
