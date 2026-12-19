@@ -2,7 +2,8 @@
 // fromDita: a DITA topic, concept, task or reference, as DITA-OT reads it, as a doc.
 //   <title>, xml:lang, <prolog>          the doc's title and meta.lang; author as meta.author, critdates'
 //                                        created as meta.date and its last revised as meta.modified
-//   shortdesc, p, cmd                    a paragraph; a p of outputclass hN (toDita's deeper heading) a heading
+//   shortdesc, p, cmd                    a paragraph; a p of outputclass hN (toDita's deeper heading) a heading;
+//                                        a plain shortdesc of just the first words after it, as toDita writes, none
 //   section, example, refsyn, topic      a heading one level down (h2 first), its id kept, then its blocks
 //   ul, ol, sl, dl, steps, substeps,     a list; ol, steps and substeps numbered, each step its cmd then
 //   choices, related-links               its info; a ul of outputclass checklist a checklist
@@ -20,6 +21,7 @@
 // the words past the budget are one paragraph. A table is charged its whole grid before it is built, and one
 // past the budget is its words. The tree is written as Markdown and read with readMarkdown on the same meter.
 
+import { firstWords } from './dita.js';
 import { xmlTree } from './docbook-import.js';
 import { readMarkdown } from './heading-attrs.js';
 import { importMeta } from './import-meta.js';
@@ -351,6 +353,19 @@ export function fromDita(text, limits) {
   const revised = squash(all(dates, 'revised').at(-1)?.attrs.get('modified') ?? '');
   const lang = squash(root.attrs.get('xml:lang') ?? '');
   const meta = { ...(lang ? { lang } : {}), ...(names.length ? { author: names.length === 1 ? names[0] : names } : {}), ...(created ? { date: created } : {}), ...(revised ? { modified: revised } : {}) };
-  const doc = importMeta({ ...(title ? { title } : {}), ...(Object.keys(meta).length ? { meta } : {}), blocks: read.blocks });
-  return { doc, notices: [...notices, ...read.notices.map(back)] };
+  // toDita writes the doc's first words (firstWords) as a <shortdesc> ahead of its body. A plain shortdesc
+  // ahead of every other block, holding just those words of the blocks read after it, is that summary: it
+  // reads as no paragraph of its own, so a doc reads back with its first paragraph once. A shortdesc of other
+  // words, or holding markup, is a paragraph.
+  let { blocks: body, notices: said } = read;
+  const lead = root.kids.find((k) => (isEl(k) ? !SKIP.has(k.name) : k.trim() !== ''));
+  if (lead !== undefined && isEl(lead) && lead.name === 'shortdesc' && !lead.kids.some(isEl) && body.length > 1 && !said.some((n) => /^\/blocks\/0(?:\/|$)/.test(n.path ?? ''))) {
+    const words = squash(textOf(lead));
+    if (words !== '' && firstWords(body.slice(1)) === words) {
+      body = body.slice(1);
+      said = said.map((n) => (typeof n.path === 'string' && /^\/blocks\/\d/.test(n.path) ? { ...n, path: n.path.replace(/^\/blocks\/(\d+)/, (_, k) => `/blocks/${k - 1}`) } : n));
+    }
+  }
+  const doc = importMeta({ ...(title ? { title } : {}), ...(Object.keys(meta).length ? { meta } : {}), blocks: body });
+  return { doc, notices: [...notices, ...said.map(back)] };
 }

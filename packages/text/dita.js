@@ -310,12 +310,17 @@ const LANG = /^[A-Za-z]{1,8}(?:-[A-Za-z0-9]{1,8})*$/;
 const MARKER = /\[\d+\]/g;
 const SUMMARY_SKIP = new Set([...Object.keys(LEVELS), 'footnote']);
 
-/** The doc's first words for <shortdesc>: its excerpt, headings, footnotes and their markers left out. */
-function summary(all) {
+/**
+ * The doc's first words for <shortdesc>, unescaped: its excerpt, headings, footnotes and their markers left
+ * out. fromDita reads a <shortdesc> holding just these words of the blocks after it as the summary it is,
+ * not as a paragraph of its own.
+ */
+export function firstWords(all) {
   const kept = all.filter((b) => isMap(b) && !SUMMARY_SKIP.has(str(b.type)));
   const text = toExcerpt({ blocks: kept }, { chars: 250 }).replaceAll(TOO_DEEP, '').replace(MARKER, '');
-  return esc(text.replace(/\s+/g, ' ').trim());
+  return text.replace(/\s+/g, ' ').trim();
 }
+const summary = (all) => esc(firstWords(all));
 
 /**
  * The document as a DITA topic: the topic DOCTYPE, an id from the title's slug, xml:lang from
