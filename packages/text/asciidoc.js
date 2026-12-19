@@ -196,7 +196,7 @@ function finish(raw, decoded = true) {
     } else toks.push({ k: '', ch });
   }
   const first = (t) => (!t ? '' : t.k === LIT ? (t.s[0] ?? '') : t.k === OPEN ? (MARK[t.key][1] ? '[' : MARK[t.key][0]) : t.k === CLOSE ? MARK[t.key][0] : t.ch);
-  const last = (t) => (!t ? '' : t.ref ? ';' : t.k === LIT ? (t.s.at(-1) ?? '') : t.k === '' ? t.ch : MARK[t.key][0]);
+  const last = (t) => (!t ? '' : t.ref || t.hash ? ';' : t.k === LIT ? (t.s.at(-1) ?? '') : t.k === '' ? t.ch : MARK[t.key][0]);
   // Whether `t` closes a mark written with `ch`.
   const closes = (t, ch) => t?.k === CLOSE && MARK[t.key][0] === ch;
   const has = (t, ch) => (t.k === LIT ? t.s.includes(ch) : first(t) === ch || last(t) === ch);
@@ -236,6 +236,9 @@ function finish(raw, decoded = true) {
       const n = BEFORE.test(last(toks[o - 1])) || AFTER.test(first(toks[i + 1])) ? 2 : 1;
       toks[o].n = n;
       t.n = n;
+      // The doc's own # just after a single # mark's closer: a character reference, as
+      // [.underline]#a#&#35;, since [.underline]#a## reads as a mark with no end.
+      if (n === 1 && MARK[t.key][0] === '#' && toks[i + 1]?.k === '' && toks[i + 1].ch === '#' && !toks[i + 1].address) toks[i + 1].hash = true;
     }
   });
   const parts = [];
@@ -265,7 +268,10 @@ function finish(raw, decoded = true) {
     else {
       const ch = t.ch;
       const next = first(toks[i + 1]);
-      if (next === '' || /\s/.test(next)) parts.push(ch);
+      if (t.hash) {
+        parts.push('&#35;');
+        refs = true;
+      } else if (next === '' || /\s/.test(next)) parts.push(ch);
       else if (toks[i + 1].k === '' && next === ch) {
         // A pair of the doc's own, both written here: as two character references when a pair or a
         // single mark could close after it. A backslash keeps neither: \** opens *…* at its second *,
