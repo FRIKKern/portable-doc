@@ -270,6 +270,12 @@ test('Kanban matches main for lone surrogates, runs and marker look-alikes acros
 });
 
 test('the chosen prefix from a hidden getter is literal, including at a shared chip boundary', () => {
+  // With no visible prefix the pinned writer mistakes hidden U+E000 + c for a brace.
+  // Give it the same words as enumerable text so it picks a different marker.
+  const literal = '\uE000c';
+  const hidden = Object.defineProperty({ type: 'chip' }, 'text', { get: () => literal });
+  assert.equal(writer.format.write(card(hidden), {}), main.format.write(card({ type: 'chip', text: literal }), {}));
+
   for (const split of [true, false]) {
     const make = () => {
       const code = { type: 'code', value: '\uE000\uE001' };
