@@ -197,14 +197,73 @@ const escText = (s) =>
     .replaceAll('%%', '\\%%')
     .replace(/(^|\s)\^([A-Za-z0-9-]+)$/, '$1\\^$2');
 
+/**
+ * What emit has written, kept as the pieces it was written in. Each read takes only the end it needs:
+ * reading a string built by += (its last character, or from a link's start) copies all of it first,
+ * so a paragraph of many links was written in time square in its length.
+ */
+function written() {
+  const parts = [];
+  let length = 0;
+  /** From `at` to the end, taking only the pieces that hold it. */
+  const from = (at) => {
+    let i = parts.length;
+    let start = length;
+    while (i > 0 && start > at) start -= parts[--i].length;
+    const end = parts.slice(i).join('');
+    return start < at ? end.slice(at - start) : end;
+  };
+  return {
+    get length() {
+      return length;
+    },
+    add(s) {
+      if (s === '') return;
+      parts.push(s);
+      length += s.length;
+    },
+    from,
+    /** The last `n` code units. */
+    last: (n) => from(Math.max(0, length - n)),
+    /** Takes everything from `at` off the end, and gives it back. */
+    cut(at) {
+      const end = from(at);
+      while (parts.length && length - parts.at(-1).length >= at) length -= parts.pop().length;
+      if (length > at) {
+        const top = parts.pop();
+        parts.push(top.slice(0, top.length - (length - at)));
+        length = at;
+      }
+      return end;
+    },
+    /** How many `ch` come right before the last code unit, counted in one walk back across the pieces. */
+    runBefore(ch) {
+      let n = 0;
+      let skip = 1;
+      for (let i = parts.length - 1; i >= 0; i--) {
+        const piece = parts[i];
+        for (let j = piece.length - 1 - skip; j >= 0; j--) {
+          if (piece[j] !== ch) return n;
+          n++;
+        }
+        skip = Math.max(0, skip - piece.length);
+      }
+      return n;
+    },
+    /** All of it, as one string. */
+    text: () => parts.join(''),
+  };
+}
+
 // A "!" with an even run of backslashes before it is bare: before a [ it would open an image, and
 // before [[ an Obsidian embed, so it is escaped. Read back from the end only: a regex on all of the
 // text per link is quadratic in a long paragraph.
 function escapeBang(out) {
-  if (!out.endsWith('!')) return out;
-  let k = out.length - 1;
-  while (k > 0 && out[k - 1] === '\\') k--;
-  return (out.length - 1 - k) % 2 === 0 ? out.slice(0, -1) + '\\!' : out;
+  if (out.last(1) !== '!') return;
+  if (out.runBefore('\\') % 2 === 0) {
+    out.cut(out.length - 1);
+    out.add('\\!');
+  }
 }
 
 // flavor: 'obsidian': text Obsidian would read as maths or a highlight is escaped: every $ ($x$,
@@ -225,7 +284,7 @@ const linkDestination = (url) => url.split(/([()])/).map((part, i) => (i % 2 ? `
  * plain text writes a link's URL once, after its text, or its number as "text [n]" when `ref` numbers it.
  * A relative URL is written full against `base` (the baseUrl option), when there is one. */
 function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, myst, jekyll, gitlab, notion, style) {
-  let out = '';
+  const out = written();
   let pending = '';
   const stack = [];
   // toMarkdown's style: _ or __ marks, each [opener at, closer at, length] closed since the last
@@ -236,26 +295,26 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, mys
   const close = (m) => {
     if (m.url === undefined) {
       if (m.mark[0] === '_') shut.push([m.at, out.length, m.mark.length]);
-      if (PUNCT_END.test(out)) flank = out.length + m.mark.length;
-      return void (out += m.mark);
+      if (PUNCT_END.test(out.last(2))) flank = out.length + m.mark.length;
+      return void out.add(m.mark);
     }
     // A link's close is punctuation after any _ before it, and may rewrite what it holds.
     shut = [];
     // flavor: 'hugo': a link to a relative .json doc is Hugo's ref to its page.
     const shortcode = md && page ? page(m.url) : null;
-    if (shortcode) return void (out += `](${shortcode})`);
+    if (shortcode) return void out.add(`](${shortcode})`);
     // flavor: 'obsidian': a link to a relative .json doc is a wikilink to its note.
-    const wiki = md && obsidian && !ref ? wikiOfLink(out.slice(m.start), m.url) : null;
-    if (wiki) return void (out = out.slice(0, m.start - 1) + wiki);
+    const wiki = md && obsidian && !ref ? wikiOfLink(out.from(m.start), m.url) : null;
+    if (wiki) return void (out.cut(m.start - 1), out.add(wiki));
     // flavor: 'myst': a #link to a heading's target as {ref}, a link to a relative .json doc as {doc}.
-    const role = md && myst && !ref ? mystLink(out.slice(m.start), m.url, myst.ids) : null;
-    if (role) return void (out = out.slice(0, m.start - 1) + role);
+    const role = md && myst && !ref ? mystLink(out.from(m.start), m.url, myst.ids) : null;
+    if (role) return void (out.cut(m.start - 1), out.add(role));
     const url = fullUrl(m.url, base);
-    if (md) return void (out += ref ? `][${ref(url)}]` : `](${linkDestination(url)})`);
+    if (md) return void out.add(ref ? `][${ref(url)}]` : `](${linkDestination(url)})`);
     // `bare` (an excerpt) keeps a link's words and leaves its address out.
     if (bare) return;
-    const label = out.slice(m.start).trim();
-    if (!url.startsWith('#') && label !== url && label !== url.replace(/^(mailto|tel):/i, '')) out += ref ? ` [${ref(url)}]` : ` (${url})`;
+    const label = out.from(m.start).trim();
+    if (!url.startsWith('#') && label !== url && label !== url.replace(/^(mailto|tel):/i, '')) out.add(ref ? ` [${ref(url)}]` : ` (${url})`);
   };
   for (const leaf of leaves) {
     const marks = md ? leaf.marks : leaf.marks.filter((m) => m.url !== undefined);
@@ -272,37 +331,52 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, mys
     flank = -1;
     while (stack.length > keep) close(stack.pop());
     if (flank !== out.length) flank = -1;
-    out += pending + lead;
+    out.add(pending + lead);
     pending = '';
     for (const m of marks) {
       if (stack.some((s) => s.key === m.key)) continue;
       if (m.url !== undefined) {
-        if (md) out = escapeBang(out) + '[';
+        if (md) {
+          escapeBang(out);
+          out.add('[');
+        }
         stack.push({ ...m, start: out.length });
       } else {
         const want = style?.[m.key] ?? OPEN[m.key];
-        const mark = want[0] === '_' && WORD_END.test(out.slice(-2)) ? OPEN[m.key] : want;
+        const mark = want[0] === '_' && WORD_END.test(out.last(2)) ? OPEN[m.key] : want;
         stack.push({ ...m, mark, at: out.length });
-        out += mark;
+        out.add(mark);
       }
     }
     if (shut.length && !leaf.code && WORD_START.test(core) && out.length === shut.at(-1)[1] + shut.at(-1)[2]) {
-      for (const [a, b, n] of shut) out = `${out.slice(0, a)}${'*'.repeat(n)}${out.slice(a + n, b)}${'*'.repeat(n)}${out.slice(b + n)}`;
+      // Only the text from the first of these marks on is taken off and rewritten.
+      let from = out.length;
+      for (const [a] of shut) from = Math.min(from, a);
+      let end = out.cut(from);
+      for (const [a, b, n] of shut) end = `${end.slice(0, a - from)}${'*'.repeat(n)}${end.slice(a + n - from, b - from)}${'*'.repeat(n)}${end.slice(b + n - from)}`;
+      out.add(end);
     }
     shut = [];
     // A note embed is ![[target]] in round-trip Markdown (`embeds`), and its link elsewhere.
     const href = md && wikilink && leaf.target !== undefined && !stack.some((s) => s.url !== undefined) ? wikilink(leaf.target) : null;
-    if (typeof href === 'string') out = `${escapeBang(out)}[${escInline(core)}]${ref ? `[${ref(href)}]` : `(${mdUrl(href)})`}`;
-    else if (md && leaf.wiki) out = leaf.embed && embeds ? `${out}!${leaf.wiki}` : escapeBang(out) + leaf.wiki;
-    else if (preserveSpace) out += inlineCode(leaf.text);
+    if (typeof href === 'string') {
+      escapeBang(out);
+      out.add(`[${escInline(core)}]${ref ? `[${ref(href)}]` : `(${mdUrl(href)})`}`);
+    } else if (md && leaf.wiki) {
+      if (leaf.embed && embeds) out.add(`!${leaf.wiki}`);
+      else {
+        escapeBang(out);
+        out.add(leaf.wiki);
+      }
+    } else if (preserveSpace) out.add(inlineCode(leaf.text));
     else {
-      const written = !md ? core : leaf.tag ? core : obsidian ? markers(escObsidian(escText(core)), obsidian.notes) : myst ? escMystText(escText(core)) : jekyll ? escKramdown(escText(core)) : gitlab ? escGitlabText(escText(core)) : notion ? escNotionText(escText(core)) : escText(core);
-      out += md && flank === out.length && WORD_START.test(written) ? charRef(written) : written;
+      const words = !md ? core : leaf.tag ? core : obsidian ? markers(escObsidian(escText(core)), obsidian.notes) : myst ? escMystText(escText(core)) : jekyll ? escKramdown(escText(core)) : gitlab ? escGitlabText(escText(core)) : notion ? escNotionText(escText(core)) : escText(core);
+      out.add(md && flank === out.length && WORD_START.test(words) ? charRef(words) : words);
     }
     pending = trail;
   }
   while (stack.length) close(stack.pop());
-  return out + pending;
+  return out.text() + pending;
 }
 
 /**
