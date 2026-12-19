@@ -168,8 +168,11 @@ function inAddress(toks) {
     while (end < cap && !ADDRESS_STOP.test(seen[end])) end++;
     while (end > i + scheme.length && !ADDRESS_LAST.test(seen[end - 1])) end--;
     while (k < toks.length && at[k] < i) k++;
+    const start = k < toks.length && at[k] === i ? k : -1;
+    if (start !== -1) toks[start].addressStart = true;
     for (; k < toks.length && at[k] < end; k++) {
       toks[k].address = true;
+      toks[k].addressAt = start;
       if (toks[k].k === LIT && toks[k].s === '\\') toks[k].bare = true;
     }
     // Marks the address read through are no marks to import: their words are its.
@@ -212,6 +215,9 @@ function escSplitMacros(toks) {
     vis += v;
   }
   const ahead = bracketAhead(vis);
+  // For a scheme, a [ reached within its own words: import reads a mark's words as a run of their own, so
+  // an address there ends with them, and a [ past a mark's edge gives it no words.
+  const aheadInRun = bracketAhead(toks.map((t) => (t.k === OPEN || t.k === CLOSE ? ' '.repeat(t.k === OPEN && MARK[t.key][1] ? 2 : 1) : t.k === LIT ? (t.s === '\\' ? SLASH_SEEN : t.s) : t.ch)).join(''));
   const names = [];
   READ_NAMES.lastIndex = 0;
   for (let m = READ_NAMES.exec(vis); m; m = READ_NAMES.exec(vis)) {
@@ -219,9 +225,23 @@ function escSplitMacros(toks) {
     let own = true;
     for (let k = at; k < at + m[0].length && own; k++) own = owner[k] !== -1;
     const before = vis[at - 1] ?? '';
-    if (own && ahead[at] && before !== '\\') names.push({ at, scheme: SCHEME.test(m[0]), before });
+    const scheme = SCHEME.test(m[0]);
+    if (own && (scheme ? aheadInRun : ahead)[at] && before !== '\\') names.push({ at, scheme, before });
   }
-  for (const n of names) if (n.scheme && !NAME_WORD.test(n.before)) toks[owner[n.at]].esc = true;
+  // A scheme, away from a word, only where it starts an address import reads, or inside an address
+  // whose own scheme is escaped here (as esc escapes both in one leaf): never inside an address import
+  // still reads (italic https://e.com/?next=https://x then [1]).
+  inAddress(toks);
+  const escaped = new Set();
+  for (const n of names) {
+    const k = owner[n.at];
+    const t = toks[k];
+    if (!n.scheme || NAME_WORD.test(n.before) || !(t.addressStart || escaped.has(t.addressAt))) continue;
+    t.esc = true;
+    if (t.addressStart) escaped.add(k);
+  }
+  // The addresses import reads with those schemes escaped, and each other name inside none of them.
+  for (const t of toks) t.address = t.addressStart = t.bare = false;
   inAddress(toks);
   for (const n of names) if (!n.scheme && !toks[owner[n.at]].address) toks[owner[n.at]].esc = true;
 }

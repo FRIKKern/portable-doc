@@ -136,6 +136,25 @@ test('a name in a later leaf is escaped seeing the address before it: escaped wi
   assert.equal(back(adoc)[0].content[1].href, 'https://e.com/link:x');
 });
 
+test('a scheme in a mark, or inside an address import reads, is left as main writes it, so the address reads back whole', () => {
+  // Bold address then [1]: import reads the address in the bold's own words, and the [1] after them is
+  // no link words of its, so its scheme stays as written and it reads back as that address.
+  const bold = write(t('https://e.com/blink:x', ['bold']), t('[1]'));
+  assert.equal(bold, '*https://e.com/blink:x*[1]\n');
+  assert.equal(back(bold)[0].content[0].children[0].href, 'https://e.com/blink:x');
+  // An address inside an address import reads is the outer one's: no backslash before it in the href.
+  const italic = write(t('https://e.com/?next=https://x', ['italic']), t('[1]'));
+  assert.equal(italic, '_https://e.com/?next=https://x_[1]\n');
+  assert.equal(back(italic)[0].content[0].children[0].href, 'https://e.com/?next=https://x');
+  // Not in a mark, with a [ after it, the outer scheme is escaped, and so the inner one as esc does in
+  // one leaf with [y]: the words read back as written.
+  for (const value of ['https://e.com/?next=https://x[1]', 'https://e.com/?next=https://x[y]']) {
+    const adoc = write(t(value));
+    assert.equal(adoc, `\\https://e.com/?next=\\https://x[${value.at(-2)}]\n`, value);
+    assert.deepEqual(back(adoc), [p(t(value))], value);
+  }
+});
+
 test("an image's .title, which import reads as is as its alt, keeps its macro words as written", () => {
   for (const caption of ['blink:x[y]', 'a link:x[y]']) {
     const adoc = toAsciiDoc({ blocks: [{ type: 'figure', child: { type: 'image', src: 'https://example.com/a.png' }, caption }] });
