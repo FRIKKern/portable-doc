@@ -10,7 +10,7 @@ import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { casesFor, outputs, overlaps, passwords, regressions } from './lib/url-userinfo-cases.mjs';
 
-const base = '08fe007e44e230ca67677171be331c3acd14644d';
+const base = '9273e84c6f0d8a65500dbb0b446d9a4c999354f5';
 const root = fileURLToPath(new URL('../', import.meta.url));
 
 async function load(dir) {
