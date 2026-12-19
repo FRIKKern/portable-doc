@@ -35,3 +35,30 @@ test('a # after a double mark, or after a word, is written as before', () => {
   assert.equal(write(t('a#b')), 'a#b\n');
   assert.equal(write(t('ab', ['strong']), t('*y')), '*ab**y\n');
 });
+
+// A run of # after the mark is written as references, each ending in a ;, so the mark after the last
+// one is written double too, whether the run is one text or split into several.
+const kinds = [['underline', 'underline'], ['strikethrough', 'line-through']];
+const marked = (type, value) => (type === 'code' ? { type: 'code', value } : { type, children: [t(value)] });
+
+test('underline or strike, then ###, then underline or strike: both marks read back', () => {
+  for (const [first] of kinds) {
+    for (const [second, role] of kinds) {
+      const out = write(t('ab', [first]), t('###'), t('b', [second]));
+      assert.match(out, new RegExp(`&#35;\\[\\.${role}\\]##b##\\n$`), `${first} ${second}`);
+      assert.deepEqual(back(out), [marked(first, 'ab'), t('###'), marked(second, 'b')], `${first} ${second}`);
+    }
+  }
+});
+
+test('a run of # split into several texts, then bold, italic or code: every mark reads back', () => {
+  for (const [first] of kinds) {
+    for (const second of ['strong', 'em', 'code', 'underline']) {
+      for (const run of [[t('##')], [t('###')], [t('#'), t('#')], [t('#'), t('##')], [t('##'), t('#')]]) {
+        const hashes = run.map((r) => r.value).join('');
+        const content = [t('x '), t('ab', [first]), ...run, t('b', [second]), t(' y')];
+        assert.deepEqual(back(write(...content)), [t('x '), marked(first, 'ab'), t(hashes), marked(second, 'b'), t(' y')], `${first} ${hashes} ${second}`);
+      }
+    }
+  }
+});

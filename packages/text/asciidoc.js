@@ -235,6 +235,7 @@ function finish(raw, decoded = true) {
       const o = stack.pop();
       const n = BEFORE.test(last(toks[o - 1])) || AFTER.test(first(toks[i + 1])) ? 2 : 1;
       toks[o].n = n;
+      toks[o].mate = t;
       t.n = n;
       // The doc's own # just after a single # mark's closer: a character reference, as
       // [.underline]#a#&#35;, since [.underline]#a## reads as a mark with no end.
@@ -259,7 +260,12 @@ function finish(raw, decoded = true) {
       if (/^(?:link|xref):/.test(t.s) && WORD_END.test(parts.at(-1) ?? '')) parts.push('{empty}');
       parts.push(t.s);
     }
-    else if (t.k === OPEN) parts.push(`${MARK[t.key][1] ? `[.${MARK[t.key][1]}]` : ''}${MARK[t.key][0].repeat(t.n ?? 1)}`);
+    else if (t.k === OPEN) {
+      // A mark just after a character reference of ours (a pair as &#35;&#35;, chosen only here): its ;
+      // is a word to the reader, so a single opener would stay its words. Written double, both ends.
+      if (t.mate && t.n === 1 && (parts.at(-1) ?? '').endsWith(';')) t.n = t.mate.n = 2;
+      parts.push(`${MARK[t.key][1] ? `[.${MARK[t.key][1]}]` : ''}${MARK[t.key][0].repeat(t.n ?? 1)}`);
+    }
     else if (t.k === CLOSE) parts.push(MARK[t.key][0].repeat(t.n ?? 1));
     else if (!USER.includes(t.ch)) parts.push(t.ch);
     // The doc's own ^ ~ + * _ ` # inside a bare address: import reads the address whole, escapes and
