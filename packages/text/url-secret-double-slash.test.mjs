@@ -11,9 +11,18 @@ test('a password holding // is hidden whole', () => {
   assert.equal(hideUrlPassword('redis://:a//b@cache'), 'redis://:(hidden)@cache');
 });
 
+test('a password starting with // has no digits that could name a port', () => {
+  assert.equal(hideUrlPassword('https://u://AB@host'), 'https://u:(hidden)@host');
+  assert.equal(hideUrlPassword('https://u://AB==@host/x'), 'https://u:(hidden)@host/x');
+});
+
 test('a list of URLs joined by , or | still splits at each ://', () => {
   assert.equal(hideUrlPassword('https://u:p//q@h1,https://v:r@h2|direct'), 'https://u:(hidden)@h1,https://v:(hidden)@h2|direct');
   assert.equal(hideUrlPassword('https://u:p@h|https://v:q@k'), 'https://u:(hidden)@h|https://v:(hidden)@k');
+});
+
+test('a second scheme still hides its own password if the first // did not reach an @', () => {
+  assert.equal(hideUrlPassword('https://u://v:pass@host'), 'https://u://v:(hidden)@host');
 });
 
 test('a // in a path is not a password', () => {
@@ -64,7 +73,14 @@ test('a port before a // is not a password, so host:port//path/@handle is left a
   assert.equal(hideUrlPassword('https://a.example:p//a/b/@c'), 'https://a.example:p//a/b/@c');
 });
 
-test('a user part with no // never grows over the next URL of a list', () => {
-  assert.equal(hideUrlPassword('https://u:ab@h;password=x@Synth9|https://docs.example/guide'), 'https://u:(hidden)@Synth9|https://docs.example/guide');
-  assert.equal(hideUrlPassword('https://u:ab@h;password=x@Synth9,https://docs.example/guide'), 'https://u:(hidden)@Synth9,https://docs.example/guide');
+test('an overlapping password is hidden to its end while the next URL stays readable', () => {
+  for (const sep of ['|', ',']) {
+    const next = `${sep}https://docs.example/guide`;
+    const url = `https://u:ab@h;password=x@Synth9${next}`;
+    assert.equal(hideUrlPassword(url), `https://u:(hidden)${next}`);
+    assert.equal(hideUrlPassword(`${url}?token=Synth8`), `https://u:(hidden)${next}?token=(hidden)`);
+  }
+  assert.equal(hideUrlPassword('https://u:ab@h;password=x@Synth9'), 'https://u:(hidden)');
+  assert.equal(hideUrlPassword('https://u:ab@h;password=x@Synth9,more|still-secret'), 'https://u:(hidden)');
+  assert.equal(hideUrlPassword('password=https://u:a#Synth9@host'), 'password=(hidden)@host');
 });
