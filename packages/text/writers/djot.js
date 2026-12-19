@@ -112,17 +112,25 @@ function bareCode(n, linked) {
 
 // A run of nodes as Djot. Two code spans side by side, `a``b`, read back as one span holding a``b: the
 // closer and the next opener make one longer run of backticks. So bare code spans in a row, and any node
-// that writes nothing between them, go out as one span of their words.
+// that writes nothing between them, go out as one span of their words. Words that end in ! just before a
+// link end in \!: ![words](address) reads as an image, the ! and the link lost ("Wow!" then a link).
 function run(nodes, depth, linked) {
   const out = [];
+  // Where in `out` the last piece that wrote something is, -1 before one.
+  let last = -1;
+  const put = (s) => {
+    if (s === '') return void out.push(s);
+    if (s[0] === '[' && last !== -1 && out[last].at(-1) === '!') out[last] = `${out[last].slice(0, -1)}\\!`;
+    last = out.push(s) - 1;
+  };
   let code = null;
   const flush = () => {
     // One span is as before; a merged one keeps a space its words start or end with, as its own spans did.
-    if (code !== null && code.length === 1) out.push(mono(code[0]));
+    if (code !== null && code.length === 1) put(mono(code[0]));
     else if (code !== null) {
       const all = code.join('');
       const core = mono(all);
-      out.push(core.trim() === '' ? core : `${/^\s/.test(all) ? ' ' : ''}${core}${/\s$/.test(all) ? ' ' : ''}`);
+      put(core.trim() === '' ? core : `${/^\s/.test(all) ? ' ' : ''}${core}${/\s$/.test(all) ? ' ' : ''}`);
     }
     code = null;
   };
@@ -135,7 +143,7 @@ function run(nodes, depth, linked) {
     const s = inline(n, depth, linked);
     if (s === '' && code !== null) continue;
     flush();
-    out.push(s);
+    put(s);
   }
   flush();
   return out.join('');
