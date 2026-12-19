@@ -14,7 +14,7 @@
 // sections' anchors, so they stay put across runs. Doc words reach the JSON only through the Markdown
 // writer's escapes and JSON.stringify, so { } < > " stay text. Render-only: the writers-keep tests hold
 // the registry's writers to every word, and a board cuts long sections.
-import { boardSnapshot } from '../board-snapshot.js';
+import { boardReader } from '../board-reader.js';
 import { toMarkdown, toPlainText } from '../index.js';
 import { json } from '../format-kit.js';
 import { slug } from '../heading-anchors.js';
@@ -27,14 +27,14 @@ const COLORS = { warning: '2', tip: '4', note: '5' };
 const CUT = '*The rest of this section is in the doc: a card holds its first 1,500 characters.*';
 
 /** Each map under `x`, `x` too, in document order; a loop, so any depth is safe. */
-function eachMap(x, visit) {
+function eachMap(x, read, visit) {
   const stack = [x];
   while (stack.length) {
     const v = stack.pop();
     if (Array.isArray(v)) for (let i = v.length - 1; i >= 0; i--) stack.push(v[i]);
     else if (isMap(v)) {
       visit(v);
-      const values = Object.values(v);
+      const values = read.values(v);
       for (let i = values.length - 1; i >= 0; i--) if (values[i] && typeof values[i] === 'object') stack.push(values[i]);
     }
   }
@@ -71,8 +71,10 @@ function sectionsOf(blocks) {
 
 /** The doc as a JSON Canvas board: { nodes, edges }. */
 function toCanvas(input) {
-  const doc = boardSnapshot(input);
-  const blocks = (Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : []).filter(isMap);
+  const read = boardReader();
+  const doc = read(input);
+  const list = Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : null;
+  const blocks = Array.isArray(list) ? list.filter(isMap) : [];
   const { sections, parts } = sectionsOf(blocks);
   // Every top-level heading's anchor as render --heading-ids writes it: its id, else its slug, -2 on a repeat.
   const ids = new Set();
@@ -88,7 +90,10 @@ function toCanvas(input) {
     return id;
   };
   const anchors = new Map();
-  for (const h of blocks.filter(isHeading)) anchors.set(h, unique((typeof h.id === 'string' ? h.id.trim() : '') || slug(toPlainText([h]).trim()) || 'section'));
+  for (const h of blocks.filter(isHeading)) {
+    const id = h.id;
+    anchors.set(h, unique((typeof id === 'string' ? id.trim() : '') || slug(toPlainText([h]).trim()) || 'section'));
+  }
   const cards = [];
   const files = [];
   const groups = new Map(parts.map((p) => [p, { cards: [], label: toPlainText([p.heading]).trim(), anchor: anchors.get(p.heading), id: unique(`part-${anchors.get(p.heading)}`) }]));
@@ -100,10 +105,14 @@ function toCanvas(input) {
     if (text === '') continue;
     const images = [];
     let color;
-    eachMap(s.blocks, (m) => {
-      if (m.type === 'image' && typeof m.src === 'string' && safeImageUrl(m.src)) images.push(m.src);
+    eachMap(s.blocks, read, (m) => {
+      const type = m.type;
+      if (type === 'image') {
+        const src = m.src;
+        if (typeof src === 'string' && safeImageUrl(src)) images.push(src);
+      }
       // The first known own tone colours the card.
-      if (m.type !== 'callout' || color !== undefined || !Object.hasOwn(m, 'tone')) return;
+      if (type !== 'callout' || color !== undefined || !Object.hasOwn(m, 'tone')) return;
       const value = m.tone;
       if (typeof value !== 'string') return;
       const tone = value.toLowerCase();
@@ -152,9 +161,10 @@ function toCanvas(input) {
   for (const c of cards) if (c.section.heading) target.set(anchors.get(c.section.heading), c.card.id);
   for (const c of cards) {
     const to = new Set();
-    eachMap(c.section.blocks, (m) => {
-      if (typeof m.href !== 'string' || !m.href.startsWith('#')) return;
-      const t = target.get(m.href.slice(1));
+    eachMap(c.section.blocks, read, (m) => {
+      const href = m.href;
+      if (typeof href !== 'string' || !href.startsWith('#')) return;
+      const t = target.get(href.slice(1));
       if (t && t !== c.card.id) to.add(t);
     });
     for (const t of to) edges.push({ id: unique(`link-${c.card.id}-${t}`), fromNode: c.card.id, toNode: t, label: 'links to' });

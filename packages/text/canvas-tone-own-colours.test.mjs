@@ -85,3 +85,21 @@ test('Markdown and Canvas use the same snapshot of the document and its blocks',
   assert.equal(blocksRead, 1);
   assert.equal(tonesRead, 1);
 });
+
+test('lazy read: a self-deleting extra getter still contributes its callout colour', () => {
+  const block = {
+    type: 'paragraph', text: 'Hello',
+    get extra() {
+      delete this.extra;
+      return { type: 'callout', tone: 'tip' };
+    },
+  };
+  assert.deepEqual(colours([block]), ['4']);
+  assert.ok(!Object.hasOwn(block, 'extra'));
+});
+
+test('lazy read: Canvas leaves document metadata alone', () => {
+  const meta = new Proxy({}, { ownKeys() { throw new Error('unexpected metadata walk'); } });
+  const doc = { meta, blocks: [callout('tip', 'Review')] };
+  assert.equal(writer.format.write(doc, {}).nodes[0].color, '4');
+});

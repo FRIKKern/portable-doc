@@ -13,7 +13,7 @@
 // tasks and every other block are left out: a board shows tasks, not the doc's text. A doc with no
 // tasks writes the front matter, a %% notice and the footer. Render-only: the writers-keep tests hold
 // the registry's writers to every word, and a board keeps only its tasks.
-import { boardSnapshot } from '../board-snapshot.js';
+import { boardReader } from '../board-reader.js';
 import { LIST_TYPES, body } from '../blocks-prose.js';
 import { itemContent } from '../confluence.js';
 import { renderInline } from '../inline.js';
@@ -33,23 +33,14 @@ const OPEN = '\uE000a';
 const CLOSE = '\uE000b';
 const ESCAPES = { '{': '\uE000c', '}': '\uE000d', '>': '\uE000e' };
 
-// Escape only the private snapshot, after itemContent has decoded any JSON list item.
-// Shared nodes may occur on several cards. Protect each of their fields just once per board.
-function protect(content, seen) {
-  const escape = (value) => value.replaceAll(PREFIX, LITERAL);
-  if (typeof content === 'string') return escape(content);
-  const stack = [content];
-  while (stack.length) {
-    const node = stack.pop();
-    if (!node || typeof node !== 'object' || seen.has(node)) continue;
-    seen.add(node);
-    for (const key of Object.keys(node)) {
-      const value = node[key];
-      if (typeof value === 'string') node[key] = escape(value);
-      else if (value && typeof value === 'object') stack.push(value);
-    }
-  }
-  return content;
+// Change one field without spreading a node and invoking its unrelated getters.
+function withField(node, name, value) {
+  return new Proxy(node, {
+    get: (source, key) => key === name ? value : source[key],
+    getOwnPropertyDescriptor: (source, key) => key === name
+      ? { configurable: true, enumerable: true, value }
+      : Object.getOwnPropertyDescriptor(source, key),
+  });
 }
 
 /** A tag's name without the / it ends in: a walk back from the end, since /\/+$/ on a long run of / not at the end is quadratic. */
@@ -70,10 +61,10 @@ function textNodes(n, value) {
     const name = trimSlashes(m[2]);
     if (!isTagName(name)) continue;
     const start = m.index + m[1].length;
-    out.push({ ...n, value: marked.slice(at, start) }, { type: 'tag', name });
+    out.push(withField(n, 'value', marked.slice(at, start)), { type: 'tag', name });
     at = start + 1 + name.length;
   }
-  out.push({ ...n, value: marked.slice(at) });
+  out.push(withField(n, 'value', marked.slice(at)));
   return out.filter((x) => x.type === 'tag' || x.value !== '');
 }
 
@@ -87,10 +78,15 @@ function marked(nodes, depth = 0) {
   return nodes.flatMap((n) => {
     if (typeof n === 'string') return textNodes({ type: 'text' }, n);
     if (!isMap(n)) return [n];
-    if (n.type === 'text' && typeof n.value === 'string') return isCodeRun(n) ? [n] : textNodes(n, n.value);
+    const type = n.type;
+    if (type === 'text') {
+      const value = n.value;
+      if (typeof value === 'string') return isCodeRun(n) ? [n] : textNodes(n, value);
+    }
     // A code node is written as its words, whether in value or in its old children: neither is marked.
-    if (n.type === 'code') return [n];
-    return Array.isArray(n.children) ? [{ ...n, children: marked(n.children, depth + 1) }] : [n];
+    if (type === 'code') return [n];
+    const children = n.children;
+    return Array.isArray(children) ? [withField(n, 'children', marked(children, depth + 1))] : [n];
   });
 }
 
@@ -113,8 +109,8 @@ function dates(s) {
 }
 
 /** Inline content as one line of card Markdown: the inline writer's escapes, then dates, { } and >. */
-function cardText(content, seen) {
-  return dates(renderInline(marked(protect(content, seen)), true, { oneLine: true, lineStart: true }))
+function cardText(content) {
+  return dates(renderInline(marked(content), true, { oneLine: true, lineStart: true }))
     .replaceAll(ESCAPES['{'], '\\{')
     .replaceAll(ESCAPES['}'], '\\}')
     .replaceAll(ESCAPES['>'], '\\>')
@@ -122,34 +118,36 @@ function cardText(content, seen) {
 }
 
 /** The cards of a list and the lists under its items: each task item a card, its parent item's words after ←. */
-function cardsOf(list, parent, out, seen, depth = 0) {
+function cardsOf(list, parent, out, read, depth = 0) {
   if (depth > 32) return;
   const task = list.task === true;
   for (const item of asList(list.items)) {
-    const words = cardText(itemContent(item), seen);
+    // A legacy string item can hold JSON. Decode it before protecting the parsed fields.
+    const content = typeof item === 'string' ? read(itemContent(item.replaceAll(LITERAL, PREFIX))) : itemContent(item);
+    const words = cardText(content);
     if (task && words !== '') out.push({ done: isMap(item) && item.checked === true, text: parent ? `${words} ← ${parent}` : words });
     for (const child of isMap(item) ? asList(item.children) : []) {
-      if (isMap(child) && LIST_TYPES.includes(str(child.type))) cardsOf(child, words || parent, out, seen, depth + 1);
+      if (isMap(child) && LIST_TYPES.includes(str(child.type))) cardsOf(child, words || parent, out, read, depth + 1);
     }
   }
 }
 
 /** The doc as an Obsidian Kanban board's Markdown. */
 function toKanban(input) {
-  const doc = boardSnapshot(input, { enumerable: true });
-  const seen = new Set();
+  const read = boardReader((s) => s.replaceAll(PREFIX, LITERAL));
+  const doc = read(input);
   const all = Array.isArray(doc) ? doc : isMap(doc) ? asList(doc.blocks) : [];
   const title = isMap(doc) ? nonblank(doc.title) : '';
   const lanes = [];
-  let lane = { title: cardText(title, seen) || 'Tasks', cards: [] };
+  let lane = { title: cardText(title) || 'Tasks', cards: [] };
   lanes.push(lane);
   for (const b of all) {
     if (!isMap(b)) continue;
     const type = str(b.type);
     if (isHeading(type)) {
-      const words = cardText(body(b), seen);
+      const words = cardText(body(b));
       if (words !== '') lanes.push((lane = { title: words, cards: [] }));
-    } else if (LIST_TYPES.includes(type)) cardsOf(b, '', lane.cards, seen);
+    } else if (LIST_TYPES.includes(type)) cardsOf(b, '', lane.cards, read);
   }
   const out = ['---', '', 'kanban-plugin: board', '', '---', ''];
   const shown = lanes.filter((l) => l.cards.length > 0);

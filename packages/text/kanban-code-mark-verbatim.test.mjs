@@ -148,3 +148,36 @@ test('two cards sharing a chip read and escape its text only once', () => {
   assert.equal(reads, 1);
   assert.deepEqual(out.split('\n').filter((l) => l.startsWith('- [ ] ')), ['- [ ] \uE000c', '- [ ] \uE000c']);
 });
+
+test('lazy read: an unused preview cannot consume a chip’s one text read', () => {
+  let reads = 0;
+  const chip = Object.defineProperties({ type: 'chip' }, {
+    preview: { get() { return this.text; } },
+    text: { get() {
+      if (++reads > 1) throw new Error('text read twice');
+      return 'Review';
+    } },
+  });
+  assert.equal(card(write([chip])), '- [ ] Review');
+  assert.equal(reads, 1);
+});
+
+test('lazy read: an unrelated metadata proxy is never enumerated', () => {
+  const meta = new Proxy({}, { ownKeys() { throw new Error('unexpected metadata walk'); } });
+  const items = [{ content: ['Review'], meta }];
+  assert.equal(card(writer.format.write({ blocks: [{ type: 'bulletList', task: true, items }] })), '- [ ] Review');
+});
+
+test('lazy read: a class-backed chip keeps the text from its prototype getter', () => {
+  class Chip {
+    type = 'chip';
+    get text() { return 'Review'; }
+  }
+  assert.equal(card(write([new Chip()])), '- [ ] Review');
+});
+
+test('lazy read: frozen runs escape literal prefixes without changing their text', () => {
+  const run = Object.freeze({ type: 'text', value: '\uE000c {x}' });
+  assert.equal(card(write(Object.freeze([run]))), '- [ ] \uE000c \\{x\\}');
+  assert.equal(run.value, '\uE000c {x}');
+});
