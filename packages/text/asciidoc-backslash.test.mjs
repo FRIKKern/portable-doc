@@ -197,3 +197,27 @@ test('an address that opens a mark\'s words is a bare address, as import reads t
   // After the _ that ends an italic, no address opens.
   assert.equal(write(t('a', ['italic']), t('https://e.com/a\\_b')), '__a__https://e.com/a&#92;_b\n');
 });
+
+test('an address already running reads on through a mark it meets, as import reads it, so a backslash in the mark or after it stays', () => {
+  const read = (href) => [p({ type: 'link', href, children: [t(href)] })];
+  // Into an italic and a bold: import reads the address on through the mark's _ or *.
+  assert.equal(write(t('https://e.com/'), t('a\\+b', ['italic'])), 'https://e.com/_a\\+b_\n');
+  assert.deepEqual(back(write(t('https://e.com/'), t('a\\+b', ['italic']))), read('https://e.com/_a\\+b_'));
+  assert.equal(write(t('https://e.com/'), t('a\\+b', ['bold'])), 'https://e.com/*a\\+b*\n');
+  assert.deepEqual(back(write(t('https://e.com/'), t('a\\+b', ['bold']))), read('https://e.com/*a\\+b*'));
+  // Through code and past its end: the backslash after it is still the address's.
+  assert.equal(write(t('https://e.com/'), t('a', ['code']), t('\\_b')), 'https://e.com/`++a++`\\_b\n');
+  assert.deepEqual(back(write(t('https://e.com/'), t('a', ['code']), t('\\_b'))), read('https://e.com/`++a++`\\_b'));
+  // The address ends at a space: a backslash after it gets &#92; again.
+  assert.equal(write(t('https://e.com/'), t('a\\+b', ['italic']), t(' \\*z')), 'https://e.com/_a\\+b_ &#92;*z\n');
+  // One that opens in a mark's words still ends with them.
+  assert.equal(write(t('see https://e.com/a\\_b x', ['bold']), t('\\*y')), '*see https://e.com/a\\_b x*&#92;*y\n');
+});
+
+test('addresses in and through many marks are read in linear time', () => {
+  const N = 8_000;
+  const content = [];
+  for (let i = 0; i < N / 4; i++) content.push(t('https://e.com/'), t('a\\+b', ['italic']), t(' '), t('https://e.com/a\\_b c', ['bold']), t('d\\*'));
+  const out = underBudget(250, () => write(...content));
+  assert.ok(out.length > N);
+});

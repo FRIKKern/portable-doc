@@ -34,9 +34,13 @@ const SLASH = lit('\\');
 const ESCAPES = /^(?:[*_`<#+\\[\]~^&]|\(\(|(?:link|mailto|xref|image|icon|footnote|footnoteref|kbd|btn|menu|pass|stem|latexmath|asciimath|anchor|indexterm2?|https?|ftp|irc|file):)/;
 // The longest of those: footnoteref: is 12 characters.
 const ESCAPE_LOOK = 12;
-// A bare address as fromAsciiDoc reads one, whole and escapes and all, outside a link's words: after no
-// word character and no backslash (\https: is escMacros' escape, which import reads as words).
-const BARE_URL = /(?<![\p{L}\p{N}_\\])(?:https?|ftp|irc):\/\/[^\s[\]<>]*[^\s[\]<>.,;:!?)'"]/gu;
+// A bare address as fromAsciiDoc reads one, whole and escapes and all, outside a link's words: its
+// scheme after no word character and no backslash (\https: is escMacros' escape, which import reads as
+// words), or first in a mark's words; then up to a space, [ ] < or >, less the punctuation it ends in.
+const SCHEMES = ['https://', 'http://', 'ftp://', 'irc://'];
+const NOT_BEFORE = /[\p{L}\p{N}_\\]/u;
+const ADDRESS_STOP = /[\s[\]<>]/;
+const ADDRESS_LAST = /[^\s[\]<>.,;:!?)'"]/;
 // In the text finish reads bare addresses in, each of the doc's own backslashes: no word, no space and
 // no backslash, so it neither starts an address nor ends one early, as \ or &#92; is written in one.
 const SLASH_SEEN = '%';
@@ -95,8 +99,12 @@ function esc(s, decoded = true) {
 /**
  * Marks `bare` on each of the doc's own backslashes (a LIT of one \) that fromAsciiDoc reads inside a
  * bare address: import reads one whole, so its backslashes stay as written, never &#92;. The run is
- * read as import sees it, marks and our own syntax in place, and a link's words, where import reads
- * no address (link:u[…], xref:u[…], mailto:u[…], <<id,…>>), are left out. One pass, then one regex.
+ * read as import reads it, marks and our own syntax in place, in one pass:
+ * - a * or _ mark's words are read from their start, as a run of their own, so an address can open
+ *   first in them, and one opened in them ends with them;
+ * - an address already running reads on through a mark it meets, its opener, words and end;
+ * - a link's words (link:u[…], xref:u[…], mailto:u[…], <<id,…>>), where import reads no address, are
+ *   read as spaces.
  */
 function inAddress(toks) {
   const parts = [];
@@ -105,13 +113,14 @@ function inAddress(toks) {
   // The link words and footnote texts open here, innermost last, and how many are link words.
   const open = [];
   let linkWords = 0;
+  // Each * or _ mark's words: where they start, and where its end is, by where they start.
+  const marks = [];
+  const ends = new Map();
   for (const t of toks) {
     at.push(length);
     let part;
-    // A mark's words are read from their start, as a run of their own, so an address opens there: a
-    // space. Its closer ends one in them and is the character before what follows: [ then its own.
-    if (t.k === OPEN) part = ' ';
-    else if (t.k === CLOSE) part = `[${MARK[t.key][0]}`;
+    if (t.k === OPEN) part = MARK[t.key][1] ? `[.${MARK[t.key][1]}]${MARK[t.key][0]}` : MARK[t.key][0];
+    else if (t.k === CLOSE) part = MARK[t.key][0];
     else if (t.k === '') part = t.ch;
     else if (t.s === '\\') part = SLASH_SEEN;
     else {
@@ -127,13 +136,29 @@ function inAddress(toks) {
     if (linkWords > 0 && t.k !== LIT) part = ' '.repeat(part.length);
     parts.push(part);
     length += part.length;
+    // Only * and _ have words of their own: [.role]# spans are read in the run, code as code.
+    if (t.k === OPEN && (t.key === '*' || t.key === '_')) marks.push(length);
+    else if (t.k === CLOSE && (t.key === '*' || t.key === '_') && marks.length) ends.set(marks.pop(), length - part.length);
   }
   const seen = parts.join('');
+  // The ends of the marks whose words the scan is in, innermost last.
+  const inside = [];
   let k = 0;
-  for (const m of seen.matchAll(BARE_URL)) {
-    const end = m.index + m[0].length;
-    while (k < toks.length && at[k] < m.index) k++;
+  for (let i = 0; i < seen.length; i++) {
+    while (inside.length && inside.at(-1) <= i) inside.pop();
+    if (ends.has(i)) inside.push(ends.get(i));
+    const first = ends.has(i);
+    const scheme = !first && NOT_BEFORE.test(seen[i - 1] ?? ' ') ? undefined : SCHEMES.find((x) => seen.startsWith(x, i));
+    if (!scheme) continue;
+    // To a stop, or the end of the mark it opened in, then back over the punctuation it ends in.
+    const cap = inside.length ? inside.at(-1) : seen.length;
+    let end = i + scheme.length;
+    while (end < cap && !ADDRESS_STOP.test(seen[end])) end++;
+    while (end > i + scheme.length && !ADDRESS_LAST.test(seen[end - 1])) end--;
+    while (k < toks.length && at[k] < i) k++;
     for (; k < toks.length && at[k] < end; k++) if (toks[k].k === LIT && toks[k].s === '\\') toks[k].bare = true;
+    // Marks the address read through are no marks to import: their words are its.
+    i = end - 1;
   }
 }
 
