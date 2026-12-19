@@ -26,7 +26,8 @@ const BREAKS = new Set(['\n', '\r', '\u2028', '\u2029']);
 /**
  * A definition line, `[^name]:`, at least one space or tab, then text from a non-space character,
  * as [name, text]: the text without the spaces and tabs at its end, nor a \r that ends the line.
- * Null for any other line, as /^\[\^([^\s\]]+)\]:[ \t]+(\S.*?)[ \t]*\r?$/u reads it, in one pass.
+ * Null for any other line, as /^\[\^([^\s\]]+)\]:[ \t]+(\S.*?)[ \t]*\r?$/u reads it, in one pass; but
+ * `[^name]:` with only blanks after it is [name, ''], a note takeFootnotes keeps only when lines below go on it.
  */
 function definition(line) {
   if (!line.startsWith('[^')) return null;
@@ -34,8 +35,10 @@ function definition(line) {
   if (end === 2 || line[end] !== ']' || line[end + 1] !== ':') return null;
   let i = end + 2;
   while (line[i] === ' ' || line[i] === '\t') i++;
-  if (i === end + 2 || i === line.length || SPACE.test(line[i])) return null;
   let stop = line.endsWith('\r') ? line.length - 1 : line.length;
+  // Nothing after the colon: a note whose words all sit on the indented lines below, as [name, ''].
+  if (i >= stop) return [line.slice(2, end), ''];
+  if (i === end + 2 || SPACE.test(line[i])) return null;
   for (let k = i; k < stop; k++) if (BREAKS.has(line[k])) return null;
   while (line[stop - 1] === ' ' || line[stop - 1] === '\t') stop--;
   return [line.slice(2, end), line.slice(i, stop)];
@@ -107,7 +110,8 @@ export function takeFootnotes(markdown) {
   const notes = [];
   let fence = null; // the open fence's run, ``` or ~~~ and longer
   for (let i = frontMatter(markdown).lines; i < lines.length; i++) {
-    const f = FENCE.exec(lines[i]);
+    // A \r that ends the line is no part of a fence: `.` does not match it, so it is cut off first.
+    const f = FENCE.exec(lines[i].endsWith('\r') ? lines[i].slice(0, -1) : lines[i]);
     if (fence) {
       if (f && f[1][0] === fence[0] && f[1].length >= fence.length && f[2].trim() === '') fence = null;
       continue;
@@ -116,7 +120,9 @@ export function takeFootnotes(markdown) {
       fence = f[1];
       continue;
     }
-    const d = definition(lines[i]);
+    const found = definition(lines[i]);
+    // A definition with no words on its own line is one only when an indented line below gives them.
+    const d = found && (found[1] !== '' || (i + 1 < lines.length && continuation(lines[i + 1]) !== null)) ? found : null;
     if (!d) {
       const line = keep ? lines[i].replace(ESCAPED, `$1${KEEP}`) : lines[i];
       if (line !== lines[i]) [lines[i], kept] = [line, true];
@@ -126,7 +132,7 @@ export function takeFootnotes(markdown) {
     let text = d[1];
     lines[i] = '';
     for (let more; i + 1 < lines.length && (more = continuation(lines[i + 1])) !== null; ) {
-      text += ` ${more}`;
+      text += text === '' ? more : ` ${more}`;
       lines[++i] = '';
     }
     notes.push({ text });

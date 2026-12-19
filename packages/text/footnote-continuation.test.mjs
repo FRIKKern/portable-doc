@@ -52,3 +52,26 @@ test('many continuation lines read in linear time', () => {
   assert.equal(notes.length, 1);
   assert.equal(notes[0].text.length, 'start'.length + n * ' more words'.length);
 });
+
+test('a CRLF fence holding a definition and an indented line stays code, with no note', () => {
+  for (const fence of ['```', '~~~']) {
+    const blocks = fromMarkdown(`Hi.\r\n\r\n${fence}\r\n[^1]: one\r\n    two\r\n${fence}\r\n`);
+    assert.deepEqual(blocks, [
+      { type: 'paragraph', content: [{ type: 'text', value: 'Hi.' }] },
+      { type: 'code', value: '[^1]: one\n    two' },
+    ], fence);
+  }
+});
+
+test('[^1]: with nothing after it takes its words from the indented lines below', () => {
+  for (const md of ['Hi[^1].\n\n[^1]:\n    body\n', 'Hi[^1].\r\n\r\n[^1]:  \r\n    body\r\n    more\r\n']) {
+    const blocks = fromMarkdown(md);
+    assert.deepEqual(blocks, [
+      { type: 'paragraph', content: [{ type: 'text', value: 'Hi[1].' }] },
+      { type: 'footnote', notes: [{ text: md.includes('more') ? 'body more' : 'body' }] },
+    ]);
+    assert.equal(validate({ blocks }).ok, true);
+  }
+  // With no indented line under it there is no note, as before.
+  assert.deepEqual(takeFootnotes('Hi[^1].\n\n[^1]:\nAfter.\n').notes, []);
+});
