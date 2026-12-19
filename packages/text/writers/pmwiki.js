@@ -154,11 +154,15 @@ const slug = (s) => oneLine(str(s).replace(/[^\p{L}\p{N} ._/#-]+/gu, ' '));
 
 /* ── inline ── */
 
+// A link's words as its [[target | words]] second part: words that are a lone + go in [= =], since
+// PmWiki (and the import) reads [[target | +]] as the target's title, not the words +.
+const linkWords = (label) => (label.trim() === '+' ? label.replace('+', keep('+')) : escEnd(label, ']'));
+
 // [[page | label]]; an empty page or a bare #anchor (which PmWiki reads as an invisible anchor
 // definition) is written as its label alone.
 function docLinkRaw(page, label, same = false, mask = 0) {
   if (page === '' || page.startsWith('#')) return label;
-  const safe = escEnd(label, ']');
+  const safe = linkWords(label);
   if (safe === '') return wrapOne(wrapsOf(mask), `[[${page}]]`, false);
   return same ? `[[${page}]]` : `[[${page} | ${safe}]]`;
 }
@@ -169,7 +173,7 @@ function linkRaw(url, label, raw = null, mask = 0) {
     const page = slug(url.replace(/[?#].*$/s, '').split('/').pop().replace(/\..*$/s, ''));
     return docLinkRaw(page, label, mask === 0 && (raw ?? label) === page, mask);
   }
-  const safe = escEnd(label, ']');
+  const safe = linkWords(label);
   if (safe === '') return wrapOne(wrapsOf(mask), `[[${addr(url)}]]`, false);
   return mask === 0 && (raw ?? label) === url ? `[[${addr(url)}]]` : `[[${addr(url)} | ${safe}]]`;
 }
