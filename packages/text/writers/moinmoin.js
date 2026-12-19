@@ -54,6 +54,12 @@ function fenced(text, opener = '') {
 // A __ or ,, mark's own character at the end of its words would join its closer into a longer run, read early.
 // At the start it needs nothing: the closer is searched for after the opener, so ___x__ reads as _x.
 const EDGE = { __: '_', ',,': ',' };
+// A '' or ''' mark's words ending on a lone ' (a run of two or more is already wrapped, or is a mark inside
+// closing) would make its closer a longer run, not read as the closer; a lone ' at the start of an italic's
+// words would make its opener ''', read as bold. Those are wrapped. A bold's opener stays ''' before a lone ':
+// the importer and MoinMoin read '''' as ''' and a '.
+const QUOTE_END = /(?<!')'$/;
+const QUOTE_START = /^'(?!')/;
 // A mark around escaped text, spaces outside; a mark whose closer the text holds is left off, and its own
 // character at the end of the words is wrapped.
 function mark([open, close], s) {
@@ -61,7 +67,11 @@ function mark([open, close], s) {
   if (core === '' || (close[0] !== "'" && core.includes(close))) return s;
   const lead = s.length - s.trimStart().length;
   const edge = EDGE[open];
-  const words = edge && core.endsWith(edge) ? `${core.slice(0, -1)}${wrap(edge)}` : core;
+  let words = edge && core.endsWith(edge) ? `${core.slice(0, -1)}${wrap(edge)}` : core;
+  if (open[0] === "'") {
+    if (QUOTE_END.test(words)) words = `${words.slice(0, -1)}${wrap("'")}`;
+    if (open === "''" && QUOTE_START.test(words)) words = `${wrap("'")}${words.slice(1)}`;
+  }
   return `${s.slice(0, lead)}${open}${words}${close}${s.slice(lead + core.length)}`;
 }
 const BOLD = ["'''", "'''"];
@@ -122,7 +132,7 @@ const ADDRESS = /https?:\/\//gu;
 const ADDRESS_BEFORE = /(?:[\p{L}\p{N}]|(?<!_)_)$/u;
 function guard(s, next) {
   let out = s;
-  if ((out.endsWith('_') && next.startsWith('__')) || (out.endsWith(',') && next.startsWith(',,'))) out = `${out.slice(0, -1)}${wrap(out.at(-1))}`;
+  if ((out.endsWith('_') && next.startsWith('__')) || (out.endsWith(',') && next.startsWith(',,')) || (out.endsWith("'") && next.startsWith("''"))) out = `${out.slice(0, -1)}${wrap(out.at(-1))}`;
   if (next === '' || ADDRESS_STOP.test(next[0]) || out === '' || ADDRESS_STOP.test(out.at(-1))) return out;
   // The words since the last character an address cannot hold: an address the importer starts there runs to the end.
   let from = out.length;
@@ -141,13 +151,15 @@ function joined(pieces) {
   for (const p of pieces) {
     if (p.raw !== undefined) words = (words ?? '') + p.raw;
     else {
-      if (words !== null) out += guard(esc(words), p.out);
+      if (words !== null) out += guard(after(out, esc(words)), p.out);
       words = null;
       out += p.out;
     }
   }
-  return written(words === null ? out : out + esc(words));
+  return written(words === null ? out : out + after(out, esc(words)));
 }
+// Escaped words right after a '' or ''' closer: a ' they start with would make the closer a longer run, so it is wrapped.
+const after = (out, s) => (out.endsWith("''") && s.startsWith("'") ? `${wrap("'")}${s.slice(1)}` : s);
 
 function leaf(n, linked) {
   let text = leafValue(n);

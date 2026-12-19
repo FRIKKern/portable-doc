@@ -140,6 +140,29 @@ test("a __ or ,, mark whose words end on its own character keeps every character
   for (const words of ['x,', ',x', ',', 'a,b']) assert.deepEqual(back(t(words, ['sub']), t('y')), [p(t(words, ['sub']), t('y'))], words);
 });
 
+test("a ' at the edge of a bold or italic's words, or beside one, keeps the mark: its closer is not read as a longer run", () => {
+  const code = (value) => ({ type: 'code', value });
+  const strong = (...children) => ({ type: 'strong', children });
+  const em = (...children) => ({ type: 'em', children });
+  const q = code("'");
+  assert.equal(toMoinMoin([p(t("x'", ['bold']))]), "'''x{{{'}}}'''\n");
+  assert.deepEqual(back(t("x'", ['bold'])), [p(strong(t('x'), q))]);
+  assert.deepEqual(back(t("x'", ['italic'])), [p(em(t('x'), q))]);
+  assert.deepEqual(back(t("'", ['italic'])), [p(em(q))]);
+  assert.deepEqual(back(t("'x", ['italic'])), [p(em(q, t('x')))]);
+  assert.deepEqual(back(t("x'", ['bold', 'italic'])), [p(strong(em(t('x'), q)))]);
+  // A bold's opener before a lone ' needs nothing: '''' reads as ''' and a '.
+  assert.equal(toMoinMoin([p(t("'x", ['bold']))]), "''''x'''\n");
+  assert.deepEqual(back(t("'x", ['bold'])), [p(strong(t("'x")))]);
+  assert.deepEqual(back(t("it's", ['bold'])), [p(strong(t("it's")))]);
+  // A ' in the text beside the mark.
+  assert.deepEqual(back(t("a'"), t('b', ['bold'])), [p(t('a'), q, strong(t('b')))]);
+  assert.deepEqual(back(t('b', ['bold']), t("'s")), [p(strong(t('b')), q, t('s'))]);
+  assert.deepEqual(back(t("a'"), t('b', ['italic'])), [p(t('a'), q, em(t('b')))]);
+  assert.deepEqual(back(t('b', ['italic']), t("'s"), t('c', ['bold'])), [p(em(t('b')), q, t('s'), strong(t('c')))]);
+  assert.deepEqual(back(t("'"), t('b', ['bold']), t("'")), [p(q, strong(t('b')), q)]);
+});
+
 test('text split over neighbouring nodes is escaped as the importer reads it: as one text, and apart from the marks beside it', () => {
   const code = (value) => ({ type: 'code', value });
   const url = 'https://example.com/!WikiWord';
