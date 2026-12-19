@@ -244,11 +244,72 @@ function joined(pieces) {
   return out + full.slice(from);
 }
 
+// A * or ~ run with a word on its far side flanks it only when the run's own inside edge is a word
+// too: CommonMark (which Markua import reads) opens **.a** after x, and ends **a.** before b, as
+// neither. That outside word character is written as a character reference instead, punctuation as
+// the reader sees it, which reads back as the same character.
+const FLANKED = new Set(['*', '~']);
+const notWord = /[\s\p{P}\p{S}]/u;
+const isWord = (c) => c !== undefined && !notWord.test(c);
+const ref = (c) => `&#${c.codePointAt(0)};`;
+// What a reader decodes from &#n; as itself (markdown-it's isValidEntityCode): not a control but tab and
+// line breaks, a surrogate or a noncharacter, which it reads as U+FFFD. Such a word is left as written.
+const refable = (c) => {
+  const n = c.codePointAt(0);
+  return !(n <= 8 || n === 11 || (n >= 14 && n <= 31) || (n >= 127 && n <= 159) || (n >= 0xd800 && n <= 0xdfff) || (n >= 0xfdd0 && n <= 0xfdef) || (n & 0xfffe) === 0xfffe);
+};
+/** The code point of s at i, whole (a surrogate pair is one); undefined past its end. */
+const pointAt = (s, i) => (i < s.length ? String.fromCodePoint(s.codePointAt(i)) : undefined);
+/** The code point of s that ends at i, whole. */
+const pointBefore = (s, i) => {
+  const lo = s.charCodeAt(i - 1);
+  return lo >= 0xdc00 && lo <= 0xdfff && i > 1 ? s.slice(i - 2, i) : s.slice(i - 1, i);
+};
+/**
+ * Written inline pieces with each seam where a mark's run meets a word: the word character beside it
+ * as a character reference, so the run opens or ends as written. Each seam reads only its own run
+ * of one mark character (as long as the marks nest there) and one character past it, so it stays linear.
+ */
+function flanked(pieces) {
+  let prev = -1;
+  for (let i = 0; i < pieces.length; i++) {
+    if (pieces[i] === '') continue;
+    if (prev >= 0) {
+      const a = pieces[prev];
+      const b = pieces[i];
+      // A closer ending a: the character before its run.
+      const end = a[a.length - 1];
+      const first = pointAt(b, 0);
+      if (FLANKED.has(end) && isWord(first) && refable(first)) {
+        let k = a.length - 1;
+        while (k > 0 && a[k - 1] === end) k--;
+        // An odd run of \ before the run escapes its first character, a literal * or ~ (punctuation), and
+        // what is left of the run is the closer; with nothing left, a ends in text and ends no mark.
+        let slashes = k;
+        while (slashes > 0 && a[slashes - 1] === '\\') slashes--;
+        if ((k - slashes) % 2 === 1) k++;
+        if (k > 0 && k < a.length && !isWord(pointBefore(a, k))) pieces[i] = ref(first) + b.slice(first.length);
+      }
+      // An opener starting b (text writes every * and ~ escaped, so one leading b is a mark): the character after its run.
+      const now = pieces[i];
+      const start = now[0];
+      const last = pointBefore(a, a.length);
+      if (FLANKED.has(start) && isWord(last) && refable(last)) {
+        let k = 1;
+        while (k < now.length && now[k] === start) k++;
+        if (k < now.length && !isWord(pointAt(now, k))) pieces[prev] = a.slice(0, -last.length) + ref(last);
+      }
+    }
+    prev = i;
+  }
+  return pieces;
+}
+
 /** Inline content as Markua, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
 function inline(nodes, depth = 0, linked = false) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
   if (typeof nodes === 'string' || typeof nodes === 'number') return text(str(nodes));
-  if (Array.isArray(nodes)) return joined(runs(unwrap(nodes)).map((n) => inline(n, depth + 1, linked)));
+  if (Array.isArray(nodes)) return joined(flanked(runs(unwrap(nodes)).map((n) => inline(n, depth + 1, linked))));
   if (!isMap(nodes)) return '';
   const n = nodes;
   const kids = () => inline(asList(n.children), depth + 1, linked);

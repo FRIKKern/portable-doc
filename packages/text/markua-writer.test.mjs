@@ -281,3 +281,84 @@ test('deeply nested empty spans are looked through in linear time', () => {
     `*${'a'.repeat(2_000)}*\n`,
   );
 });
+
+test('a mark whose words start or end in punctuation, with a word beside it, is written so it opens and ends there', () => {
+  const em = (...children) => ({ type: 'em', children });
+  const strong = (...children) => ({ type: 'strong', children });
+  const strike = (...children) => ({ type: 'strikethrough', children });
+  const code = (value) => ({ type: 'code', value });
+  // Markua import reads a run of * or ~ as CommonMark does: before a word, a closer after punctuation
+  // ends nothing, and after a word an opener before punctuation opens nothing. The word beside it is
+  // then a character reference, which reads back as the same letter.
+  const cases = [
+    [[t('x'), strong(t('a.')), t('b')], 'x**a.**&#98;\n'],
+    [[t('x'), strike(t('.a')), t('b')], '&#120;~~.a~~b\n'],
+    [[t('x'), strike(strong(t('a'))), t('b')], '&#120;~~**a**~~&#98;\n'],
+    [[t('x'), strong(strike(t('a'))), t('b')], '&#120;**~~a~~**&#98;\n'],
+    [[t('x'), em(code('a')), t('b')], '&#120;*`a`*&#98;\n'],
+    [[t('x'), strike(code('a')), t('b')], '&#120;~~`a`~~&#98;\n'],
+    // A marked text run reads back as the spans its marks write.
+    [[t('x'), t('a', 'strike', 'em'), t('b')], '&#120;~~*a*~~&#98;\n', [t('x'), strike(em(t('a'))), t('b')]],
+    // A letter past the Basic Multilingual Plane is one reference, both halves of it.
+    [[t('𝐱'), strong(t('.a')), t('𝐲')], '&#119857;**.a**𝐲\n'],
+  ];
+  for (const [content, written, back = content] of cases) {
+    const out = toMarkua([p(...content)]);
+    assert.equal(out, written);
+    assert.deepEqual(fromMarkua(out).doc.blocks, [p(...back)], written);
+  }
+  // A word inside each edge, or space or punctuation outside one, needs nothing: it reads back as written.
+  assert.equal(toMarkua([p(t('x'), strong(t('a')), t('b'))]), 'x**a**b\n');
+  assert.equal(toMarkua([p(t('x '), strong(t('.a.')), t(' b'))]), 'x **.a.** b\n');
+  assert.equal(toMarkua([p(t('('), strike(t('.a.')), t(')'))]), '(~~.a.~~)\n');
+  assert.equal(toMarkua([p(t('😀'), strong(t('.a')), t('!'))]), '😀**.a**!\n');
+  // An escaped * at a text's edge is no mark, and the mark beside it reads back whole.
+  const starred = toMarkua([p(t('a*'), strong(t('b')))]);
+  assert.equal(starred, 'a\\***b**\n');
+  assert.deepEqual(fromMarkua(starred).doc.blocks, [p(t('a*'), strong(t('b')))]);
+});
+
+test('many marks with punctuation inside and words beside them are written in linear time', () => {
+  const content = [];
+  for (let i = 0; i < 20_000; i++) content.push(t('x'), { type: 'strikethrough', children: [{ type: 'strong', children: [t('a')] }] });
+  content.push(t('x'));
+  const out = underBudget(1000, () => toMarkua([p(...content)]));
+  assert.equal(out, `${'&#120;~~**a**~~'.repeat(20_000)}&#120;\n`);
+  const back = underBudget(2000, () => fromMarkua(out)).doc.blocks[0].content;
+  assert.equal(back.filter((n) => n.type === 'strikethrough').length, 20_000);
+});
+
+test('a word beside a mark that no character reference reads back as is left as written, never turned to U+FFFD', () => {
+  const strong = (...children) => ({ type: 'strong', children });
+  // markdown-it reads &#133; (and any C0 or C1 control, surrogate or noncharacter) as U+FFFD.
+  for (const c of ['\u0085', '\u0001', '\u007f', '﷐', '￿', '\u{1fffe}']) {
+    const opens = toMarkua([p(t(`x${c}`), strong(t('.a')))]);
+    assert.equal(opens, `x${c}**.a**\n`, JSON.stringify(c));
+    assert.ok(!opens.includes('&#'), JSON.stringify(c));
+    const ends = toMarkua([p(strong(t('a.')), t(`${c}x`))]);
+    assert.equal(ends, `**a.**${c}x\n`, JSON.stringify(c));
+    for (const out of [opens, ends]) assert.ok(!JSON.stringify(fromMarkua(out).doc).includes('�'), JSON.stringify(c));
+  }
+});
+
+test('an escaped * or ~ ending a text is no closer, so the word after it stays a word', () => {
+  const strong = (...children) => ({ type: 'strong', children });
+  assert.equal(toMarkua([p(t('a*'), t('b', 'underline'))]), 'a\\*b\n');
+  assert.equal(toMarkua([p(t('a~'), t('b', 'underline'))]), 'a\\~b\n');
+  // A doc backslash before the * is an escaped backslash and an escaped *: three in all, still no closer.
+  assert.equal(toMarkua([p(t('a\\*'), t('b', 'underline'))]), 'a\\\\\\*b\n');
+  assert.deepEqual(fromMarkua(toMarkua([p(t('a\\*'), t('b', 'underline'))])).doc.blocks, [p(t('a\\*b'))]);
+  // A closer after an escaped backslash, or after an escaped *, is one: the word after it is a reference.
+  for (const words of ['a\\', 'a*']) {
+    const out = toMarkua([p(strong(t(words)), t('b'))]);
+    assert.ok(out.endsWith('**&#98;\n'), out);
+    assert.deepEqual(fromMarkua(out).doc.blocks, [p(strong(t(words)), t('b'))], out);
+  }
+});
+
+test('a long run of backslashes before a seam is read in linear time', () => {
+  let run = t(`${'\\'.repeat(200_000)}*`);
+  for (let i = 0; i < 8; i++) run = { type: 'underline', children: [run] };
+  const out = underBudget(1000, () => toMarkua([p(run, t('b', 'underline'))]));
+  assert.equal(out, `${'\\'.repeat(400_000)}\\*b\n`);
+});
