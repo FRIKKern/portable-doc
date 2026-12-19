@@ -44,14 +44,24 @@ const esc = (s, marked = false) => {
   }
   return out + escRun(t.slice(at));
 };
-const oneLine = (s) => s.replace(/\s+/g, ' ').trim();
+// Words on one line: each run of line breaks, tabs and spaces one space, cut at both ends. A no-break
+// space (U+00A0, U+202F) or another Unicode space is a character of the words, kept as written: \s
+// takes them too, so 10 km in a heading, an item, a cell or an alt read back with a plain space.
+const LINE_SPACE = /[ \t\n\v\f\r\u2028\u2029]+/g;
+const oneLine = (s) => s.replace(LINE_SPACE, ' ').replace(/^ | $/g, '');
+// trim, trimStart and trimEnd for the same characters, walked by hand: a no-break space at an edge, or
+// alone, is the words too. /[…]+$/ would try again from each space of a long run inside: a square.
+const SPACE = new Set([' ', '\t', '\n', '\v', '\f', '\r', '\u2028', '\u2029']);
+const lineStart = (s) => { let i = 0; while (i < s.length && SPACE.has(s[i])) i++; return s.slice(i); };
+const lineEnd = (s) => { let j = s.length; while (j > 0 && SPACE.has(s[j - 1])) j--; return s.slice(0, j); };
+const lineTrim = (s) => lineEnd(lineStart(s));
 const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
 // A line that opens a block: a signature with its attributes and one or two dots. fn takes one digit: the
 // attributes run takes the rest, where fn\d+ would hand each digit back and forth with it, a square on a long one.
 const SIGNATURE = /^(?:h[1-6]|p|bq|bc|pre|notextile|fn\d|table|div|clear)[^\s.]*\.\.?(?:\s|$)/;
 // Inline content as one paragraph: its lines kept, a blank one dropped, p. first when it would open a block.
 function para(s) {
-  const out = s.split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
+  const out = s.split('\n').map(lineTrim).filter(Boolean).join('\n');
   return SIGNATURE.test(out) ? `p. ${out}` : out;
 }
 // Escaped plain text as paragraphs: a blank line parts them.
@@ -204,7 +214,7 @@ function list(b, c, ordered = b.ordered === true) {
   const out = [];
   for (const it of asList(b.items)) {
     const box = b.task === true ? (isMap(it) && it.checked === true ? '☒ ' : '☐ ') : '';
-    let line = `${prefix} ${box}${oneLine(inline(itemContent(it)))}`.trimEnd();
+    let line = lineEnd(`${prefix} ${box}${oneLine(inline(itemContent(it)))}`);
     for (const k of listChildren(it)) {
       const nested = LIST_TYPES.includes(k.type);
       const s = block(k, { ...c, depth: c.depth + 1, prefix: nested ? prefix : '' });
@@ -221,7 +231,7 @@ function list(b, c, ordered = b.ordered === true) {
     }
     if (line !== '') out.push(line);
   }
-  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return lineTrim(out.join('\n').replace(/\n{3,}/g, '\n\n'));
 }
 
 // Textile has no callout: its tone's label (and title) in bold, its content, then every block of its body.
@@ -254,7 +264,7 @@ function equation(b) {
 }
 
 function quote(b, cite = nonblank(fieldOf(b, 'cite'))) {
-  const t = inline(body(b)).split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
+  const t = inline(body(b)).split('\n').map(lineTrim).filter(Boolean).join('\n');
   if (t === '' && !cite) return '';
   return `bq. ${join([t, cite && `— ${esc(oneLine(cite))}`], '\n')}`;
 }
@@ -329,7 +339,7 @@ function block(b, c) {
   if (c.depth >= MAX_DEPTH) return esc(TOO_DEEP);
   const type = str(b.type);
   try {
-    return (Object.hasOwn(HANDLERS, type) ? HANDLERS[type] : fallback)(b, c).trim();
+    return lineTrim((Object.hasOwn(HANDLERS, type) ? HANDLERS[type] : fallback)(b, c));
   } catch {
     return '';
   }
