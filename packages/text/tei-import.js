@@ -39,6 +39,15 @@ const ANCHOR = /^[^\s#{}<>]+$/;
 
 const text = (value) => ({ type: 'text', value });
 const squash = (s) => s.replace(/\s+/g, ' ').trim();
+const SPACE = /\s/;
+// Words read as one node, white space squashed, with a space at either edge of them kept beside the node,
+// as a space at the edge of inline code or a sup toTei writes inside the element is a space in the line.
+const edged = (s, node) => {
+  const value = squash(s);
+  if (!value) return SPACE.test(s) ? [text(' ')] : [];
+  return [...(SPACE.test(s[0]) ? [text(' ')] : []), node(value), ...(SPACE.test(s.at(-1)) ? [text(' ')] : [])];
+};
+const codeNode = (value) => ({ type: 'code', value });
 const isEl = (n) => typeof n !== 'string';
 const textOf = (n) => (typeof n === 'string' ? n : n.kids.map(textOf).join(''));
 const spaced = (n) => (typeof n === 'string' ? n : n.kids.map(spaced).join(' '));
@@ -76,7 +85,8 @@ function tidy(nodes, ends = true) {
           }
           run.pop();
         }
-        add(m.value);
+        // White space beside white space is one space, so a space kept beside inline code is never doubled.
+        add(run.at(-1)?.endsWith(' ') ? m.value.trimStart() : m.value);
       }
     } else if (m.children ? m.children.length : m.type !== 'text' && m.type !== 'code' ? true : m.value) {
       close();
@@ -139,12 +149,12 @@ export function fromTei(xml, limits) {
     if (n.name === 'head' || n.name === 'figdesc') return [];
     if (n.name === 'lb') return [{ ...text('\n'), [BREAK]: true }];
     if (n.name === 'emph') return [{ type: 'em', children: inline(n) }];
-    if (n.name === 'code') return [{ type: 'code', value: squash(textOf(n)) }];
+    if (n.name === 'code') return edged(textOf(n), codeNode);
     if (n.name === 'hi') {
       const rend = `${n.attrs.get('rend') ?? ''} ${n.attrs.get('rendition') ?? ''}`.toLowerCase().split(/[\s,;#]+/).filter(Boolean);
-      if (rend.some((r) => r === 'code' || r === 'monospace' || r === 'tt')) return [{ type: 'code', value: squash(textOf(n)) }];
+      if (rend.some((r) => r === 'code' || r === 'monospace' || r === 'tt')) return edged(textOf(n), codeNode);
       const sup = rend.find((r) => /^(?:sup|superscript|sub|subscript)$/.test(r));
-      if (sup) return [{ ...text(squash(textOf(n))), marks: [sup.slice(0, 3)] }];
+      if (sup) return edged(textOf(n), (value) => ({ ...text(value), marks: [sup.slice(0, 3)] }));
       return [...new Set(rend.map((r) => RENDS[r]).filter(Boolean))].reduceRight((children, type) => [{ type, children }], inline(n));
     }
     if (n.name === 'ref' || n.name === 'ptr') {
