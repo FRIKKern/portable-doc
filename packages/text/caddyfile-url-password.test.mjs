@@ -101,3 +101,24 @@ test('a password before an IPv6 host is hidden, the host, port and path kept', (
   assert.deepEqual(linksOf(doc), [want]);
   assert.ok(walk(doc).includes(want), walk(doc).join('\n'));
 });
+
+test('every address in a word is read: each password of a list joined by , is hidden', () => {
+  const { doc } = fromCaddyfile('example.com {\n\theader X-Upstreams https://alice:FIRST@one.example,https://bob:SECOND@two.example\n}\n');
+  const all = walk(doc).join('\n');
+  for (const secret of ['FIRST', 'SECOND']) assert.ok(!all.includes(secret), all);
+  assert.ok(all.includes(`https://alice:${HIDDEN}@one.example,https://bob:${HIDDEN}@two.example`), all);
+});
+
+test('an address in a query is read too: its password is hidden', () => {
+  const { doc } = fromCaddyfile('example.com {\n\tredir /old https://example.org:443?next=https://x:y@z\n}\n');
+  const want = `https://example.org:443?next=https://x:${HIDDEN}@z`;
+  assert.deepEqual(linksOf(doc), [want]);
+  assert.ok(walk(doc).includes(want), walk(doc).join('\n'));
+});
+
+test('a secret pair in a user part is hidden without taking in the host and path', () => {
+  const { doc } = fromCaddyfile('example.com {\n\tredir /old https://u;token=a:pw@backend.example/path\n}\n');
+  const all = walk(doc).join('\n');
+  assert.ok(!all.includes('pw@'), all);
+  assert.deepEqual(linksOf(doc), [`https://u;token=${HIDDEN}@backend.example/path`]);
+});

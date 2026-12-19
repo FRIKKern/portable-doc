@@ -34,31 +34,29 @@ const CONTAINERS = new Set(['handle', 'handle_path', 'route', 'handle_errors']);
 const NEEDS_TARGET = new Set(['redir', 'root', 'rewrite', 'reverse_proxy', 'uri']);
 
 // The secrets in an address: the password of its user part, and a secret ?pair value.
-const URL_END = /[\s"`<>\\]/;
+// Where an address's authority ends: its path, query or fragment, a , or | between addresses, or the end of its word.
+const AUTH_END = /[/?#,|\s"`<>\\]/;
 const SCHEME_CHAR = /[A-Za-z0-9+.-]/;
-const PAIR = /(^|[?&;\s])([A-Za-z_][\w.-]{0,64})=([^&;#\s"`<>\\]*)/g;
+// A pair's value stops at @ / ? # & ; , so a token=value in a user part never takes in the host or path after it.
+const PAIR = /(^|[?&;\s])([A-Za-z_][\w.-]{0,64})=([^@/?#&;,\s"`<>\\]*)/g;
 const SECRET_PAIR = /pass(?:word|wd)?$|^pwd$|secret|token|api[-_]?key|^key$|^auth$|credential|accountkey|accesskey|^sig$|signature/i;
 
 /**
  * `s` with each address's password and secret pair values shown as (hidden). The user part ends at the last @ of the
- * authority, which ends at the first / ? or #, so a password holding @ or ' is hidden whole and an @ in a path or a
+ * authority, which ends at the first / ? # , or |, so a password holding @ or ' is hidden whole and an @ in a path or a
  * query (?email=a@b) is never read as one: the : and the @ of user:password@ both sit in the authority. An authority
  * opening with [ is an IPv6 host ([2001:db8::1]:8443), never a user part. A user part with no : is hidden when it
- * reads as a token (a digit and 8 or more characters, or 20 or more). Linear: each character is read once by the walk
- * and once by PAIR.
+ * reads as a token (a digit and 8 or more characters, or 20 or more). Every :// in `s` starts an address, so each of
+ * a list (https://a:p@one,https://b:q@two) and one in a query (?next=https://x:y@z) is hidden. Linear: the walk reads
+ * only each authority, up to where the next :// can start, and PAIR reads each character once.
  */
 function hideAddressSecrets(s) {
   let out = '';
   let from = 0;
   for (let at = s.indexOf('://'); at !== -1; ) {
     let end = at + 3;
-    let authEnd = -1;
     let authAt = -1;
-    for (; end < s.length && !URL_END.test(s[end]); end++) {
-      const c = s[end];
-      if (authEnd === -1 && (c === '/' || c === '?' || c === '#')) authEnd = end;
-      else if (c === '@' && authEnd === -1) authAt = end;
-    }
+    for (; end < s.length && !AUTH_END.test(s[end]); end++) if (s[end] === '@') authAt = end;
     const userEnd = s[at + 3] === '[' ? -1 : authAt;
     if (at > 0 && SCHEME_CHAR.test(s[at - 1]) && userEnd > at + 3) {
       const user = s.slice(at + 3, userEnd);
