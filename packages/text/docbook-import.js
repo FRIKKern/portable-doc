@@ -54,6 +54,9 @@ const HOLD = '\uffff';
 const HOLD_REF = /&#(?:0*65535|x0*ffff);/i;
 
 const squash = (s) => s.replace(/\s+/g, ' ').trim();
+// Words opening or closing on a code point that is not a letter, digit or mark: ** or * beside it need not flank.
+const EDGE_START = /^[^\p{L}\p{N}\p{M}]/u;
+const EDGE_END = /[^\p{L}\p{N}\p{M}]$/u;
 const strong = (n) => /^(?:strong|bold)$/i.test(n.attrs.get('role') ?? '');
 // toDocBook writes a strike as role="strikethrough" and an underline as role="underline": neither is italic.
 const struck = (n) => /^(?:strikethrough|strike|line-through)$/i.test(n.attrs.get('role') ?? '');
@@ -264,10 +267,11 @@ export function fromDocBook(text, limits) {
     if (!said) return lead;
     return `${lead}<del>${said}</del>${/\s$/.test(raw) ? ' ' : ''}`;
   };
-  // A bold or italic round a strike's <del> is written <strong> or <em>: ** or * between a letter and < (x**<del>a</del>**)
-  // is no mark, as ~~ beside punctuation is none. Tags pair wherever they stand, nested in any order.
+  // A bold or italic whose words open or close on punctuation is written <strong> or <em>: ** or * between a letter
+  // and punctuation (x**<del>a</del>**, a**/**b) is no mark, as ~~ beside punctuation is none. Tags pair wherever
+  // they stand, nested in any order. Only the first and last code points are looked at, so a word is read once.
   const TAGS = { '**': 'strong', '*': 'em' };
-  const wrap = (run, said) => (said[0] === '<' || said.at(-1) === '>' ? `<${TAGS[run]}>${said}</${TAGS[run]}>` : `${run}${said}${run}`);
+  const wrap = (run, said) => (EDGE_START.test(said) || EDGE_END.test(said) ? `<${TAGS[run]}>${said}</${TAGS[run]}>` : `${run}${said}${run}`);
   const emphasisRun = (k) => (strong(k) ? '**' : struck(k) ? STRIKE : '*');
   const runOf = (k) => (typeof k === 'string' ? '' : k.name === 'emphasis' ? emphasisRun(k) : CODE.has(k.name) ? '`' : '');
   const wordsOf = (given) => {
