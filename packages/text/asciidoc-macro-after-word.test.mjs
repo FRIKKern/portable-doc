@@ -86,6 +86,28 @@ test("a doc's own backslash just before a split name is &#92; and the name is st
   assert.equal(write(t('b\\link:x[y]')), 'b&#92;\\link:x[y]\n');
 });
 
+test('a name inside a bare address is the address, never escaped, and a scheme escaped in its leaf keeps the doc backslash', () => {
+  // Italic address then [1]: the address import reads inside the italic stays whole, as main writes it.
+  const italic = write(t('https://e.com/blink:x', ['italic']), t('[1]'));
+  assert.equal(italic, '_https://e.com/blink:x_[1]\n');
+  assert.equal(back(italic)[0].content[0].children[0].href, 'https://e.com/blink:x');
+  // The doc's own backslash in words with a scheme and a [ ahead: the scheme is escaped, so there is no
+  // address, and the backslash is &#92; with the name after it escaped, as in one leaf with [y].
+  for (const value of ['https://e.com/b\\link:x[1]', 'https://e.com/b\\link:x[y]']) {
+    const adoc = write(t(value));
+    assert.equal(adoc, `\\https://e.com/b&#92;\\link:x[${value.at(-2)}]\n`, value);
+    assert.deepEqual(back(adoc), [p(t(value))], value);
+  }
+});
+
+test('the doc title, which import reads as is, keeps its macro words as written', () => {
+  for (const title of ['blink:x[y]', 'a link:x[y]']) {
+    const adoc = toAsciiDoc({ title, blocks: [p(t('p'))] });
+    assert.equal(adoc.split('\n')[0], `= ${title}`);
+    assert.equal(fromAsciiDoc(adoc).doc.title, title);
+  }
+});
+
 test('macro names just after words are written and read in linear time', () => {
   const N = 20_000;
   const value = 'alink:'.repeat(N) + 'x[y]';

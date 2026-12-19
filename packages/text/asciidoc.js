@@ -95,7 +95,8 @@ const escOpen = (s, open, close) =>
  */
 function esc(s, decoded = true) {
   const plain = str(s).replace(/[\u0001-\u0004]/g, '');
-  const words = escMacros(decoded ? plain.replace(/\\/g, SLASH) : plain)
+  // A line import reads as is keeps its words as written: a backslash there would read back as one.
+  const words = (decoded ? escMacros(plain.replace(/\\/g, SLASH)) : plain)
     .replace(/\{(?=[\w-]+\})/g, '\\{')
     .replace(/&(?=(?:[a-zA-Z][a-zA-Z]+\d{0,2}|#\d{2,6}|#x[\da-fA-F]{2,5});)/g, '\\&');
   return escOpen(escOpen(escOpen(words, '<<', '>>'), '[[', ']]'), '((', '))')
@@ -130,7 +131,7 @@ function inAddress(toks) {
     let part;
     if (t.k === OPEN) part = MARK[t.key][1] ? `[.${MARK[t.key][1]}]${MARK[t.key][0]}` : MARK[t.key][0];
     else if (t.k === CLOSE) part = MARK[t.key][0];
-    else if (t.k === '') part = t.ch;
+    else if (t.k === '') part = t.esc ? `\\${t.ch}` : t.ch;
     else if (t.s === '\\') part = SLASH_SEEN;
     else {
       part = t.s;
@@ -173,7 +174,10 @@ function inAddress(toks) {
     while (end < cap && !ADDRESS_STOP.test(seen[end])) end++;
     while (end > i + scheme.length && !ADDRESS_LAST.test(seen[end - 1])) end--;
     while (k < toks.length && at[k] < i) k++;
-    for (; k < toks.length && at[k] < end; k++) if (toks[k].k === LIT && toks[k].s === '\\') toks[k].bare = true;
+    for (; k < toks.length && at[k] < end; k++) {
+      toks[k].address = true;
+      if (toks[k].k === LIT && toks[k].s === '\\') toks[k].bare = true;
+    }
     // Marks the address read through are no marks to import: their words are its.
     i = end - 1;
   }
@@ -208,12 +212,14 @@ function escSplitMacros(toks) {
   for (let m = MACROS.exec(vis); m; m = MACROS.exec(vis)) {
     const at = m.index + m[1].length;
     if (m[0] === '') MACROS.lastIndex++;
-    if (SCHEME_NAME.test(m[2]) && WORD_CHAR.test(m[1])) continue;
+    // An address's scheme is escaped by esc in its own leaf only, as main writes it: escaped here, the
+    // address import reads after it would hold a backslash of ours.
+    if (SCHEME_NAME.test(m[2])) continue;
     if (!(ahead ??= bracketAhead(vis))[at]) continue;
     // Every character of the name and its colon the doc's own, so none of it is our syntax.
     let own = true;
     for (let k = at; k <= at + m[2].length && own; k++) own = owner[k] !== -1;
-    if (own) toks[owner[at]].esc = true;
+    if (own && !toks[owner[at]].address) toks[owner[at]].esc = true;
   }
 }
 
@@ -230,6 +236,8 @@ function finish(raw, decoded = true) {
   }
   // A doc's own macro name escaped across leaves (escSplitMacros) is written after its backslash, so the
   // marks and references around it are decided seeing that backslash.
+  // Bare addresses first: a name inside one is the address's, so it is not escaped.
+  if (decoded) inAddress(toks);
   if (decoded) escSplitMacros(toks);
   const first = (t) => (!t ? '' : t.esc ? '\\' : t.k === LIT ? (t.s[0] ?? '') : t.k === OPEN ? (MARK[t.key][1] ? '[' : MARK[t.key][0]) : t.k === CLOSE ? MARK[t.key][0] : t.ch);
   const last = (t) => (!t ? '' : t.ref ? ';' : t.k === LIT ? (t.s.at(-1) ?? '') : t.k === '' ? t.ch : MARK[t.key][0]);
@@ -260,7 +268,6 @@ function finish(raw, decoded = true) {
   };
   // The doc's own backslashes import would read as an escape and drop (a\ then *b* written a\*b*
   // read as a*b*): each is written &#92;, read before the marks, as its ; is no word to a mark after it.
-  if (decoded) inAddress(toks);
   toks.forEach((t, i) => {
     if (decoded && t.k === LIT && t.s === '\\' && !t.bare && ESCAPES.test(ahead(i))) t.ref = true;
   });
@@ -384,17 +391,29 @@ const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.cont
  * Prose: a footnote marker [n] the doc's notes hold is a footnote:fn-n[text] macro in its place, and
  * footnote:fn-n[] where the same note's marker comes again, so a note is written once.
  */
-const prose = (t, c) =>
-  t
-    .split(/(\[\d+\])/)
-    .map((part, i) => {
-      const n = i % 2 ? Number(part.slice(1, -1)) : 0;
-      if (!(n >= 1 && c.notes[n - 1])) return esc(part);
-      if (c.placed.has(n)) return lit(`footnote:fn-${n}[]`);
+const prose = (t, c) => {
+  const parts = t.split(/(\[\d+\])/);
+  let out = '';
+  // The words up to the next footnote, a [n] the notes do not hold among them, escaped together, so
+  // esc sees a macro name and the [ after it whole (blink:x[1] is written b\link:x[1]).
+  let words = '';
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
+    const n = i % 2 ? Number(part.slice(1, -1)) : 0;
+    if (!(n >= 1 && c.notes[n - 1])) {
+      words += part;
+      continue;
+    }
+    out += esc(words);
+    words = '';
+    if (c.placed.has(n)) out += lit(`footnote:fn-${n}[]`);
+    else {
       c.placed.add(n);
-      return `${lit(`footnote:fn-${n}[`)}${esc(c.notes[n - 1]).replace(/\]/g, '\\]')}${lit(']')}`;
-    })
-    .join('');
+      out += `${lit(`footnote:fn-${n}[`)}${esc(c.notes[n - 1]).replace(/\]/g, '\\]')}${lit(']')}`;
+    }
+  }
+  return out + esc(words);
+};
 
 function leaf(n, c, linked, on) {
   let t = leafValue(n);
