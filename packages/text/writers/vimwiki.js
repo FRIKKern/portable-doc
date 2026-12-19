@@ -36,17 +36,73 @@ function edgeHyphensCut(t) {
   while (end > start && t[end - 1] === '-') end--;
   return t.slice(start, end);
 }
+// A bare web address as the VimWiki import reads one: http:// or https:// after a non-word, up to a
+// space or one of " ' < > ` [ ] { } |, its sentence's stop left out. Its words, a word character the
+// import tests code unit by code unit.
+const WEB = /https?:\/\/[^\s<>"'`[\]{}|]+/y;
+const WORD = /[\p{L}\p{N}]/u;
+// Where the address the import reads at t[i] ends, when it can be written as it stands, else -1, and
+// where the search for the next one starts. The import reads such an address whole, so the markup in
+// it is the address's own. It is written as it stands only when nothing written after it can join it:
+// the import's match stops inside t, at a space or a character no address holds (a ` is written as its
+// look-alike, which an address holds), with words that are not spaces after it (`solid`: where t's
+// last such character is), since the closer of a mark round t goes before t's last spaces; or
+// `endFree` says what follows t: true for only spaces, a line's end or the end, 'mark' for the closer
+// of a mark round t, which then ends the address unless its last character joins that closer
+// (~ before ~~, , before ,, and so on). And only when nothing in it could close a mark
+// written round it: no ~~ ^ or ,, and each * and _ in it followed by a word character, as the import
+// closes * and _ only before a non-word. Else every character of the match is escaped, as before.
+function webAt(t, i, solid, endFree) {
+  WEB.lastIndex = i;
+  const m = WEB.exec(t);
+  if (m === null) return [-1, i + 1];
+  const skip = i + m[0].length;
+  if (t[skip] === '`') return [-1, skip];
+  if (skip >= t.length || solid < skip) {
+    if (endFree === 'mark' ? '~,^*_'.includes(m[0][m[0].length - 1]) : endFree !== true) return [-1, skip];
+  }
+  let url = m[0];
+  let end = url.length;
+  while (end > 0 && '.,;:!?'.includes(url[end - 1])) end--;
+  if (url[end - 1] === ')' && !url.slice(0, end).includes('(')) end--;
+  url = url.slice(0, end);
+  if (url.length <= url.indexOf('://') + 3 || safeUrl(url) === null) return [-1, skip];
+  if (url.includes('~~') || url.includes('^') || url.includes(',,')) return [-1, skip];
+  for (let k = 0; k < url.length; k++) {
+    if ((url[k] === '*' || url[k] === '_') && !WORD.test(url[k + 1] ?? '')) return [-1, skip];
+  }
+  return [i + url.length, i + url.length];
+}
+const TAG_AFTER = /(\s)(:+)(?=\S)/g;
+// Words with no address in them, escaped; `first` when they start the escaped text, where a : opens a tag.
+const plainEsc = (t, first) => t.replace(TICK, LOOK_ALIKE).replace(MARKUP, code).replace(first ? TAG_OPEN : TAG_AFTER, (_, pad, c) => `${pad}${code(c)}`);
 /**
  * Text as VimWiki shows it as written: the one escape every word of the doc goes through. Each run of
- * markup goes in `code`, whose words VimWiki never reads as markup. `where` is 'line' for whole lines,
- * 'piece' for part of one (the line it ends up in escapes its start), 'link' for a link's or image's
- * words (as written, or null when they hold what the link cannot) and 'tag' for a :tag: name.
+ * markup goes in `code`, whose words VimWiki never reads as markup; a bare web address the import reads
+ * whole is written as it stands (webAt), so an _ in it never cuts the address the link goes to.
+ * `where` is 'line' for whole lines, 'piece' for part of one (the line it ends up in escapes its
+ * start), 'link' for a link's or image's words (as written, or null when they hold what the link
+ * cannot) and 'tag' for a :tag: name. `afterWord`: the text is written right after a word character,
+ * where the import reads no address at its start. `endFree`: what is written after it (webAt): true for
+ * only spaces, a line's end or the end, 'mark' for a mark's closer, false when that is not known.
  */
-function esc(s, where = 'line') {
+function esc(s, where = 'line', afterWord = false, endFree = false) {
   const t = str(s);
   if (where === 'link') return LINK_UNSAFE.test(t) ? null : t;
   if (where === 'tag') return edgeHyphensCut(t.replace(/[\s:]+/g, '-').replace(/[`[\]|{}<>]/g, ''));
-  const out = t.replace(TICK, LOOK_ALIKE).replace(MARKUP, code).replace(TAG_OPEN, (_, pad, c) => `${pad}${code(c)}`);
+  const parts = [];
+  let from = 0;
+  let solid = -2;
+  for (let i = t.indexOf('http'); i !== -1; i = t.indexOf('http', i)) {
+    if (solid === -2) for (solid = t.length - 1; solid >= 0 && /\s/.test(t[solid]); solid--);
+    const [end, next] = (i === 0 ? afterWord : WORD.test(t[i - 1])) ? [-1, i + 1] : webAt(t, i, solid, endFree);
+    if (end !== -1) {
+      parts.push(plainEsc(t.slice(from, i), from === 0), t.slice(i, end));
+      from = end;
+    }
+    i = next;
+  }
+  const out = from === 0 ? plainEsc(t, true) : `${parts.join('')}${plainEsc(t.slice(from), false)}`;
   return where === 'line' ? starts(out) : out;
 }
 const oneLine = (s) => str(s).replace(/\s+/g, ' ').trim();
@@ -56,10 +112,13 @@ const para = (s) => starts(s.split('\n').map((l) => l.trim()).filter(Boolean).jo
 const lines = (s) => join(s.split(/\n[ \t]*\n\s*/).map(para));
 const indent = (s, n) => s.replace(/^(?=.)/gm, ' '.repeat(n));
 function wrap(mark, s) {
-  const core = s.trim();
+  let core = s.trim();
   if (!mark || core === '') return s;
   const lead = s.length - s.trimStart().length;
-  return `${s.slice(0, lead)}${mark}${core}${mark}${s.slice(lead + core.length)}`;
+  const rest = s.slice(lead + core.length);
+  // A last , would join the ,, closer and end the mark one comma early (the escape keeps a lone , as it stands).
+  if (mark === ',,' && core[core.length - 1] === ',') core = `${core.slice(0, -1)}${code(',')}`;
+  return `${s.slice(0, lead)}${mark}${core}${mark}${rest}`;
 }
 const bold = (s) => (nonblank(s) ? `*${esc(oneLine(s))}*` : '');
 // An address inside [[ ]] or {{ }}: what would end or part it percent-encoded.
@@ -69,13 +128,14 @@ const PAGE = /^(?:\.\/)?([\w./-]+)\.json(#[^\s]*)?$/;
 
 // The doc's notes, which a [n] after a word marks: set for one call.
 let notes = [];
-function text(s) {
+function text(s, afterWord = false, endFree = false) {
   const parts = str(s).split(/(\[\d+\])/);
   let out = '';
   for (let i = 0; i < parts.length; i++) {
     const n = i % 2 ? Number(parts[i].slice(1, -1)) : 0;
     if (n && notes[n - 1] !== undefined && /[\p{L}\p{N}_\])]/u.test(parts[i - 1].at(-1) ?? '')) out += `[${n}]`;
-    else out += esc(parts[i], 'piece');
+    // After the first part, a ] (a note's [n], or one in `code`) stands before it.
+    else out += esc(parts[i], 'piece', i === 0 && afterWord, i === parts.length - 1 && endFree);
   }
   return out;
 }
@@ -84,16 +144,16 @@ function text(s) {
 
 // [[address|words]]; a doc beside this one is its page, [[slug#anchor|words]]. Words the link cannot
 // hold are written before it, escaped; a refused address is its words alone.
-function link(href, label) {
+function link(href, label, afterWord = false) {
   const words = oneLine(label);
   const url = safeUrl(href);
-  if (url === null) return esc(words, 'piece');
+  if (url === null) return esc(words, 'piece', afterWord);
   const page = PAGE.exec(url);
   const target = page && !page[1].split('/').includes('..') ? `${page[1]}${page[2] ?? ''}` : url;
   const to = addr(target);
   if (words === '' || words === target || words === url || `#${words}` === target) return `[[${to}]]`;
   const held = esc(words, 'link');
-  return held === null ? `${esc(words, 'piece')} [[${to}]]` : `[[${to}|${held}]]`;
+  return held === null ? `${esc(words, 'piece', afterWord)} [[${to}]]` : `[[${to}|${held}]]`;
 }
 // `code`, its backticks the look-alike; an empty code mark writes nothing.
 const mono = (v) => {
@@ -108,7 +168,7 @@ const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.cont
 // Underline has no VimWiki mark: its words stay, unmarked.
 const MARK_OF = { bold: '*', strong: '*', italic: '_', em: '_', underline: '', u: '', strike: '~~', s: '~~', strikethrough: '~~', sup: '^', superscript: '^', sub: ',,', subscript: ',,', var: '_' };
 
-function leaf(n, linked) {
+function leaf(n, linked, afterWord, endFree) {
   let value = leafValue(n);
   let isCode = false;
   const wraps = [];
@@ -127,40 +187,58 @@ function leaf(n, linked) {
     else if (name === 'tag') value = `#${markAttr(m, 'name')}`;
     else if (name === 'valueref') value = markAttr(m, 'fallback');
   }
-  let out = url !== undefined ? link(url, value) : isCode ? mono(value) : text(value);
+  // A mark written round the words stands between them and a word before, and its closer after them.
+  const marked = wraps.some(Boolean);
+  let out = url !== undefined ? link(url, value, afterWord && !marked) : isCode ? mono(value) : text(value, afterWord && !marked, marked ? 'mark' : endFree);
   for (const w of [...new Set(wraps)]) out = wrap(w, out);
   return out;
 }
 
-/** Inline content as VimWiki, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
-function inline(nodes, depth = 0, linked = false) {
-  if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP, 'piece');
-  if (typeof nodes === 'string' || typeof nodes === 'number') return text(str(nodes));
-  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, depth + 1, linked)).join('');
+/**
+ * Inline content as VimWiki, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH.
+ * `afterWord`: it is written right after a word character, so the import reads no address at its start.
+ * `endFree`: what is written after it, as esc takes it: true for a paragraph's words or a cell's.
+ */
+function inline(nodes, depth = 0, linked = false, afterWord = false, endFree = false) {
+  if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP, 'piece', afterWord);
+  if (typeof nodes === 'string' || typeof nodes === 'number') return text(str(nodes), afterWord, endFree);
+  if (Array.isArray(nodes)) {
+    // Each node's last character, a code unit as the import reads it, tells the next one what stands
+    // before it; only the last node has what follows the run after it.
+    const parts = [];
+    let after = afterWord;
+    const all = unwrap(nodes);
+    for (let k = 0; k < all.length; k++) {
+      const part = inline(all[k], depth + 1, linked, after, k === all.length - 1 && endFree);
+      if (part !== '') after = WORD.test(part[part.length - 1]);
+      parts.push(part);
+    }
+    return parts.join('');
+  }
   if (!isMap(nodes)) return '';
   const n = nodes;
-  const kids = () => inline(asList(n.children), depth + 1, linked);
   const type = str(n.type);
+  const kids = () => inline(asList(n.children), depth + 1, linked, afterWord && !MARK_OF[type], MARK_OF[type] ? 'mark' : endFree);
   if (Object.hasOwn(MARK_OF, type)) return wrap(MARK_OF[type], kids());
   switch (type) {
-    case 'text': return leaf(n, linked);
+    case 'text': return leaf(n, linked, afterWord, endFree);
     case 'code': return mono(codeValue(n));
-    case 'link': return linked ? kids() : link(str(n.href), inlineText(asList(n.children)));
+    case 'link': return linked ? kids() : link(str(n.href), inlineText(asList(n.children)), afterWord);
     case 'hardBreak': case 'break': return '<br>\n';
     case 'wikilink': {
       const words = (str(n.alias) || inlineText(n.children) || str(n.target)).trim();
       const page = str(n.target).replace(/[[\]|\\{}`]/g, '').trim();
-      if (linked || page === '') return esc(words, 'piece');
+      if (linked || page === '') return esc(words, 'piece', afterWord);
       const held = esc(words, 'link');
-      return words === page ? `[[${page}]]` : held === null ? `${esc(words, 'piece')} [[${page}]]` : `[[${page}|${held}]]`;
+      return words === page ? `[[${page}]]` : held === null ? `${esc(words, 'piece', afterWord)} [[${page}]]` : `[[${page}|${held}]]`;
     }
     case 'blockref': return esc(`^${str(n.anchor)}`, 'piece');
     case 'tag': return esc(`#${str(n.name)}`, 'piece');
-    case 'chip': return esc([str(n.text), str(n.note)].filter(Boolean).join(' — '), 'piece');
-    case 'valueref': return esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback), 'piece');
+    case 'chip': return esc([str(n.text), str(n.note)].filter(Boolean).join(' — '), 'piece', afterWord);
+    case 'valueref': return esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback), 'piece', afterWord);
     default: {
       const run = unknownRun(n);
-      return run ? inline(run, depth + 1, linked) : esc(objectText(n), 'piece');
+      return run ? inline(run, depth + 1, linked, afterWord, endFree) : esc(objectText(n), 'piece', afterWord);
     }
   }
 }
@@ -175,7 +253,8 @@ function rankOf(b) {
 }
 // = to ======, by level, closed by the same run; inside a list or another block, its words in bold.
 function heading(b, c) {
-  const words = oneLine(inline(body(b)));
+  // At the top its words end before ' =': in a list, before the closing *.
+  const words = oneLine(inline(body(b), 0, false, false, c.depth === 0));
   if (words === '') return '';
   const run = '='.repeat(rankOf(b));
   return c.depth > 0 ? wrap('*', words) : `${run} ${words} ${run}`;
@@ -192,21 +271,21 @@ function list(b, c, ordered) {
   const items = asList(b.items);
   if (!items.length) return '';
   if (!ordered && b.task !== true && items.every(isTerm)) {
-    return items.map((it) => `${esc(oneLine(inlineText(itemContent(it))))}:: ${asList(it.children).map((k) => oneLine(inline(body(k)))).join(' ')}`.trimEnd()).join('\n');
+    return items.map((it) => `${esc(oneLine(inlineText(itemContent(it))))}:: ${asList(it.children).map((k) => oneLine(inline(body(k), 0, false, false, true))).join(' ')}`.trimEnd()).join('\n');
   }
   const start = Number.isSafeInteger(b.start) && b.start > 0 ? b.start : 1;
   return items.map((it, i) => {
     const box = b.task === true ? (isMap(it) && it.checked === true ? '[X] ' : '[ ] ') : '';
     const mark = ordered ? `${start + i}.` : '-';
-    const words = indent(para(inline(itemContent(it))), mark.length + 1).trimStart();
+    const words = indent(para(inline(itemContent(it), 0, false, false, true)), mark.length + 1).trimStart();
     return [`${mark} ${box}${words}`.trimEnd(), ...under(listChildren(it), c, mark.length + 1)].join('\n');
   }).join('\n');
 }
 
 // Lines four spaces in: a callout's tone label and title in bold first, a quote's source last.
 const quotation = (parts) => indent(join(parts), 4);
-const quote = (b, cite = nonblank(fieldOf(b, 'cite'))) => quotation([para(inline(body(b))), cite ? `— ${esc(oneLine(cite))}` : '']);
-const callout = (b, c) => quotation([bold(calloutLabel(b)), para(inline(body(b))), ...asList(isMap(b.slots) ? b.slots.body : []).map((k) => block(k, { ...c, depth: c.depth + 1 }))]);
+const quote = (b, cite = nonblank(fieldOf(b, 'cite'))) => quotation([para(inline(body(b), 0, false, false, true)), cite ? `— ${esc(oneLine(cite))}` : '']);
+const callout = (b, c) => quotation([bold(calloutLabel(b)), para(inline(body(b), 0, false, false, true)), ...asList(isMap(b.slots) ? b.slots.body : []).map((k) => block(k, { ...c, depth: c.depth + 1 }))]);
 
 // {{{lang with a one-word language, {{{ without; a source line that would close the block gets a space.
 // Its last newlines are cut in one pass from the end: /\n+$/ tried each newline of a run as a start,
@@ -251,7 +330,7 @@ function table(b, caption = '') {
   if (parts === null) return fallback(b);
   const { head, cells, n } = parts;
   if (n === 0) return '';
-  const row = (r) => `| ${Array.from({ length: n }, (_, j) => oneLine(inline(cellContent(r[j] ?? '')))).join(' | ')} |`;
+  const row = (r) => `| ${Array.from({ length: n }, (_, j) => oneLine(inline(cellContent(r[j] ?? ''), 0, false, false, true))).join(' | ')} |`;
   const rule = `|${Array.from({ length: n }, () => '---').join('|')}|`;
   const cap = oneLine(caption);
   return join([[...(head.length ? [row(head), rule] : []), ...cells.map(row)].join('\n'), cap && `_${esc(cap)}_`]);
@@ -266,9 +345,9 @@ const fallback = (b) => heldText(b, (t) => lines(esc(t)), inlineMath);
 
 const HANDLERS = {
   ...Object.fromEntries(HEADINGS.map((t) => [t, heading])),
-  paragraph: (b) => para(inline(body(b))),
-  ingress: (b) => para(inline(body(b))),
-  eyebrow: (b) => para(inline(body(b))),
+  paragraph: (b) => para(inline(body(b), 0, false, false, true)),
+  ingress: (b) => para(inline(body(b), 0, false, false, true)),
+  eyebrow: (b) => para(inline(body(b), 0, false, false, true)),
   blockquote: (b) => quote(b),
   quote: (b) => quote(b),
   pullquote: (b) => quote(b, ''),
