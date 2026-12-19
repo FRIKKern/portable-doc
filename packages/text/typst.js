@@ -32,15 +32,21 @@ const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
 const lines = (s) => join(s.split(/\n[ \t]*\n\s*/).map((p) => p.split('\n').map((l) => atStart(l.trim())).filter(Boolean).join(' \\\n')));
 // Inline markup on one line, as a heading, an item, a cell or a content block holds it.
 const line = (s) => atStart(oneLine(s));
-// Whether s ends with a / no backslash escapes: a * or / written right after it would open a comment.
-function slashEnd(s) {
-  if (!s.endsWith('/')) return false;
+// Whether s ends with ch and no backslash escapes it.
+function bareEnd(s, ch) {
+  if (!s.endsWith(ch)) return false;
   let k = s.length - 2;
   while (k >= 0 && s[k] === '\\') k--;
   return (s.length - 2 - k) % 2 === 0;
 }
-// s with such a last / escaped, when what comes next is a * or /.
-const beforeMark = (s, next) => (/^[*/]/.test(next) && slashEnd(s) ? `${s.slice(0, -1)}\\/` : s);
+// s with a last / escaped when what comes next is a * or / (it would open a comment), and a last -
+// escaped when what comes next is a -, a ? or a digit (Typst would read -- as a dash, -? as a soft
+// hyphen, -1 as a minus sign): pieces written apart, as a run's words and the next run's, join here.
+const beforeMark = (s, next) => {
+  if (/^[*/]/.test(next) && bareEnd(s, '/')) return `${s.slice(0, -1)}\\/`;
+  if (/^[-?\d]/.test(next) && bareEnd(s, '-')) return `${s.slice(0, -1)}\\-`;
+  return s;
+};
 // A text effect: its marks hug the words, the spaces around them stay outside.
 function effect(open, s, close = open) {
   const core = s.trim();
