@@ -430,12 +430,24 @@ function parted(pieces, nodes, starred = false) {
   return pieces;
 }
 
+/**
+ * The nodes with each underline (which Markua writes as its words alone) replaced by its words, to `room`
+ * levels, so what sits beside an underline's edge is written as beside it: an italic ending one underline
+ * and one opening the next join, never run into each other as __. Each node is looked at once.
+ */
+function seeThrough(nodes, room, out = []) {
+  for (const n of unwrap(nodes)) {
+    if (isMap(n) && n.type === 'underline' && room > 1) seeThrough(asList(n.children), room - 1, out);
+    else out.push(n);
+  }
+  return out;
+}
 /** Inline content as Markua, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
 function inline(nodes, depth = 0, linked = false, starred = false) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
   if (typeof nodes === 'string' || typeof nodes === 'number') return text(str(nodes));
   if (Array.isArray(nodes)) {
-    const list = runs(unwrap(nodes));
+    const list = runs(seeThrough(nodes, MAX_VALUE_DEPTH - depth));
     return joined(flanked(parted(list.map((n) => inline(n, depth + 1, linked)), list, starred)));
   }
   if (!isMap(nodes)) return '';

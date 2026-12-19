@@ -157,13 +157,14 @@ test('100,000 italic and bold spans by turns are parted in linear time and read 
 
 test('only a piece written as one italic is written _…_: an underline holding an italic and words keeps every letter', () => {
   const under = (...children) => ({ type: 'underline', children });
-  // Bold x, then underline round italic a and b: the underline's *a*b is no italic, so it stays as it is.
+  // Bold x, then underline round italic a and b: Markua writes an underline as its words, so the italic a
+  // beside the bold is the one written _a_, and b stays its own word.
   const one = p(mark('strong', 'x'), under(mark('em', 'a'), t('b')));
-  assert.equal(toMarkua(one), '**x***a*b\n');
+  assert.equal(toMarkua(one), '**x**_a_&#98;\n');
   assert.deepEqual(back(toMarkua(one)), [mark('strong', 'x'), mark('em', 'a'), t('b')]);
   // Underline round italic a, a space and italic b, then bold c: the two italics are not one.
   const two = p(under(mark('em', 'a'), t(' '), mark('em', 'b')), mark('strong', 'c'));
-  assert.equal(toMarkua(two), '*a* *b***c**\n');
+  assert.equal(toMarkua(two), '*a* _b_**c**\n');
   assert.deepEqual(back(toMarkua(two)), [mark('em', 'a'), t(' '), mark('em', 'b'), mark('strong', 'c')]);
 });
 
@@ -175,4 +176,20 @@ test('a bold holding italic b, x and italic c writes those italics _…_, so x r
   assert.deepEqual(back(toMarkua(p(bold, mark('em', 'd')))), [bold, mark('em', 'd')]);
   assert.deepEqual(back(toMarkua(p(mark('em', 'd'), bold))), [mark('em', 'd'), bold]);
   assert.deepEqual(back(toMarkua(p(link(bold, mark('em', 'd'))))), [link(bold, mark('em', 'd'))]);
+});
+
+test('italics at the touching edges of two underlines join, so no __ is written between them', () => {
+  const under = (...children) => ({ type: 'underline', children });
+  const doc = [under(mark('strong', 'a'), mark('em', 'b')), under(mark('em', 'c'), mark('strong', 'd'))];
+  const want = [mark('strong', 'a'), mark('em', 'bc'), mark('strong', 'd')];
+  assert.equal(toMarkua(p(...doc)), '**a**_bc_**d**\n');
+  assert.deepEqual(back(toMarkua(p(...doc))), want);
+  assert.deepEqual(back(toMarkua(p(link(...doc)))), [link(...want)]);
+});
+
+test('10,000 underlines side by side, each round an italic and a bold, are written in linear time', () => {
+  const n = 10_000;
+  const doc = Array.from({ length: n }, () => ({ type: 'underline', children: [mark('em', 'a'), mark('strong', 'b')] }));
+  const out = underBudget(400, () => toMarkua(p(...doc)));
+  assert.ok(out === `${'_a_**b**'.repeat(n)}\n`, 'each italic is written _a_');
 });
