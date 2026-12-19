@@ -13,7 +13,8 @@ import { fieldOf, itemOf } from './read-aliases.js';
 import { MAX_DEPTH, TOO_DEEP, asList, isMap, nonblank, safeImageUrl, safeUrl, str } from './util.js';
 import { cellContent, heldText, itemContent, listChildren, tableParts } from './confluence.js';
 
-const esc = (s) => str(s).replace(/[\\-]/g, (c) => (c === '\\' ? '\\[rs]' : '\\-'));
+// A no-break space is written \~, so the line ends trimmed and the runs of white space folded leave it as it is.
+const esc = (s) => str(s).replace(/[\\\u00A0-]/g, (c) => (c === '\\' ? '\\[rs]' : c === '-' ? '\\-' : '\\~'));
 const oneLine = (s) => s.replace(/\s+/g, ' ').trim();
 // Lines of filled text: trimmed, blank ones dropped, and a line opening with . or ' made text.
 const text = (s) => s.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => (/^[.']/.test(l) ? `\\&${l}` : l)).join('\n');

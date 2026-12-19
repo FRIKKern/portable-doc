@@ -119,7 +119,8 @@ function tidy(nodes, top = true) {
   const out = [];
   for (const n of nodes) {
     if (n.type === 'text') {
-      const value = n.value.replace(/\s+/g, ' ');
+      // roff's white space only: a no-break space (\~, \ ) is a character, kept.
+      const value = n.value.replace(/[ \t\n\r\f\v]+/g, ' ');
       if (out.at(-1)?.type === 'text') out.at(-1).value += value;
       else if (value) out.push(text(value));
     } else if (n.children) {
@@ -127,8 +128,8 @@ function tidy(nodes, top = true) {
       if (children.length) out.push({ ...n, children });
     } else out.push(n);
   }
-  if (top && out[0]?.type === 'text') out[0].value = out[0].value.trimStart();
-  if (top && out.at(-1)?.type === 'text') out.at(-1).value = out.at(-1).value.trimEnd();
+  if (top && out[0]?.type === 'text' && out[0].value[0] === ' ') out[0].value = out[0].value.slice(1);
+  if (top && out.at(-1)?.type === 'text' && out.at(-1).value.endsWith(' ')) out.at(-1).value = out.at(-1).value.slice(0, -1);
   return out.filter((n) => n.type !== 'text' || n.value !== '');
 }
 
