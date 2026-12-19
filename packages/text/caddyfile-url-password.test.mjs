@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { HIDDEN, fromCaddyfile } from './caddyfile-import.js';
 
 const SRC = `example.com {
@@ -121,4 +122,25 @@ test('a secret pair in a user part is hidden without taking in the host and path
   const all = walk(doc).join('\n');
   assert.ok(!all.includes('pw@'), all);
   assert.deepEqual(linksOf(doc), [`https://u;token=${HIDDEN}@backend.example/path`]);
+});
+
+for (const [line, secrets] of [
+  ['redir /old https://https://alice:TYPOPW@host.example/x', ['TYPOPW']],
+  ['reverse_proxy https://a:SEMIPW@h1;https://b:SEMI2@h2', ['SEMIPW', 'SEMI2']],
+  ['redir /old web+app://https://alice:NESTPW@host.example/x', ['NESTPW']],
+]) {
+  test(`an address right after another's :// is read: ${line}`, () => {
+    const { doc } = fromCaddyfile(`example.com {\n\t${line}\n}\n`);
+    const all = walk(doc).join('\n');
+    for (const secret of secrets) assert.ok(!all.includes(secret), all);
+    assert.ok(all.includes(`:${HIDDEN}@`), all);
+  });
+}
+
+test('a run of :// with no address in it is read once and kept as written', () => {
+  const { doc } = fromCaddyfile('example.com {\n\tredir /old https://://://\n}\n');
+  assert.ok(walk(doc).includes('https://://://'));
+  const long = `https${'://'.repeat(50000)}`;
+  const { doc: big } = underBudget(1000, () => fromCaddyfile(`example.com {\n\tredir /old ${long}\n}\n`));
+  assert.ok(walk(big).includes(long));
 });

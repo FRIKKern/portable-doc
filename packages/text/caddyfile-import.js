@@ -67,7 +67,9 @@ function hideAddressSecrets(s) {
         from = userEnd;
       }
     }
-    at = s.indexOf('://', Math.max(end, at + 3));
+    // The next address: an authority that stopped at the / of a :// (https://https://u:p@h, a:p@h1;https://b:q@h2)
+    // leaves that :// one back, so the search starts at its :. That : is past `at`, so the walk always moves on.
+    at = s.indexOf('://', Math.max(s[end - 1] === ':' ? end - 1 : end, at + 1));
   }
   out += s.slice(from);
   return out.replace(PAIR, (all, lead, name, value) => (value && value !== HIDDEN && SECRET_PAIR.test(name) ? `${lead}${name}=${HIDDEN}` : all));
