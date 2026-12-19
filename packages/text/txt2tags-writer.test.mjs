@@ -186,3 +186,36 @@ test('a long row of leaves under shared marks is written in linear time', () => 
   const out = underBudget(250, () => toTxt2tags([p(...row)]));
   assert.equal(out, `\n**${'x//x//'.repeat(n / 2)}**\n`);
 });
+
+test('a row under one mark is not parted by a piece that writes nothing, a mark node, an unknown mark or a line end', () => {
+  const back = (content) => fromTxt2tags(toTxt2tags([p(...content)])).doc.blocks[0].content;
+  const strong = (...children) => ({ type: 'strong', children });
+  const ab = [{ type: 'strong', children: [t('ab')] }];
+  const cases = [
+    // A piece that writes nothing, flat or nested, is left out, so the bold on each side is one run.
+    [[t('a', ['bold']), t(''), t('b', ['bold'])], '**ab**', ab],
+    [[t('a', ['bold']), { type: 'em', children: [strong(t(''))] }, t('b', ['bold'])], '**ab**', ab],
+    // A mark node is grouped as its mark, beside another or beside a marked leaf.
+    [[strong(t('a')), strong(t('b'))], '**ab**', ab],
+    [[strong(t('a')), t('b', ['bold'])], '**ab**', ab],
+    // A mark the writer shows no sign for parts nothing.
+    [[t('a', ['bold', 'highlight']), t('b', ['bold'])], '**ab**', ab],
+  ];
+  for (const [content, line, read] of cases) {
+    assert.equal(toTxt2tags([p(...content)]), `\n${line}\n`);
+    assert.deepEqual(back(content), read, line);
+  }
+  // A mark that writes its own words keeps them on empty text, and is not grouped.
+  assert.equal(toTxt2tags([p(t('a', ['bold']), { type: 'text', value: '', marks: [{ type: 'tag', attrs: { name: 'x' } }] }, t('b', ['bold']))]), '\n**a**#x**b**\n');
+  // A link with no words writes its address, so it is no empty piece.
+  assert.equal(toTxt2tags([p(t('', ['bold', ...a('https://x.io/a')]), t('b', ['bold']))]), '\n**[https:""//""x.io/a https://x.io/a]b**\n');
+  // A line end stays outside the marks: no mark spans a line it did not before.
+  assert.equal(toTxt2tags([p(t('a\n', ['bold']), t('b', ['bold']))]), '\n**a**\n**b**\n');
+});
+
+test('a long row of mark nodes and empty pieces under one mark is written in linear time', () => {
+  const n = 20000;
+  const row = Array.from({ length: n }, (_, i) => (i % 2 ? { type: 'strong', children: [{ type: 'em', children: [t('')] }, t('x')] } : t('x', ['bold'])));
+  const out = underBudget(250, () => toTxt2tags([p(...row)]));
+  assert.equal(out, `\n**${'x'.repeat(n)}**\n`);
+});
