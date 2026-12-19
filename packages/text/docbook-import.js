@@ -53,7 +53,9 @@ const PUNCT = /[!-/:-@[-`{-~]/g;
 const HOLD = '\uffff';
 const HOLD_REF = /&#(?:0*65535|x0*ffff);/i;
 
-const squash = (s) => s.replace(/\s+/g, ' ').trim();
+// XML's whitespace is space, tab, CR and LF only: a no-break space (U+00A0) or any other Unicode space is a
+// character of the text, kept as written, never collapsed or trimmed as JavaScript's \s and trim() would.
+const squash = (s) => s.replace(/[ \t\r\n]+/g, ' ').replace(/^ | $/g, '');
 // Words opening or closing on a code point that is not a letter, digit or mark: ** or * beside it need not flank.
 const EDGE_START = /^[^\p{L}\p{N}\p{M}]/u;
 const EDGE_END = /[^\p{L}\p{N}\p{M}]$/u;
@@ -263,9 +265,9 @@ export function fromDocBook(text, limits) {
     const raw = wordsOf(kids);
     striking--;
     const said = squash(raw);
-    const lead = /^\s/.test(raw) ? ' ' : '';
+    const lead = /^[ \t\r\n]/.test(raw) ? ' ' : '';
     if (!said) return lead;
-    return `${lead}<del>${said}</del>${/\s$/.test(raw) ? ' ' : ''}`;
+    return `${lead}<del>${said}</del>${/[ \t\r\n]$/.test(raw) ? ' ' : ''}`;
   };
   // A bold or italic whose words open or close on punctuation is written <strong> or <em>: ** or * between a letter
   // and punctuation (x**<del>a</del>**, a**/**b) is no mark, as ~~ beside punctuation is none. Tags pair wherever
@@ -274,7 +276,7 @@ export function fromDocBook(text, limits) {
   const wrap = (run, said) => (EDGE_START.test(said) || EDGE_END.test(said) ? `<${TAGS[run]}>${said}</${TAGS[run]}>` : `${run}${said}${run}`);
   // A bold or italic's words, its edge spaces kept outside it: a<emphasis> / </emphasis>b is a / b, with / marked.
   // Only the first and last characters are looked at, so a mark's words are not scanned again.
-  const SPACE = /\s/;
+  const SPACE = /[ \t\r\n]/;
   const edged = (run, raw) => {
     const said = squash(raw);
     const lead = raw && SPACE.test(raw[0]) ? ' ' : '';
