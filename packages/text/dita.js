@@ -178,11 +178,14 @@ function dropLineEnds(s) {
 }
 
 // <codeblock outputclass="language-x"> of the source as written; a carriage return as &#13;, which a parser keeps.
+// A source whose first line is blank or only spaces gets one line end more after the tag: a reader drops a
+// blank first line as the line end of the tag itself (fromDita does), so the code's own first line stays.
 function code(source, lang) {
   const src = dropLineEnds(str(source));
   if (src.trim() === '') return '';
   const l = str(lang).trim().split(/\s+/)[0].replace(/[^\w+#.-]/g, '');
-  return `<codeblock${l ? ` outputclass="language-${l}"` : ''}>${esc(src).replace(/\r/g, '&#13;')}</codeblock>`;
+  const lead = /^[ \t]*[\r\n]/.test(src) ? '\n' : '';
+  return `<codeblock${l ? ` outputclass="language-${l}"` : ''}>${lead}${esc(src).replace(/\r/g, '&#13;')}</codeblock>`;
 }
 
 // The equation domain: <equation-block> displayed, <equation-inline> in a paragraph, the TeX as written.
