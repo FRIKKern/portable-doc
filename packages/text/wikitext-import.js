@@ -181,7 +181,9 @@ const WIKILINK = /\[\[((?:[^[\]]|\[\[[^[\]]*\]\]|\[[^[\]]*\])+)\]\]([a-z]*)/y;
 // An address ends at a held piece (<nowiki>, a ref, code), as MediaWiki's ends at its strip
 // marker; in [url words] the words may then follow it with no space.
 const EXTERNAL = /\[((?:https?|ftp|mailto):[^\s\]\uE001-\uE004]+)(?:[ \t]*([^\]]*))?\]/y;
-const BARE = /((?:https?|ftp):\/\/[^\s<>[\]{}|"\uE001-\uE004]*[^\s<>[\]{}|"'.,;:!?)\uE001-\uE004])/y;
+// A bare address ends before '' or more: MediaWiki reads a run's quotes as <i> or <b> before it reads
+// bare addresses, so https://a.b/c'''x''' is the address https://a.b/c then a bold x. One ' is the address's.
+const BARE = /((?:https?|ftp):\/\/(?:[^\s<>[\]{}|"'\uE001-\uE004]|'(?!'))*[^\s<>[\]{}|"'.,;:!?)\uE001-\uE004])/y;
 // A held piece: no address or page name holds one.
 const HOLDS = /[\uE001-\uE004]/;
 const BR = /<br\s*\/?>/y;
@@ -512,7 +514,7 @@ export function fromWikitext(wikitext, limits) {
   // ''''' ''' '' (an edge ' left for the outer run), [[ ]] with one level of [[ ]] or [ ] inside, [url words], a bare URL, <code>, <s> <u> <b> and <i>, <br>, held text, magic words.
   // INLINE, read by inlineMatches without its scans for a closer that never comes, and with an
   // <s>, <u>, <b> or <i> closed where it balances (INLINE's lazy ([\s\S]*?) would take the first close):
-  // /'''''(?!')(.+?)(?<!')'''''(?!')|'''(?!')(.+?)(?<!')'''(?!')|''(?!')(.+?)(?<!')''(?!')|\[\[((?:[^[\]]|\[\[[^[\]]*\]\]|\[[^[\]]*\])+)\]\]([a-z]*)|\[((?:https?|ftp|mailto):[^\s\]\uE001-\uE004]+)(?:[ \t]*([^\]]*))?\]|((?:https?|ftp):\/\/[^\s<>[\]{}|"\uE001-\uE004]*[^\s<>[\]{}|"'.,;:!?)\uE001-\uE004])|<(code|tt)>([\s\S]*?)<\/\9>|<br\s*\/?>|\uE001(\d+)\uE001|\uE002(\d+)\uE002|\uE003(\d+)\uE003|\uE004|__[A-Z]+__|<(s|u|b|i)>([\s\S]*?)<\/\14>/g
+  // /'''''(?!')(.+?)(?<!')'''''(?!')|'''(?!')(.+?)(?<!')'''(?!')|''(?!')(.+?)(?<!')''(?!')|\[\[((?:[^[\]]|\[\[[^[\]]*\]\]|\[[^[\]]*\])+)\]\]([a-z]*)|\[((?:https?|ftp|mailto):[^\s\]\uE001-\uE004]+)(?:[ \t]*([^\]]*))?\]|((?:https?|ftp):\/\/(?:[^\s<>[\]{}|"'\uE001-\uE004]|'(?!'))*[^\s<>[\]{}|"'.,;:!?)\uE001-\uE004])|<(code|tt)>([\s\S]*?)<\/\9>|<br\s*\/?>|\uE001(\d+)\uE001|\uE002(\d+)\uE002|\uE003(\d+)\uE003|\uE004|__[A-Z]+__|<(s|u|b|i)>([\s\S]*?)<\/\14>/g
 
   // `depth` counts the runs this one is inside. From MAX_DEPTH on, as all through code, <s> <u> <b> and <i>
   // are words: marks nest no deeper than validate allows, and each run inside is read once a level.
