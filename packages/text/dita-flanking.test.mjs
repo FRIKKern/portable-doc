@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { flanked } from './dita-import.js';
 import { fromDita, toDita } from './index.js';
 
 const read = (p) => fromDita(`<topic id="t"><title>T</title><body><p>${p}</p></body></topic>`).doc.blocks.at(-1).content;
@@ -125,4 +126,19 @@ test('200,000 backslashes beside a run, flat or 32 marks deep, are read in linea
   assert.deepEqual(flat, [text(`${slashes}*`), em('.b'), text(slashes)]);
   const deep = underBudget(600, () => read(`${'<i>x'.repeat(32)}${slashes}${'</i>'.repeat(32)}y`));
   assert.equal(JSON.stringify(deep).split('\\\\').length - 1, 200_000, 'every backslash kept');
+});
+
+test('a walk of references across a long piece builds that piece once: bold x then italic y, 50,000 times in a <ph>, then bold .', () => {
+  // <ph><b>x</b><i>y</i>...</ph><b>.</b> is one piece **x***y*...**x***y* then **.**: the y before ***.** is written
+  // as a reference, and so is every x and y back to the piece's start, one step per run. The piece is built once.
+  const n = 50_000;
+  const piece = '**x***y*'.repeat(n);
+  const said = underBudget(400, () => flanked([piece, '**.**']));
+  assert.equal(said, `${'**&#120;***&#121;*'.repeat(n)}**.**`);
+  // The same walk read end to end, at a size the Markdown reader reads quickly: every bold and italic kept.
+  const content = read(`<ph>${'<b>x</b><i>y</i>'.repeat(2000)}</ph><b>.</b>`);
+  assert.equal(content.length, 4001);
+  assert.equal(content.filter((k) => k.type === 'strong').length, 2001);
+  assert.equal(content.filter((k) => k.type === 'em').length, 2000);
+  assert.equal(JSON.stringify(content).includes('*'), false, 'no * read as words');
 });

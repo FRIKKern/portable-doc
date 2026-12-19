@@ -91,27 +91,39 @@ const runEnd = (s, at) => {
   while (k < s.length && s[k] === s[at]) k++;
   return k;
 };
-/** Pieces of one line of Markdown joined, each meeting of a marker run with a word beside it made to flank. */
-function flanked(pieces) {
+/**
+ * Pieces of one line of Markdown joined, each meeting of a marker run with a word beside it made to flank.
+ * Exported for its linear-time test (dita-flanking.test.mjs); import reads it only through fromDita.
+ */
+export function flanked(pieces) {
   const out = pieces.filter((p) => p !== '');
+  // Each piece's references, by where their character starts in the piece as it was given: the pieces are
+  // never rewritten while read, and each one that holds a reference is built once, at the end.
+  const refs = new Map();
+  const refAt = (j, at) => refs.get(j)?.has(at) === true;
+  // The code point before `end` or at `at` in out[j], a reference as the punctuation the reader takes it for.
+  const charBefore = (j, end) => {
+    const c = pointBefore(out[j], end);
+    return c && refAt(j, end - c.length) ? ';' : c;
+  };
+  const charAt = (j, at) => (refAt(j, at) ? '&' : pointAt(out[j], at));
   // Meetings of pieces to read again: a reference written at a piece's edge, beside a run there.
   const again = [];
+  const swap = (j, at, c) => {
+    if (!refs.has(j)) refs.set(j, new Map());
+    refs.get(j).set(at, c);
+  };
   // A reference is punctuation to the reader, so a run it now touches may no longer flank: an opener with a
   // word before it, a closer with a word after it. Each walk writes that word as a reference too, run by run
   // away from the first; one that reaches a piece's edge reads that meeting again. Each step takes one word
-  // character, so the walks end, and a run crossed is read once per walk.
-  const swap = (j, at, c) => {
-    const s = out[j];
-    out[j] = s.slice(0, at) + charRef(c) + s.slice(at + c.length);
-    return charRef(c).length;
-  };
+  // character, so the walks end, and a run crossed is read once per walk. A run is * or ~, never a word
+  // character, so no reference is ever inside one.
   const leftOf = (j, at) => {
     for (;;) {
-      const s = out[j];
-      const r = runStart(s, at);
+      const r = runStart(out[j], at);
       if (r === at) return;
       if (r === 0) return void again.push(j);
-      const c = pointBefore(s, r);
+      const c = charBefore(j, r);
       if (kind(c) !== 'word' || !referable(c)) return;
       swap(j, r - c.length, c);
       at = r - c.length;
@@ -123,15 +135,16 @@ function flanked(pieces) {
       const e = runEnd(s, at);
       if (e === at) return;
       if (e === s.length) return void again.push(j + 1);
-      const c = pointAt(s, e);
+      const c = charAt(j, e);
       if (kind(c) !== 'word' || !referable(c)) return;
-      at = e + swap(j, e, c);
+      swap(j, e, c);
+      at = e + c.length;
     }
   };
   /** Writes the code point c at `at` in out[j] as a reference, and the words beyond the runs it touches. */
   const refer = (j, at, c) => {
-    const end = at + swap(j, at, c);
-    rightOf(j, end);
+    swap(j, at, c);
+    rightOf(j, at + c.length);
     leftOf(j, at);
   };
   const meet = (i) => {
@@ -142,8 +155,8 @@ function flanked(pieces) {
     const open = runEnd(b, 0);
     if (!shut && !open) return;
     // The characters on each side of the run, or of both runs where they are one: what Markdown reads.
-    const before = pointBefore(a, a.length - shut);
-    const after = pointAt(b, open);
+    const before = charBefore(i - 1, a.length - shut);
+    const after = charAt(i, open);
     if (shut && open) {
       // A * run against a ~ run: each is punctuation beside the other, so both flank. One run, as **x** then
       // *y* make ***: it must both close and open, so a word beside punctuation goes.
@@ -158,6 +171,21 @@ function flanked(pieces) {
   };
   for (let i = 1; i < out.length; i++) meet(i);
   while (again.length) meet(again.pop());
+  // Each piece with references built once: its characters walked in order, a reference where one starts.
+  for (const [j, at] of refs) {
+    const s = out[j];
+    const parts = [];
+    let from = 0;
+    for (let k = 0; k < s.length; k++) {
+      const c = at.get(k);
+      if (c === undefined) continue;
+      parts.push(s.slice(from, k), charRef(c));
+      from = k + c.length;
+      k = from - 1;
+    }
+    parts.push(s.slice(from));
+    out[j] = parts.join('');
+  }
   return out.join('');
 }
 const isEl = (n) => typeof n !== 'string';
