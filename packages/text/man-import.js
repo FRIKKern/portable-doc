@@ -128,8 +128,19 @@ function tidy(nodes, top = true) {
       if (children.length) out.push({ ...n, children });
     } else out.push(n);
   }
-  if (top && out[0]?.type === 'text' && out[0].value[0] === ' ') out[0].value = out[0].value.slice(1);
-  if (top && out.at(-1)?.type === 'text' && out.at(-1).value.endsWith(' ')) out.at(-1).value = out.at(-1).value.slice(0, -1);
+  // Every plain space at the ends, by a walk in from each edge: runs glued above can leave more than one there.
+  if (top && out[0]?.type === 'text') {
+    const v = out[0].value;
+    let i = 0;
+    while (v[i] === ' ') i++;
+    out[0].value = v.slice(i);
+  }
+  if (top && out.at(-1)?.type === 'text') {
+    const v = out.at(-1).value;
+    let end = v.length;
+    while (end > 0 && v[end - 1] === ' ') end--;
+    out.at(-1).value = v.slice(0, end);
+  }
   return out.filter((n) => n.type !== 'text' || n.value !== '');
 }
 

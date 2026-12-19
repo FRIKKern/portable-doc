@@ -41,6 +41,13 @@ test('a no-break space at a paragraph edge is kept; ordinary white space is stil
   assert.deepEqual(back([{ type: 'paragraph', content: [t(`${NB}a  \t b${NB}`)] }]), [{ type: 'paragraph', content: [t(`${NB}a b${NB}`)] }]);
 });
 
+test('every plain space at a paragraph edge is trimmed, even where pieces glued together leave more than one', () => {
+  assert.deepEqual(fromMan('.PP\n\\fB \\fR a\n').doc.blocks, [{ type: 'paragraph', content: [t('a')] }]);
+  assert.deepEqual(fromMan('.PP\na\n.B " "\n').doc.blocks, [{ type: 'paragraph', content: [t('a')] }]);
+  assert.deepEqual(fromMan('.SH " \\fB \\fR Name "\n').doc.blocks, [{ type: 'heading', level: 2, content: [t('Name')] }]);
+  assert.deepEqual(fromMan(`.PP\n\\fB \\fR\\~a\\~\n.B " "\n`).doc.blocks, [{ type: 'paragraph', content: [t(`${NB}a${NB}`)] }]);
+});
+
 test('fromMan reads \\~ and \\(space) as no-break spaces', () => {
   assert.deepEqual(fromMan('.PP\na\\~b c\\ d\n  e\n').doc.blocks, [{ type: 'paragraph', content: [t(`a${NB}b c${NB}d e`)] }]);
 });
