@@ -356,10 +356,11 @@ export function fromDita(text, limits) {
   // toDita writes the doc's first words (firstWords) as a <shortdesc> ahead of its body. A plain shortdesc
   // ahead of every other block, holding just those words of the blocks read after it, is that summary: it
   // reads as no paragraph of its own, so a doc reads back with its first paragraph once. A shortdesc of other
-  // words, or holding markup, is a paragraph.
+  // words, or holding markup, is a paragraph; one with any attribute (an id, an outputclass hN that makes it
+  // a heading), which toDita never writes, is read as the block it names.
   let { blocks: body, notices: said } = read;
   const lead = root.kids.find((k) => (isEl(k) ? !SKIP.has(k.name) : k.trim() !== ''));
-  if (lead !== undefined && isEl(lead) && lead.name === 'shortdesc' && !lead.kids.some(isEl) && body.length > 1 && !said.some((n) => /^\/blocks\/0(?:\/|$)/.test(n.path ?? ''))) {
+  if (lead !== undefined && isEl(lead) && lead.name === 'shortdesc' && lead.attrs.size === 0 && !lead.kids.some(isEl) && body.length > 1 && body[0].type === 'paragraph' && !said.some((n) => /^\/blocks\/0(?:\/|$)/.test(n.path ?? ''))) {
     const words = squash(textOf(lead));
     if (words !== '' && firstWords(body.slice(1)) === words) {
       body = body.slice(1);

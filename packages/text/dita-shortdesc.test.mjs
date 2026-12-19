@@ -79,6 +79,23 @@ test('a shortdesc written by hand with its own words, with markup, alone, or aft
   assert.deepEqual(read(topic('<prolog><author>Ada</author></prolog>\n<shortdesc>Dig a hole.</shortdesc>\n<body><p>Dig a hole.</p></body>')).doc.blocks, [p(t('Dig a hole.'))]);
 });
 
+test('a shortdesc with an attribute is the author\'s: an outputclass hN heading keeps its id, so a link to it still lands', () => {
+  // toDita never writes an attribute on <shortdesc>: one with an id or an outputclass names its own block.
+  const xml = topic('<shortdesc outputclass="h2" id="intro">Hello</shortdesc>\n<body><p><xref href="#t/intro">Hello</xref></p></body>');
+  const { doc, notices } = read(xml);
+  assert.deepEqual(notices, []);
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(doc.blocks.map((b) => b.type), ['heading', 'paragraph']);
+  assert.equal(doc.blocks[0].id, 'intro');
+  assert.equal(doc.blocks[0].level, 2);
+  assert.deepEqual(doc.blocks[1].content, [{ type: 'link', href: '#intro', children: [t('Hello')] }]);
+  // A plain-looking one with only an id, or only an outputclass, is kept too: its words are a paragraph.
+  for (const attrs of [' id="intro"', ' outputclass="lead"']) {
+    const back = read(topic(`<shortdesc${attrs}>Dig a hole.</shortdesc>\n<body><p>Dig a hole.</p></body>`)).doc.blocks;
+    assert.deepEqual(back, [p(t('Dig a hole.')), p(t('Dig a hole.'))], attrs);
+  }
+});
+
 test('notices of the blocks after a dropped shortdesc point at those blocks, one place up', () => {
   // A first paragraph past 250 characters, so the summary is its start alone, then a portabledoc fence that
   // is not JSON: readMarkdown keeps it as code, with a notice at its block's path.
