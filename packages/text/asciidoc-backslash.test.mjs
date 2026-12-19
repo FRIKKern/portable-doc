@@ -94,3 +94,24 @@ test('backslashes before marks, macros and each other are written in linear time
   assert.ok(out.length > N);
   assert.deepEqual(back(write(t(value))), words(value));
 });
+
+test('the doc title and an image caption, which import reads as is, keep their backslashes, never &#92;', () => {
+  const src = 'https://example.com/map.png';
+  for (const value of ['\\\\server\\share', 'a\\[b]', 'C:\\Users\\me', 'a\\']) {
+    const titled = toAsciiDoc({ title: value, blocks: [p(t('x'))] });
+    assert.equal(titled.split('\n')[0], `= ${value}`, value);
+    assert.equal(fromAsciiDoc(titled).doc.title, value, value);
+    // A figure's caption is the image's .title line, which import reads as its alt when it has none.
+    const fig = toAsciiDoc({ blocks: [{ type: 'figure', caption: value, child: { type: 'image', src } }] });
+    assert.equal(fig.split('\n')[0], `.${value}`, value);
+    assert.deepEqual(back(fig), [{ type: 'image', src, alt: value }], value);
+  }
+});
+
+test('a callout title, which import reads as inline words, still gets &#92; and reads back as written', () => {
+  for (const value of ['\\\\server\\share', 'a\\[b]']) {
+    const out = toAsciiDoc({ blocks: [{ type: 'callout', tone: 'note', title: value, content: [t('x')] }] });
+    assert.match(out, /&#92;/, value);
+    assert.equal(back(out)[0].title, value, value);
+  }
+});

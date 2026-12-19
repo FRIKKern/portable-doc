@@ -84,9 +84,11 @@ function esc(s) {
 
 /**
  * A run of text with its placeholders written: each mark single, or double where a word touches it,
- * and a backslash before each of the doc's own mark characters that could open a mark.
+ * and a backslash before each of the doc's own mark characters that could open a mark. `decoded` is
+ * false for a line import reads as is (the doc's = title, an image's .title as its alt): there the
+ * doc's own backslashes stay backslashes, as an &#92; would read back as those five characters.
  */
-function finish(raw) {
+function finish(raw, decoded = true) {
   const toks = [];
   for (let i = 0; i < raw.length; i++) {
     const ch = raw[i];
@@ -127,7 +129,7 @@ function finish(raw) {
   // The doc's own backslashes import would read as an escape and drop (a\ then *b* written a\*b*
   // read as a*b*): each is written &#92;, read before the marks, as its ; is no word to a mark after it.
   toks.forEach((t, i) => {
-    if (t.k === LIT && t.s === '\\' && ESCAPES.test(ahead(i))) t.ref = true;
+    if (decoded && t.k === LIT && t.s === '\\' && ESCAPES.test(ahead(i))) t.ref = true;
   });
   const stack = [];
   toks.forEach((t, i) => {
@@ -208,9 +210,9 @@ const guard = (l) => (START.test(l) ? `{empty}${l}` : l).replace(/ \+$/, ' &#43;
 // A paragraph's lines, each guarded at its start, parted by AsciiDoc's " +" line break.
 const para = (raw) => finish(raw).split('\n').map((l) => guard(l.trim())).filter((l) => l !== '').join(' +\n');
 const flat = (raw) => raw.replace(/\s+/g, ' ').trim();
-// A block title line: .Words, {empty} first when they open with a dot.
-const blockTitle = (s) => {
-  const t = finish(esc(oneLine(s)));
+// A block title line: .Words, {empty} first when they open with a dot. `decoded` as finish takes it.
+const blockTitle = (s, decoded = true) => {
+  const t = finish(esc(oneLine(s)), decoded);
   return t === '' ? '' : `.${/^\./.test(t) ? '{empty}' : ''}${t}`;
 };
 /** A value in an attribute list, in double quotes when a comma, quote or = would split it. */
@@ -414,7 +416,7 @@ function image(b, caption = '') {
   if (url === null) return para(esc(join([alt, cap], '\n')));
   const attrs = [alt && attrValue(alt), ...['width', 'height'].map((k) => (/^\d+$/.test(str(b[k]).trim()) && Number(str(b[k])) > 0 ? str(b[k]).trim() : ''))];
   while (attrs.length && attrs.at(-1) === '') attrs.pop();
-  return join([blockTitle(cap), `image::${target(url)}[${attrs.join(',')}]`], '\n');
+  return join([blockTitle(cap, false), `image::${target(url)}[${attrs.join(',')}]`], '\n');
 }
 
 // |=== with [cols] carrying each column's align and options="header" for a head row; a | in a cell is \|.
@@ -550,7 +552,7 @@ export function toAsciiDoc(doc) {
   const title = isMap(doc) ? oneLine(nonblank(doc.title)) : '';
   const entry = (k, v) => (v === '' ? '' : `:${k}: ${v.replace(/\{(?=[\w-]+\})/g, '\\{')}`);
   const head = join([
-    title && `= ${finish(esc(title))}`,
+    title && `= ${finish(esc(title), false)}`,
     entry('lang', metaText(meta.lang).replace(/[^\w-]/g, '')),
     entry('author', metaText(meta.author)),
     entry('revdate', metaText(meta.date)),
