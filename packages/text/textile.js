@@ -114,7 +114,9 @@ function mono(v) {
   return /<\/?code/i.test(s) ? esc(s) : `<code>${s.replace(/[&<>]/g, (c) => NAMED[c])}</code>`;
 }
 
-function leaf(n, linked, marked) {
+// `open`: the mark signs already open round this text. A mark open again inside itself is written once:
+// Textile reads _a [_b_] c_ as an italic that ends at the inner closer, with its [ and ] left as words.
+function leaf(n, linked, marked, open = '') {
   let text = leafValue(n);
   let code = false;
   const wraps = [];
@@ -139,26 +141,28 @@ function leaf(n, linked, marked) {
     }
   }
   let out = code ? mono(text) : esc(text, marked || wraps.length > 0);
-  for (const w of wraps) out = effect(MARKS[w], out);
+  for (const w of new Set(wraps)) if (!open.includes(MARKS[w])) out = effect(MARKS[w], out);
   return url === undefined ? out : link(url, out);
 }
 
 /** Inline content as Textile, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
 // `marked`: the nodes are in a mark's words, so an address in them ends before a closer of its (esc).
-function inline(nodes, depth = 0, linked = false, marked = false) {
+// `open`: the mark signs already open round them; a mark open again inside itself adds only its words.
+function inline(nodes, depth = 0, linked = false, marked = false, open = '') {
   const say = (s) => esc(s, marked);
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
   if (typeof nodes === 'string' || typeof nodes === 'number') return say(str(nodes));
-  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, depth + 1, linked, marked)).join('');
+  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, depth + 1, linked, marked, open)).join('');
   if (!isMap(nodes)) return '';
   const n = nodes;
-  const kids = (inLink = linked, inMark = marked) => inline(asList(n.children), depth + 1, inLink, inMark);
+  const kids = (inLink = linked, inMark = marked, inOpen = open) => inline(asList(n.children), depth + 1, inLink, inMark, inOpen);
+  const mark = (m) => (open.includes(m) ? kids(linked, true) : effect(m, kids(linked, true, open + m)));
   switch (str(n.type)) {
-    case 'text': return leaf(n, linked, marked);
-    case 'strong': case 'bold': return effect('*', kids(linked, true));
-    case 'em': case 'italic': return effect('_', kids(linked, true));
-    case 'strike': case 's': case 'strikethrough': return effect('-', kids(linked, true));
-    case 'underline': return effect('+', kids(linked, true));
+    case 'text': return leaf(n, linked, marked, open);
+    case 'strong': case 'bold': return mark('*');
+    case 'em': case 'italic': return mark('_');
+    case 'strike': case 's': case 'strikethrough': return mark('-');
+    case 'underline': return mark('+');
     case 'code': return mono(codeValue(n));
     case 'link': return linked ? kids() : link(safeUrl(str(n.href)), kids(true));
     case 'wikilink': return say((str(n.alias) || inlineText(n.children) || str(n.target)).trim());
@@ -169,7 +173,7 @@ function inline(nodes, depth = 0, linked = false, marked = false) {
     default: {
       // A node of a type no writer knows: every word it holds, read as the plain-text writer reads it.
       const run = unknownRun(n);
-      return run ? inline(run, depth + 1, linked, marked) : say(objectText(n));
+      return run ? inline(run, depth + 1, linked, marked, open) : say(objectText(n));
     }
   }
 }
