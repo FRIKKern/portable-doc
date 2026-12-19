@@ -31,3 +31,16 @@ test('an @ in a query or a fragment with no path before it stays there, so the h
   assert.match(doc('module m\nexclude x https://u:p@h?a=b@c\n'), /https:\/\/\(hidden\)@h\?a=b@c/);
   assert.match(doc('module m\nexclude x https://u:p@h#frag@x\n'), /https:\/\/\(hidden\)@h#frag@x/);
 });
+
+test('a user or password holding ? or # with no @ before it is still hidden up to the last @ before the first /', () => {
+  for (const [url, shown] of [
+    ['https://TOKEN?x@host/p', 'https://(hidden)@host/p'],
+    ['https://TOKEN#x@host/p', 'https://(hidden)@host/p'],
+    ['https://us?er:secret@host/p', 'https://(hidden)@host/p'],
+    ['https://u:p?w@host/p@v1', 'https://(hidden)@host/p@v1'],
+  ]) {
+    const json = doc(`module m\nexclude x ${url}\n`);
+    assert.ok(json.includes(shown), `${url}: ${json}`);
+    assert.ok(!/TOKEN|secret|p\?w|us\?er/.test(json), `${url}: ${json}`);
+  }
+});
