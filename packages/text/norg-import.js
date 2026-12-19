@@ -111,9 +111,20 @@ export function fromNorg(norg, limits) {
     // runs side by side and {url}[a]*b* for bold right after a link. Set as each is read, left to right.
     const after = new Uint8Array(s.length + 1);
     // What may stand before an opener at j, in words from lo: lo itself, a space, a bracket, a quote, another
-    // mark or the end of one, or a character a \ in those words keeps as text: punctuation, as toNorg escapes
-    // a modifier before a mark, so a \/ before _u_ leaves the underline to open.
-    const leads = (j, lo = 0) => j === lo || BEFORE.test(s[j - 1]) || (after[j] === 1 && j > lo) || (escaped[j - 1] === 1 && j - 2 >= lo);
+    // mark or the end of one, a character a \ in those words keeps as text (as toNorg escapes a modifier before
+    // a mark, so a \/ before _u_ leaves the underline to open), or any other sign but a letter or digit, as
+    // Neorg opens a mark after punctuation and toNorg writes one there: a? then bold b is a?*b*, bold in curly
+    // quotes “*x*”. A / or - that ends no mark stays text before one (--c-, https://a/`x`), and a letter
+    // outside the BMP (𝐀) is read whole, so it keeps a * after it as text as any letter does.
+    const signAt = (j) => {
+      const cp = s.codePointAt(j);
+      return cp >= 0xdc00 && cp <= 0xdfff && j > 0 && s.codePointAt(j - 1) > 0xffff ? s.codePointAt(j - 1) : cp;
+    };
+    const signLeads = (j) => {
+      const c = String.fromCodePoint(signAt(j));
+      return c !== '/' && c !== '-' && !WORD.test(c);
+    };
+    const leads = (j, lo = 0) => j === lo || BEFORE.test(s[j - 1]) || (after[j] === 1 && j > lo) || (escaped[j - 1] === 1 && j - 2 >= lo) || signLeads(j - 1);
     // The opener rule every mark shares, in words from lo to hi: after what leads (above), before a non-space
     // that is not its own sign.
     const opens = (j, c, lo = 0, hi = s.length, lead = leads(j, lo)) => lead && j + 1 < hi && !SPACE.test(s[j + 1]) && s[j + 1] !== c;
