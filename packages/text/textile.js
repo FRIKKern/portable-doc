@@ -116,12 +116,19 @@ const markAttr = (m, k) => (isMap(m) ? str((isMap(m.attrs) ? m.attrs[k] : undefi
 const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.content) && n.content.length ? n.content : [n]));
 const MARKS = { strong: '*', em: '_', s: '-', u: '+' };
 // Inline code on one line: @code@ as written, <code> when it holds an @, else escaped text.
-// Code of only spaces is a space, so the words beside it stay apart.
-function mono(v) {
-  const s = oneLine(str(v).replace(/[\u0001\u0002\u0003]/g, ''));
-  if (s === '') return v === '' ? '' : ' ';
-  if (!s.includes('@')) return effect('@', s);
-  return /<\/?code/i.test(s) ? esc(s) : `<code>${s.replace(/[&<>]/g, (c) => NAMED[c])}</code>`;
+// Code of only spaces is a space, so the words beside it stay apart. A space at an edge of the code
+// is kept beside it, outside the marks and link `dress` puts round the code: a, code " b" and c reads
+// back a b c, not abc. The one before it is &#32;, never a space: after a stop a space would open
+// a block (intro, then h1. and code " b" on the next line) or a cell's attributes (|[@Total@]. [@b@]|).
+// The one after it follows the code's closer, never a stop, so it is a space.
+function mono(v, dress = (s) => s) {
+  const raw = str(v).replace(/[\u0001\u0002\u0003]/g, '');
+  const s = oneLine(raw);
+  if (s === '') return dress(v === '' ? '' : ' ');
+  const lead = SPACE.has(raw[0]) ? '&#32;' : '';
+  const trail = SPACE.has(raw[raw.length - 1]) ? ' ' : '';
+  const core = !s.includes('@') ? effect('@', s) : /<\/?code/i.test(s) ? esc(s) : `<code>${s.replace(/[&<>]/g, (c) => NAMED[c])}</code>`;
+  return `${lead}${dress(core)}${trail}`;
 }
 
 // `open`: the mark signs already open round this text. A mark open again inside itself is written once:
@@ -150,9 +157,12 @@ function leaf(n, linked, marked, open = '') {
       default: break;
     }
   }
-  let out = code ? mono(text) : esc(text, marked || wraps.length > 0);
-  for (const w of new Set(wraps)) if (!open.includes(MARKS[w])) out = effect(MARKS[w], out);
-  return url === undefined ? out : link(url, out);
+  const dress = (s) => {
+    let out = s;
+    for (const w of new Set(wraps)) if (!open.includes(MARKS[w])) out = effect(MARKS[w], out);
+    return url === undefined ? out : link(url, out);
+  };
+  return code ? mono(text, dress) : dress(esc(text, marked || wraps.length > 0));
 }
 
 /** Inline content as Textile, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
