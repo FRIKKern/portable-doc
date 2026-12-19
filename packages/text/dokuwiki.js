@@ -32,13 +32,19 @@ const wrap = (s) => (s.includes('%') ? `<nowiki>${s}</nowiki>` : `%%${s}%%`);
 // A mark's first character ending a run is wrapped too, so it cannot pair with the next run's start:
 // a < and php>, a ~ and ~NOTOC~~, a ( and (note)) from two text nodes would be markup again.
 const END = /[*/_'[\]{}()~\\%<]$/;
-function escRun(s, last = false) {
+// `closer`: the first character of the closer written after this run, when the run ends a mark's words. The
+// spaces ending such a run go outside the mark (effect), so its last other character meets the closer: a bare
+// one of the closer's own character is wrapped too, or __a_ __ would be written __a___ and read one early.
+function escRun(s, last = false, closer = '') {
+  const core = closer ? s.trimEnd() : s;
+  const rest = s.slice(core.length);
   let covered = false;
-  const out = s.replace(inCell ? CELL_RISK : RISK, (m, at) => {
-    if (at + m.length === s.length) covered = true;
+  const out = core.replace(inCell ? CELL_RISK : RISK, (m, at) => {
+    if (at + m.length === core.length) covered = true;
     return wrap(m);
   });
-  return last && !covered && END.test(s) ? out.slice(0, -1) + wrap(s.at(-1)) : out;
+  const edge = rest === '' ? END.test(core) : core.at(-1) === closer;
+  return (last && !covered && core !== '' && edge ? out.slice(0, -1) + wrap(core.at(-1)) : out) + rest;
 }
 // A web address in text stays as written, so DokuWiki links it, unless it holds markup of its own.
 const URL_RUN = /https?:\/\/[^\s<>()[\]{}|"'\\*^~%]+/g;
@@ -73,7 +79,7 @@ function escText(t, after = NOTHING) {
     out += end === t.length && swallows(after) ? heldAddress(m[0], pre) : pre + m[0];
     at = end;
   }
-  return out + escRun(t.slice(at), true);
+  return out + escRun(t.slice(at), true, /^[*/_]/.test(after.close) ? after.close[0] : '');
 }
 /** Text as DokuWiki shows it as written; a [n] after a word that names a note is that note, ((note)). `after`: what follows it, as escText reads it. */
 function esc(s, after = NOTHING) {
