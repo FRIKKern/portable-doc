@@ -150,7 +150,7 @@ test('a long run under many marks is written in linear time, the mark once round
 
 test('marks on one run nest as written: the first outermost, the white space round the words outside them all', () => {
   assert.equal(toDjot([p(t('a'), t(' \t b c\u00a0', 'strong', 'em', 'sup', { type: 'mark' }, 'underline'), t('z'))]), 'a \t *_^{={+b c+}=}^_*\u00a0z\n');
-  assert.equal(toDjot([p(t('see '), t(' docs ', 'em', { type: 'link', attrs: { href: 'https://example.com' } }, 'strong'))]), 'see _*[docs](https://example.com)*_\n');
+  assert.equal(toDjot([p(t('see '), t(' docs ', 'em', { type: 'link', attrs: { href: 'https://example.com' } }, 'strong'))]), 'see  _*[docs](https://example.com)*_\n');
   assert.equal(toDjot([p(t('a'), t(' \n ', 'strong', 'em'), t('b'))]), 'a\nb\n');
   assert.equal(toDjot([p(t('x'), t('😀\ud83d', 'strong', 'sub'), t('y'))]), 'x*~😀\ud83d~*y\n');
 });
