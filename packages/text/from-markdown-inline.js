@@ -33,6 +33,22 @@ export const parser = new MarkdownIt('default', { html: true, linkify: true, typ
 // Every link is parsed, and its URL kept as written; util.js safeUrl decides which become links.
 parser.validateLink = () => true;
 parser.normalizeLink = (url) => url;
+// A bare address ends before a run of ~ and * that closes it, as GFM ends one before trailing
+// ~ * (and other punctuation): markdown-it takes off the * only, so ~~https://x/a~~, which
+// toMarkdown writes for a struck address, read as ~~ and a link to https://x/a~~. Walked back
+// from the end, so a long run costs its length once. A ~ or * after a backslash stays, as written.
+const matchAtStart = parser.linkify.matchAtStart.bind(parser.linkify);
+parser.linkify.matchAtStart = (text) => {
+  const m = matchAtStart(text);
+  if (!m) return m;
+  let end = m.url.length;
+  while (end > 0 && (m.url.charCodeAt(end - 1) === 0x7e || m.url.charCodeAt(end - 1) === 0x2a)) end--;
+  if (end > 0 && end < m.url.length && m.url.charCodeAt(end - 1) === 0x5c) end++;
+  if (end === m.url.length || m.raw !== m.url) return m;
+  m.url = m.text = m.raw = m.url.slice(0, end);
+  m.lastIndex = m.index + end;
+  return m;
+};
 // MkDocs and Docusaurus admonitions and content tabs (admonition-import.js).
 parser.use(admonitions);
 // Hugo's {{< highlight >}} shortcode, as a fence (shortcode-import.js).
