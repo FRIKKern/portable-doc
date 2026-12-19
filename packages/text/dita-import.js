@@ -12,6 +12,7 @@
 //   simpletable, table (CALS)            a table, the thead or sthead row its head
 //   lq                                   a quote; a last <p> of only a <cite> its cite
 //   xref href, link                      a link: #topic/id as #id, file.dita#id kept as a relative address
+//                                        (a space, < or > in an address kept as its percent escape)
 //   image href alt, fig title            an image, kept only as a relative address inside the folder or a web
 //                                        address (never fetched or read); a fig's title a caption under it
 //   b uicontrol, i cite, codeph and kin  bold, italic, code; line-through struck; fn a footnote
@@ -210,17 +211,22 @@ const codeSpan = (s) => {
   const ticks = '`'.repeat(longest(t, /`+/g) + 1);
   return t && `${ticks}${/^`|`$/.test(t) ? ` ${t} ` : t}${ticks}`;
 };
+// A < > or white space in an address is written as its percent escape (a space as %20), the same address:
+// the Markdown the tree is written as holds an address in <...>, which none of them may break.
+const encoded = (url) => url.replace(/[<>\s]/g, (c) => encodeURIComponent(c));
 // A link's address: #topic/id (toDita's) as #id; a path with no scheme (file.dita#id) as ./file.dita#id; else safeUrl's.
 function address(href) {
   const h = href.trim();
-  if (!h || /[<>\s]/.test(h)) return null;
+  if (!h || (h.startsWith('#') && /[<>\s]/.test(h))) return null;
   if (h.startsWith('#')) return h.length > 1 ? `#${h.slice(1).split('/').at(-1)}` : null;
-  return barePath(h) ? `./${h}` : safeUrl(h);
+  const url = barePath(h) ? `./${h}` : safeUrl(h);
+  return url && encoded(url);
 }
 // An image's address: a web one safeImageUrl keeps, or a relative path inside the folder; never read.
 function picture(href) {
-  const url = safeImageUrl(href.trim().replace(/^(?:\.\/)+/, ''));
-  if (!url || /[<>\r\n]/.test(url)) return null;
+  const kept = safeImageUrl(href.trim().replace(/^(?:\.\/)+/, ''));
+  const url = kept && encoded(kept);
+  if (!url) return null;
   if (/^https?:\/\//i.test(url)) return url;
   return barePath(url) && !/(?:^|[/\\])\.\.(?:[/\\]|$)/.test(url) ? `./${url}` : null;
 }
