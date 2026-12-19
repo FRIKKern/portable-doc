@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // toCreole: a PortableDoc document as WikiCreole 1.0, the common markup many wikis take. = to ======
-// headings, **bold**, //italic//, {{{code}}}, __underline__ ^^sup^^ ,,sub,, where the doc has them,
-// [[url|words]] links and [[page]] for another doc, {{src|alt}} images, * and # lists, |= head cells,
+// headings, **bold**, //italic//, {{{code}}} (##code## when it holds }}}), __underline__ ^^sup^^ ,,sub,,
+// where the doc has them, [[url|words]] links and [[page]] for another doc, {{src|alt}} images, * and # lists, |= head cells,
 // {{{ }}} code blocks, \\ breaks, ---- and the doc's notes as a numbered list at the end. Each field is
 // read as the plain-text writer reads it, as toTextile does, so the word test holds this writer to the
 // same words. Text Creole would read as markup gets its ~ escape: every ~, | and \, each character of a
@@ -78,8 +78,8 @@ function settled(write) {
   }
 }
 // A line that would open a heading, a list, a table or a rule shows its first character as written.
-// A ** there is this writer's bold: the doc's own ** is escaped already.
-const atStart = (l) => l.replace(/^(?:[=#|]|\*(?!\*)|-{4})/, '~$&');
+// A ** or ## there is this writer's bold or code: the doc's own ** and ## are escaped already.
+const atStart = (l) => l.replace(/^(?:[=|]|#(?!#)|\*(?!\*)|-{4})/, '~$&');
 const oneLine = (s) => s.replace(/\s+/g, ' ').trim();
 const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
 // Inline content as one paragraph: each line guarded, a blank one dropped, \\ breaking them.
@@ -97,9 +97,9 @@ function edge(s, c) {
   while (k > 0 && s[k - 1] === '~') k--;
   return (s.length - 1 - k) % 2 === 1 ? s : `${s.slice(0, -1)}~${c}`;
 }
-// A lone , or ^ ending written words, just before a , or ^ that follows (a ,, or ^^ mark's, or the words
-// after), would join it into a mark run: it gets its ~.
-const lone = (s, c) => (c === ',' || c === '^' ? edge(s, c) : s);
+// A lone , ^ or # ending written words, just before a , ^ or # that follows (a ,, ^^ or ## mark's, or the
+// words after), would join it into a mark run: it gets its ~.
+const lone = (s, c) => (c === ',' || c === '^' || c === '#' ? edge(s, c) : s);
 // A text effect: its marks hug the words, the spaces around them stay outside. The words' last
 // character, once the spaces are off, can be the closer's own (italic a/ then a space, bold a* then a
 // space): esc saw a space after it, so it is escaped here, or ** // __ would read one character early.
@@ -139,11 +139,14 @@ const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.cont
 const MARKS = { strong: '**', em: '//', u: '__', sup: '^^', sub: ',,' };
 const MARK_OF = { bold: 'strong', strong: 'strong', italic: 'em', em: 'em', underline: 'u', sup: 'sup', superscript: 'sup', sub: 'sub', subscript: 'sub' };
 // Inline code on one line in {{{ }}}, as written; code holding }}}, which would end it early, is
-// escaped text. Code of only spaces is a space, so the words beside it stay apart.
+// ##mono## with its markup escaped, a # at either end too, so it reads back as code, not plain words.
+// Code of only spaces is a space, so the words beside it stay apart.
 function mono(v) {
   const s = oneLine(str(v));
   if (s === '') return v === '' ? '' : ' ';
-  return s.includes('}}}') ? esc(s) : `{{{${s}}}}`;
+  if (!s.includes('}}}')) return `{{{${s}}}}`;
+  const words = edge(escRun(s), '#');
+  return `##${words.startsWith('#') ? '~' : ''}${words}##`;
 }
 
 function leaf(n, linked) {
