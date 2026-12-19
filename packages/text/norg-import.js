@@ -4,6 +4,7 @@
 //   * to ******                        headings by the run of *
 //   *b* /i/ _u_ -s- `c` ^sup^          strong, em, underline, strikethrough, code and sup marks
 //   *`x* y`* *{https://x/a*}*          a mark closes past the code or link it holds
+//   un:*believ*:able a:`b`:c           Neorg's link modifier: the : joining a mark or code to a word is left out
 //   `|a`b|`                            code in free form: its words as written to the first |` no \ escapes, when
 //                                      its first ` closes no code; `|a|` is code |a|, `|a`. `b|` two codes
 //   {https://x}[words] {:file:}[words] links: an address through safeUrl, a file its doc beside this one
@@ -257,11 +258,17 @@ export function fromNorg(norg, limits) {
     const read = (lo, hi, depth) => {
       const out = [];
       let from = lo;
-      const put = (i, end, node) => {
-        out.push(text(s.slice(from, i)), node);
-        after[end] = 1;
-        from = end;
-        return end - 1;
+      // Neorg's link modifier, the : that joins a mark to a word beside it (un:*believ*:able, as toNorg writes
+      // a mark inside a word): one right before what opens at i, a letter or digit before it, and one right
+      // after what ends at end, a letter or digit after it, are left out. A \: is the words :, never one.
+      const joinedBefore = (i) => i - 2 >= Math.max(lo, from) && s[i - 1] === ':' && !escaped[i - 1] && WORD.test(String.fromCodePoint(signAt(i - 2)));
+      const joinedAfter = (end) => end + 1 < hi && s[end] === ':' && WORD.test(String.fromCodePoint(s.codePointAt(end + 1)));
+      const put = (i, end, node, joined = false) => {
+        const stop = joined && joinedAfter(end) ? end + 1 : end;
+        out.push(text(s.slice(from, joined && joinedBefore(i) ? i - 1 : i)), node);
+        after[stop] = 1;
+        from = stop;
+        return stop - 1;
       };
       for (let i = lo; i < hi; i++) {
         const c = s[i];
@@ -275,7 +282,7 @@ export function fromNorg(norg, limits) {
         } else if (c === '`') {
           // Code where the pass found it, so what a mark's closer skips is what reads as code.
           const code = codeEnd.get(i) ?? codeAfter(i, hi);
-          if (code) i = put(i, code[2], { type: 'code', value: s.slice(code[0], code[1]) });
+          if (code) i = put(i, code[2], { type: 'code', value: s.slice(code[0], code[1]) }, true);
         } else if (MARKS[c] && opens(i, c, lo, hi)) {
           const end = closer(c, i + 2);
           if (end === -1 || end >= hi) continue;
@@ -283,7 +290,7 @@ export function fromNorg(norg, limits) {
           const type = MARKS[c];
           const words = () => (depth + 1 >= MAX_VALUE_DEPTH || !meter.spend(inner.length + 1) ? [text(inner)] : read(i + 1, end, depth + 1));
           const node = type === 'sup' ? { type: 'text', value: inner.replace(UNESCAPE, '$1'), marks: ['sup'] } : { type, children: merge(words()) };
-          i = put(i, end + 1, node);
+          i = put(i, end + 1, node, true);
         }
       }
       out.push(text(s.slice(from, hi)));
