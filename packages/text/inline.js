@@ -236,11 +236,19 @@ function written() {
       }
       return end;
     },
-    /** The code unit `back` from the end ('' past the start). */
-    unit(back) {
-      let i = parts.length;
-      while (i > 0 && back >= parts[i - 1].length) back -= parts[--i].length;
-      return i > 0 ? parts[i - 1][parts[i - 1].length - 1 - back] : '';
+    /** How many `ch` come right before the last code unit, counted in one walk back across the pieces. */
+    runBefore(ch) {
+      let n = 0;
+      let skip = 1;
+      for (let i = parts.length - 1; i >= 0; i--) {
+        const piece = parts[i];
+        for (let j = piece.length - 1 - skip; j >= 0; j--) {
+          if (piece[j] !== ch) return n;
+          n++;
+        }
+        skip = Math.max(0, skip - piece.length);
+      }
+      return n;
     },
     /** All of it, as one string. */
     text: () => parts.join(''),
@@ -251,10 +259,8 @@ function written() {
 // before [[ an Obsidian embed, so it is escaped. Read back from the end only: a regex on all of the
 // text per link is quadratic in a long paragraph.
 function escapeBang(out) {
-  if (out.unit(0) !== '!') return;
-  let k = 1;
-  while (out.unit(k) === '\\') k++;
-  if ((k - 1) % 2 === 0) {
+  if (out.last(1) !== '!') return;
+  if (out.runBefore('\\') % 2 === 0) {
     out.cut(out.length - 1);
     out.add('\\!');
   }

@@ -33,6 +33,12 @@ test('many links each after a ! are written in linear time, each ! escaped', () 
   assert.equal(out, Array.from({ length: N }, (_, i) => `a\\![b](https://e.x/${i})`).join(''));
 });
 
+test('a ! after many \\ text pieces, then a link, counts the run of \\ in linear time and is escaped', () => {
+  const nodes = [...Array.from({ length: 80_000 }, () => text('\\')), text('!'), link('https://e.x/a', text('b'))];
+  const out = underBudget(200, () => renderInline(nodes, true));
+  assert.equal(out, `${'\\\\'.repeat(80_000)}\\![b](https://e.x/a)`);
+});
+
 test('many links to other docs are written as Obsidian wikilinks in linear time', () => {
   const nodes = Array.from({ length: N }, (_, i) => link(`./d${i}.json`, text(`w${i} `)));
   const out = underBudget(250, () => renderInline(nodes, true, { obsidian: { notes: [] } }));
