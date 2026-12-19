@@ -19,3 +19,18 @@ test('a comma that opens a head cell mark does not make the cell a head cell', (
 test('a cell starting with a caret, an exclamation mark or neither is written as before', () => {
   assert.equal(tid([[[t('^x')], [t('!1')], [t('a, b')]]]), '|&#94;x|&#33;1|a, b|\n');
 });
+
+const mark = (value, m) => ({ type: 'text', value, marks: [m] });
+
+test('a cell opening with a superscript or subscript keeps its marks as written', () => {
+  assert.equal(tid([[[mark('up', 'sup')], [t('z')]]]), '|^^up^^|z|\n');
+  assert.equal(tid([[[mark('dn', 'sub')], [t('z')]]]), '|,,dn,,|z|\n');
+  assert.equal(tid([[[mark('up', 'sup'), t(' tail')], [t('z')]]]), '|^^up^^ tail|z|\n');
+  // The same in a head cell.
+  assert.equal(tid([[[t('a')]]], [[mark('up', 'sup')], [mark('dn', 'sub')]]), '|^^up^^|,,dn,,|h\n|a| |\n');
+});
+
+test('a caret or comma TiddlyWiki would read as alignment is escaped, twins written as text too', () => {
+  assert.equal(tid([[[t('^!x')], [t('^^x')], [t(',,x')]]]), '|&#94;!x|&#94;&#94;x|&#44;&#44;x|\n');
+  assert.equal(tid([[[t('a')]]], [[t('^h')], [t(',h')]]), '|&#94;h|&#44;h|h\n|a| |\n');
+});

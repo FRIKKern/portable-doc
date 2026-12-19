@@ -244,9 +244,11 @@ function figure(b, c) {
 }
 
 // |caption|c, then |head|head|h, then |cell|cell|, one row a line; an empty cell holds a space, and a
-// cell's own opening ! (a head cell's mark), ^ or , (TiddlyWiki's top and bottom alignment marks,
-// which it drops) is escaped.
-const cell = (x) => oneLine(inline(cellContent(x))).replace(/^[!^,]/, entity) || ' ';
+// cell's own opening ! (a head cell's mark) is escaped, and so is an opening ^ or , where TiddlyWiki
+// reads it as top or bottom alignment and drops it: not followed by its twin, or followed by two.
+// A ^^ superscript or ,, subscript the cell opens with is left as written.
+const ALIGN = /^!|^([\^,])(?!\1(?!\1))/;
+const cell = (x) => oneLine(inline(cellContent(x))).replace(ALIGN, entity) || ' ';
 function table(b, caption = '') {
   const parts = tableParts(b);
   if (parts === null) return fallback(b);
