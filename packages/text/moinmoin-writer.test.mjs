@@ -4,6 +4,7 @@
 // escape, so { } < > and MoinMoin's markup in it stay text.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { fromMoinMoin } from './moinmoin-import.js';
 import { toMoinMoin, writer } from './writers/moinmoin.js';
 
@@ -161,6 +162,14 @@ test("a ' at the edge of a bold or italic's words, or beside one, keeps the mark
   assert.deepEqual(back(t("a'"), t('b', ['italic'])), [p(t('a'), q, em(t('b')))]);
   assert.deepEqual(back(t('b', ['italic']), t("'s"), t('c', ['bold'])), [p(em(t('b')), q, t('s'), strong(t('c')))]);
   assert.deepEqual(back(t("'"), t('b', ['bold']), t("'")), [p(q, strong(t('b')), q)]);
+});
+
+test("a long run of marks and words side by side writes in linear time: the ' check beside a closer looks at the last piece only", () => {
+  const content = [];
+  for (let i = 0; i < 100_000; i++) content.push(t('b', ['bold']), t('x'));
+  const out = underBudget(500, () => toMoinMoin([{ type: 'paragraph', content }]));
+  assert.equal(out, `${"'''b'''x".repeat(100_000)}\n`);
+  assert.equal(toMoinMoin([p(t('b', ['bold']), t("'x"), t('c', ['italic']), t("'y"))]), "'''b'''{{{'}}}x''c''{{{'}}}y\n");
 });
 
 test('text split over neighbouring nodes is escaped as the importer reads it: as one text, and apart from the marks beside it', () => {

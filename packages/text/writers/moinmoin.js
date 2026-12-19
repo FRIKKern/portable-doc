@@ -148,18 +148,22 @@ function joined(pieces) {
   if (pieces.every((p) => p.raw !== undefined)) return bare(pieces.map((p) => p.raw).join(''));
   let out = '';
   let words = null;
+  // Whether out ends in a '' or ''' closer, kept from the last written piece: asking out.endsWith would flatten
+  // the whole paragraph so far on every piece, a square on a long run of marks and words.
+  let quoted = false;
   for (const p of pieces) {
     if (p.raw !== undefined) words = (words ?? '') + p.raw;
     else {
-      if (words !== null) out += guard(after(out, esc(words)), p.out);
+      if (words !== null) out += guard(after(quoted, esc(words)), p.out);
       words = null;
       out += p.out;
+      quoted = p.out.endsWith("''");
     }
   }
-  return written(words === null ? out : out + after(out, esc(words)));
+  return written(words === null ? out : out + after(quoted, esc(words)));
 }
 // Escaped words right after a '' or ''' closer: a ' they start with would make the closer a longer run, so it is wrapped.
-const after = (out, s) => (out.endsWith("''") && s.startsWith("'") ? `${wrap("'")}${s.slice(1)}` : s);
+const after = (quoted, s) => (quoted && s.startsWith("'") ? `${wrap("'")}${s.slice(1)}` : s);
 
 function leaf(n, linked) {
   let text = leafValue(n);
