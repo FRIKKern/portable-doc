@@ -32,3 +32,30 @@ test('many code runs side by side are written in linear time', () => {
   const out = underBudget(1000, () => toMarkdown(para(runs)));
   assert.equal(out, `\`${'a'.repeat(20_000)}\`\n`);
 });
+
+// The marks a run is under are a set, as the writer keeps a mark open across runs that both hold it:
+// their order, or one held twice, parts nothing, so `a``b` was written for these too.
+test('code runs under the same marks in another order read back as one span', () => {
+  const blocks = para([
+    { type: 'text', value: 'a', marks: ['strong', 'em', 'code'] },
+    { type: 'text', value: 'b', marks: ['em', 'strong', 'code'] },
+  ]);
+  assert.doesNotMatch(toMarkdown(blocks), /a``b/);
+  assert.equal(fromMarkdown(toMarkdown(blocks))[0].content.length, 1);
+  assert.match(JSON.stringify(read(blocks)), /"value":"ab"/);
+});
+
+test('code runs under a mark held twice by one and once by the other read back as one span', () => {
+  const blocks = para([
+    { type: 'text', value: 'a', marks: ['strong', 'strong', 'code'] },
+    { type: 'text', value: 'b', marks: ['strong', 'code'] },
+  ]);
+  assert.equal(toMarkdown(blocks), '**`ab`**\n');
+  assert.deepEqual(read(blocks), [{ type: 'strong', children: [code('ab')] }]);
+});
+
+test('an empty text run between two code runs writes nothing, so it parts nothing', () => {
+  const blocks = para([code('a'), { type: 'text', value: '' }, code('b')]);
+  assert.equal(toMarkdown(blocks), '`ab`\n');
+  assert.deepEqual(read(blocks), [code('ab')]);
+});

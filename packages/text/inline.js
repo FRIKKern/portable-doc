@@ -401,14 +401,23 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, mys
  */
 // Two code runs side by side under the same marks are one code span in Markdown: `a` then `b` would
 // write `a``b`, whose `` is no closer, so it reads back as the one span a``b. Their words are joined
-// and written once, `ab`, in one walk over the leaves.
-const sameMarks = (a, b) => a.length === b.length && a.every((m, i) => m.key === b[i].key && m.url === b[i].url);
+// and written once, `ab`, in one walk over the leaves. The same marks are the same set, as emit keeps
+// a mark open across leaves that both hold it: in any order, a mark held twice counting once. An
+// empty text leaf writes nothing, so it parts no two runs and is left out.
+const markSet = (marks) => new Set(marks.map((m) => `${m.key}\u0000${m.url ?? ''}`));
+const sameMarks = (a, b) => a.size === b.size && [...a].every((k) => b.has(k));
 function joinCode(leaves) {
   const out = [];
+  let prevSet = null;
   for (const leaf of leaves) {
+    if (!leaf.code && leaf.text === '') continue;
     const prev = out.at(-1);
-    if (leaf.code && prev?.code && sameMarks(prev.marks, leaf.marks)) prev.text += leaf.text;
-    else out.push(leaf.code ? { ...leaf } : leaf);
+    const set = leaf.code ? markSet(leaf.marks) : null;
+    if (leaf.code && prev?.code && sameMarks(prevSet, set)) prev.text += leaf.text;
+    else {
+      out.push(leaf.code ? { ...leaf } : leaf);
+      prevSet = set;
+    }
   }
   return out;
 }
