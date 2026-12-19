@@ -281,6 +281,14 @@ export function fromDocBook(text, limits) {
     if (!said) return lead;
     return `${lead}${wrap(run, said)}${SPACE.test(raw.at(-1)) ? ' ' : ''}`;
   };
+  // Inline code's or a link's words, their edge spaces kept beside them, as a bold's are: a<literal> b </literal>c
+  // and a<link> b </link>c are a b c. Only the first and last characters are looked at.
+  const beside = (raw, write) => {
+    const said = write(raw);
+    const lead = raw && SPACE.test(raw[0]) ? ' ' : '';
+    if (!said) return lead;
+    return `${lead}${said}${SPACE.test(raw.at(-1)) ? ' ' : ''}`;
+  };
   const emphasisRun = (k) => (strong(k) ? '**' : struck(k) ? STRIKE : '*');
   const runOf = (k) => (typeof k === 'string' ? '' : k.name === 'emphasis' ? emphasisRun(k) : CODE.has(k.name) ? '`' : '');
   const wordsOf = (given) => {
@@ -292,7 +300,7 @@ export function fromDocBook(text, limits) {
       let j = i + 1;
       while (run && j < kids.length && runOf(kids[j]) === run) j++;
       if (j - i === 1) out.push(typeof k === 'string' ? esc(k) : mark(k));
-      else if (run === '`') out.push(codeSpan(kids.slice(i, j).map(textOf).join('')));
+      else if (run === '`') out.push(beside(kids.slice(i, j).map(textOf).join(''), codeSpan));
       else if (run === STRIKE) out.push(strike(kids.slice(i, j).flatMap((e) => e.kids)));
       else {
         // Their kids as one row, read once, so kids of one mark inside them join too: *`ab`*, not *`a``b`*.
@@ -315,8 +323,11 @@ export function fromDocBook(text, limits) {
       if (run === STRIKE) return strike(n.kids);
       return edged(run, inline(n)); // read once: a second read would double each level's work, and its footnotes
     }
-    if (CODE.has(n.name)) return codeSpan(textOf(n));
-    if ((n.name === 'link' || n.name === 'ulink' || n.name === 'xref') && (href || end) && !/[<>\s]/.test(href || end)) return `[${words() || esc(href || end)}](<${href || `#${end}`}>)`;
+    if (CODE.has(n.name)) return beside(textOf(n), codeSpan);
+    if ((n.name === 'link' || n.name === 'ulink' || n.name === 'xref') && (href || end) && !/[<>\s]/.test(href || end)) {
+      const raw = inline(n);
+      return beside(raw, () => `[${squash(raw) || esc(href || end)}](<${href || `#${end}`}>)`);
+    }
     if (n.name === 'quote') return `“${words()}”`;
     // A note's text is taken as written, never read as markdown: its words plain, not escaped.
     if (n.name === 'footnote') return `[^${numberOf(n)}]`;
