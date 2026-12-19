@@ -127,5 +127,6 @@ test("a job's leading secret-named setting has its value hidden, in a user cront
   const system = fromCrontab(`0 4 * * * root DB_PASSWORD="s3cr3t pass" LANG=C /usr/bin/dump API_KEY=kept\n`, undefined, { system: true }).doc;
   assert.ok(validate(system).ok);
   assert.equal(JSON.stringify(system).includes('s3cr3t'), false);
-  assert.equal(system.blocks[1].rows[0][3][0].value, 'DB_PASSWORD=(hidden) LANG=C /usr/bin/dump API_KEY=kept');
+  // A secret-named pair later in the command is hidden too, by the one URL and pair masker (url-secret.js).
+  assert.equal(system.blocks[1].rows[0][3][0].value, 'DB_PASSWORD=(hidden) LANG=C /usr/bin/dump API_KEY=(hidden)');
 });
