@@ -38,8 +38,8 @@ const KNOWN = {
     return s.indent_style === 'tab' ? `tabs, shown ${v} wide` : `indent levels are ${v} columns`;
   },
   tab_width: (v) => (count(v) ? `tabs, shown ${v} wide` : ''),
-  end_of_line: (v) => ENDINGS[v] ?? '',
-  charset: (v) => CHARSETS[v] ?? '',
+  end_of_line: (v) => (Object.hasOwn(ENDINGS, v) ? ENDINGS[v] : ''),
+  charset: (v) => (Object.hasOwn(CHARSETS, v) ? CHARSETS[v] : ''),
   trim_trailing_whitespace: (v) => (v === 'true' ? 'trim trailing spaces' : v === 'false' ? 'keep trailing spaces' : ''),
   insert_final_newline: (v) => (v === 'true' ? 'end with a newline' : v === 'false' ? 'no newline added at the end' : ''),
   max_line_length: (v) => (v === 'off' ? 'no line length limit' : count(v) ? `lines up to ${v} characters` : ''),
