@@ -115,3 +115,38 @@ test('a callout title, which import reads as inline words, still gets &#92; and 
     assert.equal(back(out)[0].title, value, value);
   }
 });
+
+test('a macro after a backslash in the doc title or an image caption is written as on main, so a\\link:x[y] reads back as written', () => {
+  const src = 'https://example.com/map.png';
+  for (const value of ['a\\link:x[y]', 'a\\https://example.com[y]', 'x \\footnote:[n]']) {
+    const titled = toAsciiDoc({ title: value, blocks: [p(t('x'))] });
+    assert.equal(titled.split('\n')[0], `= ${value}`, value);
+    assert.equal(fromAsciiDoc(titled).doc.title, value, value);
+    const fig = toAsciiDoc({ blocks: [{ type: 'figure', caption: value, child: { type: 'image', src } }] });
+    assert.equal(fig.split('\n')[0], `.${value}`, value);
+    assert.deepEqual(back(fig), [{ type: 'image', src, alt: value }], value);
+  }
+});
+
+test('a backslash in a bare address stays a backslash, as import reads the address whole; one beside it still gets &#92;', () => {
+  const url = 'https://example.com/a\\_b';
+  const linked = { type: 'link', href: url, children: [t(url)] };
+  assert.equal(write(t(url)), `${url}\n`);
+  assert.deepEqual(back(write(t(url))), [p(linked)]);
+  assert.equal(write(t(`see ${url} now`)), `see ${url} now\n`);
+  assert.deepEqual(back(write(t(`see ${url} now`))), [p(t('see '), linked, t(' now'))]);
+  const out = write(t(`a\\_b ${url} c\\*d`));
+  assert.equal(out, `a&#92;_b ${url} c&#92;*d\n`);
+  assert.deepEqual(back(out), [p(t('a\\_b '), linked, t(' c\\*d'))]);
+  // Not a bare address: after a word character, or with a [ before the next space (written \https:).
+  for (const value of ['xhttps://example.com/a\\_b', 'x https://example.com/a\\_b[w] y']) {
+    assert.deepEqual(back(write(t(value))), words(value), value);
+  }
+});
+
+test('many bare addresses holding backslashes are written in linear time', () => {
+  const N = 20_000;
+  const value = `${'https://e.com/a\\_b '.repeat(N / 4)}${'xhttps://e.com/\\_'.repeat(N / 4)}${'https://e.com>'.repeat(N / 4)}[w]`;
+  const out = underBudget(250, () => write(t(value)));
+  assert.ok(out.length > N);
+});

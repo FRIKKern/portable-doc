@@ -73,9 +73,28 @@ const escOpen = (s, open, close) =>
       return out + line.slice(from);
     })
     .join('\n');
-/** The doc's words as AsciiDoc text: our placeholders out, and each macro, {name}, &entity;, <<, [[ and (( kept as written. */
-function esc(s) {
-  const words = escMacros(str(s).replace(/[\u0001-\u0004]/g, '').replace(/\\/g, SLASH))
+// A bare address as fromAsciiDoc reads one whole, escapes and all: after no word character, and with
+// no [ before the next space (escMacros escapes those, and import then reads the address as words).
+const BARE_URL = /(?<![\p{L}\p{N}_])(?:https?|ftp|irc):\/\/[^\s[\]<>]*[^\s[\]<>.,;:!?)'"]/gu;
+/** `s` with each of the doc's own backslashes as SLASH, but in a bare address, which import reads whole. */
+function slashes(s) {
+  let ahead;
+  let out = '';
+  let from = 0;
+  for (const m of s.matchAll(BARE_URL)) {
+    if (!m[0].includes('\\') || (ahead ??= bracketAhead(s))[m.index]) continue;
+    out += s.slice(from, m.index).replace(/\\/g, SLASH) + m[0];
+    from = m.index + m[0].length;
+  }
+  return out + s.slice(from).replace(/\\/g, SLASH);
+}
+/**
+ * The doc's words as AsciiDoc text: our placeholders out, and each macro, {name}, &entity;, <<, [[ and ((
+ * kept as written. `decoded` is false for a line import reads as is (see finish): its backslashes stay text.
+ */
+function esc(s, decoded = true) {
+  const plain = str(s).replace(/[\u0001-\u0004]/g, '');
+  const words = escMacros(decoded ? slashes(plain) : plain)
     .replace(/\{(?=[\w-]+\})/g, '\\{')
     .replace(/&(?=(?:[a-zA-Z][a-zA-Z]+\d{0,2}|#\d{2,6}|#x[\da-fA-F]{2,5});)/g, '\\&');
   return escOpen(escOpen(escOpen(words, '<<', '>>'), '[[', ']]'), '((', '))')
@@ -212,7 +231,7 @@ const para = (raw) => finish(raw).split('\n').map((l) => guard(l.trim())).filter
 const flat = (raw) => raw.replace(/\s+/g, ' ').trim();
 // A block title line: .Words, {empty} first when they open with a dot. `decoded` as finish takes it.
 const blockTitle = (s, decoded = true) => {
-  const t = finish(esc(oneLine(s)), decoded);
+  const t = finish(esc(oneLine(s), decoded), decoded);
   return t === '' ? '' : `.${/^\./.test(t) ? '{empty}' : ''}${t}`;
 };
 /** A value in an attribute list, in double quotes when a comma, quote or = would split it. */
@@ -552,7 +571,7 @@ export function toAsciiDoc(doc) {
   const title = isMap(doc) ? oneLine(nonblank(doc.title)) : '';
   const entry = (k, v) => (v === '' ? '' : `:${k}: ${v.replace(/\{(?=[\w-]+\})/g, '\\{')}`);
   const head = join([
-    title && `= ${finish(esc(title), false)}`,
+    title && `= ${finish(esc(title, false), false)}`,
     entry('lang', metaText(meta.lang).replace(/[^\w-]/g, '')),
     entry('author', metaText(meta.author)),
     entry('revdate', metaText(meta.date)),
