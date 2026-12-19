@@ -48,6 +48,146 @@ const PUNCT = /[!-/:-@[-`{-~]/g;
 
 const squash = (s) => s.replace(/\s+/g, ' ').trim();
 const esc = (s) => s.replace(PUNCT, '\\$&');
+
+// Markdown reads a * or ~ run as a marker only where it flanks its words: a closer after punctuation
+// closes before a space or punctuation, never before a letter (a*.b*, *a.*b), and an opener before
+// punctuation opens only after one. Where written pieces meet so, the letter beside the run is written
+// as a character reference, which Markdown reads as punctuation for flanking and as the letter in the
+// words, so the marks read back. Text is escaped before this, so no & here is the file's own.
+const SPACE = /^[\s\p{Zs}]$/u;
+const PUNCT_CHAR = /^[\p{P}\p{S}]$/u;
+/** 'space', 'punct' or 'word': how Markdown classes a character for flanking; '' (an edge) is space. */
+const kind = (c) => (c === '' || SPACE.test(c) ? 'space' : PUNCT_CHAR.test(c) ? 'punct' : 'word');
+const isMarker = (c) => c === '*' || c === '~';
+const charRef = (c) => `&#${c.codePointAt(0)};`;
+// A code point the Markdown reader (markdown-it's isValidEntityCode) takes from a &#N; reference: never a
+// control, a surrogate or a noncharacter, which it reads as U+FFFD. One it would not is left as written,
+// its mark read as on a line that holds it, so the character is never lost.
+const referable = (c) => {
+  const n = c.codePointAt(0);
+  return !(n <= 8 || n === 11 || (n >= 14 && n <= 31) || (n >= 0x7f && n <= 0x9f) || (n >= 0xd800 && n <= 0xdfff) || (n >= 0xfdd0 && n <= 0xfdef) || (n & 0xfffe) === 0xfffe || n > 0x10ffff);
+};
+/** The code point that ends at `end` in s: a whole surrogate pair, never half. */
+const pointBefore = (s, end) => {
+  if (end <= 0) return '';
+  const low = s.charCodeAt(end - 1);
+  return end >= 2 && low >= 0xdc00 && low <= 0xdfff && (s.charCodeAt(end - 2) & 0xfc00) === 0xd800 ? s.slice(end - 2, end) : s[end - 1];
+};
+const pointAt = (s, at) => (at < s.length ? String.fromCodePoint(s.codePointAt(at)) : '');
+/** The start of the run of one marker character that ends at `end` in s (end itself when none), an escaped first character left out. */
+const runStart = (s, end) => {
+  const c = s[end - 1];
+  if (!isMarker(c)) return end;
+  let k = end - 1;
+  while (k > 0 && s[k - 1] === c) k--;
+  let slashes = 0;
+  while (k - slashes > 0 && s.charCodeAt(k - slashes - 1) === 0x5c) slashes++;
+  return k + (slashes % 2);
+};
+/** The end of the run of one marker character that starts at `at` in s (at itself when none). */
+const runEnd = (s, at) => {
+  if (!isMarker(s[at])) return at;
+  let k = at + 1;
+  while (k < s.length && s[k] === s[at]) k++;
+  return k;
+};
+/**
+ * Pieces of one line of Markdown joined, each meeting of a marker run with a word beside it made to flank.
+ * Exported for its linear-time test (dita-flanking.test.mjs); import reads it only through fromDita.
+ */
+export function flanked(pieces) {
+  const out = pieces.filter((p) => p !== '');
+  // Each piece's references, by where their character starts in the piece as it was given: the pieces are
+  // never rewritten while read, and each one that holds a reference is built once, at the end.
+  const refs = new Map();
+  const refAt = (j, at) => refs.get(j)?.has(at) === true;
+  // The code point before `end` or at `at` in out[j], a reference as the punctuation the reader takes it for.
+  const charBefore = (j, end) => {
+    const c = pointBefore(out[j], end);
+    return c && refAt(j, end - c.length) ? ';' : c;
+  };
+  const charAt = (j, at) => (refAt(j, at) ? '&' : pointAt(out[j], at));
+  // Meetings of pieces to read again: a reference written at a piece's edge, beside a run there.
+  const again = [];
+  const swap = (j, at, c) => {
+    if (!refs.has(j)) refs.set(j, new Map());
+    refs.get(j).set(at, c);
+  };
+  // A reference is punctuation to the reader, so a run it now touches may no longer flank: an opener with a
+  // word before it, a closer with a word after it. Each walk writes that word as a reference too, run by run
+  // away from the first; one that reaches a piece's edge reads that meeting again. Each step takes one word
+  // character, so the walks end, and a run crossed is read once per walk. A run is * or ~, never a word
+  // character, so no reference is ever inside one.
+  const leftOf = (j, at) => {
+    for (;;) {
+      const r = runStart(out[j], at);
+      if (r === at) return;
+      if (r === 0) return void again.push(j);
+      const c = charBefore(j, r);
+      if (kind(c) !== 'word' || !referable(c)) return;
+      swap(j, r - c.length, c);
+      at = r - c.length;
+    }
+  };
+  const rightOf = (j, at) => {
+    for (;;) {
+      const s = out[j];
+      const e = runEnd(s, at);
+      if (e === at) return;
+      if (e === s.length) return void again.push(j + 1);
+      const c = charAt(j, e);
+      if (kind(c) !== 'word' || !referable(c)) return;
+      swap(j, e, c);
+      at = e + c.length;
+    }
+  };
+  /** Writes the code point c at `at` in out[j] as a reference, and the words beyond the runs it touches. */
+  const refer = (j, at, c) => {
+    swap(j, at, c);
+    rightOf(j, at + c.length);
+    leftOf(j, at);
+  };
+  const meet = (i) => {
+    if (i < 1 || i >= out.length) return;
+    const a = out[i - 1];
+    const b = out[i];
+    const shut = a.length - runStart(a, a.length);
+    const open = runEnd(b, 0);
+    if (!shut && !open) return;
+    // The characters on each side of the run, or of both runs where they are one: what Markdown reads.
+    const before = charBefore(i - 1, a.length - shut);
+    const after = charAt(i, open);
+    if (shut && open) {
+      // A * run against a ~ run: each is punctuation beside the other, so both flank. One run, as **x** then
+      // *y* make ***: it must both close and open, so a word beside punctuation goes.
+      if (a[a.length - 1] !== b[0]) return;
+      if (kind(before) === 'word' && kind(after) === 'punct' && referable(before)) refer(i - 1, a.length - shut - before.length, before);
+      else if (kind(before) === 'punct' && kind(after) === 'word' && referable(after)) refer(i, open, after);
+      return;
+    }
+    // A closer after punctuation, a word next: the word goes. An opener before punctuation, a word before it: that word goes.
+    if (shut && kind(before) === 'punct' && kind(after) === 'word' && referable(after)) refer(i, 0, after);
+    if (open && kind(after) === 'punct' && kind(before) === 'word' && referable(before)) refer(i - 1, a.length - before.length, before);
+  };
+  for (let i = 1; i < out.length; i++) meet(i);
+  while (again.length) meet(again.pop());
+  // Each piece with references built once: its characters walked in order, a reference where one starts.
+  for (const [j, at] of refs) {
+    const s = out[j];
+    const parts = [];
+    let from = 0;
+    for (let k = 0; k < s.length; k++) {
+      const c = at.get(k);
+      if (c === undefined) continue;
+      parts.push(s.slice(from, k), charRef(c));
+      from = k + c.length;
+      k = from - 1;
+    }
+    parts.push(s.slice(from));
+    out[j] = parts.join('');
+  }
+  return out.join('');
+}
 const isEl = (n) => typeof n !== 'string';
 // `md` with one space before or after where the words it frames, `s`, start or end with one.
 const edged = (s, md) => `${/^\s/.test(s) ? ' ' : ''}${md}${/\s/.test(s.slice(-1)) ? ' ' : ''}`;
@@ -144,7 +284,7 @@ export function fromDita(text, limits) {
       }
       i = j;
     }
-    return out.join('');
+    return flanked(out);
   };
   const inline = (n) => wordsOf(n.kids);
   function mark(n) {
