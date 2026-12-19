@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // fromZim: a Zim desktop wiki page (a notebook's .txt led by Content-Type: text/x-zim-wiki) as a doc. Read line by line:
 //   Key: value lines up to the first blank   the header; Creation-Date the doc's meta.date
-//   ====== Title ====== to == Five ==        headings, six = level 1, two level 5; the first level 1 the title
+//   ====== Title ====== to == Five ==        headings, six = level 1, two level 5; a level 1 before any block the title
 //   **b** //i// __h__ ~~s~~ ''mono''        strong, em, highlight, strike, code; ^{sup} and _{sub} marks; the
 //                                            // of a web address in //i// is no closer, so the address stays in it
 //   [[Page:Sub#part|words]] [[+Child]]       a link to that page's doc beside this one, ./Page/Sub.json#part and
@@ -208,7 +208,8 @@ export function fromZim(zim, limits, { page } = {}) {
       const { open, words } = heading(t);
       const content = trim(inline(words));
       const level = Math.max(1, 7 - Math.min(6, open));
-      if (level === 1 && title === undefined) title = plain(content);
+      // Only a level 1 heading before any block is the page's title: one after words stays a heading where it is.
+      if (level === 1 && title === undefined && !blocks.length) title = plain(content);
       else if (content.length) own({ type: 'heading', level, content }, line);
       k++;
     } else if (t === "'''" && (c = closer("'''")) !== -1) {
