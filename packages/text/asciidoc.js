@@ -27,6 +27,19 @@ const MARK = { '*': ['*', ''], _: ['_', ''], C: ['`', ''], S: ['#', 'line-throug
 const BEFORE = /[\p{L}\p{N}_;:}]/u;
 const AFTER = /[\p{L}\p{N}_]/u;
 const USER = '*_`#^~+';
+// The doc's own backslash, as a LIT token of its own, so finish can tell it from the ones esc writes.
+const SLASH = lit('\\');
+// What fromAsciiDoc reads a backslash before as an escape, dropping the backslash: one of these
+// characters, a (( or a macro name. A doc's own backslash just before one is written as &#92;.
+const ESCAPES = /^(?:[*_`<#+\\[\]~^&]|\(\(|(?:link|mailto|xref|image|icon|footnote|footnoteref|kbd|btn|menu|pass|stem|latexmath|asciimath|anchor|indexterm2?|https?|ftp|irc|file):)/;
+// The longest of those: footnoteref: is 12 characters.
+const ESCAPE_LOOK = 12;
+// A bare address as fromAsciiDoc reads one, whole and escapes and all, outside a link's words: after no
+// word character and no backslash (\https: is escMacros' escape, which import reads as words).
+const BARE_URL = /(?<![\p{L}\p{N}_\\])(?:https?|ftp|irc):\/\/[^\s[\]<>]*[^\s[\]<>.,;:!?)'"]/gu;
+// In the text finish reads bare addresses in, each of the doc's own backslashes: no word, no space and
+// no backslash, so it neither starts an address nor ends one early, as \ or &#92; is written in one.
+const SLASH_SEEN = '%';
 
 const oneLine = (s) => str(s).replace(/\s+/g, ' ').trim();
 const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
@@ -66,9 +79,13 @@ const escOpen = (s, open, close) =>
       return out + line.slice(from);
     })
     .join('\n');
-/** The doc's words as AsciiDoc text: our placeholders out, and each macro, {name}, &entity;, <<, [[ and (( kept as written. */
-function esc(s) {
-  const words = escMacros(str(s).replace(/[\u0001-\u0004]/g, ''))
+/**
+ * The doc's words as AsciiDoc text: our placeholders out, and each macro, {name}, &entity;, <<, [[ and ((
+ * kept as written. `decoded` is false for a line import reads as is (see finish): its backslashes stay text.
+ */
+function esc(s, decoded = true) {
+  const plain = str(s).replace(/[\u0001-\u0004]/g, '');
+  const words = escMacros(decoded ? plain.replace(/\\/g, SLASH) : plain)
     .replace(/\{(?=[\w-]+\})/g, '\\{')
     .replace(/&(?=(?:[a-zA-Z][a-zA-Z]+\d{0,2}|#\d{2,6}|#x[\da-fA-F]{2,5});)/g, '\\&');
   return escOpen(escOpen(escOpen(words, '<<', '>>'), '[[', ']]'), '((', '))')
@@ -76,10 +93,55 @@ function esc(s) {
 }
 
 /**
- * A run of text with its placeholders written: each mark single, or double where a word touches it,
- * and a backslash before each of the doc's own mark characters that could open a mark.
+ * Marks `bare` on each of the doc's own backslashes (a LIT of one \) that fromAsciiDoc reads inside a
+ * bare address: import reads one whole, so its backslashes stay as written, never &#92;. The run is
+ * read as import sees it, marks and our own syntax in place, and a link's words, where import reads
+ * no address (link:u[…], xref:u[…], mailto:u[…], <<id,…>>), are left out. One pass, then one regex.
  */
-function finish(raw) {
+function inAddress(toks) {
+  const parts = [];
+  const at = [];
+  let length = 0;
+  // The link words and footnote texts open here, innermost last, and how many are link words.
+  const open = [];
+  let linkWords = 0;
+  for (const t of toks) {
+    at.push(length);
+    let part;
+    if (t.k === OPEN) part = MARK[t.key][1] ? `[.${MARK[t.key][1]}]${MARK[t.key][0]}` : MARK[t.key][0];
+    else if (t.k === CLOSE) part = MARK[t.key][0];
+    else if (t.k === '') part = t.ch;
+    else if (t.s === '\\') part = SLASH_SEEN;
+    else {
+      part = t.s;
+      if (t.s === ']' || t.s === '>>') linkWords -= open.pop() ? 1 : 0;
+      else if (t.s.endsWith('[') || (t.s.startsWith('<<') && t.s.endsWith(','))) {
+        const link = !t.s.startsWith('footnote:');
+        open.push(link);
+        if (link) linkWords++;
+      }
+    }
+    // In a link's words import reads no bare address: they are read as spaces here.
+    if (linkWords > 0 && t.k !== LIT) part = ' '.repeat(part.length);
+    parts.push(part);
+    length += part.length;
+  }
+  const seen = parts.join('');
+  let k = 0;
+  for (const m of seen.matchAll(BARE_URL)) {
+    const end = m.index + m[0].length;
+    while (k < toks.length && at[k] < m.index) k++;
+    for (; k < toks.length && at[k] < end; k++) if (toks[k].k === LIT && toks[k].s === '\\') toks[k].bare = true;
+  }
+}
+
+/**
+ * A run of text with its placeholders written: each mark single, or double where a word touches it,
+ * and a backslash before each of the doc's own mark characters that could open a mark. `decoded` is
+ * false for a line import reads as is (the doc's = title, an image's .title as its alt): there the
+ * doc's own backslashes stay backslashes, as an &#92; would read back as those five characters.
+ */
+function finish(raw, decoded = true) {
   const toks = [];
   for (let i = 0; i < raw.length; i++) {
     const ch = raw[i];
@@ -91,7 +153,7 @@ function finish(raw) {
     } else toks.push({ k: '', ch });
   }
   const first = (t) => (!t ? '' : t.k === LIT ? (t.s[0] ?? '') : t.k === OPEN ? (MARK[t.key][1] ? '[' : MARK[t.key][0]) : t.k === CLOSE ? MARK[t.key][0] : t.ch);
-  const last = (t) => (!t ? '' : t.k === LIT ? (t.s.at(-1) ?? '') : t.k === '' ? t.ch : MARK[t.key][0]);
+  const last = (t) => (!t ? '' : t.ref ? ';' : t.k === LIT ? (t.s.at(-1) ?? '') : t.k === '' ? t.ch : MARK[t.key][0]);
   // Whether `t` closes a mark written with `ch`.
   const closes = (t, ch) => t?.k === CLOSE && MARK[t.key][0] === ch;
   const has = (t, ch) => (t.k === LIT ? t.s.includes(ch) : first(t) === ch || last(t) === ch);
@@ -105,6 +167,24 @@ function finish(raw) {
       if (t.k === LIT || first(toks[i + 1]) === ch) pairAt[ch] = i;
     }
   });
+  // The first characters written after token `i`, up to ESCAPE_LOOK of them: a mark's opener or closer
+  // starts with one ESCAPES holds, so the words stop there. Each token adds at least one character.
+  const ahead = (i) => {
+    let s = '';
+    for (let k = i + 1; k < toks.length && s.length < ESCAPE_LOOK; k++) {
+      const t = toks[k];
+      if (t.k === LIT) s += t.s.slice(0, ESCAPE_LOOK);
+      else if (t.k === '') s += t.ch;
+      else return s + first(t);
+    }
+    return s;
+  };
+  // The doc's own backslashes import would read as an escape and drop (a\ then *b* written a\*b*
+  // read as a*b*): each is written &#92;, read before the marks, as its ; is no word to a mark after it.
+  if (decoded) inAddress(toks);
+  toks.forEach((t, i) => {
+    if (decoded && t.k === LIT && t.s === '\\' && !t.bare && ESCAPES.test(ahead(i))) t.ref = true;
+  });
   const stack = [];
   toks.forEach((t, i) => {
     if (t.k === OPEN) stack.push(i);
@@ -116,18 +196,17 @@ function finish(raw) {
     }
   });
   const parts = [];
-  // The doc's own backslashes just before a character reference written at token `i`, as &#92; each:
-  // \&#42; reads as the words &#42;, and a\\&#42; as a\&#42;. Each such backslash wrote one part.
-  const slashRefs = (i) => {
-    for (let k = i - 1, j = parts.length - 1; k >= 0 && toks[k].k === '' && toks[k].ch === '\\'; k--, j--) parts[j] = '&#92;';
-  };
   // Whether the last token written was a pair as references: the ; they end in is no word to a reader.
   let refs = false;
   for (let i = 0; i < toks.length; i++) {
     const t = toks[i];
     const afterRefs = refs;
     refs = false;
-    if (t.k === LIT) parts.push(t.s);
+    // The doc's own backslash as a reference where import would drop it, else as is: C:\Users stays.
+    if (t.ref) {
+      parts.push('&#92;');
+      refs = true;
+    } else if (t.k === LIT) parts.push(t.s);
     else if (t.k === OPEN) parts.push(`${MARK[t.key][1] ? `[.${MARK[t.key][1]}]` : ''}${MARK[t.key][0].repeat(t.n ?? 1)}`);
     else if (t.k === CLOSE) parts.push(MARK[t.key][0].repeat(t.n ?? 1));
     else if (!USER.includes(t.ch)) parts.push(t.ch);
@@ -141,13 +220,11 @@ function finish(raw) {
         // and Asciidoctor reads the pair it lets through again as a single mark.
         const ref = `&#${ch.codePointAt(0)};`;
         refs = Math.max(pairAt[ch] ?? -1, closeAt[ch] ?? -1) > i + 1 || closes(toks[i + 2], ch);
-        if (refs) slashRefs(i);
         parts.push(refs ? ref + ref : ch + ch);
         i++;
       } else if (closes(toks[i + 1], ch)) {
         // The doc's own * _ or # last in a mark written with it: a character reference, as *&#42;* and
         // *a&#42;*, since *** or *a** reads as a mark that closes on this one, or on none.
-        slashRefs(i);
         parts.push(`&#${ch.codePointAt(0)};`);
       } else if (ch === '^' || ch === '~') {
         // ^x^ and ~x~ need no word edge, only no space between.
@@ -187,9 +264,9 @@ const guard = (l) => (START.test(l) ? `{empty}${l}` : l).replace(/ \+$/, ' &#43;
 // A paragraph's lines, each guarded at its start, parted by AsciiDoc's " +" line break.
 const para = (raw) => finish(raw).split('\n').map((l) => guard(l.trim())).filter((l) => l !== '').join(' +\n');
 const flat = (raw) => raw.replace(/\s+/g, ' ').trim();
-// A block title line: .Words, {empty} first when they open with a dot.
-const blockTitle = (s) => {
-  const t = finish(esc(oneLine(s)));
+// A block title line: .Words, {empty} first when they open with a dot. `decoded` as finish takes it.
+const blockTitle = (s, decoded = true) => {
+  const t = finish(esc(oneLine(s), decoded), decoded);
   return t === '' ? '' : `.${/^\./.test(t) ? '{empty}' : ''}${t}`;
 };
 /** A value in an attribute list, in double quotes when a comma, quote or = would split it. */
@@ -393,7 +470,7 @@ function image(b, caption = '') {
   if (url === null) return para(esc(join([alt, cap], '\n')));
   const attrs = [alt && attrValue(alt), ...['width', 'height'].map((k) => (/^\d+$/.test(str(b[k]).trim()) && Number(str(b[k])) > 0 ? str(b[k]).trim() : ''))];
   while (attrs.length && attrs.at(-1) === '') attrs.pop();
-  return join([blockTitle(cap), `image::${target(url)}[${attrs.join(',')}]`], '\n');
+  return join([blockTitle(cap, false), `image::${target(url)}[${attrs.join(',')}]`], '\n');
 }
 
 // |=== with [cols] carrying each column's align and options="header" for a head row; a | in a cell is \|.
@@ -529,7 +606,7 @@ export function toAsciiDoc(doc) {
   const title = isMap(doc) ? oneLine(nonblank(doc.title)) : '';
   const entry = (k, v) => (v === '' ? '' : `:${k}: ${v.replace(/\{(?=[\w-]+\})/g, '\\{')}`);
   const head = join([
-    title && `= ${finish(esc(title))}`,
+    title && `= ${finish(esc(title, false), false)}`,
     entry('lang', metaText(meta.lang).replace(/[^\w-]/g, '')),
     entry('author', metaText(meta.author)),
     entry('revdate', metaText(meta.date)),
