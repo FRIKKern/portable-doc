@@ -390,9 +390,10 @@ function header(value) {
 
 /**
  * `word` with each URL's user and password (scheme://user:password@host) hidden. From each //, to the end of its
- * word: the first @ before the host's first / ends the user part (https://TOKEN@host/mod@v1 keeps its path); with none
- * there, the last @ does when a : comes before that first / (a password holding / # ? , or @). Each character is read
- * once per //.
+ * word: the first @ before the host's first / ends the user part (https://TOKEN@host/mod@v1 keeps its path); with
+ * user:password (a : before that @), the last @ before the host's / ends it, so a password holding @ is hidden whole;
+ * with no @ before the /, the last @ does when a : comes before that first / (a password holding / # ? , or @). Each
+ * character is read once per //.
  */
 export function urlCredentials(word) {
   if (!word.includes('@')) return word;
@@ -403,8 +404,9 @@ export function urlCredentials(word) {
     // once whatever the number of URLs.
     let firstSlash = -1;
     let atBeforeSlash = -1;
+    let lastAtBeforeSlash = -1;
     let lastAt = -1;
-    let colonBeforeSlash = false;
+    let colonBeforeSlash = -1;
     let j = i + 2;
     for (; j < word.length && word[j] !== ' ' && word[j] !== '\t' && word[j] !== '\n' && !(word[j] === '/' && word[j + 1] === '/'); j++) {
       const c = word[j];
@@ -412,9 +414,11 @@ export function urlCredentials(word) {
       else if (c === '@') {
         lastAt = j;
         if (firstSlash === -1 && atBeforeSlash === -1) atBeforeSlash = j;
-      } else if (c === ':' && firstSlash === -1) colonBeforeSlash = true;
+        if (firstSlash === -1) lastAtBeforeSlash = j;
+      } else if (c === ':' && firstSlash === -1 && colonBeforeSlash === -1) colonBeforeSlash = j;
     }
-    const end = atBeforeSlash !== -1 ? atBeforeSlash : colonBeforeSlash ? lastAt : -1;
+    const passwordAt = colonBeforeSlash !== -1 && colonBeforeSlash < lastAtBeforeSlash;
+    const end = passwordAt ? lastAtBeforeSlash : atBeforeSlash !== -1 ? atBeforeSlash : colonBeforeSlash !== -1 ? lastAt : -1;
     if (end > i + 2) {
       out += word.slice(at, i + 2) + HIDDEN;
       at = end;
