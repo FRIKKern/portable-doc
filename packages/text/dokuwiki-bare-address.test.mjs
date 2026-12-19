@@ -44,7 +44,12 @@ test('an address held in [[ ]] keeps its trailing punctuation out and a [ before
   assert.equal(write(t('[https://a.b/c'), t('x', 'em')), '%%[%%[[https://a.b/c]]//x//\n');
   assert.deepEqual(back(t('[https://a.b/c'), t('x', 'em')), [t('['), url('https://a.b/c'), em(t('x'))]);
   assert.deepEqual(back(t('see [https://a.b/c.'), t('x')), [t('see ['), url('https://a.b/c'), t('.x')]);
-  // Punctuation only past the scheme is words to import, bare: its last character is wrapped so it stays words.
+  // Punctuation only past the scheme is words to import, bare: it is wrapped whole, so it stays words and the
+  // // of its scheme opens no italic, however short it is.
+  assert.equal(write(t('https://.'), t('x', 'em')), '%%https://.%%//x//\n');
+  assert.deepEqual(back(t('https://.'), t('x', 'em')), [t('https://.'), em(t('x'))]);
+  assert.deepEqual(back(t('https://.', 'em'), t('b')), [em(t('https://.')), t('b')]);
+  assert.deepEqual(back(t('see https://,'), t('y', 'underline')), [t('see https://,'), { type: 'underline', children: [t('y')] }]);
   assert.deepEqual(back(t('https://...'), t('x', 'em')), [t('https://...'), em(t('x'))]);
   assert.deepEqual(back(t('see https://...')), [t('see https://...')]);
 });

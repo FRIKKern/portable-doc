@@ -55,12 +55,12 @@ const swallows = (after) => !/[^/_]/.test(after.close) && GOES_ON.test(after.nex
 const before = (out, after) => (out === '' ? after : { close: '', next: out.length >= 2 ? out.slice(0, 2) : out + `${after.close}${after.next}`.slice(0, 1) });
 // An address ending a run that would take what follows, as import reads it bare: its trailing . , : ; ! ? stay
 // words after [[address]] (import leaves them out of a bare one too); one of punctuation only past the scheme,
-// which import reads as words, gets its last character wrapped instead, so it ends there and stays words.
+// which import reads as words, is wrapped whole instead, so its // opens no italic and it stays words.
 // A [ just before it is wrapped, so it and the [[ never read as [[[.
 function heldAddress(u, pre) {
   let end = u.length;
   while (end > 0 && /[.,:;!?]/.test(u[end - 1])) end--;
-  if (end <= u.indexOf('://') + 3) return `${pre}${u.slice(0, -1)}${wrap(u.at(-1))}`;
+  if (end <= u.indexOf('://') + 3) return `${pre}${wrap(u)}`;
   return `${pre.endsWith('[') ? `${pre.slice(0, -1)}${wrap('[')}` : pre}[[${u.slice(0, end)}]]${u.slice(end)}`;
 }
 function escText(t, after = NOTHING) {
