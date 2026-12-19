@@ -54,6 +54,9 @@ const HOLD = '\uffff';
 const HOLD_REF = /&#(?:0*65535|x0*ffff);/i;
 
 const squash = (s) => s.replace(/\s+/g, ' ').trim();
+// Words opening or closing on a code point that is not a letter, digit or mark: ** or * beside it need not flank.
+const EDGE_START = /^[^\p{L}\p{N}\p{M}]/u;
+const EDGE_END = /[^\p{L}\p{N}\p{M}]$/u;
 const strong = (n) => /^(?:strong|bold)$/i.test(n.attrs.get('role') ?? '');
 // toDocBook writes a strike as role="strikethrough" and an underline as role="underline": neither is italic.
 const struck = (n) => /^(?:strikethrough|strike|line-through)$/i.test(n.attrs.get('role') ?? '');
@@ -264,10 +267,20 @@ export function fromDocBook(text, limits) {
     if (!said) return lead;
     return `${lead}<del>${said}</del>${/\s$/.test(raw) ? ' ' : ''}`;
   };
-  // A bold or italic round a strike's <del> is written <strong> or <em>: ** or * between a letter and < (x**<del>a</del>**)
-  // is no mark, as ~~ beside punctuation is none. Tags pair wherever they stand, nested in any order.
+  // A bold or italic whose words open or close on punctuation is written <strong> or <em>: ** or * between a letter
+  // and punctuation (x**<del>a</del>**, a**/**b) is no mark, as ~~ beside punctuation is none. Tags pair wherever
+  // they stand, nested in any order. Only the first and last code points are looked at, so a word is read once.
   const TAGS = { '**': 'strong', '*': 'em' };
-  const wrap = (run, said) => (said[0] === '<' || said.at(-1) === '>' ? `<${TAGS[run]}>${said}</${TAGS[run]}>` : `${run}${said}${run}`);
+  const wrap = (run, said) => (EDGE_START.test(said) || EDGE_END.test(said) ? `<${TAGS[run]}>${said}</${TAGS[run]}>` : `${run}${said}${run}`);
+  // A bold or italic's words, its edge spaces kept outside it: a<emphasis> / </emphasis>b is a / b, with / marked.
+  // Only the first and last characters are looked at, so a mark's words are not scanned again.
+  const SPACE = /\s/;
+  const edged = (run, raw) => {
+    const said = squash(raw);
+    const lead = raw && SPACE.test(raw[0]) ? ' ' : '';
+    if (!said) return lead;
+    return `${lead}${wrap(run, said)}${SPACE.test(raw.at(-1)) ? ' ' : ''}`;
+  };
   const emphasisRun = (k) => (strong(k) ? '**' : struck(k) ? STRIKE : '*');
   const runOf = (k) => (typeof k === 'string' ? '' : k.name === 'emphasis' ? emphasisRun(k) : CODE.has(k.name) ? '`' : '');
   const wordsOf = (given) => {
@@ -283,8 +296,7 @@ export function fromDocBook(text, limits) {
       else if (run === STRIKE) out.push(strike(kids.slice(i, j).flatMap((e) => e.kids)));
       else {
         // Their kids as one row, read once, so kids of one mark inside them join too: *`ab`*, not *`a``b`*.
-        const said = squash(wordsOf(kids.slice(i, j).flatMap((e) => e.kids)));
-        if (said) out.push(wrap(run, said));
+        out.push(edged(run, wordsOf(kids.slice(i, j).flatMap((e) => e.kids))));
       }
       i = j;
     }
@@ -301,8 +313,7 @@ export function fromDocBook(text, limits) {
       if (see(n)) return inline(n);
       const run = emphasisRun(n);
       if (run === STRIKE) return strike(n.kids);
-      const said = words(); // once: a second read would double each level's work, and its footnotes
-      return said && wrap(run, said);
+      return edged(run, inline(n)); // read once: a second read would double each level's work, and its footnotes
     }
     if (CODE.has(n.name)) return codeSpan(textOf(n));
     if ((n.name === 'link' || n.name === 'ulink' || n.name === 'xref') && (href || end) && !/[<>\s]/.test(href || end)) return `[${words() || esc(href || end)}](<${href || `#${end}`}>)`;
