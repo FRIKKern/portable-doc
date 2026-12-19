@@ -113,3 +113,54 @@ test('a web address in text next to an escaped mark reads back as the address al
   // Written by hand, a link: address ends before its \ too.
   assert.deepEqual(fromRdoc('link:doc/a.rdoc\\] x\n').doc.blocks[0].content, [{ type: 'link', href: './doc/a.rdoc', children: [t('doc/a.rdoc')] }, t('] x')]);
 });
+
+// *word* _word_ +word+ open and close only with no letter or digit beside them, so one glued to a word is its tag.
+test('a one-word bold, italic or code beside a letter or digit is written as its tag, so it reads back marked', () => {
+  const cases = [
+    [[t('a'), t('b', ['bold'])], 'a<b>b</b>'],
+    [[t('b', ['italic']), t('c')], '<em>b</em>c'],
+    [[t('x'), t('y', ['code']), t('2')], 'x<tt>y</tt>2'],
+    [[t('é'), t('a_b', ['code'])], 'é<tt>a\\_b</tt>'],
+    [[t('a'), t('-', ['code'])], 'a<tt>-</tt>'],
+    [[t('1'), t('b', ['bold']), t('c', ['italic'])], '1<b>b</b>_c_'],
+    [[t('a', ['bold']), t('b', ['italic'])], '*a*_b_'],
+    [[t('w '), t('b', ['bold']), t(' z')], 'w *b* z'],
+    [[t('('), t('b', ['bold']), t('.')], '(*b*.'],
+    [[t('a'), t(' b', ['bold']), t('c')], 'a <b>b</b>c'],
+    [[t('a'), t('b ', ['bold']), t('c')], 'a<b>b</b> c'],
+    [[t('a'), { type: 'strong', children: [t('b')] }], 'a<b>b</b>'],
+    [[t('a'), t(''), t(''), t('b', ['bold'])], 'a<b>b</b>'],
+    // A letter past U+FFFF, two UTF-16 units, is a letter on either side.
+    [[t('b', ['bold']), t('\u{10400}')], '<b>b</b>\u{10400}'],
+    [[t('\u{10400}'), t('b', ['bold'])], '\u{10400}<b>b</b>'],
+    [[t('x\u{10400}'), t('b', ['italic']), t('\u{1D7CE}y')], 'x\u{10400}<em>b</em>\u{1D7CE}y'],
+  ];
+  for (const [content, want] of cases) {
+    const out = toRdoc([p(...content)]);
+    assert.equal(out, `${want}\n`, JSON.stringify(content));
+    const back = fromRdoc(out).doc.blocks;
+    assert.equal(back.length, 1, out);
+    const runs = [];
+    const walk = (nodes, marks) => {
+      for (const n of nodes) {
+        if (n.type === 'text') runs.push([n.value, marks]);
+        else if (n.type === 'code') runs.push([n.value, [...marks, 'code']]);
+        else walk(n.children, [...marks, n.type === 'strong' ? 'bold' : 'italic']);
+      }
+    };
+    walk(back[0].content, []);
+    const flat = (pairs) => pairs.reduce((o, [v, m]) => (o.length && o.at(-1)[1].join() === m.join() ? (o.at(-1)[0] += v, o) : [...o, [v, m]]), []);
+    // A mark's edge spaces are written outside it, as toRdoc keeps them.
+    const edges = ([v, m]) => (m.length ? [[v.slice(0, v.length - v.trimStart().length), []], [v.trim(), m], [v.slice(v.trimEnd().length), []]] : [[v, m]]);
+    const expected = flat(content.flatMap((n) => (n.type === 'strong' ? n.children.map((k) => [k.value, ['bold']]) : [[n.value, n.marks ?? []]])).flatMap(edges).filter(([v]) => v !== ''));
+    assert.deepEqual(flat(runs), expected, out);
+  }
+});
+
+test('marks glued to words, many of them with empty runs between, are written in linear time', () => {
+  const n = 20_000;
+  const content = [];
+  for (let i = 0; i < n; i++) content.push(t('a'), t(''), t(''), t('b', ['bold']));
+  const out = underBudget(120, () => toRdoc([p(...content)]));
+  assert.equal(out, `${'a<b>b</b>'.repeat(n)}\n`);
+});
