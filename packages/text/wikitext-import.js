@@ -225,38 +225,29 @@ function inlineMatches(s, marks = true) {
     for (let j = s.indexOf(needle); j !== -1; j = s.indexOf(needle, j + 1)) out.push(j);
     return out;
   };
-  // The <code>…</code> and <tt>…</tt> runs the reading opens: one pass of INLINE's matches with
-  // <s> <u> <b> and <i> as words (a mark's words are read as if in its place). A '' ''' or '''''
-  // run, or an [url words] link, is read on into its words, as inline reads them, and a match there
-  // that runs past its close is none, so a <code> swallowed by quotes or a link holds nothing.
+  // The <code>…</code> and <tt>…</tt> runs the reading opens, read as inline reads them: this
+  // level's matches with <s> <u> <b> and <i> as words (a mark's words are read as if in its place),
+  // and the words of each '' ''' or ''''' run and [url words] link read again as their own string,
+  // so no scan there runs past their close, and a <code> they swallow holds nothing. Each level
+  // reads its runs' words once, as inline does, to MAX_DEPTH.
   let codeRuns;
+  const codeIn = (run, offset, depth) => {
+    if (depth >= MAX_DEPTH) return;
+    const flat = inlineMatches(run, false);
+    for (let from = 0, r; (r = flat.exec(from)); from = r.end) {
+      const { m } = r;
+      const quotes = m[1] !== undefined ? 1 : m[2] !== undefined ? 2 : m[3] !== undefined ? 3 : 0;
+      if (quotes) codeIn(m[quotes], offset + m.index + [0, 5, 3, 2][quotes], depth + 1);
+      else if (m[6] !== undefined && m[7]?.trim()) {
+        const words = m[7].trim();
+        codeIn(words, offset + r.end - 1 - m[7].length + m[7].indexOf(words), depth + 1);
+      } else if (m[9] !== undefined) codeRuns.push([offset + m.index, offset + r.end]);
+    }
+  };
   const codeSpans = () => {
     if (!codeRuns) {
       codeRuns = [];
-      const flat = inlineMatches(s, false);
-      const closers = []; // [start, end] of each enclosing run's close, innermost last
-      for (let from = 0, r; (r = flat.exec(from));) {
-        const { m } = r;
-        while (closers.length && closers.at(-1)[1] <= m.index) closers.pop();
-        if (closers.length && r.end > closers.at(-1)[0]) {
-          // Past its run's close. An address or link there is the run's words to the close (its scan
-          // is not run again from each character); anything else is words from the next one on.
-          const linkish = m[4] !== undefined || m[6] !== undefined || m[8] !== undefined;
-          from = linkish ? Math.max(m.index + 1, closers.at(-1)[0]) : m.index + 1;
-          continue;
-        }
-        const quotes = m[1] !== undefined ? 5 : m[2] !== undefined ? 3 : m[3] !== undefined ? 2 : 0;
-        if (quotes) {
-          closers.push([r.end - quotes, r.end]);
-          from = m.index + quotes;
-        } else if (m[6] !== undefined && m[7]) {
-          closers.push([r.end - 1, r.end]);
-          from = r.end - 1 - m[7].length;
-        } else {
-          if (m[9] !== undefined) codeRuns.push([m.index, r.end]);
-          from = r.end;
-        }
-      }
+      codeIn(s, 0, 0);
     }
     return codeRuns;
   };

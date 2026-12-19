@@ -443,3 +443,14 @@ test('a <code> that quotes or a link read as their words opens no code, so it ne
   // Addresses, links, code and quotes running past their run's close read in one pass.
   for (const unit of ['http://', '[https:', '<code>', "'''a "]) underBudget(1000, () => fromWikitext(`<b>'' ${unit.repeat(30_000)}'' x]</code>'''</b>`));
 });
+
+test("a quote run's words are read for code as their own string: a [ with no ] before the run's close is a character, and a code after it still holds its close", () => {
+  const { doc } = fromWikitext("<b>''[https://x.org <code></b></code>'' ]</b>");
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [{ type: 'strong', children: [
+    { type: 'em', children: [t('['), { type: 'link', href: 'https://x.org', children: [t('https://x.org')] }, t(' '), { type: 'code', value: '</b>' }] },
+    t(' ]'),
+  ] }] }]);
+  // Many quote runs each holding a [ whose only ] is past them all read in one pass.
+  underBudget(300, () => fromWikitext(`<b>${"''[https:x'' ".repeat(40_000)}]</b>`));
+});
