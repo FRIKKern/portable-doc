@@ -128,3 +128,23 @@ test('repeating every private-use character and a run of braces costs under 6x f
   t.diagnostic(`Peak replacement lengths: ${before} and ${after}`);
   assert.ok(before > 0 && after > 0 && after < 6 * before, `4x card grew from ${before} to ${after} characters during replacement`);
 });
+
+test('snapshot: a chip keeps its own non-enumerable text', () => {
+  const chip = Object.defineProperty({ type: 'chip' }, 'text', { value: 'Review' });
+  assert.equal(card(write([chip])), '- [ ] Review');
+});
+
+test('two cards sharing a chip read and escape its text only once', () => {
+  let reads = 0;
+  const chip = {
+    type: 'chip',
+    get text() {
+      if (++reads > 1) throw new Error('shared chip read twice');
+      return '\uE000c';
+    },
+  };
+  const items = [{ content: [chip] }, { content: [chip] }];
+  const out = writer.format.write({ blocks: [{ type: 'bulletList', task: true, items }] });
+  assert.equal(reads, 1);
+  assert.deepEqual(out.split('\n').filter((l) => l.startsWith('- [ ] ')), ['- [ ] \uE000c', '- [ ] \uE000c']);
+});

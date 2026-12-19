@@ -13,6 +13,7 @@
 // tasks and every other block are left out: a board shows tasks, not the doc's text. A doc with no
 // tasks writes the front matter, a %% notice and the footer. Render-only: the writers-keep tests hold
 // the registry's writers to every word, and a board keeps only its tasks.
+import { boardSnapshot } from '../board-snapshot.js';
 import { LIST_TYPES, body } from '../blocks-prose.js';
 import { itemContent } from '../confluence.js';
 import { renderInline } from '../inline.js';
@@ -32,27 +33,23 @@ const OPEN = '\uE000a';
 const CLOSE = '\uE000b';
 const ESCAPES = { '{': '\uE000c', '}': '\uE000d', '>': '\uE000e' };
 
-// Protect every field, including code, link addresses and strings the inline writer may join.
-// Copy without changing the caller's nodes. Walk iteratively and copy each container only once.
-function protect(content) {
-  const copies = new Map();
-  const stack = [];
-  function copy(x) {
-    if (typeof x === 'string') return x.replaceAll(PREFIX, LITERAL);
-    if (!x || typeof x !== 'object') return x;
-    if (!copies.has(x)) {
-      const clone = Array.isArray(x) ? [...x] : { ...x };
-      copies.set(x, clone);
-      stack.push(clone);
-    }
-    return copies.get(x);
-  }
-  const result = copy(content);
+// Escape only the private snapshot, after itemContent has decoded any JSON list item.
+// Shared nodes may occur on several cards. Protect each of their fields just once per board.
+function protect(content, seen) {
+  const escape = (value) => value.replaceAll(PREFIX, LITERAL);
+  if (typeof content === 'string') return escape(content);
+  const stack = [content];
   while (stack.length) {
     const node = stack.pop();
-    for (const key of Object.keys(node)) node[key] = copy(node[key]);
+    if (!node || typeof node !== 'object' || seen.has(node)) continue;
+    seen.add(node);
+    for (const key of Object.keys(node)) {
+      const value = node[key];
+      if (typeof value === 'string') node[key] = escape(value);
+      else if (value && typeof value === 'object') stack.push(value);
+    }
   }
-  return result;
+  return content;
 }
 
 /** A tag's name without the / it ends in: a walk back from the end, since /\/+$/ on a long run of / not at the end is quadratic. */
@@ -116,8 +113,8 @@ function dates(s) {
 }
 
 /** Inline content as one line of card Markdown: the inline writer's escapes, then dates, { } and >. */
-function cardText(content) {
-  return dates(renderInline(marked(protect(content)), true, { oneLine: true, lineStart: true }))
+function cardText(content, seen) {
+  return dates(renderInline(marked(protect(content, seen)), true, { oneLine: true, lineStart: true }))
     .replaceAll(ESCAPES['{'], '\\{')
     .replaceAll(ESCAPES['}'], '\\}')
     .replaceAll(ESCAPES['>'], '\\>')
@@ -125,32 +122,34 @@ function cardText(content) {
 }
 
 /** The cards of a list and the lists under its items: each task item a card, its parent item's words after ←. */
-function cardsOf(list, parent, out, depth = 0) {
+function cardsOf(list, parent, out, seen, depth = 0) {
   if (depth > 32) return;
   const task = list.task === true;
   for (const item of asList(list.items)) {
-    const words = cardText(itemContent(item));
+    const words = cardText(itemContent(item), seen);
     if (task && words !== '') out.push({ done: isMap(item) && item.checked === true, text: parent ? `${words} ← ${parent}` : words });
     for (const child of isMap(item) ? asList(item.children) : []) {
-      if (isMap(child) && LIST_TYPES.includes(str(child.type))) cardsOf(child, words || parent, out, depth + 1);
+      if (isMap(child) && LIST_TYPES.includes(str(child.type))) cardsOf(child, words || parent, out, seen, depth + 1);
     }
   }
 }
 
 /** The doc as an Obsidian Kanban board's Markdown. */
-function toKanban(doc) {
+function toKanban(input) {
+  const doc = boardSnapshot(input, { enumerable: true });
+  const seen = new Set();
   const all = Array.isArray(doc) ? doc : isMap(doc) ? asList(doc.blocks) : [];
   const title = isMap(doc) ? nonblank(doc.title) : '';
   const lanes = [];
-  let lane = { title: cardText(title) || 'Tasks', cards: [] };
+  let lane = { title: cardText(title, seen) || 'Tasks', cards: [] };
   lanes.push(lane);
   for (const b of all) {
     if (!isMap(b)) continue;
     const type = str(b.type);
     if (isHeading(type)) {
-      const words = cardText(body(b));
+      const words = cardText(body(b), seen);
       if (words !== '') lanes.push((lane = { title: words, cards: [] }));
-    } else if (LIST_TYPES.includes(type)) cardsOf(b, '', lane.cards);
+    } else if (LIST_TYPES.includes(type)) cardsOf(b, '', lane.cards, seen);
   }
   const out = ['---', '', 'kanban-plugin: board', '', '---', ''];
   const shown = lanes.filter((l) => l.cards.length > 0);

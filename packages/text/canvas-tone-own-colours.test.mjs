@@ -57,3 +57,31 @@ test('a nested callout ignores an inherited tone and leaves the colour free', ()
   extra.type = 'callout';
   assert.deepEqual(colours([{ type: 'paragraph', text: 'Hello', extra }, callout('warning', 'Careful.')]), ['2']);
 });
+
+test('snapshot: both Canvas walks share one read of an enumerable tone getter', () => {
+  let reads = 0;
+  const extra = {
+    type: 'callout',
+    get tone() {
+      if (++reads > 1) throw new Error('enumerable tone read twice');
+      return 'tip';
+    },
+  };
+  assert.deepEqual(colours([{ type: 'paragraph', text: 'Hello', extra }]), ['4']);
+  assert.equal(reads, 1);
+});
+
+test('Markdown and Canvas use the same snapshot of the document and its blocks', () => {
+  let blocksRead = 0;
+  let tonesRead = 0;
+  const block = {
+    type: 'callout', text: 'Hello',
+    get tone() { tonesRead++; return 'warning'; },
+  };
+  const doc = { get blocks() { blocksRead++; return [block]; } };
+  const { nodes } = writer.format.write(doc, {});
+  assert.equal(nodes[0].color, '2');
+  assert.match(nodes[0].text, /Warning/);
+  assert.equal(blocksRead, 1);
+  assert.equal(tonesRead, 1);
+});

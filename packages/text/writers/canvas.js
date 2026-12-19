@@ -14,6 +14,7 @@
 // sections' anchors, so they stay put across runs. Doc words reach the JSON only through the Markdown
 // writer's escapes and JSON.stringify, so { } < > " stay text. Render-only: the writers-keep tests hold
 // the registry's writers to every word, and a board cuts long sections.
+import { boardSnapshot } from '../board-snapshot.js';
 import { toMarkdown, toPlainText } from '../index.js';
 import { json } from '../format-kit.js';
 import { slug } from '../heading-anchors.js';
@@ -69,7 +70,8 @@ function sectionsOf(blocks) {
 }
 
 /** The doc as a JSON Canvas board: { nodes, edges }. */
-function toCanvas(doc) {
+function toCanvas(input) {
+  const doc = boardSnapshot(input);
   const blocks = (Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : []).filter(isMap);
   const { sections, parts } = sectionsOf(blocks);
   // Every top-level heading's anchor as render --heading-ids writes it: its id, else its slug, -2 on a repeat.
@@ -100,7 +102,7 @@ function toCanvas(doc) {
     let color;
     eachMap(s.blocks, (m) => {
       if (m.type === 'image' && typeof m.src === 'string' && safeImageUrl(m.src)) images.push(m.src);
-      // Read the callout's own tone once, only while the card still needs a colour.
+      // The first known own tone colours the card.
       if (m.type !== 'callout' || color !== undefined || !Object.hasOwn(m, 'tone')) return;
       const value = m.tone;
       if (typeof value !== 'string') return;
