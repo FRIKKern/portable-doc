@@ -121,8 +121,13 @@ function link(href, words, fallback, meter, depth) {
   return href === null ? children : [{ type: 'link', href, children }];
 }
 
+// A run's words with no macro edge in them: the edge is no character of the text, so what is copied out
+// of a run whole (code as written, a run past the work budget or the depth) holds none.
+const bare = (s) => (s.includes(MACRO_EDGE) ? s.replaceAll(MACRO_EDGE, '') : s);
+
 // Code's literal forms: `++code++`, `+code+` and `pass:c[code]` hold the code as written.
-const literal = (inner) => {
+const literal = (raw) => {
+  const inner = bare(raw);
   const pass = /^pass:c?\[([\s\S]*)\]$/.exec(inner);
   return pass ? pass[1].replace(/\\\]/g, ']') : inner.replace(/^(\+\+?)([\s\S]+)\1$/, '$2');
 };
@@ -234,7 +239,7 @@ function passthrough(s, i, prev, find) {
  * an xref, link macro or bare address is its text, as a link holds no link.
  */
 export function asciidocInline(s, meter = null, depth = 0, linked = false) {
-  if ((meter && !meter.spend(s.length + 1)) || depth >= MAX_DEPTH) return s ? [text(s)] : [];
+  if ((meter && !meter.spend(s.length + 1)) || depth >= MAX_DEPTH) return s ? [text(bare(s))] : [];
   const find = closers(s);
   const out = [];
   let plain = '';

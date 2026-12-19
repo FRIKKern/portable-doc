@@ -122,6 +122,29 @@ test('the doc title and an image .title, which import reads as is, keep their wo
   assert.equal(back(figure)[0].alt, 'blink:x[y]');
 });
 
+test('the edge is no character of code, nor of a run read as its words past the depth or the work budget', () => {
+  const leaks = (value) => JSON.stringify(value).includes('\\u0001');
+  // Code copies its words as written: {empty} there is nothing, as on main.
+  const code = (value) => ({ type: 'code', value });
+  assert.deepEqual(back('Run `a{empty}link:x[y]` now\n'), [p(t('Run '), code('alink:x[y]'), t(' now'))]);
+  assert.deepEqual(back('`{empty}xref:a[b]`\n'), [p(code('xref:a[b]'))]);
+  assert.deepEqual(back('``a{empty}link:x[y]``\n'), [p(code('alink:x[y]'))]);
+  assert.deepEqual(back('`++a{empty}link:x[y]++`\n'), [p(code('alink:x[y]'))]);
+  assert.deepEqual(back('`pass:c[a{empty}link:x[y\\]]`\n'), [p(code('alink:x[y]'))]);
+  // A run nested past the depth cap is its words as written, with no edge in them.
+  const deep = `${'[.underline]#'.repeat(99)}*b{empty}link:x[y]*${'#'.repeat(99)}\n`;
+  const read = fromAsciiDoc(deep);
+  assert.equal(leaks(read), false);
+  assert.match(JSON.stringify(read.doc), /blink:x\[y\]/);
+  // Past the work budget a run is its words as written, with no edge in them.
+  for (const budget of [5, 20]) {
+    const spent = fromAsciiDoc('a *b{empty}link:x[y]* c\n', { budget });
+    assert.equal(leaks(spent), false, String(budget));
+    assert.match(JSON.stringify(spent.doc), /blink:x\[y\]/, String(budget));
+  }
+  assert.deepEqual(fromAsciiDoc('a *b{empty}link:x[y]* c\n', { budget: 5 }).doc.blocks, [p(t('a *blink:x[y]* c'))]);
+});
+
 test('links just after words are written and read in linear time', () => {
   const N = 20_000;
   const content = [];
