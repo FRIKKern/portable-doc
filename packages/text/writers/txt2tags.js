@@ -115,11 +115,130 @@ function leaf(n, linked) {
   return out;
 }
 
+// Marks that set a leaf's words: a leaf under one writes them even with no text, so it is never grouped.
+const SETS_WORDS = new Set(['wikilink', 'blockref', 'tag', 'valueref']);
+const signOf = (name) => (Object.hasOwn(MARK_OF, name) ? MARK_OF[name] : '');
+// The wrap signs a node puts around its words, for a text leaf (its marks) or a mark node (its type);
+// null for any other node, or a leaf under a mark that sets its words. Marks leaf ignores count as none.
+function signsOf(n) {
+  if (!isMap(n)) return null;
+  if (n.type === 'code') return new Set();
+  if (n.type !== 'text') return Object.hasOwn(MARK_OF, str(n.type)) ? new Set([signOf(n.type)].filter(Boolean)) : null;
+  const signs = new Set();
+  for (const m of asList(n.marks)) {
+    const name = markName(m);
+    if (SETS_WORDS.has(name)) return null;
+    if (signOf(name) !== '') signs.add(signOf(name));
+  }
+  return signs;
+}
+const markedAs = (n, name) => asList(n.marks).some((m) => markName(m) === name);
+// Code with no mark around it: a code node, or a leaf marked code and nothing but marks with no sign.
+const bareCode = (n, signs) => isMap(n) && (n.type === 'code' || (n.type === 'text' && signs?.size === 0 && markedAs(n, 'code') && !markedAs(n, 'link')));
+// A node without the mark of one sign: a leaf less its marks of that sign; a mark node of that sign is
+// its children, each leaf of them less that sign too.
+function without(n, sign) {
+  if (n.type !== 'text') return signOf(n.type) === sign ? asList(n.children).map((c) => (isMap(c) && c.type === 'text' ? without(c, sign) : c)) : [n];
+  return [{ ...n, marks: asList(n.marks).filter((m) => signOf(markName(m)) !== sign) }];
+}
+
+// What a node writes, as two facts: empty (nothing at all) and breaks (holds a line end). Kept per node
+// for one inline write (inline at depth 0 starts a fresh map, so a doc changed between writes is read
+// anew) and cut at MAX_VALUE_DEPTH, so asking for every node of a row and the rows inside it stays linear.
+let FACTS = new WeakMap();
+const OPAQUE = { empty: false, breaks: false };
+function factsOf(n, depth) {
+  if (typeof n === 'string') return { empty: n === '', breaks: n.includes('\n') };
+  if (!isMap(n)) return OPAQUE;
+  if (depth >= MAX_VALUE_DEPTH) return { empty: false, breaks: true };
+  let f = FACTS.get(n);
+  if (f) return f;
+  const type = str(n.type);
+  if (type === 'hardBreak' || type === 'break') f = { empty: false, breaks: true };
+  else if (type === 'code') f = { empty: mono(codeValue(n)) === '', breaks: false };
+  else if (type === 'text') {
+    const words = leafValue(n);
+    // A link writes its address when it has no words, and a mark that sets words writes them; code of
+    // blanks alone writes nothing, as mono does.
+    const none = words === '' || (markedAs(n, 'code') && mono(words) === '');
+    f = { empty: none && signsOf(n) !== null && !markedAs(n, 'link'), breaks: words.includes('\n') };
+  } else if (Object.hasOwn(MARK_OF, type)) {
+    f = { empty: true, breaks: false };
+    for (const c of unwrap(asList(n.children))) {
+      const k = factsOf(c, depth + 1);
+      f = { empty: f.empty && k.empty, breaks: f.breaks || k.breaks };
+    }
+  } else f = OPAQUE;
+  FACTS.set(n, f);
+  return f;
+}
+
+// Inline pieces side by side. Pieces under the same mark, each wrapped on its own, would put a closer
+// right before an opener: **a****b** makes one run of four, which txt2tags reads as bold a** then b**,
+// and ``a````b`` as code a`` then b``; txt2tags has no empty mark to part them. So a row of pieces that
+// share a mark goes in it once (**a//b//**), the longest row first, and code side by side is one span.
+// Pieces that write nothing are left out first, so they part no row. A piece holding a line end joins
+// no row, so no row spans a line end; byLine first cuts off the words such a leaf has on the line of a
+// neighbour, so they still join it. Each level takes one sign away, so the work stays linear in the row.
+// A row with each marked leaf that holds a line end cut where it meets a neighbour of a shared mark:
+// its words before the first line end, and after the last, become their own leaves, which join the row
+// on their line, and the rest (one leaf from the first line end to the last) joins none. A leaf with no
+// such neighbour stays whole, as it was written before. Code and links are one line as they are written.
+function byLine(nodes) {
+  const signs = nodes.map(signsOf);
+  const shares = (i, j) => signs[j] != null && [...signs[i]].some((sg) => signs[j].has(sg));
+  const out = [];
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    const words = signs[i] !== null && n.type === 'text' && !markedAs(n, 'code') && !markedAs(n, 'link') ? leafValue(n) : '';
+    const first = words.indexOf('\n');
+    if (first < 0) {
+      out.push(n);
+      continue;
+    }
+    const last = words.lastIndexOf('\n');
+    const cut = [i > 0 && shares(i, i - 1) ? first : 0, i + 1 < nodes.length && shares(i, i + 1) ? last + 1 : words.length];
+    for (const value of [words.slice(0, cut[0]), words.slice(cut[0], cut[1]), words.slice(cut[1])]) if (value !== '') out.push({ ...n, value });
+  }
+  return out;
+}
+function row(list, depth, linked) {
+  const nodes = byLine(list.filter((n) => !factsOf(n, depth).empty));
+  const signs = nodes.map((n) => (factsOf(n, depth).breaks ? null : signsOf(n)));
+  const parts = [];
+  for (let i = 0; i < nodes.length;) {
+    let end = i + 1;
+    let best = null;
+    for (const s of depth < MAX_VALUE_DEPTH ? signs[i] ?? [] : []) {
+      let j = i + 1;
+      while (j < nodes.length && signs[j]?.has(s)) j++;
+      if (j > end) [end, best] = [j, s];
+    }
+    if (best !== null) parts.push(wrap(best, row(unwrap(nodes.slice(i, end).flatMap((n) => without(n, best))), depth + 1, linked)));
+    else if (signs[i] !== null && bareCode(nodes[i], signs[i])) {
+      while (end < nodes.length && signs[end] !== null && bareCode(nodes[end], signs[end])) end++;
+      parts.push(end - i > 1 ? mono(nodes.slice(i, end).map((n) => (n.type === 'code' ? codeValue(n) : leafValue(n))).join('')) : inline(nodes[i], depth, linked));
+    } else parts.push(inline(nodes[i], depth, linked));
+    i = end;
+  }
+  return glue(parts);
+}
+
 /** Inline content as txt2tags, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
 function inline(nodes, depth = 0, linked = false) {
+  if (depth > 0) return inlineAt(nodes, depth, linked);
+  const outer = FACTS;
+  FACTS = new WeakMap();
+  try {
+    return inlineAt(nodes, 0, linked);
+  } finally {
+    FACTS = outer;
+  }
+}
+function inlineAt(nodes, depth, linked) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP, 'piece');
   if (typeof nodes === 'string' || typeof nodes === 'number') return esc(str(nodes), 'piece');
-  if (Array.isArray(nodes)) return glue(unwrap(nodes).map((n) => inline(n, depth + 1, linked)));
+  if (Array.isArray(nodes)) return row(unwrap(nodes), depth + 1, linked);
   if (!isMap(nodes)) return '';
   const n = nodes;
   const kids = () => inline(asList(n.children), depth + 1, linked);
