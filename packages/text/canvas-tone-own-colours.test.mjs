@@ -1,0 +1,31 @@
+// A callout colours its card only by a tone COLORS names itself. A tone named like an inherited
+// member, such as __proto__ or constructor, used to read Object.prototype: __proto__ wrote "color": {}
+// (JSON Canvas wants a string) and constructor took the card's colour slot, so a warning after it was
+// left uncoloured.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { writer } from './writers/canvas.js';
+
+const t = (value) => ({ type: 'text', value });
+const h = (level, words) => ({ type: 'heading', level, content: [t(words)] });
+const callout = (tone, words) => ({ type: 'callout', tone, content: [t(words)] });
+const colours = (blocks) => JSON.parse(writer.format.print(writer.format.write({ title: 'Board', blocks }, {}))).nodes.filter((n) => n.type === 'text').map((n) => n.color ?? null);
+
+for (const tone of ['__proto__', 'constructor']) {
+  test(`a callout with tone ${tone} gives no colour, and a warning after it still colours its card`, () => {
+    assert.deepEqual(colours([h(2, 'Odd'), callout(tone, 'Odd tone.')]), [null]);
+    assert.deepEqual(colours([h(2, 'Step'), callout(tone, 'Odd tone.'), callout('warning', 'Mind the step.')]), ['2']);
+  });
+}
+
+test('the named tones keep their colours, in any case', () => {
+  assert.deepEqual(colours([h(2, 'A'), callout('Warning', 'a'), h(2, 'B'), callout('tip', 'b'), h(2, 'C'), callout('NOTE', 'c')]), ['2', '4', '5']);
+});
+
+test('a later callout is not read once the card has its colour, so a tone with no text form does not stop the board', () => {
+  const blocks = [
+    { type: 'callout', tone: 'tip', text: 'Hello' },
+    { type: 'paragraph', text: 'World', extra: { type: 'callout', tone: { toString: null } } },
+  ];
+  assert.deepEqual(colours(blocks), ['4']);
+});
