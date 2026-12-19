@@ -264,6 +264,10 @@ export function fromDocBook(text, limits) {
     if (!said) return lead;
     return `${lead}<del>${said}</del>${/\s$/.test(raw) ? ' ' : ''}`;
   };
+  // A bold or italic round a strike's <del> is written <strong> or <em>: ** or * between a letter and < (x**<del>a</del>**)
+  // is no mark, as ~~ beside punctuation is none. Tags pair wherever they stand, nested in any order.
+  const TAGS = { '**': 'strong', '*': 'em' };
+  const wrap = (run, said) => (said[0] === '<' || said.at(-1) === '>' ? `<${TAGS[run]}>${said}</${TAGS[run]}>` : `${run}${said}${run}`);
   const emphasisRun = (k) => (strong(k) ? '**' : struck(k) ? STRIKE : '*');
   const runOf = (k) => (typeof k === 'string' ? '' : k.name === 'emphasis' ? emphasisRun(k) : CODE.has(k.name) ? '`' : '');
   const wordsOf = (given) => {
@@ -280,7 +284,7 @@ export function fromDocBook(text, limits) {
       else {
         // Their kids as one row, read once, so kids of one mark inside them join too: *`ab`*, not *`a``b`*.
         const said = squash(wordsOf(kids.slice(i, j).flatMap((e) => e.kids)));
-        if (said) out.push(`${run}${said}${run}`);
+        if (said) out.push(wrap(run, said));
       }
       i = j;
     }
@@ -298,7 +302,7 @@ export function fromDocBook(text, limits) {
       const run = emphasisRun(n);
       if (run === STRIKE) return strike(n.kids);
       const said = words(); // once: a second read would double each level's work, and its footnotes
-      return said && `${run}${said}${run}`;
+      return said && wrap(run, said);
     }
     if (CODE.has(n.name)) return codeSpan(textOf(n));
     if ((n.name === 'link' || n.name === 'ulink' || n.name === 'xref') && (href || end) && !/[<>\s]/.test(href || end)) return `[${words() || esc(href || end)}](<${href || `#${end}`}>)`;

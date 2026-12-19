@@ -105,3 +105,32 @@ test('underlines nested deep and many side by side read in linear time', () => {
   const out = underBudget(2000, () => read(side));
   assert.equal(out.filter((k) => k.type === 'strikethrough').length, 5_000);
 });
+
+test('bold or italic round a strike, right beside a letter, keeps its mark: no stray * around the strike', () => {
+  const b = (...children) => ({ type: 'strong', children });
+  const i = (...children) => ({ type: 'em', children });
+  const S = '<emphasis role="strikethrough">a</emphasis>';
+  assert.deepEqual(read(`x<emphasis role="strong">${S}</emphasis>y`), [txt('x'), b(s(txt('a'))), txt('y')]);
+  assert.deepEqual(read(`x<emphasis role="strong">${S}</emphasis>`), [txt('x'), b(s(txt('a')))]);
+  assert.deepEqual(read(`<emphasis role="strong">${S}</emphasis>y`), [b(s(txt('a'))), txt('y')]);
+  assert.deepEqual(read(`x<emphasis>${S}</emphasis>y`), [txt('x'), i(s(txt('a'))), txt('y')]);
+  assert.deepEqual(read(`<emphasis>${S}</emphasis>y`), [i(s(txt('a'))), txt('y')]);
+  // Bold, italic and strike nested in either order; a strike at one edge only; bold runs side by side.
+  assert.deepEqual(read(`x<emphasis role="strong"><emphasis>${S}</emphasis></emphasis>y`), [txt('x'), b(i(s(txt('a')))), txt('y')]);
+  assert.deepEqual(read(`x<emphasis><emphasis role="strong">${S}</emphasis> b</emphasis>y`), [txt('x'), i(b(s(txt('a'))), txt(' b')), txt('y')]);
+  assert.deepEqual(read(`x<emphasis role="strong">b ${S}</emphasis>y`), [txt('x'), b(txt('b '), s(txt('a'))), txt('y')]);
+  assert.deepEqual(read(`x<emphasis role="strong">b</emphasis><emphasis role="strong">${S}</emphasis>y`), [txt('x'), b(txt('b'), s(txt('a'))), txt('y')]);
+  assert.deepEqual(read(`x<emphasis role="strikethrough"><emphasis role="strong">${S}</emphasis></emphasis>y`), [txt('x'), s(b(txt('a'))), txt('y')]);
+  // Words ending in > keep their bold.
+  assert.deepEqual(read('x<emphasis role="strong">a&gt;</emphasis>y'), [txt('x'), b(txt('a>')), txt('y')]);
+});
+
+test('re then bold struck do, as toDocBook writes it, round-trips', () => {
+  const doc = { blocks: [p(t('re'), t('do', ['bold', 'strike']), t('ne'))] };
+  const xml = toDocBook(doc);
+  assert.match(xml, /re<emphasis role="strong"><emphasis role="strikethrough">do<\/emphasis><\/emphasis>ne/);
+  assert.deepEqual(fromDocBook(xml).doc.blocks[0].content, [txt('re'), { type: 'strong', children: [s(txt('do'))] }, txt('ne')]);
+  const em = fromDocBook(toDocBook({ blocks: [p(t('re'), t('do', ['italic', 'strike']), t('ne'))] })).doc.blocks[0].content;
+  assert.deepEqual(em.map((k) => k.type), ['text', 'em', 'text']);
+  assert.deepEqual(em[1].children, [s(txt('do'))]);
+});
