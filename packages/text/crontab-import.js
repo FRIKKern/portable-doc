@@ -5,13 +5,15 @@
 // in plain words ("at 02:30 on Monday to Friday"). `system` reads a /etc/crontab or cron.d file, whose jobs
 // name a user before the command. Written: an Environment table and a Jobs table (schedule as written, in
 // words, user, command cut at 200 characters with a leading secret-named NAME=value shown as (hidden),
-// description). Every line and list item is drawn from the
+// description). A URL's password, in a setting's value or anywhere in a command, is shown as (hidden) too
+// (url-secret.js), before the cut. Every line and list item is drawn from the
 // import's work meter (import-work.js) before it is read, every row before it is written. Nothing is run,
 // scheduled, fetched or read.
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { numberText } from './number-text.js';
+import { hideUrlPassword } from './url-secret.js';
 
 /** The work of one line or one list item over its length. */
 export const ITEM_WORK = 8;
@@ -158,7 +160,7 @@ export function fromCrontab(source, limits, { title, system = false } = {}) {
       if (!/^#+\s*m\s+h\s+dom\s+mon\s+dow\b/i.test(text)) note.push(text.replace(/^#+\s*/, ''));
     }
     else if ((m = /^([A-Za-z_]\w*)\s*=\s*(.*)$/.exec(text))) {
-      env.push({ name: m[1], value: SECRET.test(m[1]) ? '(hidden)' : m[2].replace(/^(["'])(.*)\1$/, '$2') });
+      env.push({ name: m[1], value: SECRET.test(m[1]) ? '(hidden)' : hideUrlPassword(m[2].replace(/^(["'])(.*)\1$/, '$2')) });
       note = [];
     } else if ((m = /^(@\w+|(?:\S+\s+){4}\S+)\s+(.+)$/.exec(text)) && !(system && !/\s/.test(m[2]))) {
       const when = m[1][0] === '@' ? Object.hasOwn(SHORTHAND, m[1].slice(1).toLowerCase()) ? { words: SHORTHAND[m[1].slice(1).toLowerCase()] } : { bad: `${m[1]} is no cron shorthand` } : describe(m[1].split(/\s+/), meter);
@@ -169,7 +171,7 @@ export function fromCrontab(source, limits, { title, system = false } = {}) {
       const bad = when.bad;
       if (bad) notices.push({ code: RANGE, path: '', line: line + 1, fix: `this job's schedule is not valid: ${bad}` });
       const [, user, command] = system ? /^(\S+)\s+([\s\S]*)$/.exec(m[2]) : [, '', m[2]];
-      jobs.push({ schedule: m[1].replace(/\s+/g, ' '), words: bad ? `not valid: ${bad}` : when.words, user, command: hideSettings(command), desc: note.join(' ') });
+      jobs.push({ schedule: m[1].replace(/\s+/g, ' '), words: bad ? `not valid: ${bad}` : when.words, user, command: hideUrlPassword(hideSettings(command)), desc: note.join(' ') });
       note = [];
     } else {
       notices.push({ code: SYNTAX, path: '', line: line + 1, fix: `this line is no job, setting or comment, so it is left out${system ? '' : ' (a /etc/crontab or cron.d file names a user before each command)'}` });
