@@ -13,6 +13,7 @@
 //   <ref>…</ref> <ref name=a /> <references/> [n] markers, one footnote block at <references/> (else at the end);
 //                                             refs all named fn-1 to fn-n keep those numbers
 //   <syntaxhighlight lang> <source lang>      code with its lang; <pre> and lines opening with a space code
+//   <blockquote>…</blockquote>                a quote; a last <br />— name in it, as toWikitext writes one, its cite
 //   <nowiki>…</nowiki>                        its text as written
 //   ---- and __TOC__                          a divider and a toc block
 //   [[Category:Docs]]                         meta.tags
@@ -44,6 +45,13 @@ const FILE_OPT = /^(?:thumb|thumbnail|frame|framed|frameless|border|left|right|c
 const FRAMED = /^(?:thumb|thumbnail|frame|framed)$/i;
 const MARKS = /^([*#;:]+)[ \t]*(.*)$/;
 const FIRST = /^(?:={1,6}.*=[ \t]*$|-{4,}|[*#;:]|[ \t]*\{\||[ \t]*__TOC__[ \t]*$| |\uE003\d+\uE003[ \t]*$|[ \t]*\uE004)/;
+// A <blockquote> opening a line, the name ended by a space, / or >, its attributes with it (a quoted
+// value may hold a >); each piece of it starts with a character no other piece does, so it is read in one pass.
+const QUOTE_OPEN = /^[ \t]*<blockquote(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*>/i;
+// A </blockquote>, or an inline <code> or <tt> whose words hold one that closes nothing.
+const QUOTE_CLOSE_OR_CODE = /<\/blockquote\s*>|<(code|tt)>/gi;
+const CODE_CLOSE = { code: /<\/code>/g, tt: /<\/tt>/g };
+const BR_ALL = /<br\s*\/?>/gi;
 
 function merge(nodes) {
   const out = [];
@@ -593,6 +601,32 @@ export function fromWikitext(wikitext, limits) {
   }
 
   const all = src.split('\n');
+  // Where each line starts in src, and how long it was: a line read in part keeps its end, so where
+  // what is left of it starts is its start plus its length less what is left.
+  const lineAt = [];
+  const lineLength = all.map((l) => l.length);
+  for (let i = 0, at = 0; i < all.length; at += all[i].length + 1, i++) lineAt.push(at);
+  const leftAt = (j) => lineAt[j] + lineLength[j] - all[j].length;
+  // Each </blockquote> in src, where it starts and ends, found once in one pass, so each quote finds
+  // its close by a binary search, not by a scan from each opener to a close that may never come.
+  // One in an inline <code> or <tt> (lower case, as the inline reader reads them) is its words; a
+  // <code> no close follows is a word, and once one has none, no later one of its kind has either.
+  const quoteCloses = [];
+  const quoteEnds = new Map();
+  const unclosed = new Set();
+  QUOTE_CLOSE_OR_CODE.lastIndex = 0;
+  for (let c; (c = QUOTE_CLOSE_OR_CODE.exec(src)); ) {
+    if (c[1] === undefined) {
+      quoteCloses.push(c.index);
+      quoteEnds.set(c.index, c.index + c[0].length);
+    } else if (Object.hasOwn(CODE_CLOSE, c[1]) && !unclosed.has(c[1])) {
+      const shut = CODE_CLOSE[c[1]];
+      shut.lastIndex = QUOTE_CLOSE_OR_CODE.lastIndex;
+      const e = shut.exec(src);
+      if (e) QUOTE_CLOSE_OR_CODE.lastIndex = e.index + e[0].length;
+      else unclosed.add(c[1]);
+    }
+  }
   const blocks = [];
   const starts = [];
   const own = (b, line) => {
@@ -622,6 +656,7 @@ export function fromWikitext(wikitext, limits) {
     const l = all[k];
     const line = k + 1;
     let m;
+    let close;
     if (blank(l)) k++;
     else if ((m = /^(={1,6})(.+)\1[ \t]*$/.exec(l)) && m[2].trim()) {
       const content = flat(inline(m[2]));
@@ -649,6 +684,15 @@ export function fromWikitext(wikitext, limits) {
       const entries = [];
       for (; k < all.length && (m = MARKS.exec(all[k])); k++) entries.push({ marks: m[1].slice(0, 8), words: m[2] });
       for (const b of list(entries, 0)) own(b, line);
+    } else if ((m = QUOTE_OPEN.exec(l)) && (close = quoteClose(k, m[0].length)) !== null) {
+      // A quote, from its <blockquote> to the first </blockquote>; what follows the close on its line is
+      // read next, its leading spaces left out (they open no code there).
+      const [j, at, end] = close;
+      const inner = j === k ? l.slice(m[0].length, at) : [l.slice(m[0].length), ...all.slice(k + 1, j), all[j].slice(0, at)].join('\n');
+      const quote = quoteOf(inner);
+      if (quote) own(quote, line);
+      all[j] = all[j].slice(end).replace(/^[ \t]+/, '');
+      k = blank(all[j]) ? j + 1 : j;
     } else if (l.startsWith(' ')) {
       const body = [];
       for (; k < all.length && all[k].startsWith(' ') && !blank(all[k]); k++) body.push(all[k].slice(1));
@@ -656,7 +700,7 @@ export function fromWikitext(wikitext, limits) {
     } else {
       const words = [];
       do words.push(all[k++]);
-      while (k < all.length && !blank(all[k]) && !FIRST.test(all[k]));
+      while (k < all.length && !blank(all[k]) && !FIRST.test(all[k]) && !QUOTE_OPEN.test(all[k]));
       // A paragraph; each file link in it an image or figure block of its own, where it stands.
       let run = [];
       const flush = () => {
@@ -673,6 +717,52 @@ export function fromWikitext(wikitext, limits) {
       }
       flush();
     }
+  }
+
+  /** The line src's offset `at` is in: the last line starting at or before it, by a binary search. */
+  function lineOf(at) {
+    let lo = 0;
+    let hi = lineAt.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (lineAt[mid] <= at) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo - 1;
+  }
+
+  /**
+   * Where the </blockquote> closing a quote opened on line `k` (its opener `from` long) is: its line,
+   * and where its tag starts and ends in what is left of that line; null when none follows.
+   */
+  function quoteClose(k, from) {
+    const close = firstFrom(quoteCloses, leftAt(k) + from);
+    if (close === -1) return null;
+    const j = lineOf(close);
+    const left = leftAt(j);
+    return [j, close - left, quoteEnds.get(close) - left];
+  }
+
+  /**
+   * A quote's words as a blockquote: a last <br />— name, as toWikitext writes a quote's cite, is its
+   * cite, the name's words with any marks in it read and left out; null when it holds neither words nor a cite.
+   */
+  function quoteOf(inner) {
+    let words = inner;
+    let cite = '';
+    let br = null;
+    BR_ALL.lastIndex = 0;
+    for (let b; (b = BR_ALL.exec(inner)); ) br = b;
+    if (br) {
+      const tail = inner.slice(br.index + br[0].length).trim();
+      const name = tail.startsWith('—') ? plain(flat(inline(tail.slice(1)))).replace(/\s+/g, ' ').trim() : '';
+      if (name) {
+        words = inner.slice(0, br.index);
+        cite = name;
+      }
+    }
+    const content = flat(inline(words));
+    return content.length || cite ? { type: 'blockquote', content, ...(cite ? { cite } : {}) } : null;
   }
 
   /** A {| … |} table's inner lines as a table: |- parts rows, ! and | open cells, a first row of ! cells the head (a table of that row alone a head with no rows). */
@@ -751,7 +841,17 @@ export function fromWikitext(wikitext, limits) {
     title = plain(blocks.shift().content);
     starts.shift();
   }
-  const pathOf = (line) => `/blocks/${Math.max(0, starts.findLastIndex((s) => s <= line))}`;
+  // The block a line is in: the last whose start is at or before it, by a binary search (starts only grow).
+  const pathOf = (line) => {
+    let lo = 0;
+    let hi = starts.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (starts[mid] <= line) lo = mid + 1;
+      else hi = mid;
+    }
+    return `/blocks/${Math.max(0, lo - 1)}`;
+  };
   const doc = { ...(title ? { title } : {}), ...(tags.length ? { meta: { tags } } : {}), blocks };
   const notices = found.map(({ name, line }) => ({ code: 'wikitext_template_kept', name, path: pathOf(line), line, fix: `the {{${name}}} template has no doc form; its name and plain arguments are kept as text` }));
   if (cut) {
