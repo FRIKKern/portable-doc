@@ -399,9 +399,33 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, mys
  * With `notion` (flavor 'notion'), Markdown escapes what Notion would read as maths or a toggle.
  * With `marks` ({ strong, em }, toMarkdown's style), Markdown writes those markers; a _ one beside a word is * instead.
  */
+// Two code runs side by side under the same marks are one code span in Markdown: `a` then `b` would
+// write `a``b`, whose `` is no closer, so it reads back as the one span a``b. Their words are joined
+// and written once, `ab`, in one walk over the leaves. The same marks are the same set, as emit keeps
+// a mark open across leaves that both hold it: in any order, a mark held twice counting once. An
+// empty leaf, code or not and under any marks, writes nothing, so it parts no two runs and is left out.
+const markSet = (marks) => new Set(marks.map((m) => `${m.key}\u0000${m.url ?? ''}`));
+const sameMarks = (a, b) => a.size === b.size && [...a].every((k) => b.has(k));
+function joinCode(leaves) {
+  const out = [];
+  let prevSet = null;
+  for (const leaf of leaves) {
+    if (leaf.text === '') continue;
+    const prev = out.at(-1);
+    const set = leaf.code ? markSet(leaf.marks) : null;
+    if (leaf.code && prev?.code && sameMarks(prevSet, set)) prev.text += leaf.text;
+    else {
+      out.push(leaf.code ? { ...leaf } : leaf);
+      prevSet = set;
+    }
+  }
+  return out;
+}
+
 export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null, embeds = false, wikilink = null, page = null, obsidian = null, myst = null, jekyll = false, gitlab = false, notion = false, marks = null } = {}) {
-  const leaves = [];
+  let leaves = [];
   flatten(nodes, [], leaves, 0);
+  if (md) leaves = joinCode(leaves);
   const esc = myst ? mystLineStart : jekyll ? jekyllLineStart : gitlab ? gitlabLineStart : notion ? notionLineStart : escLineStart;
   const s = emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, myst, jekyll, gitlab, notion, marks).replace(/\r\n?/g, '\n');
   if (oneLine) {
