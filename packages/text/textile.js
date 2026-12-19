@@ -116,12 +116,16 @@ const markAttr = (m, k) => (isMap(m) ? str((isMap(m.attrs) ? m.attrs[k] : undefi
 const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.content) && n.content.length ? n.content : [n]));
 const MARKS = { strong: '*', em: '_', s: '-', u: '+' };
 // Inline code on one line: @code@ as written, <code> when it holds an @, else escaped text.
-// Code of only spaces is a space, so the words beside it stay apart.
+// Code of only spaces is a space, so the words beside it stay apart. A space at an edge of the code
+// is written beside it, as a mark's edge spaces are: a, code " b" and c reads back a b c, not abc.
 function mono(v) {
-  const s = oneLine(str(v).replace(/[\u0001\u0002\u0003]/g, ''));
+  const raw = str(v).replace(/[\u0001\u0002\u0003]/g, '');
+  const s = oneLine(raw);
   if (s === '') return v === '' ? '' : ' ';
-  if (!s.includes('@')) return effect('@', s);
-  return /<\/?code/i.test(s) ? esc(s) : `<code>${s.replace(/[&<>]/g, (c) => NAMED[c])}</code>`;
+  const lead = SPACE.has(raw[0]) ? ' ' : '';
+  const trail = SPACE.has(raw[raw.length - 1]) ? ' ' : '';
+  if (!s.includes('@')) return effect('@', `${lead}${s}${trail}`);
+  return `${lead}${/<\/?code/i.test(s) ? esc(s) : `<code>${s.replace(/[&<>]/g, (c) => NAMED[c])}</code>`}${trail}`;
 }
 
 // `open`: the mark signs already open round this text. A mark open again inside itself is written once:
