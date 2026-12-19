@@ -1,17 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
-// The last main writer before the marker fix. Pin it so the comparison survives a merge.
-// Only rebase the relative imports: both writers use the same inline writer and alias tables.
+// Pin the pre-fix Kanban and inline writers so a change to either side cannot mask a
+// difference. Resolve the remaining helper imports relative to this package as usual.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import { writer } from './writers/kanban.js';
 
 const base = '9273e84c6f0d8a65500dbb0b446d9a4c999354f5';
-const source = execFileSync('git', ['show', `${base}:packages/text/writers/kanban.js`], {
-  cwd: new URL('.', import.meta.url), encoding: 'utf8',
-});
-const absolute = source.replaceAll("from '../", `from '${new URL('.', import.meta.url).href}`);
-const { writer: main } = await import(`data:text/javascript;base64,${Buffer.from(absolute).toString('base64')}`);
+const dir = new URL('.', import.meta.url);
+const source = (file) => execFileSync('git', ['show', `${base}:packages/text/${file}`], { cwd: dir, encoding: 'utf8' });
+const moduleUrl = (js) => `data:text/javascript;base64,${Buffer.from(js).toString('base64')}`;
+const inline = source('inline.js')
+  .replace("from '@portable-doc/validate'", `from '${import.meta.resolve('@portable-doc/validate')}'`)
+  .replaceAll("from './", `from '${dir.href}`);
+const kanban = source('writers/kanban.js')
+  .replace("from '../inline.js'", `from '${moduleUrl(inline)}'`)
+  .replaceAll("from '../", `from '${dir.href}`);
+const { writer: main } = await import(moduleUrl(kanban));
 
 const board = (items) => [{ type: 'list', task: true, items }];
 const card = (...content) => board([{ content }]);
@@ -138,4 +143,74 @@ test('shared chips, split marks and link attributes retain main’s observable r
     return card({ type: 'text', value: 'Review', marks: [{ type: 'link', attrs: target }] });
   }, 'attribute descriptor');
   assert.deepEqual(attrs, { name: 'Error', message: 'descriptor' });
+});
+
+test('Kanban keeps shared and hidden literals even when the card uses every private-use character', () => {
+  const chars = [];
+  for (const [lo, hi] of [[0xe000, 0xf8ff], [0xf0000, 0xffffd], [0x100000, 0x10fffd]]) {
+    for (let cp = lo; cp <= hi; cp++) chars.push(String.fromCodePoint(cp));
+  }
+  const all = chars.join('');
+  const otherHighs = Array.from({ length: 1023 }, (_, i) => String.fromCharCode(0xd801 + i)).join('');
+  for (const hidden of [false, true]) {
+    const make = () => {
+      if (hidden) {
+        const chip = Object.defineProperty({ type: 'chip' }, 'text', { get() { return '\uD800c'; } });
+        return card({ type: 'code', value: all }, chip);
+      }
+      const chip = { type: 'chip', text: '\uD800' };
+      return card({ type: 'code', value: all.repeat(2) + otherHighs }, chip, chip, { type: 'text', value: 'c' });
+    };
+    const expected = outcome(main.format, make).out;
+    assert.ok(cards(expected)[0].endsWith(hidden ? '\uD800c' : '\uD800\uD800c'));
+    assert.ok(outcome(writer.format, make).out === expected, hidden ? 'hidden prefix' : 'shared prefix');
+  }
+});
+
+test('Kanban matches main for lone surrogates, runs and marker look-alikes across inline fields', (t) => {
+  const shapes = [
+    (value) => [{ type: 'text', value }],
+    (value) => [{ type: 'code', value }],
+    (value) => [{ type: 'text', value, marks: ['code'] }],
+    (value) => [{ type: 'chip', text: value, note: value }],
+    (value) => [{ type: 'link', href: 'https://example.test/' + value, children: [value] }],
+    (value) => [{ type: 'wikilink', target: value, children: [value] }],
+    (value) => [{ type: 'text', value: 'label', marks: [{ type: 'link', attrs: { href: 'https://example.test/' + value } }] }],
+    (value) => [{ type: 'text', value: 'label', marks: [{ type: 'valueref', fallback: value }] }],
+    (value) => [{ type: 'custom', label: value }],
+    (value) => [{ type: 'custom', content: [value] }],
+    (value) => [{ type: 'wikilink', target: value + 'page', children: [value, ' {section}'] }],
+    (value) => [{ type: 'text', value: 'label', marks: [{ type: 'wikilink', alias: value }] }],
+    (value) => [{ type: 'text', value: 'label', marks: [{ type: 'blockref', anchor: value }] }],
+    (value) => [{ type: 'text', value: 'label', marks: [{ type: 'tag', name: value }] }],
+    (value) => [{ type: 'code', children: [{ type: 'text', text: value }] }],
+    (value) => [{ type: 'chip', text: value.slice(0, -1) }, { type: 'text', value: value.slice(-1) }],
+  ];
+  let count = 0;
+  for (const unit of ['\uD800', '\uDBFF', '\uDC00', '\uDFFF', '\uE000', '\uE001', '\u{F0000}', '\u{10FFFD}']) {
+    for (const length of [1, 2, 17]) for (const suffix of ['a', 'b', 'c', 'd', 'e', '\uE002']) {
+      const value = unit.repeat(length) + suffix;
+      for (const shape of shapes) {
+        // Make both candidate prefixes visible so main picks a different, absent character.
+        const make = () => card({ type: 'code', value: '\uE000\uE001\uE002' }, ...shape(value), ' {x} > 2026-03-14');
+        const result = compare(make, JSON.stringify({ value, count }));
+        assert.ok(result.out.includes('\\{x\\} \\> @{2026-03-14}'));
+        count++;
+      }
+    }
+  }
+  assert.equal(count, 2304);
+  t.diagnostic(`${count} literal combinations`);
+});
+
+test('the chosen prefix from a hidden getter is literal, including at a shared chip boundary', () => {
+  for (const split of [true, false]) {
+    const make = () => {
+      const code = { type: 'code', value: '\uE000\uE001' };
+      const chip = Object.defineProperty({ type: 'chip' }, 'text', { get() { return split ? '\uE001' : '\uE001c'; } });
+      return split ? card(code, chip, chip, 'c') : card(code, chip);
+    };
+    const { out } = compare(make, split ? 'shared prefix' : 'hidden prefix');
+    assert.ok(cards(out)[0].endsWith(split ? '\uE001\uE001c' : '\uE001c'));
+  }
 });

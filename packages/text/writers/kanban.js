@@ -21,50 +21,35 @@ import { asList, isMap, isTagName, nonblank, str } from '../util.js';
 const RANKS = { h1: 1, h2: 2, h3: 3 };
 const isHeading = (type) => type === 'heading' || Object.hasOwn(RANKS, type);
 
-// Markers for edits after the inline writer: DATE wraps a date, the rest stand for { } >.
-// Use an absent private-use character followed by a letter a to e. If all private-use
-// characters occur, a high surrogate followed by an ASCII letter cannot occur in well-formed
-// text. In Unicode mode the scan counts only *unpaired* high surrogates, never half an emoji.
-// In malformed text only one contiguous run per field can contribute to a marker,
-// even if the inline writer joins fields. Sum their maxima, not all occurrences.
 const DATE = /(?<![\p{N}{-])(\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]))(?![\p{N}-])/gu;
 const TAG = /(^|\s)#([\p{L}\p{N}_-][\p{L}\p{N}_\-/]*)/gu;
-const PREFIX = /([\uD800-\uDBFF])\1*|[\uE000-\uF8FF\u{F0000}-\u{FFFFD}\u{100000}-\u{10FFFD}]/gu;
-const PREFIX_RANGES = [[0xe000, 0xf8ff], [0xf0000, 0xffffd], [0x100000, 0x10fffd], [0xd800, 0xdbff]];
 
-/** The card's five markers, from the first unused prefix, else one more copy than the card holds of its rarest. */
+// Keep the original enumeration and getter order. Prefer a prefix absent from visible
+// strings, but never rely on that: a hidden getter or two adjacent leaves can supply it.
 function markersFor(content) {
-  const counts = new Map();
+  let prefix = '\uE000';
   const seen = new Set();
   const stack = [content];
   while (stack.length) {
     const x = stack.pop();
     if (typeof x === 'string') {
-      let runs;
-      for (const m of x.matchAll(PREFIX)) {
-        const cp = m[0].codePointAt(0);
-        if (m[1]) {
-          runs ??= new Map();
-          runs.set(cp, Math.max(runs.get(cp) ?? 0, m[0].length));
-        } else counts.set(cp, (counts.get(cp) ?? 0) + 1);
-      }
-      if (runs) for (const [cp, length] of runs) counts.set(cp, (counts.get(cp) ?? 0) + length);
+      if (x.includes('\uE000')) prefix = '\uE001';
     } else if (x && typeof x === 'object' && !seen.has(x)) {
       seen.add(x);
       for (const v of Object.values(x)) stack.push(v);
     }
   }
-  let best = PREFIX_RANGES[0][0];
-  let fewest = Infinity;
-  for (const [lo, hi] of PREFIX_RANGES) {
-    for (let cp = lo; cp <= hi && fewest > 0; cp++) {
-      const n = counts.get(cp) ?? 0;
-      if (n < fewest) [best, fewest] = [cp, n];
-    }
-  }
-  const run = String.fromCodePoint(best).repeat(fewest + 1);
-  const [open, close, curlyOpen, curlyClose, greater] = ['a', 'b', 'c', 'd', 'e'].map((l) => run + l);
-  return { open, close, curlyOpen, curlyClose, greater };
+
+  // All six codes are two units wide. Only our own text slices have already been
+  // quoted. For every other string the inline writer quotes the prefix as it reads it.
+  const escaped = prefix + '\uE002';
+  const slices = new WeakSet();
+  const literal = (s, node) => typeof s === 'string' && s.includes(prefix) && !slices.has(node)
+    ? s.replaceAll(prefix, escaped) : s;
+  return {
+    open: prefix + 'a', close: prefix + 'b', curlyOpen: prefix + 'c', curlyClose: prefix + 'd', greater: prefix + 'e',
+    prefix, escaped, slices, literal,
+  };
 }
 
 /** A tag's name without the / it ends in: a walk back from the end, since /\/+$/ on a long run of / not at the end is quadratic. */
@@ -76,19 +61,25 @@ function trimSlashes(name) {
 
 /** A text value split into text and tag nodes, a date and each { } > marked for after the inline writer. */
 function textNodes(n, value, k) {
-  const marked = value
+  const marked = k.literal(value)
     .replace(DATE, `${k.open}$1${k.close}`)
     .replace(/[{}>]/g, (c) => (c === '{' ? k.curlyOpen : c === '}' ? k.curlyClose : k.greater));
   const out = [];
+  function slice(value) {
+    const node = { ...n, value };
+    k.slices.add(node);
+    out.push(node);
+  }
   let at = 0;
   for (const m of marked.matchAll(TAG)) {
     const name = trimSlashes(m[2]);
     if (!isTagName(name)) continue;
     const start = m.index + m[1].length;
-    out.push({ ...n, value: marked.slice(at, start) }, { type: 'tag', name });
+    slice(marked.slice(at, start));
+    out.push({ type: 'tag', name });
     at = start + 1 + name.length;
   }
-  out.push({ ...n, value: marked.slice(at) });
+  slice(marked.slice(at));
   return out.filter((x) => x.type === 'tag' || x.value !== '');
 }
 
@@ -130,10 +121,13 @@ function dates(s, k) {
 /** Inline content as one line of card Markdown: the inline writer's escapes, then dates, { } and >. */
 function cardText(content) {
   const k = markersFor(content);
-  return dates(renderInline(marked(content, k), true, { oneLine: true, lineStart: true }), k)
+  const line = renderInline(marked(content, k), true, { oneLine: true, lineStart: true, literal: k.literal });
+  if (!line.includes(k.prefix)) return line;
+  return dates(line, k)
     .replaceAll(k.curlyOpen, '\\{')
     .replaceAll(k.curlyClose, '\\}')
-    .replaceAll(k.greater, '\\>');
+    .replaceAll(k.greater, '\\>')
+    .replaceAll(k.escaped, k.prefix);
 }
 
 /** The cards of a list and the lists under its items: each task item a card, its parent item's words after ←. */

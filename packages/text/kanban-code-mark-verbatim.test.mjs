@@ -99,8 +99,14 @@ test('two occurrences of a shared chip cannot form a marker with the next field'
 
 test('repeating every private-use character and a run of braces costs under 6x for 4x input', (t) => {
   const [small, large] = [2, 8];
-  const measure = (n, alphabet = EVERY_PRIVATE) => {
-    const prefix = alphabet.repeat(n);
+  const high = Array.from({ length: 1024 }, (_, i) => String.fromCharCode(0xd800 + i));
+  const prefixes = [
+    ['private', (n) => EVERY_PRIVATE.repeat(n)],
+    ['alphabet', (n) => (EVERY_PRIVATE + high.join('')).repeat(n)],
+    ['contiguous', (n) => EVERY_PRIVATE.repeat(n) + high.map((c) => c.repeat(n)).join('')],
+  ];
+  const measure = (n, makePrefix) => {
+    const prefix = makePrefix(n);
     const count = 64_000 * n;
     const value = prefix + '{'.repeat(count);
     let out;
@@ -108,26 +114,23 @@ test('repeating every private-use character and a run of braces costs under 6x f
     assert.ok(card(out) === `- [ ] ${prefix}${'\\{'.repeat(count)}`, 'the whole card survives with each brace escaped');
     return cpu;
   };
-  const ratio = growthRatio(measure, small, large);
-  t.diagnostic(`4x card took ${ratio.toFixed(2)}x CPU`);
-  assert.ok(ratio < 6, `4x card took ${ratio.toFixed(2)}x CPU`);
-
   // Counting private-use characters can dominate CPU even when the intermediate text grows as n².
   // Observe replacement lengths separately, outside the timed runs. The final card alone hides this growth.
-  const peak = (n, alphabet) => {
+  const peak = (n, makePrefix) => {
     const replace = t.mock.method(String.prototype, 'replace');
     try {
-      measure(n, alphabet);
+      measure(n, makePrefix);
       return replace.mock.calls.reduce((max, { result }) => Math.max(max, result.length), 0);
     } finally {
       replace.mock.restore();
     }
   };
-  const unpaired = Array.from({ length: 1024 }, (_, i) => String.fromCharCode(0xd800 + i)).join('');
-  for (const alphabet of [EVERY_PRIVATE, EVERY_PRIVATE + unpaired]) {
-    const before = peak(small, alphabet);
-    const after = peak(large, alphabet);
-    t.diagnostic(`Peak replacement lengths: ${before} and ${after}`);
+  for (const [label, makePrefix] of prefixes) {
+    const ratio = growthRatio((n) => measure(n, makePrefix), small, large);
+    const before = peak(small, makePrefix);
+    const after = peak(large, makePrefix);
+    t.diagnostic(`${label}: 4x card took ${ratio.toFixed(2)}x CPU, peak replacement lengths ${before} and ${after}`);
+    assert.ok(ratio < 6, `${label}: 4x card took ${ratio.toFixed(2)}x CPU`);
     assert.ok(before > 0 && after > 0 && after < 6 * before, `4x card grew from ${before} to ${after} characters during replacement`);
   }
 });
