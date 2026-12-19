@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
+// Fixed examples plus exhaustive grids of 144 field, 384 getter and 2,304 literal
+// combinations. These compare output and exceptions for selected task cards.
+// They do not measure growth or cover arbitrary getters, boards or plugin behaviour.
 // Pin the pre-fix Kanban and inline writers so a change to either side cannot mask a
 // difference. Resolve the remaining helper imports relative to this package as usual.
 import assert from 'node:assert/strict';
