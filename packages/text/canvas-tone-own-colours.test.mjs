@@ -38,3 +38,22 @@ test('constructor followed by a tone with no text form leaves the colour free fo
   assert.deepEqual(colours(blocks), [null]);
   assert.deepEqual(colours([...blocks, callout('warning', 'Careful.')]), ['2']);
 });
+
+test('a nested callout reads its non-enumerable tone getter exactly once', () => {
+  let reads = 0;
+  const extra = Object.defineProperty({ type: 'callout' }, 'tone', {
+    enumerable: false,
+    get() {
+      if (++reads > 1) throw new Error('tone read twice');
+      return 'tip';
+    },
+  });
+  assert.deepEqual(colours([{ type: 'paragraph', text: 'Hello', extra }]), ['4']);
+  assert.equal(reads, 1);
+});
+
+test('a nested callout ignores an inherited tone and leaves the colour free', () => {
+  const extra = Object.create({ tone: 'tip' });
+  extra.type = 'callout';
+  assert.deepEqual(colours([{ type: 'paragraph', text: 'Hello', extra }, callout('warning', 'Careful.')]), ['2']);
+});
