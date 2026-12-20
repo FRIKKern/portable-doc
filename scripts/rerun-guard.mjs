@@ -15,8 +15,9 @@
 // runs; or when head's time over base's, the median over the pairs, is SLOWER or more: a constant slowdown reads
 // the same growth ratio and passes every bar, so only the time shows it. A rerun of a red guard adds its pairs to
 // the ones the earlier reruns printed, so the verdict reads them all and another rerun cannot dilute it away.
-// It never passes unmeasured: a test it cannot find, a log it cannot read or a base it cannot install fails the
-// rerun, saying why (Z8).
+// It never passes unmeasured: a test it cannot find, a log it cannot read, a base it cannot install, or a test on
+// both commits with fewer than PAIRS pairs timed on both fails the rerun, saying why (Z8). Every line it prints goes
+// to stdout, the ::error lines too, so they keep their order with the pair lines the next rerun reads back.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -103,7 +104,8 @@ export function earlierPairs(log) {
     }
     const m = /^ {2}pair \d+ \((?:base|head) first\): head\/base \S+; base (pass|fail|absent)(?: in (\d+) ms)?(?: \(.*?\))?; head (pass|fail|absent)(?: in (\d+) ms)?/.exec(line);
     if (m && key) out.get(key).push({ base: { result: m[1], ms: Number(m[2] ?? 0) }, head: { result: m[3], ms: Number(m[4] ?? 0) } });
-    else if (!/^ {2}pair /.test(line)) key = null;
+    // An annotation Actions writes into the log between two pair lines does not end the test's pairs.
+    else if (!/^ {2}pair |^(?:##\[(?:error|warning)\]|::(?:error|warning)\b)/.test(line)) key = null;
   }
   return out;
 }
@@ -148,8 +150,9 @@ const median = (list) => {
 /**
  * The verdict over `pairs` [{ base, head }], each side { result: 'pass' | 'fail' | 'absent', ms }. `over`: head
  * fails more runs than base, or more than half of its own. `slower`: in at least PAIRS pairs that both timed,
- * head's time over base's has a median of SLOWER or more. `ratio` is that median (null with no timed pair),
- * `low` and `high` the smallest and largest pair's.
+ * head's time over base's has a median of SLOWER or more. `untimed`: the test is on base, but fewer than PAIRS pairs
+ * timed on both, so its speed is unmeasured (Z8). `ratio` is that median (null with no timed pair), `low` and
+ * `high` the smallest and largest pair's.
  */
 export function verdict(pairs) {
   const count = (side, what) => pairs.filter((p) => p[side].result === what).length;
@@ -157,18 +160,33 @@ export function verdict(pairs) {
   const baseFails = count('base', 'fail');
   const ratios = pairs.filter((p) => p.base.ms > 0 && p.head.ms > 0).map((p) => p.head.ms / p.base.ms);
   const ratio = ratios.length ? median(ratios) : null;
+  const baseAbsent = count('base', 'absent') === pairs.length;
   return {
     over: headFails > baseFails || headFails * 2 > pairs.length,
     slower: ratios.length >= PAIRS && ratio >= SLOWER,
+    untimed: !baseAbsent && ratios.length < PAIRS,
     headFails,
     baseFails,
-    baseAbsent: count('base', 'absent') === pairs.length,
+    baseAbsent,
     runs: pairs.length,
     timed: ratios.length,
     ratio,
     low: ratios.length ? Math.min(...ratios) : null,
     high: ratios.length ? Math.max(...ratios) : null,
   };
+}
+
+/**
+ * What a verdict means for the rerun, in order: 'over' (red), 'untimed' (red, Z8: on base but fewer than PAIRS
+ * pairs timed on both), 'slower' (red), 'warn' (goes on with a warning: WARN to SLOWER), 'same' (under WARN),
+ * 'new' (not on base, so not compared for speed).
+ */
+export function outcome(v) {
+  if (v.over) return 'over';
+  if (v.untimed) return 'untimed';
+  if (v.slower) return 'slower';
+  if (v.ratio === null) return 'new';
+  return v.ratio >= WARN ? 'warn' : 'same';
 }
 
 /**
@@ -286,14 +304,14 @@ async function main() {
   }
   const { GITHUB_API_URL: apiUrl = 'https://api.github.com', GITHUB_REPOSITORY: repo, GITHUB_RUN_ID: runId, GITHUB_TOKEN: token } = process.env;
   if (!job || !repo || !runId || !token) {
-    console.error('::error title=rerun-guard::attempt %d, but RERUN_GUARD_JOB, GITHUB_REPOSITORY, GITHUB_RUN_ID or GITHUB_TOKEN is not set, so this rerun cannot read what failed before. It fails rather than pass unread (decision 0024).', attempt);
+    console.log('::error title=rerun-guard::attempt %d, but RERUN_GUARD_JOB, GITHUB_REPOSITORY, GITHUB_RUN_ID or GITHUB_TOKEN is not set, so this rerun cannot read what failed before. It fails rather than pass unread (decision 0024).', attempt);
     return 1;
   }
   let failures;
   try {
     failures = await earlierTimingFailures({ apiUrl, repo, runId, attempt, job, token, timing: timingFiles() });
   } catch (e) {
-    console.error(`::error title=rerun-guard::cannot read the earlier attempts of "${job}": ${e.message}. Without them this rerun cannot tell a timing failure from any other, so it fails (decision 0024).`);
+    console.log(`::error title=rerun-guard::cannot read the earlier attempts of "${job}": ${e.message}. Without them this rerun cannot tell a timing failure from any other, so it fails (decision 0024).`);
     return 1;
   }
   for (const k of failures.idle) console.log(`rerun-guard: attempt ${k} of "${job}" never started a step (cancelled before it had a runner), so it ran no test and has no log to read`);
@@ -315,7 +333,7 @@ async function main() {
       `is ${SLOWER}x or more. Pairs an earlier rerun measured count too.`,
   );
   if (!base || !head) {
-    console.error('::error title=rerun-guard::cannot find the base commit or HEAD in this clone, so the timing tests cannot be measured on both; the rerun fails.');
+    console.log('::error title=rerun-guard::cannot find the base commit or HEAD in this clone, so the timing tests cannot be measured on both; the rerun fails.');
     return 1;
   }
   console.log(`  base ${short(base.sha)} (${base.from})\n  head ${short(head)}`);
@@ -330,7 +348,7 @@ async function main() {
     if (!step(`checking out base ${short(base.sha)} beside the tree`, 'git', ['worktree', 'add', '--detach', '--force', dir, base.sha], root)
       || !step('installing base (npm ci)', 'npm', ['ci', '--no-audit', '--no-fund'], dir)
       || !step('building base\'s React package, as the shard did for head (npm run react:build)', 'npm', ['run', 'react:build'], dir)) {
-      console.error(`::error title=rerun-guard::base ${short(base.sha)} could not be checked out, installed or built, so the timing tests cannot be measured on it; the rerun fails rather than pass unmeasured.`);
+      console.log(`::error title=rerun-guard::base ${short(base.sha)} could not be checked out, installed or built, so the timing tests cannot be measured on it; the rerun fails rather than pass unmeasured.`);
       return 1;
     }
     let red = 0;
@@ -341,7 +359,7 @@ async function main() {
       const now = inPairs(() => runTest(dir, t), () => runTest(root, t), PAIRS, ({ first, second }, i) => console.log(pairLine(i, { base: first, head: second })))
         .map(({ first, second }) => ({ base: first, head: second }));
       if (now.some((p) => p.head.result === 'absent')) {
-        console.error(`::error title=rerun-guard::${t.file}: "${t.name}" did not run on head, so it cannot be measured; the rerun fails (Z8).`);
+        console.log(`::error title=rerun-guard::${t.file}: "${t.name}" did not run on head, so it cannot be measured; the rerun fails (Z8).`);
         red++;
         continue;
       }
@@ -350,18 +368,22 @@ async function main() {
       const fails = `head failed ${v.headFails} of ${v.runs} runs, ${v.baseAbsent ? 'base has no such test' : `base ${v.baseFails}`}`;
       const time = v.ratio === null ? 'no pair timed on both, so the two cannot be compared for speed' : `head took ${x(v.ratio)} base's time (median of ${v.timed} pairs, ${x(v.low)} to ${x(v.high)})`;
       const what = `${t.file}: "${t.name}"`;
-      if (v.over) {
-        console.error(`::error title=rerun-guard::${what}: ${fails}; ${time}. Head reads over the bar on the same runner, so this rerun stays red: the change is slower here, not the runner. Measure the shape and fix the code.`);
+      const said = outcome(v);
+      if (said === 'over') {
+        console.log(`::error title=rerun-guard::${what}: ${fails}; ${time}. Head reads over the bar on the same runner, so this rerun stays red: the change is slower here, not the runner. Measure the shape and fix the code.`);
         red++;
-      } else if (v.slower) {
-        console.error(`::error title=rerun-guard::${what}: ${fails}, but ${time}, ${SLOWER}x or more. A constant slowdown keeps a growth ratio under its bar, so only the time shows it: this rerun stays red. Measure the change and fix the code.`);
+      } else if (said === 'untimed') {
+        console.log(`::error title=rerun-guard::${what}: ${fails}; ${time}. Only ${v.timed} of ${v.runs} pairs timed on both base and head, fewer than the ${PAIRS} a speed verdict needs, so head's speed is unmeasured and the rerun fails rather than pass unmeasured (Z8).`);
         red++;
-      } else if (v.ratio !== null && v.ratio >= WARN) {
+      } else if (said === 'slower') {
+        console.log(`::error title=rerun-guard::${what}: ${fails}, but ${time}, ${SLOWER}x or more. A constant slowdown keeps a growth ratio under its bar, so only the time shows it: this rerun stays red. Measure the change and fix the code.`);
+        red++;
+      } else if (said === 'warn') {
         console.log(`::warning title=rerun-guard::${what}: ${fails}; ${time}, under the ${SLOWER}x line but over ${WARN}x. The rerun goes on; look at this test's time before merging.`);
-      } else if (v.ratio !== null) {
+      } else if (said === 'same') {
         console.log(`  ${fails}; ${time}, under ${WARN}x: head is no slower than base on this runner, so the earlier failure was the runner's.`);
       } else {
-        console.log(`  ${fails}; ${time}. Head passed its bar no less often than base.`);
+        console.log(`  ${fails}; ${time}. A test new on head is not compared for speed, and head passed its bar no less often than base.`);
       }
     }
     if (red) return 1;

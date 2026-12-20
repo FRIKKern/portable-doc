@@ -9,7 +9,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { SLOWER, earlierPairs, earlierTimingFailures, failedTests, pairLine, runTest, timingFiles, verdict } from './rerun-guard.mjs';
+import { PAIRS } from './lib/growth-ratio.mjs';
+import { SLOWER, WARN, earlierPairs, earlierTimingFailures, failedTests, outcome, pairLine, runTest, timingFiles, verdict } from './rerun-guard.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const guard = path.join(root, 'scripts/rerun-guard.mjs');
@@ -88,7 +89,7 @@ test('head is over the bar when it fails more runs than base, or more than half 
   assert.equal(verdict(pairs('ffffppf', 'fffpfpf')).over, true);
   // A test new on head has no base to excuse a failure, and no time to compare.
   const fresh = [...'ppppppp'].map(() => ({ base: { result: 'absent', ms: 0 }, head: { result: 'pass', ms: 100 } }));
-  assert.deepEqual(verdict(fresh), { over: false, slower: false, headFails: 0, baseFails: 0, baseAbsent: true, runs: 7, timed: 0, ratio: null, low: null, high: null });
+  assert.deepEqual(verdict(fresh), { over: false, slower: false, untimed: false, headFails: 0, baseFails: 0, baseAbsent: true, runs: 7, timed: 0, ratio: null, low: null, high: null });
   fresh[3].head.result = 'fail';
   assert.equal(verdict(fresh).over, true);
 });
@@ -107,6 +108,35 @@ test('head is slower when its time over base\'s has a median of SLOWER or more, 
   // Pooled with an earlier rerun's 7 pairs: 14, with the median of the two middle ones.
   const pooled = verdict([...pairs(1.3, 1.3, 1.3, 1.3, 1.3, 1.3, 1.3), ...pairs(1.1, 1.1, 1.1, 1.1, 1.1, 1.1, 1.1)]);
   assert.deepEqual([pooled.runs, pooled.timed, pooled.ratio, pooled.slower], [14, 14, 1.2000000000000002, true]);
+});
+
+test('from WARN to SLOWER the rerun goes on with a warning; under WARN head is no slower', () => {
+  assert.deepEqual([WARN, SLOWER], [1.1, 1.2]);
+  const pairs = (r) => Array.from({ length: PAIRS }, () => ({ base: { result: 'pass', ms: 1000 }, head: { result: 'pass', ms: 1000 * r } }));
+  for (const [r, said] of [[1.09, 'same'], [WARN, 'warn'], [1.19, 'warn'], [SLOWER, 'slower']]) {
+    const v = verdict(pairs(r));
+    assert.equal(v.slower, said === 'slower', String(r));
+    assert.equal(outcome(v), said, String(r));
+  }
+});
+
+test('a test on base with fewer than PAIRS pairs timed on both fails closed (Z8), never "under the line"', () => {
+  // No pair timed: no ratio at all.
+  const none = verdict(Array.from({ length: PAIRS }, () => ({ base: { result: 'pass', ms: 0 }, head: { result: 'pass', ms: 0 } })));
+  assert.deepEqual([none.over, none.slower, none.untimed, none.timed, none.ratio], [false, false, true, 0, null]);
+  assert.equal(outcome(none), 'untimed');
+  // One pair lost its time, six read 1.50x: too few to call it slower, and too few to pass it.
+  const six = verdict([
+    ...Array.from({ length: PAIRS - 1 }, () => ({ base: { result: 'pass', ms: 1000 }, head: { result: 'pass', ms: 1500 } })),
+    { base: { result: 'pass', ms: 0 }, head: { result: 'pass', ms: 1500 } },
+  ]);
+  assert.deepEqual([six.over, six.slower, six.untimed, six.timed, six.ratio], [false, false, true, 6, 1.5]);
+  assert.equal(outcome(six), 'untimed');
+  // A test new on head has no base time to compare, and is not untimed.
+  const fresh = verdict(Array.from({ length: PAIRS }, () => ({ base: { result: 'absent', ms: 0 }, head: { result: 'pass', ms: 100 } })));
+  assert.deepEqual([fresh.untimed, outcome(fresh)], [false, 'new']);
+  // Over the bar stays 'over', however many pairs timed.
+  assert.equal(outcome(verdict([{ base: { result: 'pass', ms: 0 }, head: { result: 'fail', ms: 0 } }])), 'over');
 });
 
 test('the pairs a rerun prints are read back on the next rerun, by test', () => {
@@ -130,6 +160,22 @@ test('the pairs a rerun prints are read back on the next rerun, by test', () => 
     { base: { result: 'absent', ms: 0 }, head: { result: 'pass', ms: 900 } },
   ]);
   assert.equal(got.get('scripts/cpu-budget.test.mjs\0slice').length, 1);
+});
+
+test('an annotation Actions writes between two pair lines does not end the test\'s pairs', () => {
+  const p = { base: { result: 'pass', error: '', ms: 1000 }, head: { result: 'pass', error: '', ms: 1500 } };
+  const log = [
+    '2026-12-20T19:24:02.1Z rerun-guard: measuring packages/text/raw-text-blocks.test.mjs: a backtick (census v2 F)',
+    ...[0, 1, 2, 3, 4, 5].map((i) => `2026-12-20T19:24:02.2Z ${pairLine(i, p)}`),
+    '2026-12-20T19:24:02.3Z ##[error]rerun-guard: scripts/other.test.mjs: "x" did not run on head',
+    '2026-12-20T19:24:02.4Z ##[warning]rerun-guard: a warning',
+    `2026-12-20T19:24:02.5Z ${pairLine(6, p)}`,
+    '2026-12-20T19:24:02.6Z   head failed 0 of 7 runs, base 0',
+    `2026-12-20T19:24:02.7Z ${pairLine(7, p)}`,
+  ].join('\n');
+  const got = earlierPairs(log).get('packages/text/raw-text-blocks.test.mjs\0a backtick (census v2 F)');
+  // Pair 7 is kept; the pair after a plain line is not this test's.
+  assert.equal(got.length, 7);
 });
 
 test('one test runs alone on a tree, by its exact name: pass, fail with its error, or absent', () => {
@@ -213,5 +259,6 @@ test('a first attempt prints one line and does nothing; a rerun that cannot read
   }
   const blind = run({ GITHUB_RUN_ATTEMPT: '2', RERUN_GUARD_JOB: 'test 1/2', GITHUB_REPOSITORY: 'o/r', GITHUB_RUN_ID: '9' });
   assert.equal(blind.status, 1);
-  assert.match(blind.stderr, /cannot read what failed before\. It fails rather than pass unread/);
+  // Every ::error goes to stdout, in order with the pair lines.
+  assert.match(blind.stdout, /^::error title=rerun-guard::attempt 2, .*cannot read what failed before\. It fails rather than pass unread/);
 });

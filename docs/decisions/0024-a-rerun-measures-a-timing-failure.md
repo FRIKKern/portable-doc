@@ -31,7 +31,7 @@ A test near its bar passes some runs and fails others. One more pass says nothin
   - head's time over base's, the median over at least 7 pairs, is **1.2 or more**. A constant slowdown keeps a growth ratio where it was, so it passes every bar; only the time shows it. #3142's 35 to 72 % reads 1.35 or more on a test that is mostly that work. 1.2 sits well above what two runs of the same code read back to back on one runner (see Measured) and well below #3142's cost.
 - **From 1.1 to 1.2 it goes on with a warning** that names the test. Below 1.1 the log says head is no slower; with no base reading (a test new on head) it says the two cannot be compared for speed, and any failure on head fails.
 - **Pairs pool across reruns.** A rerun of a red guard reads the pairs the earlier reruns printed for the same test and judges them with its own, so rerunning cannot dilute a red reading away.
-- **It fails rather than pass unmeasured** (Z8): a log it cannot read, a base it cannot install, or a test that does not run on head fails the rerun and names why.
+- **It fails rather than pass unmeasured** (Z8): a log it cannot read, a base it cannot install, a test that does not run on head, or a test on base with fewer than 7 pairs timed on both fails the rerun and names why.
 
 ## Limits
 
