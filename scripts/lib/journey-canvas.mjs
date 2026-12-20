@@ -34,3 +34,18 @@ export async function mount(t, blocks) {
   await new Promise((resolve) => setTimeout(resolve, 350));
   return canvas;
 }
+
+// For a host that must finish before mount, such as the async HTTP recipe in
+// EMBED-CONTRACT.md: build the canvas unmounted, await connect(canvas), then
+// mount it. Returns the canvas and what connect resolved to.
+export async function mountAfter(t, connect) {
+  const canvas = document.createElement("bp-paper-canvas");
+  t.after(() => {
+    canvas.remove();
+    window.close();
+  });
+  const connected = await connect(canvas);
+  document.body.appendChild(canvas);
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  return { canvas, connected };
+}

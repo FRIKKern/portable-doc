@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { mount } from './lib/journey-canvas.mjs';
+import { mountAfter } from './lib/journey-canvas.mjs';
 
 const contract = readFileSync(new URL('../packages/editor/EMBED-CONTRACT.md', import.meta.url), 'utf8');
 const fenced = contract.split('<!-- http-host:begin -->')[1]?.split('<!-- http-host:end -->')[0];
@@ -27,9 +27,11 @@ function createServer() {
   const server = { n: 1, blocks: [para('departure', 'Meet'), para('arrival', 'Oslo')], log: [] };
   const rev = () => `r${server.n}`;
   const json = (status, body) => ({ ok: status < 400, status, json: async () => body });
-  server.fetchFor = (who) => async (_url, init = {}) => {
+  server.fetchFor = (who) => async (url, init = {}) => {
     if (init.method !== 'POST') {
       server.log.push(`${who} GET`);
+      // The recipe reads drafts, for the seed as for every 412 and echo.
+      if (new URL(url).searchParams.get('perspective') !== 'drafts') return json(400, {});
       return json(200, { result: { _id: 'drafts.trip-1', _rev: rev(), blocks: structuredClone(server.blocks) } });
     }
     const body = JSON.parse(init.body);
@@ -47,19 +49,20 @@ function createServer() {
   return server;
 }
 
-// One window: a real canvas and the documented host, both holding r1.
+// One window: a real canvas and the documented host, both seeded at r1 from
+// one draft read, awaited before the canvas mounts.
 async function openWindow(t, server, who) {
-  const canvas = await mount(t, structuredClone(server.blocks));
   const connect = new Function('fetch', `${recipe}\nreturn connectCanvasOverHttp;`)(server.fetchFor(who));
   const errors = [];
-  const disconnect = connect(canvas, {
+  const { canvas, connected: disconnect } = await mountAfter(t, (unmounted) => connect(unmounted, {
     opsUrl: '/v1/data/doc/production/trip/trip-1/ops',
-    readUrl: '/v1/data/doc/production/trip/trip-1?perspective=raw',
+    readUrl: '/v1/data/doc/production/trip/trip-1',
     readBlocks: (doc) => doc.blocks,
-    rev: 'r1',
     onError: (error) => errors.push(error),
-  });
+  }));
   t.after(disconnect);
+  assert.equal(server.log.filter((line) => line === `${who} GET`).length, 1, `${who}: seeded from one draft read`);
+  assert.deepEqual(canvas.blocks.map(textOf), ['Meet', 'Oslo'], `${who}: the seed read fills the canvas`);
   assert.equal(canvas.acknowledgedSaves, true, `${who}: the host turns on acknowledged saves`);
   const type = async (index, text) => {
     const { state } = canvas._editor;
