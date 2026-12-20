@@ -10,6 +10,7 @@ import { parse as parseJs } from 'acorn';
 import { transformSync } from 'esbuild';
 import { underBudget } from './lib/cpu-budget.mjs';
 import { validate } from '@portable-doc/validate';
+import { renderPortableDocument } from '@portable-doc/react';
 import { bundlePlayground } from './playground/build.mjs';
 import { playgroundExamples } from './playground/examples.mjs';
 import { parseJson, prettyBytes, tidyJson } from './playground/parse.js';
@@ -535,6 +536,37 @@ test('the README five-line example opens the same JSON and renders edits in the 
   example.blocks[0].text = 'Hello, reader!';
   typeIn(page, JSON.stringify(example));
   await page.until(() => preview.querySelector('h1')?.textContent === 'Hello, reader!', () => 'the edited heading');
+});
+
+// E09, semantic parity after a live Markdown edit. Both views use the React
+// renderer, so pin the tags and text independently. Ignore editor attributes
+// and heading anchors. This does not measure computed styles, pixels or other hosts.
+test('E09 live Markdown preview and standalone reader show the same edited blocks', { timeout: 20_000 }, async () => {
+  const page = await mountPage({ examples: [TINY] });
+  const { document } = page.window;
+  const preview = document.querySelector('#pg-panel-render .bp-paper-article');
+  assert.ok(preview.querySelector('.bp-section-divider'), 'the starter divider rendered');
+  page.click('Edit as Markdown');
+  const editor = () => document.querySelector('textarea[aria-label="The doc as Markdown"]');
+  await page.until(editor, () => 'the Markdown editor');
+  const markdown = '## Ferry times\n\nLeave **early** for *Bergen*.';
+  page.type(editor(), markdown);
+  await page.until(() => preview.textContent.includes('Bergen'), () => 'the live edit before leaving Markdown mode');
+  assert.equal(editor().value, markdown);
+
+  const expected = '<h2>Ferry times</h2><p>Leave <span style="font-weight:bold">early</span> for <span style="font-style:italic">Bergen</span>.</p>';
+  const shape = (root) => Array.from(root.childNodes, (el) => {
+    assert.equal(el.nodeType, 1, 'each top-level node is a block');
+    const tag = el.localName;
+    return `<${tag}>${el.innerHTML}</${tag}>`;
+  }).join('');
+  assert.equal(shape(preview), expected, 'live editor');
+  page.click('Edit as JSON');
+  await page.until(page.area, () => 'the edited JSON');
+  const { blocks } = JSON.parse(page.text());
+  assert.deepEqual(blocks.map((block) => block.type), ['heading', 'paragraph']);
+  const reader = JSDOM.fragment(renderPortableDocument(blocks));
+  assert.equal(shape(reader), expected, 'standalone reader');
 });
 
 test('a share link on load holds the cap too: a byte over opens the first example and says why; a doc at the cap opens', async () => {
