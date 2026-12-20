@@ -8,12 +8,14 @@ import { writeSync } from 'node:fs';
 import { Console } from 'node:console';
 import { shrink } from '../../packages/text/import-fuzz.mjs';
 
-// The checker sets this tag before throwing. Never inspect an exception.
-let invariant;
+// Only the checker's own errors have labels. Identity lookup neither reads
+// exception properties nor triggers a thrown Proxy's prototype trap.
+const labels = new WeakMap();
 export function requireInvariant(ok, id) {
   if (!ok) {
-    invariant = id;
-    throw new Error(id);
+    const error = new Error(id);
+    labels.set(error, id);
+    throw error;
   }
 }
 
@@ -42,8 +44,6 @@ const sink = new Console({ stdout: streams[0], stderr: streams[1], ignoreErrors:
 // Readers and shrink steps are synchronous. Capture formatted console bytes
 // and direct writes, including split UTF-8 sequences. Never forward a chunk.
 function attempt(run, secrets) {
-  const previous = invariant;
-  invariant = undefined;
   const writers = streams.map(stream => Object.getOwnPropertyDescriptor(stream, 'write'));
   const originals = methods.map(key => console[key]);
   const chunks = [[], []];
@@ -72,11 +72,9 @@ function attempt(run, secrets) {
       if (secrets.some(secret => output.includes(secret))) return { failed: true };
     }
     return { value };
-  } catch {
-    // Even looking up the prototype of a thrown value can throw again.
-    return { failed: true, invariant };
+  } catch (error) {
+    return { failed: true, invariant: labels.get(error) };
   } finally {
-    invariant = previous;
     process.emitWarning = emitWarning;
     if (ownEmit) process.emit = emit;
     else delete process.emit;
@@ -117,11 +115,11 @@ export function diagnose(label, run, draw, reducer = reduce, position = [0, 0]) 
   let safe = draw && selection(original, draw);
   const result = attempt(() => run(draw), secrets);
   if (!result.failed) return result.value;
-  const tag = result.invariant ?? 'I1/I2';
+  const tag = result.invariant ?? 'threw';
   if (!draw) {
     const row = Number(label.match(/row (\d+)$/)?.[1] ?? 0);
     report(tag + ' ' + row + ' 0 last safe selection 0');
-    throw new Error(label + ': threw ' + tag);
+    throw new Error(label + ': ' + tag);
   }
 
   // Guard the entire reducer as well as every attempted reproduction.
@@ -134,7 +132,7 @@ export function diagnose(label, run, draw, reducer = reduce, position = [0, 0]) 
   }), secrets);
   const status = reduction.failed ? 'last safe selection' : 'shrunk';
   report([tag, ...position, status, safe.indices].join(' '));
-  throw new Error(`${label}, ${status} ${safe.text}: threw ${tag}`);
+  throw new Error(`${label}, ${status} ${safe.text}: ${tag}`);
 }
 
 export function reduce(draw, fails) {

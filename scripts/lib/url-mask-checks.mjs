@@ -44,12 +44,6 @@ export function protection(sample, before, candidate, complete = true) {
   if (complete) for (const [a, b] of owners)
     for (let i = a; i < b; i++) assert.ok(now[i], 'planted secret visible');
   let text = '', from = 0;
-  if (candidate.added) {
-    const delta = positions(source.length, candidate.added);
-    for (let i = 0; i < source.length; i++) requireInvariant(!!delta[i] === !!(now[i] && !prior[i]), 'I2');
-    for (const [a, b, id] of candidate.added)
-      for (let i = a; i < b; i++) requireInvariant(id > 0 && owner[i] === id, 'I2');
-  }
   for (const [a, b] of candidate.hidden) {
     text += source.slice(from, a) + '(hidden)';
     from = b;

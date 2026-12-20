@@ -13,8 +13,8 @@ export function runProbes(file, ...args) {
   const record = child.output?.[3];
   if (child.status === 0 && child.stdout?.equals(Buffer.from('.\n')) && child.stderr?.length === 0 && record?.equals(Buffer.from('complete'))) return;
   if (record?.equals(Buffer.from('zero reach'))) assert.fail('seed 0x3653 zero reach: empty URL grammar');
-  const safe = record?.toString().match(/^(I1|I2|I1\/I2) (\d{1,4}) (\d{1,2}) (shrunk|last safe selection) ([\d,;]{1,48})$/);
+  const safe = record?.toString().match(/^(I1|I2|threw) (\d{1,4}) (\d{1,2}) (shrunk|last safe selection) ([\d,;]{1,48})$/);
   const detail = safe ? `${safe[1]} case ${safe[2]} production ${safe[3]}, ${safe[4]} [hidden] ${safe[5]}`
-    : 'I1/I2 probe failed, incomplete or unexpected output';
+    : 'probe failed, incomplete or unexpected output';
   assert.fail('seed 0x3653 ' + detail);
 }
