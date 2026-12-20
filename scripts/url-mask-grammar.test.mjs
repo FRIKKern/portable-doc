@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// PR 5: activate shared masking and keep other routes under exact replay.
+// PR 6: activate shell masking and keep other routes under exact replay.
 // Parent gaps are explicit, never exemptions from replay.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -17,10 +17,10 @@ const { assertCheckout, baseline, exits, independent, load, postman, trace, trac
   child || privacyChild ? await import('./lib/url-userinfo-baseline.mjs') : {};
 const { renderProtected } = child ? await import('../packages/text/url-mask-map.js') : {};
 
-const { activated, textExits, addresses, addressControls, example, containers, regressions, policies, growth } = child || privacyChild ? await import('./lib/url-mask-activation.mjs') : {};
+const { shellBoundary, shellFields, shellControls, activated, textExits, addresses, addressControls, example, containers, regressions, policies, growth } = child || privacyChild ? await import('./lib/url-mask-activation.mjs') : {};
 const { readUrlTokens } = child ? await import('../packages/text/url-mask-readers.js') : {};
-// Pin the #3681 squash on main.
-const parent = '8e5f81c74b1db7f93ea3aadb1ade9ea25da17967';
+// Pin the #3673 squash on main.
+const parent = '2990ddbc62ab4fcbfba4b77f3ac1ae2ad7593fb8';
 const seed = 0x3653;
 const kinds = [
   'duplicate', 'shared-slash', 'unicode', 'tail', 'assignment', 'bare', 'separate', 'joined', 'address', 'script', 'split',
@@ -192,7 +192,7 @@ function replay([old, previous, live], [route, kind, tree, depth]) {
   const before = checkOutput(sample, read(old, route, sample.source), sample.old);
   const last = checkOutput(sample, read(previous, route, sample.source), sample.parent);
   const actual = read(live, route, sample.source);
-  const current = checkLive(sample, actual, last);
+  const current = checkLive(sample, actual, last, kind === 'tail' ? sample.target : last);
   const complete = sample.parent.shown === sample.target.shown;
   protection(sample, before.hidden, current, complete);
   const result = shadow(sample, current, route, kind);
@@ -449,7 +449,8 @@ else if (child) {
     t.diagnostic('seed 0x5e173673, 12000 document text occurrences');
     t.diagnostic('seed 0xadd53673, 1152 address occurrences, 384 query-only changes');
     t.diagnostic('seeds 0x3673cafe and 0xdec20a57, 1536 container regressions each, 456 activation exit checks');
-    t.diagnostic('seed 0x3653, 1176 trees, 1176 reader comparisons, 1080 field occurrences, 24 cuts, 22 known gap families');
+    t.diagnostic('seed 0x3653, 1176 trees, 1176 reader comparisons, 1080 field occurrences, 24 cuts, 21 known gap families, 288 shell and systemd occurrences');
+    t.diagnostic('seeds 0x3687c0de, 0xa176c0de, 0x3687f17e, 0x6a3687e1 and 0x71b3687e, 33000 shell boundary and count checks each');
     runs++;
   });
   await test('mapped escape units, opaque output, refusals and 4× growth', () => {
@@ -485,6 +486,17 @@ async function suite() {
     families(apis[1]);
     requireReach(generated(0, cases[0], 'grammar', d => [...grammar(d)].length));
     rejected = runControls(apis, cases[0]) + privacy(cases[0]);
+    diagnose('shell row 204', () => shellControls(apis));
+    let shellCount = 0;
+    for (const [i, draw] of cases.entries())
+      shellCount += diagnose('shell fields', d => shellFields(apis, encodeURIComponent(d.password.join(''))), draw, undefined, [i, 83]);
+    assert.equal(shellCount, 24 * 12);
+    for (const [seed, production] of [[0x3687c0de, 84], [0xa176c0de, 85], [0x3687f17e, 86], [0x6a3687e1, 89], [0x71b3687e, 90]]) {
+      let count = 0;
+      for (const [i, draw] of draws(seed, 1000).entries())
+        count += diagnose('shell boundaries', d => shellBoundary(apis, encodeURIComponent(d.password.join(''))), draw, undefined, [i, production]);
+      assert.equal(count, 33000);
+    }
     diagnose('address row 203', () => addressControls(apis));
     let texts = 0;
     for (const [i, draw] of draws(0x5e173673, 1000).entries())
@@ -516,7 +528,7 @@ async function suite() {
         const gap = generated(index, draw, kind, d => {
           const sample = replay(apis, d === draw ? rows[i] : productions(d)[i]);
           if (siblings.includes(kind)) rejectCrossing(sample, d);
-          return sample.parent.shown !== sample.target.shown;
+          return kind !== 'tail' && sample.parent.shown !== sample.target.shown;
         });
         if (siblings.includes(kind)) crossings++;
         readers++;
@@ -529,7 +541,7 @@ async function suite() {
     assert.equal(atoms.size, 7);
     assert.equal(depths.size, 3);
     assert.deepEqual([...gaps].sort(), [
-      'shared-slash', 'tail', 'encoded', 'array', 'json-unicode', 'json-quote', 'json-slash', 'network-query',
+      'shared-slash', 'encoded', 'array', 'json-unicode', 'json-quote', 'json-slash', 'network-query',
       'slash', 'network', 'jdbc', 'apostrophe', 'backslash', 'xml', 'after-escape',
       'list-comma', 'list-semicolon', 'list-fields', 'list-link', ';more=', '&more=', 'overlap',
     ].sort());
