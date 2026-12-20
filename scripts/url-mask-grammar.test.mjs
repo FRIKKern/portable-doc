@@ -450,10 +450,10 @@ else if (child) {
   });
   await test('bounded URL, field and text readers, refusal and 4× growth', t => {
     runProbes(new URL('./url-mask-reader-probes.mjs', import.meta.url));
-    t.diagnostic('seed 0x5e173673, 12000 planted Markdown text and refusal cases');
+    t.diagnostic('seed 0x5e173673, 12000 planted Markdown grant and fallback cases');
     t.diagnostic('seed 0x7a11b00c, 60000 reference twins, seed 0xd1ff0b17, 267226 comparisons outside Markdown');
     t.diagnostic('seeds 0xd3a71b6c and 0xdec20a57, 28000 protected cases each, 4000 eligible per seed');
-    t.diagnostic('seed 0x3653, 178 literal comparisons, 432 list and connection probes, 576 references, 384 inline link cases, 912 uncertain, 360 malformed, 148 first-mask drops, 3 reader mutants, 8 refusals, 288 normalization cases');
+    t.diagnostic('seed 0x3653, 178 literal comparisons, 432 list and connection probes, 576 references, 384 inline link cases, 912 uncertain, 360 malformed, 148 first-mask drops, 3 reader mutants, 6 limit refusals, 1 invalid option, 288 normalization cases');
     runs++;
   });
   assert.equal(runs, 3, 'skipped URL probes');
