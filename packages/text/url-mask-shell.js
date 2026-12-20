@@ -118,11 +118,15 @@ export function candidates(value) {
 // counted source word, regardless of how many matches the URL contains.
 export const wordRange = ({ start, end }) => start + ':' + end;
 
+// The caller supplies one physical line, excluding the LF and at most
+// one CR directly before it. Do not trim or decode before this check.
+export const commandLineEligible = line => !/[^\t\x20-\x7e]|[\\&;|#\x60$()<>{}]/.test(line);
+
 // A shell word alone is insufficient evidence of a URL argument. Limit
 // grants to a single simple invocation of these URL-taking commands.
 const COMMAND = /^(?:\/(?:usr\/)?bin\/)?(?:curl|wget|http|git)$/;
 export function commandTokens(line, words, systemd) {
-  if (!line.includes('//') || /[\\&;|#\x60$()<>{}\r\n\0]/.test(line)) return [];
+  if (!line.includes('//') || !commandLineEligible(line)) return [];
   const tokens = [];
   let command = false;
   for (const word of words) {
