@@ -346,7 +346,7 @@ test('a backtick in a raw text, paired past its close or not, scales with the so
   // young-heap step, at 16000 to 64000, as census v2 H's first shape is (decision 0019).
   const shapes = [
     [2000, (n) => 'w0x <style>/**`</style>w1x` w2x\n\n'.repeat(n)],
-    [2000, (n) => 'w0x <style>/**`</style>w1x` w2x '.repeat(n)],
+    [8000, (n) => 'w0x <style>/**`</style>w1x` w2x '.repeat(n)],
     [2000, (n) => 'a <style>`x</style> b '.repeat(n)],
     [2000, (n) => 'a <style>`</style> b` c </style> d `e` '.repeat(n)],
     [2000, (n) => 'w0x<style>~~```</style>w1x~~</style>\n\n'.repeat(n)],
