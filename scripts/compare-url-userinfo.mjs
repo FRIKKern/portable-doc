@@ -26,13 +26,39 @@ function verify(before, after, owners) {
   }
 }
 
+// Parse the restricted #3653 fixture language independently. Its leaves
+// are https URLs with fixed query names, two list delimiters and one JDBC
+// case. The renderer and target bytes do not participate in ownership.
+function fixtureOwners(source) {
+  if (source.startsWith('password=')) return [[9, source.length]];
+  const owners = [];
+  for (const item of source.matchAll(/(?:^|[,|](?=https:\/\/))(.+?)(?=[,|]https:\/\/|$)/g)) {
+    const word = item[1], base = item.index + item[0].length - word.length;
+    const field = /[?&#;](?:password|access_token|token)=/i.exec(word);
+    if (field) {
+      const start = field.index + field[0].length;
+      const end = word.slice(start).search(/[&#;]/);
+      owners.push([base + start, base + (end < 0 ? word.length : start + end)]);
+      continue;
+    }
+    const url = word.indexOf('://', word.includes('redirect=') ? word.indexOf('redirect=') : 0);
+    if (url < 0) continue;
+    const head = word.slice(url + 3).split(/\?(?:to|x|next)=|&(?:mail|other)=/, 1)[0];
+    const at = head.lastIndexOf('@');
+    if (at < 1) continue;
+    const colon = head.slice(0, at).indexOf(':');
+    owners.push([base + url + 3 + colon + 1, base + url + 3 + at]);
+  }
+  return owners;
+}
+
 let comparisons = 0, counts = 0;
 const title = 'replay the pinned URL masks at every exit and reproduce all six review rounds';
 async function replay(t) {
   const { assertCheckout, baseline, exits, historicalOutputs, independent, load, matrix, trace, traces } =
     await import('./lib/url-userinfo-baseline.mjs');
   // #3666 tree. Require both the historical exit and the immediate parent.
-  const [old, parent, live] = await Promise.all([baseline(t), baseline(t, '68ce6f24f14e7693a0de8aa50d53bdf8f0f75574'), load()]);
+  const [old, parent, live] = await Promise.all([baseline(t), baseline(t, '758d18c9af34000fba7643858964dbd7f65c3579'), load()]);
   independent(parent, live);
   independent(old, parent);
   assertCheckout(live);
@@ -92,7 +118,7 @@ async function replay(t) {
     sweep: new Set([106, 460, 464, 465, 474, 478, 479, 488, 492, 493]),
   };
   const unchanged = { table: [68, 69, 76, 77, 140], sweep: [70, 86, 912, 926, 940, 968] };
-  function activate(group, index, previous, current) {
+  function activate(group, index, previous, current, fixture) {
     const expected = { ...previous };
     if (previous.shared) {
       const [source, shown, target] = previous.shared;
@@ -103,7 +129,7 @@ async function replay(t) {
       const before = traces(previous).shared.hidden;
       const after = next === shown ? before : trace(source, next).hidden;
       const actual = live.urlPasswords(source).map(({ start, end }) => [start, end]);
-      verify(before, actual, after);
+      verify(before, actual, fixture?.owners ?? fixtureOwners(source));
       assert.deepEqual(actual, after);
       expected.shared = [source, next, target];
       if (next !== shown) {
@@ -120,7 +146,7 @@ async function replay(t) {
     const previous = matrix(parent, row);
     const gaps = compare(before, previous, fixture, delta, index);
     const current = matrix(live, row);
-    activate(group, index, previous, current);
+    activate(group, index, previous, current, fixture);
     if (!fixture) return gaps;
     assert.equal(gaps, fixture.parentGaps);
     return Object.entries(traces(current)).filter(([, exit]) => exit.shown !== exit.target).map(([key]) => key).join(' ');

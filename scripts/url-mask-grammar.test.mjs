@@ -17,10 +17,10 @@ const { assertCheckout, baseline, exits, independent, load, postman, trace, trac
   child || privacyChild ? await import('./lib/url-userinfo-baseline.mjs') : {};
 const { renderProtected } = child ? await import('../packages/text/url-mask-map.js') : {};
 
-const { activated, policies, growth } = child ? await import('./lib/url-mask-activation.mjs') : {};
+const { activated, containers, policies, growth } = child ? await import('./lib/url-mask-activation.mjs') : {};
 const { readUrlTokens } = child ? await import('../packages/text/url-mask-readers.js') : {};
-// Pin #3666 (05dbb5331) by tree, so an identical squash retains the archive.
-const parent = '68ce6f24f14e7693a0de8aa50d53bdf8f0f75574';
+// Pin #3666 (4d4632a09) by tree, so an identical squash retains the archive.
+const parent = '758d18c9af34000fba7643858964dbd7f65c3579';
 const deferred = new Set(['script', 'split', 'encoded', 'json', 'array', 'nested', 'escaped', 'json-unicode', 'json-quote', 'json-slash']);
 const seed = 0x3653;
 const kinds = [
@@ -393,7 +393,7 @@ else if (child) {
   let runs = 0;
   await test('isolated URL grammar and shadow rendering', t => {
     runProbes(new URL(import.meta.url));
-    t.diagnostic('seed 0x3653, 1176 trees, 936 reader comparisons, 1080 stable and 456 activated field probes, 24 cuts, 21 remaining gap families, shared-slash closed');
+    t.diagnostic('containers seed 0x3673cafe, 25 runs. Grammar seed 0x3653, 1176 trees, 936 reader comparisons, 1080 stable and 456 activated field probes, 24 cuts, 21 remaining gap families, shared-slash closed');
     runs++;
   });
   await test('mapped escape units, opaque output, refusals and 4× growth', () => {
@@ -425,6 +425,11 @@ async function suite() {
     requireReach(cases.length);
     requireReach(generated(0, cases[0], 'grammar', d => [...grammar(d)].length));
     rejected = runControls(apis, cases[0]) + privacy(cases[0]);
+    diagnose('container row 202', () => containers(apis));
+    const leaves = draws(0x3673cafe, 24);
+    assert.equal(leaves.length, 24);
+    for (const [i, leaf] of leaves.entries())
+      diagnose('seed 0x3673cafe containers', d => containers(apis, d.tail.join('')), leaf, undefined, [i, 72]);
     diagnose('policy row 200', () => policies(apis));
     diagnose('growth row 201', () => growth(apis[2]));
     const gaps = new Set(), depths = new Set(), atoms = new Set();

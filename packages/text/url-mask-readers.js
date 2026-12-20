@@ -124,7 +124,7 @@ export function readUrlTokens(text, { policy = 'shared', context = 'text', work 
       !['text', 'field', 'address', 'connection'].includes(context) || !Number.isSafeInteger(work) || work < 0)
     throw new MaskingRefused('masking_boundary');
   const tokens = [];
-  let lower = 0, upper = text.length;
+  let lower = 0, upper = text.length, project = pos => pos;
   function charge(n, depth = 0) {
     if ((work -= n) < 0 || depth > 32) throw new MaskingRefused('masking_limit');
   }
@@ -132,9 +132,11 @@ export function readUrlTokens(text, { policy = 'shared', context = 'text', work 
   charge(text.length);
   function mark(start, end, kind) {
     if (start === end) return;
+    start = project(start);
+    end = project(end);
     // A nested field may narrow its caller's grant but cannot escape
     // it. In a Markdown link the grant is exactly the raw destination.
-    if (start < lower || end > upper || start < (tokens.at(-1)?.layers[0][0][1] ?? 0) || end < start)
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < lower || end > upper || start < (tokens.at(-1)?.layers[0][0][1] ?? 0) || end < start)
       throw new MaskingRefused('masking_boundary');
     charge(8);
     tokens.push({ kind, layers: [[[start, end]]], matches: [[0, end - start]] });
@@ -265,12 +267,150 @@ export function readUrlTokens(text, { policy = 'shared', context = 'text', work 
     }
   }
 
-  if (context === 'text' && text.includes('[')) {
-    for (const [a, b] of destinations(text, charge)) {
-      lower = a;
-      upper = b;
-      scan(text.slice(a, b), a, 0, false, true);
+  function invalid() { throw new MaskingRefused('masking_boundary'); }
+
+  // Read structure before URLs. Each grant is local to a single string,
+  // destination or intervening piece of text, even inside embedded JSON.
+  function containers(value, depth, origin) {
+    charge(value.length, depth);
+    function bounded(a, b) {
+      if (a >= b) return;
+      lower = origin(a);
+      upper = origin(b);
+      project = origin;
+      scan(value.slice(a, b), a, depth, false, true);
     }
-  } else scan(text, 0, 0, false, context !== 'field');
+
+    // Walk the raw spelling to keep duplicate fields and escape widths.
+    // Validate the complete container before allowing a result to escape.
+    function json(start) {
+      const stack = [];
+      for (let i = start; i < value.length; i++) {
+        const c = value[i];
+        if (c === '{' || c === '[') {
+          stack.push(c === '{' ? '}' : ']');
+          charge(1, depth + stack.length);
+        } else if (c === '}' || c === ']') {
+          if (stack.pop() !== c) invalid();
+          if (!stack.length) {
+            try { JSON.parse(value.slice(start, i + 1)); } catch { invalid(); }
+            return i + 1;
+          }
+        } else if (c === '"') {
+          const end = closing(value, i);
+          if (end < 0) invalid();
+          const a = i + 1;
+          let next = end + 1;
+          while (/\s/.test(value[next])) next++;
+          if (value[next] === ':') {
+            i = end; // JSON key. The old pass still sees the entire input.
+            continue;
+          }
+          let decoded;
+          try { decoded = JSON.parse(value.slice(i, end + 1)); } catch { invalid(); }
+          if (decoded.length === end - a) {
+            containers(decoded, depth + Math.max(1, stack.length), pos => origin(a + pos));
+          } else {
+            const edges = new Uint32Array(decoded.length + 1);
+            let pos = a;
+            for (let j = 0; j < decoded.length; j++) {
+              edges[j] = origin(pos);
+              pos += value[pos] !== '\\' ? 1 : value[pos + 1] === 'u' ? 6 : 2;
+            }
+            if (pos !== end) invalid();
+            edges[decoded.length] = origin(end);
+            containers(decoded, depth + Math.max(1, stack.length), pos => edges[pos]);
+          }
+          if (!stack.length) return end + 1;
+          i = end;
+        }
+      }
+      invalid();
+    }
+
+    // Do not grant text around brackets. Validate unresolved links as
+    // well as recognized tokens, since markdown-it falls back to text for
+    // a broken destination or title. Only its emitted tokens and confirmed
+    // reference definitions may grant new ownership.
+    function links() {
+      const inline = value.includes('](');
+      const state = new syntax.inline.State(value, syntax, {}, []);
+      const env = {}, blocks = [], definitions = new Map();
+      if (value.includes(']:')) {
+        markdown.block.parse(value, markdown, env, blocks);
+        const lines = [0];
+        for (let i = 0; i < value.length; i++) if (value[i] === '\n') lines.push(i + 1);
+        for (const token of blocks) if (token.type === 'reference_definition') {
+          let start = lines[token.map[0]];
+          while (value[start] === ' ') start++;
+          if (value[start] === '[') definitions.set(start, token.meta.label);
+        }
+      }
+      function spaces(pos, newline = true) {
+        while (value[pos] === ' ' || value[pos] === '\t' || (newline && /[\r\n]/.test(value[pos]))) pos++;
+        return pos;
+      }
+      for (let i = value.indexOf('['); i >= 0; i = value.indexOf('[', i)) {
+        const stop = parseLinkLabel(state, i, false);
+        if (stop < 0) invalid();
+        const key = definitions.get(i);
+        i = stop + 1;
+        const reference = value[i] === ':' && key && env.references[key];
+        if (!reference && value[i] !== '(') continue;
+        const start = spaces(i + 1);
+        if (!reference && value[start] === ')') {
+          i = start + 1;
+          continue;
+        }
+        const dest = parseLinkDestination(value, start, value.length);
+        if (!dest.ok) invalid();
+        let close = spaces(dest.pos, !reference);
+        if (close > dest.pos && /["'(]/.test(value[close])) {
+          const title = parseLinkTitle(value, close, value.length);
+          if (!title.ok) invalid();
+          close = spaces(title.pos, !reference);
+        }
+        if (reference) {
+          if (close < value.length && !/[\r\n]/.test(value[close])) invalid();
+          if (reference.href === markdown.normalizeLink(dest.str) && !inline) bounded(start, dest.pos);
+          i = close;
+        } else {
+          if (value[close] !== ')') invalid();
+          i = close + 1;
+        }
+      }
+      for (const [a, b] of destinations(value, charge)) bounded(a, b);
+    }
+
+    if (/^"\s*[[{]/.test(value) && closing(value, 0) === value.length - 1) {
+      json(0);
+      return;
+    }
+    let from = 0;
+    const possibleLink = value.includes('](');
+    function validArray(input, start) {
+      try { return Array.isArray(JSON.parse(input.slice(start))); } catch { return false; }
+    }
+    const opening = /\[|\{(?=\s*")/g;
+    const array = /(?:\[\s*)+(?:"|\{|(?:-?\d[\d.eE+-]*|null|true|false)\s*,)/y;
+    for (let match; (match = opening.exec(value));) {
+      const i = match.index;
+      array.lastIndex = i;
+      if (value[i] === '[' && (!array.test(value) || value[i - 1] === '!' ||
+          (possibleLink && !validArray(value, i)))) {
+        // A bracketed IPv6 address is URL syntax, not a Markdown label.
+        if (!from && /^(?:[a-z][\w+.-]*:)?\/\/[^\s[\]]*\[[a-f\d.]*:[a-f\d:.]+\](?::\d+)?(?:[/?#][^\s[\]]*)?$/i.test(value))
+          bounded(0, value.length);
+        else if (!from) links();
+        else invalid();
+        return;
+      }
+      bounded(from, i);
+      from = opening.lastIndex = json(i);
+    }
+    bounded(from, value.length);
+  }
+  if (context === 'text' && /[[{]/.test(text)) containers(text, 0, project);
+  else scan(text, 0, 0, false, context !== 'field');
   return tokens;
 }

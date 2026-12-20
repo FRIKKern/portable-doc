@@ -16,5 +16,6 @@ export function runProbes(file, ...args) {
   const safe = record?.toString().match(/^(I1|I2|threw) (\d{1,4}) (\d{1,2}) (shrunk|last safe selection) ([\d,;]{1,48})$/);
   const detail = safe ? `${safe[1]} case ${safe[2]} production ${safe[3]}, ${safe[4]} [hidden] ${safe[5]}`
     : 'probe failed, incomplete or unexpected output';
-  assert.fail('seed 0x3653 ' + detail);
+  const seed = safe?.[3] === '72' ? '0x3673cafe' : '0x3653';
+  assert.fail('seed ' + seed + ' ' + detail);
 }

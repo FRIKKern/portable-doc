@@ -109,3 +109,39 @@ export function growth(api) {
   const ratio = growthRatio(measure, 256, 1024);
   assert.ok(ratio > 0 && ratio <= 6);
 }
+
+// Positions come from the string leaf or destination planted by the
+// generator. Neither the rendered answer nor the reader supplies an owner.
+export function containers([, parent, api], p = 'x') {
+  const title = '[x]: /doc (https://h#token=y)';
+  for (const [prefix, suffix, unchanged] of [
+    ['{"url":"https://h?token=', '","ok":1}'],
+    ['[1,{"url":"https://h#token=', '"},"PUBLIC"]'],
+    [String.raw`{"nested":"{\"url\":\"https://h#token=`, String.raw`\",\"ok\":1}","ok":2}`],
+    ['{"url":"https://h#token=', '","url":"PUBLIC","ok":1}'],
+    ['prefix {"url":"https://h#token=', '","ok":1} suffix'],
+    ['[x]: https://h#token=', ' (PUBLIC)'],
+    ['[x]: <https://h#token=', '> "PUBLIC"'],
+    [title, '', true],
+  ]) {
+    const source = prefix + (unchanged ? '' : p) + suffix;
+    const owners = unchanged ? [] : [[prefix.length, prefix.length + p.length]];
+    const sample = { source, owners, separators: [], neighbours: [[0, prefix.length]] };
+    const spans = fn => fn(source).map(({ start, end }) => [start, end]);
+    const hidden = spans(api.urlPasswords);
+    protection(sample, spans(parent.urlPasswords), { hidden, shown: api.hideUrlPassword(source) });
+    assert.deepEqual(hidden, owners);
+    const doc = { blocks: [{ type: 'code', value: source }] };
+    const result = api.redactDoc(doc);
+    assert.equal(result.doc.blocks[0].value, unchanged ? title : prefix + '[redacted secret]' + suffix);
+    assert.deepEqual(api.handler({ doc }, {}).structuredContent, result);
+    if (source.startsWith('{') || source.startsWith('[1')) JSON.parse(result.doc.blocks[0].value);
+  }
+  for (const text of ['[x](https://h#token=x', '[x](https://h/' + '('.repeat(33) + p + ')'.repeat(33) + '#token=x)']) {
+    for (const fn of [api.hideUrlPassword, api.urlPasswords])
+      assert.throws(() => fn(text), { name: 'MaskingRefused', message: 'URL masking could not finish' });
+    const doc = { blocks: [{ text }] };
+    assert.throws(() => api.redactDoc(doc), { code: 'bad_argument', message: 'URL masking could not finish' });
+    assert.throws(() => api.handler({ doc }, {}), e => e.code === -32602 && e.data.code === 'bad_argument');
+  }
+}

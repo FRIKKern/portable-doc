@@ -270,9 +270,12 @@ test('a 4 MB run is scanned in linear time', () => {
 test('URL masking exhaustion refuses before any output file is created', async () => {
   const file = path.join(tmp, 'nested-url.json');
   const out = path.join(tmp, 'nested-url-out.json');
-  fs.writeFileSync(file, JSON.stringify({ blocks: [{ type: 'paragraph', text: 'https://h?next='.repeat(33) + 'x' }] }));
-  const result = await call([file, '-o', out]);
-  assert.equal(result.status, 2);
-  assert.match(result.stderr, /URL masking could not finish/);
-  assert.ok(!result.stderr.includes('https:') && !fs.existsSync(out));
+  for (const text of ['https://h?next='.repeat(33) + 'x', '[x](https://h#token=x',
+    '[x](https://h/' + '('.repeat(33) + 'x' + ')'.repeat(33) + '#token=x)']) {
+    fs.writeFileSync(file, JSON.stringify({ blocks: [{ type: 'paragraph', text }] }));
+    const result = await call([file, '-o', out]);
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /URL masking could not finish/);
+    assert.ok(!result.stderr.includes('https:') && !fs.existsSync(out));
+  }
 });

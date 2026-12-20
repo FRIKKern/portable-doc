@@ -64,9 +64,9 @@ const rows = [
   ['[docs](https://i:a[[b]]((c))d@docs.example/guide)', '[docs](https://i:(hidden)@docs.example/guide)'],
   ['[docs](https://h/a[b](c)#token=x)', '[docs](https://h/a[b](c)#token=(hidden))'],
   ['[((https://h#token=x))](https://docs.example/guide)', '[((https://h#token=x))](https://docs.example/guide)'],
-  ['[docs](https://h/a(bd#token=x) tail', '[docs](https://h/a(bd#token=x) tail'],
+  ['[docs](https://h/a(bd#token=x) tail', null],
   ['[![alt](https://h#token=x)PUBLIC](https://example)', '[![alt](https://h#token=x)PUBLIC](https://example)'],
-  ['[docs](https://h "https://h#token=x) tail', '[docs](https://h "https://h#token=x) tail'],
+  ['[docs](https://h "https://h#token=x) tail', null],
   ['[docs](\nhttps://h#token=x)', '[docs](\nhttps://h#token=x)'],
   ['[docs](<https://h#token=x> "PUBLIC")', '[docs](<https://h#token=(hidden)> "PUBLIC")'],
   ...[
@@ -116,7 +116,10 @@ function check(input, expected, options, reader = readUrlTokens, sample) {
 let count = 0, controls = 0, refusals = 0, growth = 0;
 await test('reader verdicts, boundaries, controls and cost', () => {
   let dropped = 0;
+  const boundary = input => assert.throws(() => readUrlTokens(input),
+    { name: 'MaskingRefused', code: 'masking_boundary', message: 'URL masking could not finish' });
   const run = (input, expected, options) => diagnose('reader row ' + ++count, () => {
+    if (expected === null) return boundary(input);
     check(input, expected, options);
     if (expected.split('(hidden)').length > 2) {
       const rest = readUrlTokens(input, options).slice(1);
@@ -187,14 +190,14 @@ await test('reader verdicts, boundaries, controls and cost', () => {
         const inputs = [...uncertainLinks(d)];
         assert.equal(inputs.length, 38);
         const input = inputs[variant];
-        check(input, input, {});
+        if (variant >= 36 || [2, 3, 4].includes(variant % 9)) boundary(input);
+        else check(input, input, {});
       }, draw, undefined, [i + 24, variant + 1]);
       ambiguous++;
     }
   }
   assert.equal(ambiguous, 912);
-  // Invalid Markdown grants no new ownership. A previous pair mask
-  // can already contain a closing delimiter, which must stay hidden.
+  // Activation refuses malformed nesting before returning any output.
   let malformed = 0;
   for (const [i, draw] of draws(0x3653, 24).entries()) {
     for (const [j, n] of [1, 2, 3, 4, 33].entries()) {
@@ -206,16 +209,7 @@ await test('reader verdicts, boundaries, controls and cost', () => {
           ['[docs](https://i:', 'a' + open + body, '@h/guide)'],
           ['['.repeat(n) + 'https://i:', body, '@h/guide'],
         ]) {
-          const source = prefix + hidden + suffix;
-          const shown = prefix + '(hidden)' + suffix;
-          const before = [[prefix.length, prefix.length + hidden.length]];
-          const tokens = readUrlTokens(source);
-          const copy = s => ['copy', s.length, s.length];
-          const pieces = [copy(prefix), ['mask', hidden.length, 8], copy(suffix)];
-          const output = renderProtected({ size: source.length, shown, pieces }, tokens);
-          protection({ source, owners: [], neighbours: [], separators: [] }, before, output);
-          assert.deepEqual(tokens, []);
-          assert.equal(output.shown, shown);
+          boundary(prefix + hidden + suffix);
         }
       }, draw, undefined, [i, 66 + j]);
       malformed += 3;
