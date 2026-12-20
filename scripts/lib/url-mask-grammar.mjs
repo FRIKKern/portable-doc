@@ -153,23 +153,41 @@ export function* grammar({ password, tail, depth, items }) {
   yield ['raw', 'overlap', ['https://', secret('u:' + p), sep('@'), gap(t), sep(';token='), secret('abc@host/x')]];
 }
 
-// Independent of old exits, which can already mask across label syntax.
-// Plant each destination credential separately from the link text.
+// Build link destinations from their own leaves. Surrounding syntax is
+// always visible to the cold reader. A label can still have legacy masks.
 export function* linkGrammar({ password, depth }) {
-  for (const sepName of ['#token=', '?token=']) {
-    const label = ['[https://h', sep(sepName), secret(password.join(''))];
-    yield [label, sep(']')];
-    yield [label, sep(']('), 'https://docs.example/guide', sep(')')];
-    yield [label, sep(']('), 'https://i:', secret('q'), sep('@'), 'docs.example/guide', sep(')')];
-    const nested = [sep('['.repeat(depth)), label, sep(']'.repeat(depth + 1) + '(')];
-    const body = 'a' + '('.repeat(depth) + password.join('') + ')'.repeat(depth) + 'c';
-    yield [nested, 'https://docs.example/guide', sep(')')];
-    yield [nested, 'https://i:', secret(body), sep('@'), 'docs.example/guide', sep(')')];
-    const wrap = s => s.repeat(depth);
-    const inner = wrap('[') + 'b' + wrap(']') + wrap('(') + 'c' + wrap(')');
-    yield ['[docs](https://i:', secret('a' + inner + password.join('')), sep('@'), 'docs.example/guide', sep(')')];
-    yield ['[docs](https://h/a' + inner, sep(sepName), secret(password.join('')), sep(')')];
-    yield [sep('[' + wrap('(')), 'https://h', sep(sepName), secret(password.join('')),
-      sep(wrap(')') + ']('), 'https://docs.example/guide', sep(' "title")')];
+  const p = password.join('');
+  const wrap = s => s.repeat(depth);
+  const body = 'a' + wrap('(') + p + wrap(')') + 'c';
+  const inner = wrap('[') + 'b' + wrap(']') + wrap('(') + 'c' + wrap(')');
+  for (const name of ['#token=', '?token=']) {
+    const label = '[https://h' + name + p + ']';
+    const nested = wrap('[') + label + wrap(']');
+    const docs = 'https://docs.example/guide';
+    // [source prefix, planted destination password, source suffix]
+    yield [label];
+    yield [label + '(' + docs + ')'];
+    yield [label + '(https://i:', 'q', '@docs.example/guide)'];
+    yield [nested + '(' + docs + ')'];
+    yield [nested + '(https://i:', body, '@docs.example/guide)'];
+    yield ['[docs](https://i:', 'a' + inner + p, '@docs.example/guide)'];
+    yield ['[docs](https://h/a' + inner + name, p, ')'];
+    yield ['[' + wrap('(') + 'https://h' + name + p + wrap(')') + '](' + docs + ' "title")'];
   }
+}
+
+// 38 families of links for which no new Markdown owner may be granted.
+export function* uncertainLinks({ password }) {
+  const url = 'https://h#token=' + password.join('');
+  for (let n = 1; n <= 4; n++) {
+    const label = '['.repeat(n) + 'alt' + ']'.repeat(n);
+    for (const image of ['!', '']) yield '[' + image + label + '(' + url + ')PUBLIC](' + url + ')';
+    for (const quote of ['"', "'", '(']) yield label + '(https://h ' + quote + url + (quote === '(' ? ' tail' : ') tail');
+    for (const newline of ['\n', '\r\n']) {
+      yield label + '(' + newline + url + ')';
+      yield label + '(' + url + newline + ')';
+    }
+  }
+  yield '[docs](<' + url + '> "unfinished ' + url + ') tail';
+  yield '[docs](https://h "title" PUBLIC' + url + ')';
 }
