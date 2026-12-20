@@ -4,6 +4,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { stageSync } from './sync-stage.mjs';
 import { diff, readObject, sha256 } from './pack.mjs';
 
 export const EDITOR_DIR = 'packages/editor';
@@ -88,16 +89,16 @@ export function prepareEditor(barkpark) {
   const errors = editorErrors(barkpark, snapshot);
   return {
     errors,
-    copyTo(root) {
+    stageAt(root) {
       if (errors.length) throw new Error(errors.join('\n'));
       const to = path.join(root, EDITOR_DIR);
-      fs.rmSync(to, { recursive: true, force: true });
+      fs.mkdirSync(to, { recursive: true });
       for (const { file, bytes, mode } of snapshot) {
         const destination = path.join(to, file);
         fs.mkdirSync(path.dirname(destination), { recursive: true });
         fs.writeFileSync(destination, bytes, { mode });
       }
-      return { path: BARKPARK_EDITOR, files: editorHashes(root) };
+      return { path: BARKPARK_EDITOR, files: scan(to, snapshot.map(({ file }) => file)).files };
     },
   };
 }
@@ -128,7 +129,13 @@ export function editorErrors(barkpark, snapshot) {
 }
 
 export function copyEditor(barkpark, root) {
-  return prepareEditor(barkpark).copyTo(root);
+  const prepared = prepareEditor(barkpark);
+  if (prepared.errors.length) throw new Error(prepared.errors.join('\n'));
+  return stageSync(root, (stage, add) => {
+    const editor = prepared.stageAt(stage);
+    add(EDITOR_DIR);
+    return editor;
+  });
 }
 
 export function checkEditor(root) {

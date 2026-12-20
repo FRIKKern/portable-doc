@@ -369,6 +369,72 @@ for (const [file, failAt] of [
   });
 }
 
+// Z9. Fail a real sync with different old and incoming bytes. A write may
+// leave a partial file, and a rename may fail after earlier swaps. Compare
+// the whole synthetic tree, including empty directories and unrelated files.
+test('Z9 ENOSPC leaves all original sync outputs and no staging debris', { timeout: 20000 }, () => {
+  const root = repo();
+  const bp = barkpark({ tag: 'b', editorTag: 'b' });
+  const body = path.join(root, 'body.md');
+  write(body, 'previous report');
+  write(path.join(root, VSCODE_SCHEMA), '{}');
+  write(path.join(root, '.sync-keep', 'mine'), 'unrelated');
+  const state = (root) => fs.readdirSync(root, { recursive: true }).sort().map((file) => {
+    const at = path.join(root, file);
+    return [file, fs.statSync(at).isFile() ? sha256(at) : null];
+  });
+  const before = state(root);
+  for (const [method, suffix] of [
+    ['writeFileSync', 'blocks.schema.json'], ['writeFileSync', 'b40.golden.json'],
+    ['writeFileSync', 'ref.json'], ['writeFileSync', 'index.js'],
+    ['writeFileSync', 'portable-doc.schema.json'], ['writeFileSync', 'body.md'],
+    ['writeFileSync', 'SOURCE.json'], ['renameSync', 'spec'], ['renameSync', 'packages/editor'],
+    ['renameSync', 'examples/vscode/portable-doc.schema.json'], ['renameSync', 'SOURCE.json'],
+  ]) {
+    const hook = `
+      import fs from 'node:fs';
+      const method = ${JSON.stringify(method)}, original = fs[method];
+      let hit = false;
+      fs[method] = (...args) => {
+        const target = method === 'renameSync' ? args[1] : args[0];
+        if (!hit && (method === 'renameSync' ? target === ${JSON.stringify(path.join(fs.realpathSync(root), suffix))}
+            : target.endsWith(${JSON.stringify('/' + suffix)}))) {
+          hit = true;
+          if (method === 'writeFileSync') original(target, 'partial');
+          throw Object.assign(new Error('injected ENOSPC at ' + target), { code: 'ENOSPC' });
+        }
+        return original(...args);
+      };
+    `;
+    const r = node(path.join(root, 'scripts/sync-from-barkpark.mjs'), [bp, '--pr-body', body], {
+      ...process.env, NODE_OPTIONS: '--import=data:text/javascript,' + encodeURIComponent(hook),
+    });
+    assert.equal(r.code, 1, method + ' ' + suffix + ': ' + r.out);
+    assert.match(r.out, /injected ENOSPC at/);
+    assert.deepEqual(state(root), before, method + ' ' + suffix);
+    const verified = check(root);
+    assert.equal(verified.code, 0, verified.out);
+  }
+
+  // A first sync has no backups. Unwind new trees too, including examples/.
+  const empty = syncScripts(path.join(tmp, `first-${n++}`));
+  const initial = state(empty);
+  const hook = `
+    import fs from 'node:fs';
+    const rename = fs.renameSync;
+    fs.renameSync = (from, to) => {
+      if (to.endsWith('/SOURCE.json')) throw new Error('ENOSPC installing first stamp');
+      return rename(from, to);
+    };
+  `;
+  const r = node(path.join(empty, 'scripts/sync-from-barkpark.mjs'), [bp], {
+    ...process.env, NODE_OPTIONS: '--import=data:text/javascript,' + encodeURIComponent(hook),
+  });
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /ENOSPC installing first stamp/);
+  assert.deepEqual(state(empty), initial);
+});
+
 test('sync refuses a broken Barkpark pack and leaves the repo as it was', () => {
   const root = repo();
   const bp = barkpark({ tag: 'b' });

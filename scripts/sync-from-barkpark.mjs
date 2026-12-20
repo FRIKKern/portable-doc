@@ -7,7 +7,8 @@ import { makeDocSchema } from '../packages/cli/doc-schema.js';
 import { jsonText } from '../packages/cli/json.js';
 import { readBlockSchema } from '../packages/validate/spec-merge.js';
 import { draw } from './lib/heatmap.mjs';
-import { BARKPARK_EDITOR, editorHashes, prefixed, prepareEditor } from './lib/editor.mjs';
+import { stageSync } from './lib/sync-stage.mjs';
+import { BARKPARK_EDITOR, EDITOR_DIR, editorHashes, prefixed, prepareEditor } from './lib/editor.mjs';
 import { BARKPARK_PACK, BARKPARK_REPO, PACK_DIRS, VSCODE_SCHEMA, checkPack, diff, hashes, sha256, stampId } from './lib/pack.mjs';
 
 const { values, positionals } = parseArgs({
@@ -51,36 +52,37 @@ for (const dir of PACK_DIRS) {
   if (!fs.lstatSync(base).isDirectory()) throw new Error(`${base}: expected a directory`);
   for (const entry of fs.readdirSync(base, { recursive: true, withFileTypes: true })) {
     const from = path.join(entry.parentPath, entry.name);
-    const to = path.join(root, path.relative(source, from));
-    if (entry.isDirectory()) pack.push({ to });
-    else if (entry.isFile()) pack.push({ to, bytes: fs.readFileSync(from), mode: fs.statSync(from).mode & 0o777 });
+    const name = path.relative(source, from);
+    if (entry.isDirectory()) pack.push({ name });
+    else if (entry.isFile()) pack.push({ name, bytes: fs.readFileSync(from), mode: fs.statSync(from).mode & 0o777 });
     else throw new Error(`${from}: expected a regular file or directory`);
   }
 }
-for (const dir of PACK_DIRS) {
-  const to = path.join(root, dir);
-  fs.rmSync(to, { recursive: true, force: true });
-  fs.mkdirSync(to, { recursive: true });
-}
-for (const { to, bytes, mode } of pack) {
-  fs.mkdirSync(bytes ? path.dirname(to) : to, { recursive: true });
-  if (bytes) fs.writeFileSync(to, bytes, { mode });
-}
-const editor = prepared.copyTo(root);
-const files = hashes(root);
-fs.writeFileSync(path.join(root, 'SOURCE.json'), `${JSON.stringify({ repo: BARKPARK_REPO, commit, path: BARKPARK_PACK, license: LICENSE, files, editor }, null, 2)}\n`);
-if (schemaChanged) {
-  fs.mkdirSync(path.dirname(schemaFile), { recursive: true });
-  fs.writeFileSync(schemaFile, schema);
-}
-
-const after = stampId(root);
-const d = diff(before.files, all());
-const title = `Sync from Barkpark ${commit.slice(0, 12)}: stamp ${before.stamp} → ${after}`;
-
-if (values['pr-body']) {
-  const list = (kind) => d[kind].map((f) => `- \`${f}\``).join('\n') || '- none';
-  fs.writeFileSync(values['pr-body'], `| | |
+const title = stageSync(root, (stage, add) => {
+  for (const dir of PACK_DIRS) {
+    fs.mkdirSync(path.join(stage, dir));
+    add(dir);
+  }
+  for (const { name, bytes, mode } of pack) {
+    const to = path.join(stage, name);
+    fs.mkdirSync(bytes ? path.dirname(to) : to, { recursive: true });
+    if (bytes) fs.writeFileSync(to, bytes, { mode });
+  }
+  const editor = prepared.stageAt(stage);
+  add(EDITOR_DIR);
+  const files = hashes(stage);
+  const stagedSchema = path.join(stage, VSCODE_SCHEMA);
+  if (schemaChanged) {
+    fs.mkdirSync(path.dirname(stagedSchema), { recursive: true });
+    fs.writeFileSync(stagedSchema, schema);
+    add(VSCODE_SCHEMA);
+  }
+  const after = stampId(stage);
+  const d = diff(before.files, { ...files, ...prefixed(editor.files), [VSCODE_SCHEMA]: sha256(schemaChanged ? stagedSchema : schemaFile) });
+  if (values['pr-body']) {
+    const list = (kind) => d[kind].map((f) => `- \`${f}\``).join('\n') || '- none';
+    const report = 'body.md';
+    fs.writeFileSync(path.join(stage, report), `| | |
 |---|---|
 | Barkpark commit | [\`${commit.slice(0, 12)}\`](https://github.com/FRIKKern/barkpark/commit/${commit}) |
 | Old stamp | \`${before.stamp}\` |
@@ -98,5 +100,11 @@ ${list('changed')}
 ### Removed
 ${list('removed')}
 `);
-}
+    add(report, values['pr-body']);
+  }
+  const sourceFile = { repo: BARKPARK_REPO, commit, path: BARKPARK_PACK, license: LICENSE, files, editor };
+  fs.writeFileSync(path.join(stage, 'SOURCE.json'), JSON.stringify(sourceFile, null, 2) + '\n');
+  add('SOURCE.json');
+  return `Sync from Barkpark ${commit.slice(0, 12)}: stamp ${before.stamp} → ${after}`;
+});
 console.log(title);
