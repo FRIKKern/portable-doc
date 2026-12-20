@@ -19,8 +19,8 @@ const { renderProtected } = child ? await import('../packages/text/url-mask-map.
 
 const { jsonCases, jsonControls, shellBoundary, shellFields, shellControls, activated, textExits, addresses, addressControls, example, containers, regressions, policies, growth } = child || privacyChild ? await import('./lib/url-mask-activation.mjs') : {};
 const { readJsonTokens, readUrlTokens } = child ? await import('../packages/text/url-mask-readers.js') : {};
-// Pin #3673 (a14de39cc) by tree, so an identical squash retains the archive.
-const parent = 'ca0be794507aad0011ed6b5f588422bd30be8119';
+// Pin the #3673 squash on main.
+const parent = '2990ddbc62ab4fcbfba4b77f3ac1ae2ad7593fb8';
 const seed = 0x3653;
 const kinds = [
   'duplicate', 'shared-slash', 'unicode', 'tail', 'assignment', 'bare', 'separate', 'joined', 'address', 'script', 'split',
@@ -493,7 +493,7 @@ async function suite() {
     families(apis[1]);
     requireReach(generated(0, cases[0], 'grammar', d => [...grammar(d)].length));
     rejected = runControls(apis, cases[0]) + privacy(cases[0]);
-    const systemd = await baseline(t, 'e7c7121acc7e0cecce8a889d4dd26160a5152a01');
+    const systemd = await baseline(t, 'd7c1080b4804b52597e2b695ceda53b6c4eed5b3');
     independent(systemd, apis[2]);
     diagnose('JSON row 205', () => jsonControls(systemd, apis[2], readJsonTokens));
     for (const [seed, production] of [[0x7a50cafe, 87], [0x701dbeef, 88]]) {

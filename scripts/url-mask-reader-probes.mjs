@@ -411,7 +411,7 @@ await test('reader verdicts, boundaries, controls and cost', async () => {
       else assert.throws(() => readUrlTokens(input), { name: 'MaskingRefused', code: 'masking_limit' });
     }
   });
-  diagnose('controls row 115', () => {
+  diagnose('controls row 192', () => {
     const [input, expected] = rows[12];
     for (const reader of [() => [], () => [{ layers: [[[0, input.length]]], matches: [[0, input.length]] }],
       () => [{ layers: [[[10, input.lastIndexOf('@')]]], matches: [[0, input.lastIndexOf('@') - 10]] }]]) {
@@ -430,18 +430,25 @@ await test('reader verdicts, boundaries, controls and cost', async () => {
     refuse('https://h?next='.repeat(33) + 'x', {}, 'masking_limit');
     refuse('https://u:p@h https://i:q@j', { work: 100 }, 'masking_limit');
   });
-  diagnose('growth row 116', () => {
+  // Keep literal rows 1–178 distinct from count and timing failures.
+  // Five reads took about 0.5 ms at 512 fields. Amortize short CPU
+  // disturbances over equal batches, warming both sizes before pairing.
+  const ratio = diagnose('reader counts row 193', () => {
     const measure = n => {
       const input = 'https://h?' + 'token=abc&'.repeat(n);
       return threadMicros(() => {
-        for (let i = 0; i < 5; i++) assert.equal(readUrlTokens(input).length, n);
+        for (let i = 0; i < 32; i++) assert.equal(readUrlTokens(input).length, n);
       });
     };
     measure(512);
-    const ratio = growthRatio(measure, 512, 2048);
+    measure(2048);
+    return growthRatio(measure, 512, 2048);
+  });
+  // Production 91 carries only a bounded CPU ratio in thousandths.
+  diagnose('reader growth', () => {
     assert.ok(ratio > 0 && ratio <= 6);
     growth++;
-  });
+  }, undefined, undefined, [Math.min(999999, Math.ceil(1000 * ratio)), 91]);
 });
 assert.deepEqual([count, controls, refusals, growth], [178, 3, 5, 1], 'missing reader probes');
 completeProbes();
