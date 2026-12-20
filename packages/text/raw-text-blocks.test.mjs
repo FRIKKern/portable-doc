@@ -344,9 +344,13 @@ test('a backtick in a raw text, paired past its close or not, scales with the so
   // so one collection decided its pairs there: GitHub's ubuntu runners read 6.65x on it with no quadratic in it
   // (check run 50624829688). Its CPU per repetition is no higher at 16000 than at 2000, so it is measured past the
   // young-heap step, at 16000 to 64000, as census v2 H's first shape is (decision 0019).
+  // The second shape is one paragraph too, with no quadratic in it. At 2000 to 8000 its tail came near the bar:
+  // 5.87x on hosted ubuntu (#3700), and 6 of 500 readings at 6x or more on a loaded Mac mini. In the same hosted
+  // job (#3704, 60 interleaved readings per size), 8000 to 32000 read a max of 4.89x against 5.20x and a p90 of
+  // 4.57x against 4.73x, so it is read there. A quadratic on backticks in raw text still reads 16x there (#3705).
   const shapes = [
     [2000, (n) => 'w0x <style>/**`</style>w1x` w2x\n\n'.repeat(n)],
-    [2000, (n) => 'w0x <style>/**`</style>w1x` w2x '.repeat(n)],
+    [8000, (n) => 'w0x <style>/**`</style>w1x` w2x '.repeat(n)],
     [2000, (n) => 'a <style>`x</style> b '.repeat(n)],
     [2000, (n) => 'a <style>`</style> b` c </style> d `e` '.repeat(n)],
     [2000, (n) => 'w0x<style>~~```</style>w1x~~</style>\n\n'.repeat(n)],
