@@ -6,6 +6,9 @@ import { test } from 'node:test';
 import { readUrlTokens } from '../packages/text/url-mask-readers.js';
 import { MaskingRefused, renderProtected } from '../packages/text/url-mask-map.js';
 import { completeProbes, diagnose, requireReach } from './lib/url-mask-diagnostics.mjs';
+import { protection } from './lib/url-mask-checks.mjs';
+import { draws, emit, linkGrammar } from './lib/url-mask-grammar.mjs';
+import { trace as partition } from './lib/url-userinfo-baseline.mjs';
 import { prefixes, verdicts } from './lib/url-userinfo-cases.mjs';
 import { growthRatio } from './lib/growth-ratio.mjs';
 import { threadMicros } from './lib/thread-cpu.mjs';
@@ -51,13 +54,21 @@ const rows = [
   ['https://abcdefg1@h', 'https://(hidden)@h'],
   ['https://abcdefghijklmnopqrs@h', 'https://abcdefghijklmnopqrs@h'],
   ['https://abcdefghijklmnopqrst@h', 'https://(hidden)@h'],
+  ['[https://h#token=x](https://docs.example/guide)', '[https://h#token=(hidden)](https://docs.example/guide)'],
+  ['https://h#token=x]', 'https://h#token=(hidden)]'],
+  ['[https://h?token=x](https://docs.example/guide)', '[https://h?token=(hidden)](https://docs.example/guide)'],
 ];
 
-function check(input, expected, options, reader = readUrlTokens) {
+function check(input, expected, options, reader = readUrlTokens, sample) {
+  // Literal rows have a unique source partition. Trees carry planted
+  // coordinates so neither side obtains its owners from the reader.
+  sample ??= { source: input, owners: partition(input, expected).hidden, separators: [], neighbours: [] };
   const tokens = reader(input, options);
   const trace = { shown: input, size: input.length, pieces: [['copy', input.length, input.length]] };
   const output = renderProtected(trace, tokens);
   assert.notEqual(output, trace);
+  protection(sample, [], output, false);
+  protection(sample, sample.owners, { hidden: output.hidden, shown: output.shown });
   assert.ok(output.shown === expected, 'wrong rendering');
 }
 
@@ -66,7 +77,7 @@ await test('reader verdicts, boundaries, controls and cost', () => {
   const run = (...args) => diagnose('reader row ' + ++count, () => check(...args));
   requireReach(rows.length);
   for (const row of rows) run(...row);
-  assert.equal(count, 40);
+  assert.equal(count, 43);
   assert.equal(new Set(prefixes).size, 21);
   for (const prefix of prefixes) run('https://' + prefix + 'x@h', 'https://(hidden)@h');
   // The three JSON rows need PR 7. The shared overlap targets include
@@ -76,12 +87,23 @@ await test('reader verdicts, boundaries, controls and cost', () => {
     run(input, whole, { policy: 'userinfo' });
     if (shared && shared !== 'https://u:(hidden)') run(input, shared);
   }
-  diagnose('controls row 101', () => {
+  let links = 0;
+  for (const [i, draw] of draws(0x3653, 24).entries()) {
+    for (let variant = 0; variant < 6; variant++) {
+      diagnose('link grammar', d => {
+        const sample = emit([...linkGrammar(d)][variant]);
+        check(sample.source, sample.target.shown, {}, readUrlTokens, sample);
+      }, draw, undefined, [i, 50 + variant]);
+      links++;
+    }
+  }
+  assert.equal(links, 144);
+  diagnose('controls row 104', () => {
     const [input, expected] = rows[12];
     for (const reader of [() => [], () => [{ layers: [[[0, input.length]]], matches: [[0, input.length]] }],
       () => [{ layers: [[[10, input.lastIndexOf('@')]]], matches: [[0, input.lastIndexOf('@') - 10]] }]]) {
       assert.notEqual(reader, readUrlTokens);
-      assert.throws(() => check(input, expected, {}, reader), /wrong rendering/);
+      assert.throws(() => check(input, expected, {}, reader), controls === 0 ? /I1/ : /I2/);
       controls++;
     }
     function refuse(input, options, code) {
@@ -94,7 +116,7 @@ await test('reader verdicts, boundaries, controls and cost', () => {
     refuse('https://h?next='.repeat(33) + 'x', {}, 'masking_limit');
     refuse('https://u:p@h https://i:q@j', { work: 100 }, 'masking_limit');
   });
-  diagnose('growth row 102', () => {
+  diagnose('growth row 105', () => {
     const measure = n => {
       const input = 'a'.repeat(n * 64) + ' ' + 'url=https://u:p@h&mail=a@b '.repeat(n);
       return threadMicros(() => {
@@ -107,5 +129,5 @@ await test('reader verdicts, boundaries, controls and cost', () => {
     growth++;
   });
 });
-assert.deepEqual([count, controls, refusals, growth], [100, 3, 4, 1], 'missing reader probes');
+assert.deepEqual([count, controls, refusals, growth], [103, 3, 4, 1], 'missing reader probes');
 completeProbes();
