@@ -1,16 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
-// PR 2: check generated expectations and the current exits separately.
+// PR 3: compare the shadow renderer to independently emitted targets.
 // No new reader runs yet. Parent gaps are explicit, never exemptions from replay.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { diagnose, reduce } from './lib/url-mask-diagnostics.mjs';
-import { assertCheckout, baseline, exits, independent, load, postman, trace, traces } from './lib/url-userinfo-baseline.mjs';
+import { completeProbes, diagnose, reduce, requireInvariant, requireReach } from './lib/url-mask-diagnostics.mjs';
+import { runProbes } from './lib/url-mask-child.mjs';
 import { draws, emit, grammar } from './lib/url-mask-grammar.mjs';
 import { protection } from './lib/url-mask-checks.mjs';
 
-const parent = '212222ba269f8b7aff9e2087bf6ba40cb9b37ae2';
+const child = process.argv.includes('--mask-worker');
+const privacyChild = process.argv.includes('--privacy-probes');
+// Do not load any reader, even its module initializers, in the parent.
+const { assertCheckout, baseline, exits, independent, load, postman, trace, traces } =
+  child || privacyChild ? await import('./lib/url-userinfo-baseline.mjs') : {};
+const { renderProtected } = child ? await import('../packages/text/url-mask-map.js') : {};
+
+const parent = 'fff0ad7278f24f67d97f99c92d06d5feecf52e3c';
 const seed = 0x3653;
 const kinds = [
   'duplicate', 'shared-slash', 'unicode', 'tail', 'assignment', 'bare', 'separate', 'joined', 'address', 'script', 'split',
@@ -60,18 +67,49 @@ function checkOutput(sample, actual, expected) {
   return actual;
 }
 
+// Build a copy/mask map from the actual exit trace. Only the grammar knows
+// the token bounds. PR 4 will supply reader candidates in local coordinates.
+function mapped(size, { hidden, shown }, marker = '(hidden)', prefix = '', suffix = '') {
+  const pieces = [];
+  if (prefix) pieces.push(['insert', 0, prefix.length]);
+  let from = 0;
+  function copy(to) { if (to > from) pieces.push(['copy', to - from, to - from]); }
+  for (const [a, b] of hidden) {
+    copy(a);
+    pieces.push([marker ? 'mask' : 'omit', b - a, marker.length]);
+    from = b;
+  }
+  copy(size);
+  if (suffix) pieces.push(['insert', 0, suffix.length]);
+  return { shown, size, pieces, marker: marker || '(hidden)' };
+}
+
+function shadow(sample, current) {
+  const trace = mapped(sample.source.length, current);
+  const tokens = sample.owners.map(([a, b]) => ({ layers: [[[a, b]]], matches: [[0, b - a]] }));
+  checkOutput(sample, renderProtected(trace, []), current);
+  const result = renderProtected(trace, tokens);
+  assert.ok(Array.isArray(result.added));
+  protection(sample, current.hidden, result);
+  checkOutput(sample, result, sample.target);
+  return result;
+}
+
 function replay([old, previous, live], [route, kind, tree, depth]) {
   const sample = emit(tree);
   const before = checkOutput(sample, read(old, route, sample.source), sample.old);
   const last = checkOutput(sample, read(previous, route, sample.source), sample.parent);
-  const current = checkOutput(sample, read(live, route, sample.source), last);
+  const actual = read(live, route, sample.source);
+  requireInvariant(!last.hidden.length || actual.shown !== sample.source, 'I1');
+  if (!actual.hidden) actual.hidden = trace(sample.source, actual.shown).hidden;
+  protection(sample, last.hidden, actual, false);
+  // Re-prove the mutated-reader controls when activation relaxes equality.
+  const current = checkOutput(sample, actual, last);
   const complete = sample.parent.shown === sample.target.shown;
   protection(sample, before.hidden, current, complete);
-  protection(sample, last.hidden, current, false);
-  // Exercise the complete contract against the grammar's shadow target.
-  protection(sample, current.hidden, sample.target);
+  const result = shadow(sample, current);
   if (['json', 'array', 'nested', 'escaped', 'json-unicode', 'json-quote', 'json-slash'].includes(kind)) {
-    for (let value of [sample.source, before.shown, current.shown, sample.target.shown]) {
+    for (let value of [sample.source, before.shown, current.shown, result.shown]) {
       for (let i = 0; i < (depth ?? 1); i++) value = JSON.parse(value).url;
     }
   }
@@ -85,10 +123,22 @@ function saved(api, body) {
 
 function fields(apis, draw) {
   const p = draw.password.join(''), t = draw.tail.join('');
-  // Quote removal changes spelling. Check these bytes literally until PR 3
-  // supplies a map for non-substitution output.
-  for (const api of apis) for (const arg of [`"https://u:${p}@h/x"`, `'https://u:${p}@h/x`, `https://u:'${p}'@h/x`, `https://u:${p}\\@h/x`])
-    assert.deepEqual(api.hideShellSecrets('curl --url ' + arg), { text: 'curl --url https://(hidden)@h/x', hidden: 1 });
+  // Shell spelling is supplied by the fixture. Quote removal, a mask across
+  // a quoted password, and an escaped @ are not plain substitutions.
+  const copy = n => ['copy', n, n], omit = ['omit', 1, 0], mask = ['mask', 2 + p.length, 8];
+  const expected = 'curl --url https://(hidden)@h/x';
+  for (const [arg, pieces] of [
+    [`"https://u:${p}@h/x"`, [copy(11), omit, copy(8), mask, copy(4), omit]],
+    [`'https://u:${p}@h/x`, [copy(11), omit, copy(8), mask, copy(4)]],
+    [`https://u:'${p}'@h/x`, [copy(19), ['mask', 4 + p.length, 8], copy(4)]],
+    [`https://u:${p}\\@h/x`, [copy(19), mask, ['unit', 2, 1], copy(3)]],
+  ]) {
+    const input = 'curl --url ' + arg;
+    const outputs = apis.map(api => api.hideShellSecrets(input));
+    for (const output of outputs) assert.deepEqual(output, { text: expected, hidden: 1 });
+    const result = renderProtected({ size: input.length, shown: outputs[2].text, pieces }, []);
+    assert.equal(result.shown, expected);
+  }
   const rows = apis.map(api => exits(api, p, 'Syn9' + t, t));
   assert.notEqual(rows[2], rows[0]);
   assert.notEqual(rows[2], rows[1]);
@@ -96,12 +146,26 @@ function fields(apis, draw) {
   assert.deepEqual(rows[2], rows[1]);
   const output = Object.entries(traces(rows[2]));
   assert.equal(output.length, 45);
-  for (const [key, { shown, target }] of output) assert.equal(shown, target, key);
+  for (const [key, exit] of output) {
+    const format = rows[2][key].slice(3);
+    const result = renderProtected(mapped(exit.source.length, exit, ...format), []);
+    assert.notEqual(result, exit);
+    assert.equal(result.shown, exit.target, key);
+    assert.deepEqual(format[0] === '' ? result.omitted : result.hidden, exit.hidden, key);
+  }
   // Do not admit a previously omitted byte when the new mask is shorter.
   const prefix = 'https://(hidden)@' + t + '@h/';
   const pad = 'x'.repeat(4096 - prefix.length);
   const full = `https://u:${p}@${t}@h/` + pad + 'OMITTED';
-  assert.equal(saved(apis[0], full), prefix + pad + '\n...');
+  const savedOld = saved(apis[0], full);
+  assert.equal(savedOld, prefix + pad + '\n...');
+  const at = 8 + 2 + p.length;
+  const pieces = [['copy', 8, 8], ['mask', at - 8, 8], ['copy', 4080, 4080], ['omit', 7, 0], ['insert', 0, 4]];
+  const end = at + t.length + 1;
+  const shortened = renderProtected({ shown: savedOld, size: full.length, pieces },
+    [{ layers: [[[8, end]]], matches: [[0, end - 8]] }]);
+  assert.equal(shortened.shown, 'https://(hidden)@h/' + pad + '\n...');
+  assert.deepEqual(shortened.omitted, [[full.length - 7, full.length]]);
   for (const api of apis.slice(1)) assert.equal(saved(api, full), 'https://(hidden)@h/' + pad + '\n...');
   return output.length;
 }
@@ -189,7 +253,7 @@ function network(live, first) {
 }
 
 function generated(index, draw, kind, run) {
-  return diagnose(`seed 0x${seed.toString(16)} case ${index} ${kind}`, run, draw);
+  return diagnose(`seed 0x${seed.toString(16)} case ${index} ${kind}`, run, draw, undefined, [index, kinds.indexOf(kind) + 1]);
 }
 
 function runControls(apis, first) {
@@ -274,8 +338,23 @@ function privacy(first) {
   return failures.length;
 }
 
-if (process.argv.includes('--privacy-probes')) await privacyProbes();
-else await suite();
+if (privacyChild) await privacyProbes();
+else if (child) {
+  await suite();
+  completeProbes();
+} else {
+  let runs = 0;
+  await test('isolated URL grammar and shadow rendering', t => {
+    runProbes(new URL(import.meta.url));
+    t.diagnostic('seed 0x3653, 1176 trees, 1080 field occurrences, 24 cuts, 22 known gap families');
+    runs++;
+  });
+  await test('mapped escape units, opaque output, refusals and 4× growth', () => {
+    runProbes(new URL('./url-mask-map-probes.mjs', import.meta.url));
+    runs++;
+  });
+  assert.equal(runs, 2, 'skipped URL probes');
+}
 
 async function suite() {
   let reached = 0, placements = 0, rejected = 0, crossings = 0;
@@ -291,8 +370,8 @@ async function suite() {
     independent(apis[0], apis[2]);
     assert.throws(() => independent(apis[2], apis[2]), /identical reference/);
     const cases = diagnose('seed 0x3653 draws', () => draws(seed, 24));
-    assert.ok(cases.length, 'zero reach: missing grammar draws');
-    assert.ok(generated(0, cases[0], 'grammar', d => [...grammar(d)].length), 'zero reach: empty URL grammar');
+    requireReach(cases.length);
+    requireReach(generated(0, cases[0], 'grammar', d => [...grammar(d)].length));
     rejected = runControls(apis, cases[0]) + privacy(cases[0]);
     const gaps = new Set(), depths = new Set(), atoms = new Set();
     for (const [index, draw] of cases.entries()) {
