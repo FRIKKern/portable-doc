@@ -297,8 +297,8 @@ export function shellFields([, parent, api], body) {
   literal(url, value.text);
   assert.equal(value.hidden, 1);
   for (const [prefix, suffix] of [
-    ['curl ', ''], ['curl --url ', ''], ['curl --url=', ''], ['DB=', ''],
-    ['curl "', '"'], ["curl '", "'"], ['sh -c "curl ', '"'], ['env -S "curl ', '"'],
+    ['curl ', ''], ['curl --url ', ''],
+    ['curl "', '"'], ["curl '", "'"],
   ]) {
     const source = prefix + url + suffix;
     const owners = [[prefix.length + head.length, prefix.length + url.length]];
@@ -316,13 +316,13 @@ export function shellFields([, parent, api], body) {
     const link = blocks[1].rows[0][1][0];
     assert.equal(link.href, expected);
     assert.equal(link.children[0].value, expected);
-    assert.equal(blocks[3].rows[0][1][0].value, expected);
+    assert.equal(blocks[3].rows[0][1][0].value, url);
     assert.equal(blocks[5].value, 'ExecStart=curl ' + expected);
-    assert.equal(blocks[7].rows[0][1][0].value, expected);
+    assert.equal(blocks[7].rows[0][1][0].value, url);
     assert.deepEqual(notices.map(n => [n.code, n.fix.split(' ')[0]]),
-      reader === parent ? [] : [['systemd_values_hidden', '4']]);
+      reader === parent ? [] : [['systemd_values_hidden', '2']]);
   }
-  return 16;
+  return 12;
 }
 
 export function shellControls([, parent, api]) {
@@ -331,14 +331,29 @@ export function shellControls([, parent, api]) {
   for (const [source, text, hidden] of [
     ['curl ' + head + 'x"y"z', 'curl ' + masked + '"(hidden)"(hidden)', 1],
     ['curl ' + head + 'x\\yz', 'curl ' + masked, 1],
-    ['sh -c "curl ' + url + ' ' + url + '"', 'sh -c "curl ' + masked + ' ' + masked + '"', 2],
-    ['env -S "curl ' + url + ' ' + url + '"', 'env -S "curl ' + masked + ' ' + masked + '"', 2],
-    ['sh -c "curl https://u:p@h ' + url + '"', "sh -c 'curl https://(hidden)@h " + masked + "'", 2],
     ['curl --token ' + url, 'curl --token (hidden)', 1],
     ['curl --header "Authorization: Basic abc" ' + url, 'curl --header Authorization: Basic (hidden) ' + masked, 2],
-    ['sh -c "curl https://u:p@h?%74oken=xyz"', "sh -c 'curl https://(hidden)@h?%74oken=(hidden)'", 1],
     ['curl ' + url + '&%74oken=abc', 'curl ' + masked + '&%74oken=(hidden)', 1],
   ]) assert.deepEqual(api.hideShellSecrets(source), { text, hidden });
+  const ambiguous = "sh -c 'curl https://h?sig=x --token \"abc\\'";
+  const service = '[Service]\nExecStart=' + ambiguous;
+  const previous = parent.fromSystemd(service);
+  assert.ok(previous.doc.blocks.some(block => block.value?.includes('--token (hidden)')));
+  assert.deepEqual(api.fromSystemd(service), previous);
+  for (const source of [
+    "sh -c DB=https://h?sig=x' curl -u u:p'", 'sh -c DB=https://h?sig=x" curl -u u:p"',
+  ]) {
+    const expected = parent.hideShellSecrets(source);
+    assert.equal(expected.hidden, 1);
+    assert.deepEqual(api.hideShellSecrets(source), expected);
+  }
+  shellBoundary([null, parent, api], 'x');
+  for (const line of ['curl --url=' + url, 'DB=' + url, 'sh -c "curl ' + url + ' ' + url + '"',
+    'env -S "curl ' + url + ' ' + url + '"', 'sh -c "curl https://u:p@h ' + url + '"',
+    'sh -c "curl https://u:p@h?%74oken=xyz"', 'sh -c ' + url, 'env -S ' + url,
+    'curl ' + url + ' "unterminated', 'curl ' + url + ' "trailing\\']) {
+    assert.deepEqual(api.hideShellSecrets(line), parent.hideShellSecrets(line));
+  }
   for (const text of ['u:p@h;v:q@j', 'u:p@h|v:q@j', 'Server=h;Password=abc;', '{"url":"' + url + '"}',
     'curl ' + url + '|https://public/x', 'curl "' + url, 'curl --proxy u:p@h']) {
     for (const key of ['urlCredentials', 'hideShellSecrets', 'hideValueSecrets'])
@@ -360,4 +375,46 @@ export function shellControls([, parent, api]) {
   measure(256);
   const ratio = growthRatio(measure, 256, 1024);
   assert.ok(ratio > 0 && ratio <= 6);
+}
+
+// Planted owners are empty for scripts, comments, heredocs and free text.
+// Compare counts separately so losing a previously hidden word fails too.
+export function shellBoundary([, parent, api], body) {
+  const url = 'https://h?sig=' + body;
+  let reached = 0;
+  for (const source of [
+    "sh -c 'echo hi;# see " + url + " here'",
+    "echo sh -c 'see " + url + " here'",
+    "sh -c 'echo hi' -c 'see " + url + " here'",
+    "env -S 'echo " + url + "'",
+    'cat <<EOF\n' + url + '\nEOF', 'echo hi # see ' + url + ' here',
+    'curl --token xyz # ' + url, 'sh -c "curl -u u:p ' + url + '"',
+  ]) {
+    const before = parent.hideShellSecrets(source);
+    const after = api.hideShellSecrets(source);
+    requireInvariant(after.text === before.text, before.hidden && !after.hidden ? 'I1' : 'I2');
+    assert.equal(after.hidden, before.hidden);
+    reached++;
+  }
+  for (const line of ['Environment="MSG=see ' + url + ' here"', 'Description=' + url]) {
+    const source = '[Service]\n' + line;
+    const before = parent.fromSystemd(source);
+    assert.ok(before.doc);
+    assert.deepEqual(api.fromSystemd(source), before);
+    reached++;
+  }
+  const head = 'curl --url https://h?sig=';
+  const source = head + body;
+  const before = parent.hideShellSecrets(source);
+  assert.deepEqual(before, { text: source, hidden: 0 });
+  const after = api.hideShellSecrets(source);
+  protection({ source, owners: [[head.length, source.length]], neighbours: [], separators: [] },
+    [], trace(source, after.text));
+  assert.deepEqual(after, { text: head + '(hidden)', hidden: 1 });
+  // Two matches in the same word and a separate legacy argument.
+  const mixed = 'curl -u u:p ' + url + '&sig=' + body;
+  assert.deepEqual(api.hideShellSecrets(mixed), {
+    text: 'curl -u u:(hidden) https://h?sig=(hidden)&sig=(hidden)', hidden: 2,
+  });
+  return reached + 2;
 }

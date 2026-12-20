@@ -54,7 +54,7 @@ export class Origins {
     const map = this.map.subarray(start, end);
     if (map.length === value.length) return new Origins(value.length, map);
     const decoded = projection(line, start, end);
-    check(decoded.value === value);
+    check(!decoded.quote && decoded.value === value);
     return new Origins(value.length, Int32Array.from(decoded.ends, pos => this.map[pos - 1]));
   }
 
@@ -115,56 +115,37 @@ export function candidates(value) {
   return readUrlTokens(value, { policy: 'userinfo', context: 'field' });
 }
 
-export function commandTokens(line, shellWords, shells) {
+// The existing parser selects every argument. The range also identifies a
+// counted source word, regardless of how many matches the URL contains.
+export const wordRange = ({ start, end }) => start + ':' + end;
+
+export function commandTokens(line, words, shells) {
   limit(line.length <= 2_000_000);
+  if (!line.includes('//') || /[\r\n\0<>\x60;|$]|[{[]/.test(line)) return [];
   const tokens = [];
-  if (!line.includes('//') || /[\r\0]|[{[]/.test(line)) return tokens;
-  let work = 16_000_000;
-  function visit(text, left, right, depth) {
-    limit(depth <= 32 && (work -= text.length) >= 0);
-    let shell = false, env = false, nested = false;
-    for (const { start, end, value } of shellWords(text)) {
-      const raw = text.slice(start, end);
-      if (/^(?:&&|\|\||[;&|])$/.test(raw)) {
-        shell = env = nested = false;
-        continue;
+  for (const word of words) {
+    const { start, end, value } = word;
+    const raw = line.slice(start, end);
+    const map = raw === value ? null : projection(line, start, end);
+    if (map && (map.quote || map.value !== value)) return [];
+    // Do not infer a script, comment or subsequent command boundary.
+    // Even a URL-shaped script argument is outside this grant.
+    const name = value.slice(value.lastIndexOf('/') + 1).replace(/^[-@+!:]+/, '');
+    if (raw.startsWith('#') || raw === '&' || shells.has(name) ||
+        /^-S|^--split-string(?:=|$)/.test(value)) return [];
+    if (!value.includes('//')) continue;
+    for (const token of candidates(value)) {
+      const [[lo, hi]] = token.layers[0];
+      const runs = [];
+      if (!map) runs.push([start + lo, start + hi]);
+      else for (let j = lo; j < hi; j++) {
+        const x = map.starts[j], y = map.ends[j];
+        if (runs.at(-1)?.[1] === x) runs.at(-1)[1] = y;
+        else runs.push([x, y]);
       }
-      if (depth && raw.startsWith('#')) break;
-      if (nested || value.includes('//')) {
-        const script = nested;
-        nested = false;
-        // Script expansion or glued control operators are ambiguous under
-        // systemd quoting. Do not infer extra arguments from those bytes.
-        if (depth && /[\\$;&|]/.test(raw)) continue;
-        const map = raw === value ? null : projection(text, start, end);
-        if (map && (map.quote || map.value !== value)) continue;
-        const a = i => left(map ? map.starts[i] : start + i);
-        const b = i => right(map ? map.ends[i - 1] : start + i);
-        if (script) {
-          visit(value, a, b, depth + 1);
-          continue;
-        }
-        const offset = /^(?:--[\w-]+|[A-Za-z_][\w.-]*)=/.exec(value)?.[0].length ?? 0;
-        for (const token of candidates(value.slice(offset))) {
-          const [[lo, hi]] = token.layers[0];
-          const runs = [];
-          for (let j = lo + offset; j < hi + offset; j++) {
-            limit((work -= depth + 1) >= 0);
-            const x = a(j), y = b(j + 1);
-            if (runs.at(-1)?.[1] === x) runs.at(-1)[1] = y;
-            else runs.push([x, y]);
-          }
-          const width = runs.reduce((n, [x, y]) => n + y - x, 0);
-          tokens.push({ word: right(start + 1), layers: [runs], matches: [[0, width]] });
-        }
-      }
-      if (shell && /^-[A-Za-z]*c[A-Za-z]*$/.test(value)) nested = true;
-      if (env && value === '-S') nested = true;
-      const name = value.slice(value.lastIndexOf('/') + 1).replace(/^[-@+!:]+/, '');
-      shell ||= shells.has(name);
-      env = name === 'env';
+      const width = runs.reduce((n, [x, y]) => n + y - x, 0);
+      tokens.push({ word: wordRange(word), layers: [runs], matches: [[0, width]] });
     }
   }
-  visit(line, i => i, i => i, 0);
   return tokens;
 }

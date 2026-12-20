@@ -4,7 +4,8 @@
 // rescan it. Only whole values are hidden, as "(hidden)"; every other character is kept as written. Used by the
 // systemd import for Exec lines, Environment values and other key values; nothing is run or expanded.
 
-import { candidates, commandTokens, Origins } from './url-mask-shell.js';
+import { MaskingRefused } from './url-mask-map.js';
+import { candidates, commandTokens, Origins, wordRange } from './url-mask-shell.js';
 
 export const HIDDEN = '(hidden)';
 
@@ -163,25 +164,32 @@ export function shellWords(line) {
  * script (sh -c, bash -lc, env -S). `depth` stops a script nested three deep.
  */
 export function hideShellSecrets(line, depth = 0) {
-  const tokens = commandTokens(line, shellWords, SHELLS);
-  const trace = tokens.length ? new Origins(line.length) : null;
-  const counted = new Set();
-  const prior = previousShell(line, depth, trace, counted);
-  if (!trace) return prior;
-  const { shown, added } = trace.finish(line.length, prior.text, tokens);
-  // A nested script can contain several newly protected words. Charge
-  // each source word once, including a word with both old and new masks.
-  let hidden = prior.hidden;
-  for (const [, , id] of added) {
-    const word = tokens[id - 1].word;
-    if (!counted.has(word)) hidden++;
-    counted.add(word);
+  if (line.length > 2_000_000) throw new MaskingRefused('masking_limit');
+  const words = shellWords(line);
+  const tokens = depth ? [] : commandTokens(line, words, SHELLS);
+  if (!tokens.length) return previousShell(line, depth, words);
+  try {
+    const trace = new Origins(line.length);
+    const counted = new Set();
+    const prior = previousShell(line, depth, words, trace, counted);
+    const { shown, added } = trace.finish(line.length, prior.text, tokens);
+    for (const [, , id] of added) counted.add(tokens[id - 1].word);
+    return { text: shown, hidden: counted.size };
+  } catch (error) {
+    if (!(error instanceof MaskingRefused && error.code === 'masking_boundary')) throw error;
+    // Projection is optional. Retry the untouched legacy decisions without
+    // any mapping so ambiguity cannot turn into a document refusal.
+    return previousShell(line, depth, words);
   }
-  return { text: shown, hidden };
 }
 
-function previousShell(line, depth, trace, counted) {
-  const words = shellWords(line);
+// Environment values and free-form unit settings are not command arguments.
+export function hideSystemdText(value, environment) {
+  if (value.length > 2_000_000) throw new MaskingRefused('masking_limit');
+  return environment ? previousShell(value, 0) : valueSecrets(value, []);
+}
+
+function previousShell(line, depth, words = shellWords(line), trace, counted) {
   const maps = new Map();
   function origin(k) {
     if (!trace || !words[k]) return;
@@ -192,22 +200,18 @@ function previousShell(line, depth, trace, counted) {
   let hidden = 0;
   // Simple rules replace one suffix. Multi-edit rules pass their map.
   const set = (k, text, mapped = false) => {
-    if (trace) counted.add(trace.map[words[k].start]);
+    if (trace) counted.add(wordRange(words[k]));
     if (trace && !mapped) origin(k).edit([[text.length - HIDDEN.length, origin(k).map.length]]);
     if (!replace.has(k)) hidden++;
     replace.set(k, text);
   };
   const script = (k, value) => {
     if (depth >= 2 || value === undefined) return;
-    const map = origin(k);
-    const inner = previousShell(value, depth + 1, map, counted);
+    // No projection inside scripts. Drop all provisional grants if the
+    // legacy pass classified a word as a script.
+    if (trace) throw new MaskingRefused('masking_boundary');
+    const inner = previousShell(value, depth + 1);
     if (inner.hidden) {
-      if (map) {
-        const edits = [[0, 0, [0]]];
-        for (const match of inner.text.matchAll(/'/g)) edits.push([match.index, match.index, [0, 0, 0]]);
-        edits.push([inner.text.length, inner.text.length, [0]]);
-        map.edit(edits);
-      }
       set(k, `'${inner.text.replace(/'/g, "'\\''")}'`, true);
       hidden += inner.hidden - 1;
     }
@@ -528,9 +532,12 @@ export function urlCredentials(word) {
  * space-separated NAME=value or NAME:value pairs whose name is secret, a JWT, URL credentials.
  */
 export function hideValueSecrets(value) {
+  return valueSecrets(value, candidates(value));
+}
+
+function valueSecrets(value, tokens) {
   let hidden = 0;
   // URL credentials first, over the whole value, so a password holding , is not split before it is read.
-  const tokens = candidates(value);
   const map = tokens.length ? new Origins(value.length) : null;
   const edits = [];
   const urls = urlCredentialsBase(value, map);

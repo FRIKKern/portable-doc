@@ -16,7 +16,7 @@
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { maskedImport } from './url-secret.js';
-import { hideShellSecrets, hideValueSecrets, holdsJwt, secretName, shellWords, credentialRendering } from './shell-secrets.js';
+import { hideShellSecrets, hideSystemdText, holdsJwt, secretName, shellWords, credentialRendering } from './shell-secrets.js';
 import { safeUrl } from './util.js';
 
 /** The work of one line over its length. */
@@ -202,13 +202,13 @@ function readSystemd(source, limits, { name } = {}) {
   const counted = ({ text, hidden: n }) => ((hidden += n), text);
   const shownExec = (v) => (paid(v) ? counted(hideShellSecrets(v)) : '(hidden)');
   // A credential set inline (SetCredential=id:data) shows its id only.
-  const shownValue = (k) => (!paid(k.value) ? '(hidden)' : /^SetCredential/.test(k.key) && k.value.includes(':') ? ((hidden++), `${k.value.slice(0, k.value.indexOf(':'))}:(hidden)`) : counted(hideValueSecrets(k.value)));
+  const shownValue = (k) => (!paid(k.value) ? '(hidden)' : /^SetCredential/.test(k.key) && k.value.includes(':') ? ((hidden++), `${k.value.slice(0, k.value.indexOf(':'))}:(hidden)`) : counted(hideSystemdText(k.value, false)));
   // An Environment pair's value: null when it is secret as a whole (by its name or shape, or unpaid), else its words
   // with any secret among them hidden (OPTS=--token X, JAVA_OPTS=-Dapp.password=X).
   const envValue = (n, value, has) => {
     if (!has) return value;
     if (!paid(value) || SECRET_VAR.test(n) || secretName(n) || holdsJwt(value) || cookieLike(value)) return hidden++, null;
-    return counted(hideShellSecrets(value));
+    return counted(hideSystemdText(value, true));
   };
   const valueCell = (k) => {
     if (SECRET_KEY.test(k.key)) return hidden++, t('(hidden)');

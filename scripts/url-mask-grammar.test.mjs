@@ -17,7 +17,7 @@ const { assertCheckout, baseline, exits, independent, load, postman, trace, trac
   child || privacyChild ? await import('./lib/url-userinfo-baseline.mjs') : {};
 const { renderProtected } = child ? await import('../packages/text/url-mask-map.js') : {};
 
-const { shellFields, shellControls, activated, textExits, addresses, addressControls, example, containers, regressions, policies, growth } = child || privacyChild ? await import('./lib/url-mask-activation.mjs') : {};
+const { shellBoundary, shellFields, shellControls, activated, textExits, addresses, addressControls, example, containers, regressions, policies, growth } = child || privacyChild ? await import('./lib/url-mask-activation.mjs') : {};
 const { readUrlTokens } = child ? await import('../packages/text/url-mask-readers.js') : {};
 // Pin #3673 (a14de39cc) by tree, so an identical squash retains the archive.
 const parent = 'ca0be794507aad0011ed6b5f588422bd30be8119';
@@ -449,7 +449,8 @@ else if (child) {
     t.diagnostic('seed 0x5e173673, 12000 document text occurrences');
     t.diagnostic('seed 0xadd53673, 1152 address occurrences, 384 query-only changes');
     t.diagnostic('seeds 0x3673cafe and 0xdec20a57, 1536 container regressions each, 456 activation exit checks');
-    t.diagnostic('seed 0x3653, 1176 trees, 1176 reader comparisons, 1080 field occurrences, 24 cuts, 21 known gap families, 384 shell and systemd occurrences');
+    t.diagnostic('seed 0x3653, 1176 trees, 1176 reader comparisons, 1080 field occurrences, 24 cuts, 21 known gap families, 288 shell and systemd occurrences');
+    t.diagnostic('seeds 0x3687c0de and 0xa176c0de, 12000 shell boundary and count checks each');
     runs++;
   });
   await test('mapped escape units, opaque output, refusals and 4× growth', () => {
@@ -489,7 +490,13 @@ async function suite() {
     let shellCount = 0;
     for (const [i, draw] of cases.entries())
       shellCount += diagnose('shell fields', d => shellFields(apis, encodeURIComponent(d.password.join(''))), draw, undefined, [i, 83]);
-    assert.equal(shellCount, 24 * 16);
+    assert.equal(shellCount, 24 * 12);
+    for (const [seed, production] of [[0x3687c0de, 84], [0xa176c0de, 85]]) {
+      let count = 0;
+      for (const [i, draw] of draws(seed, 1000).entries())
+        count += diagnose('shell boundaries', d => shellBoundary(apis, encodeURIComponent(d.password.join(''))), draw, undefined, [i, production]);
+      assert.equal(count, 12000);
+    }
     diagnose('address row 203', () => addressControls(apis));
     let texts = 0;
     for (const [i, draw] of draws(0x5e173673, 1000).entries())
