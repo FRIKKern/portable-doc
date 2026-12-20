@@ -3,7 +3,8 @@
 // No new reader runs yet. Parent gaps are explicit, never exemptions from replay.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { shrink } from '../packages/text/import-fuzz.mjs';
+import { inspect } from 'node:util';
+import { diagnose, EmptyGrammar, OutputMismatch, reduce } from './lib/url-mask-diagnostics.mjs';
 import { assertCheckout, baseline, exits, independent, load, postman, trace, traces } from './lib/url-userinfo-baseline.mjs';
 import { draws, emit, grammar } from './lib/url-mask-grammar.mjs';
 import { protection } from './lib/url-mask-checks.mjs';
@@ -23,7 +24,7 @@ const siblings = ['query-one', 'query-two', 'fragment-one', 'fragment-two', 'for
 function productions(draw) {
   assert.ok(draw, 'zero reach: missing grammar draw');
   const rows = [...grammar(draw)];
-  assert.ok(rows.length, 'zero reach: empty URL grammar');
+  if (!rows.length) throw new EmptyGrammar();
   assert.deepEqual(rows.map(row => row[1]), kinds);
   return rows;
 }
@@ -39,15 +40,6 @@ function read(api, route, source) {
     }
     case 'raw': case 'endpoint': return { shown: postman(api, source, route === 'raw') };
     default: assert.fail('missing route ' + route);
-  }
-}
-
-// Never attach input, actual or expected strings to the runner's error.
-class OutputMismatch extends Error {
-  constructor(actual, expected) {
-    let at = 0;
-    while (at < actual.length && actual[at] === expected[at]) at++;
-    super(`unexpected output at UTF-16 offset ${at}, lengths ${actual.length} and ${expected.length}`);
   }
 }
 
@@ -83,34 +75,6 @@ function replay([old, previous, live], [route, kind, tree, depth]) {
     }
   }
   return sample;
-}
-
-// Hold the production and failure class fixed while reducing the terminal
-// sequences and JSON depth. Never shrink into an empty or malformed draw.
-function reduce(draw, fails) {
-  for (let depth = 1; depth < draw.depth; depth++) {
-    if (fails({ ...draw, depth })) { draw = { ...draw, depth }; break; }
-  }
-  return shrink(draw, d => d.password?.length && d.tail?.length && d.items?.length && d.depth &&
-    d.password.every(s => draw.password.includes(s)) && d.tail.every(s => draw.tail.includes(s)) && fails(d));
-}
-
-// The seed and draw index recover the terminals. Report only their retained
-// indices after shrinking, including when an importer or assertion threw.
-function diagnose(index, draw, kind, run) {
-  try { return run(draw); } catch (error) {
-    let detail = error instanceof OutputMismatch ? error.message : 'generated check failed';
-    const small = reduce(draw, d => {
-      try { run(d); } catch (e) {
-        if (e instanceof OutputMismatch && error instanceof OutputMismatch) { detail = e.message; return true; }
-        return e.code === error.code && e.operator === error.operator && e.message === error.message;
-      }
-      return false;
-    });
-    const selection = { password: '[hidden]', at: small.password.map(s => draw.password.indexOf(s)),
-      tailAt: small.tail.map(s => draw.tail.indexOf(s)), depth: small.depth, items: small.items };
-    throw new Error(`seed 0x${seed.toString(16)} case ${index} ${kind}, shrunk ${JSON.stringify(selection)}: ${detail}`);
-  }
 }
 
 function saved(api, body) {
@@ -152,11 +116,21 @@ function rejectCrossing(sample, draw) {
   assert.throws(() => protection(sample, sample.parent.hidden, valueOnly), /I2/);
 }
 
-function controls(apis) {
+function controls(apis, first) {
   let rejected = 0;
-  const reject = (check, error) => { assert.throws(check, error); rejected++; };
+  const reject = (check, expected) => {
+    // An unexpected reader exception must reach the same boundary as a
+    // positive probe, even if its text happens to match the assertion.
+    try { check(); } catch (error) {
+      if (expected instanceof RegExp && !(error instanceof assert.AssertionError)) throw error;
+      if (expected === OutputMismatch && !(error instanceof OutputMismatch)) throw error;
+      assert.throws(() => { throw error; }, expected);
+      rejected++;
+      return;
+    }
+    assert.fail('negative control accepted');
+  };
   const live = apis[2];
-  const [first] = draws(seed, 1);
   const row = (name, draw = first) => productions(draw).find(([, kind]) => kind === name);
   const sample = emit(row('duplicate')[2]);
   const [one, two] = sample.owners;
@@ -172,13 +146,7 @@ function controls(apis) {
   reject(() => protection(sample, [], { ...sample.target, shown: '' }), /bytes disagree/);
   reject(() => checkOutput(sample, sample.old, sample.old), /identical observation/);
   for (const hideUrlPassword of [s => s, () => '', () => '(hidden)', () => 'https://u:(hidden)@h/x'])
-    reject(() => replay([apis[0], apis[1], { ...live, hideUrlPassword }], row('duplicate')), /unexpected output/);
-  const identity = { ...live, hideUrlPassword: s => s };
-  reject(() => diagnose(0, first, 'duplicate', d => replay([apis[0], apis[1], identity], row('duplicate', d))), error => {
-    const report = error.stack + JSON.stringify(error);
-    return error.message.includes('UTF-16 offset') && error.message.includes('shrunk') && error.message.includes('[hidden]') &&
-      !report.includes(first.password.join('')) && !report.includes('%40') && !report.includes('https://');
-  });
+    reject(() => replay([apis[0], apis[1], { ...live, hideUrlPassword }], row('duplicate')), OutputMismatch);
   const shifted = s => live.urlPasswords(s).map(({ start, end }) => ({ start: start + 1, end }));
   reject(() => replay([apis[0], apis[1], { ...live, urlPasswords: shifted }], row('duplicate')), /wrong source positions/);
 
@@ -204,20 +172,58 @@ function controls(apis) {
   reject(() => emit(row('json')[2].slice(0, -1)), refusal('masking_boundary'));
   reject(() => emit([]), /empty fixture/);
 
+  return rejected;
+}
+
+function network(live, first) {
   // #3659 network-path leak, reduced from draw zero. Keep the literal
   // reproducer even if a later seed no longer generates it.
+  const networkSample = d => emit(productions(d).find(([, kind]) => kind === 'network')[2]);
   const minimal = '//u:%40@x@h/x';
   sameText(postman(live, minimal, true), '//(hidden)@x@h/x');
   const small = reduce(first, d => {
-    const probe = emit(row('network', d)[2]);
+    const probe = networkSample(d);
     return postman(live, probe.source, true) !== probe.target.shown;
   });
-  const reduced = emit(row('network', small)[2]);
+  const reduced = networkSample(small);
   sameText(reduced.source, minimal);
   sameText(reduced.target.shown, '//(hidden)@h/x');
   assert.deepEqual(reduced.target.hidden, [[2, 9]]);
-  reject(() => protection(reduced, reduced.old.hidden, reduced.parent), /planted secret/);
-  return rejected;
+  assert.throws(() => protection(reduced, reduced.old.hidden, reduced.parent), /planted secret/);
+  return 1;
+}
+
+function generated(index, draw, kind, run) {
+  return diagnose(`seed 0x${seed.toString(16)} case ${index} ${kind}`, run, draw);
+}
+
+function runControls(apis, first) {
+  return generated(0, first, 'controls', d => controls(apis, d)) +
+    generated(0, first, 'network', d => network(apis[2], d));
+}
+
+// Exercise the actual negative controls and the nested shrink callback.
+// Inspect only captured failures. Never attach them to a failing assertion.
+function privacy(apis, first) {
+  const [old, previous, live] = apis;
+  const leak = input => { throw new Error(input); };
+  const mutants = [
+    ['controls', 'Error', { urlPasswords: leak }],
+    ['network', 'Error', { fromPostman: input => input.includes('//u:') ? leak(input) : live.fromPostman(input) }],
+    // Let the fixed probe succeed. Throw only inside the shrink callback.
+    ['network', 'Error', { fromPostman: input => input.includes('//u:') && !input.includes('//u:%40@x@h/x') ? leak(input) : live.fromPostman(input) }],
+    ['controls', 'OutputMismatch', { hideUrlPassword: input => input }],
+  ];
+  for (const [kind, type, mutant] of mutants) {
+    let failure;
+    try { runControls([old, previous, { ...live, ...mutant }], first); } catch (error) { failure = error; }
+    assert.ok(failure, 'privacy mutant survived');
+    const report = inspect(failure, { showHidden: true, depth: null, maxStringLength: null });
+    assert.ok(!first.password.some(atom => report.includes(atom)) && !report.includes('//u:'), 'credential in failure');
+    const required = [`seed 0x3653 case 0 ${kind}, shrunk`, '[hidden]', '"at":[0]', `: ${type},`, 'UTF-16'];
+    assert.ok(required.every(s => failure.message.includes(s)), 'incomplete failure report');
+  }
+  return mutants.length;
 }
 
 let reached = 0, placements = 0, rejected = 0, crossings = 0;
@@ -232,23 +238,29 @@ await test('generated masking grammar agrees with both archives at every exit', 
   independent(apis[1], apis[2]);
   independent(apis[0], apis[2]);
   assert.throws(() => independent(apis[2], apis[2]), /identical reference/);
-  rejected = controls(apis);
+  const cases = diagnose('seed 0x3653 draws', () => draws(seed, 24));
+  assert.ok(cases.length, 'zero reach: missing grammar draws');
+  rejected = runControls(apis, cases[0]) + generated(0, cases[0], 'privacy', d => privacy(apis, d));
   const gaps = new Set(), depths = new Set(), atoms = new Set();
-  for (const [index, draw] of draws(seed, 24).entries()) {
-    draw.password.forEach(s => atoms.add(s));
-    depths.add(draw.depth);
-    const rows = productions(draw);
-    assert.deepEqual([...new Set(rows.map(row => row[0]))].sort(), ['command', 'credentials', 'endpoint', 'raw', 'shared', 'value']);
-    for (const [i, row] of rows.entries()) {
-      const sample = diagnose(index, draw, row[1], d => replay(apis, d === draw ? row : [...grammar(d)][i]));
-      if (siblings.includes(row[1])) {
-        rejectCrossing(sample, draw);
-        crossings++;
-      }
-      if (sample.parent.shown !== sample.target.shown) gaps.add(row[1]);
+  for (const [index, draw] of cases.entries()) {
+    const rows = generated(index, draw, 'grammar', d => {
+      d.password.forEach(s => atoms.add(s));
+      depths.add(d.depth);
+      const rows = productions(d);
+      assert.deepEqual([...new Set(rows.map(row => row[0]))].sort(), ['command', 'credentials', 'endpoint', 'raw', 'shared', 'value']);
+      return rows;
+    });
+    for (const [i, kind] of kinds.entries()) {
+      const gap = generated(index, draw, kind, d => {
+        const sample = replay(apis, d === draw ? rows[i] : productions(d)[i]);
+        if (siblings.includes(kind)) rejectCrossing(sample, d);
+        return sample.parent.shown !== sample.target.shown;
+      });
+      if (siblings.includes(kind)) crossings++;
+      if (gap) gaps.add(kind);
       reached++;
     }
-    placements += diagnose(index, draw, 'fields', d => fields(apis, d));
+    placements += generated(index, draw, 'fields', d => fields(apis, d));
   }
   assert.equal(atoms.size, 7);
   assert.equal(depths.size, 3);
@@ -261,5 +273,5 @@ await test('generated masking grammar agrees with both archives at every exit', 
 });
 assert.equal(reached, 24 * 49, 'missing or skipped grammar');
 assert.equal(placements, 24 * 45, 'missing field probes');
-assert.equal(rejected, 20, 'missing negative controls');
+assert.equal(rejected, 23, 'missing negative controls');
 assert.equal(crossings, 24 * 6, 'missing sibling controls');
