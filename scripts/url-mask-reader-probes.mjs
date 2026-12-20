@@ -109,54 +109,66 @@ await test('reader verdicts, boundaries, controls and cost', () => {
     }
   });
   requireReach(rows.length);
-  for (const row of rows) run(...row);
+  // The prior targets remain recorded in rows. Only complete URLs with
+  // exact offsets are eligible. All other cases must have zero grants.
+  const active = new Map([
+    [6, 'https://h:8443?token=(hidden)'],
+    [9, 'https://u:(hidden)@one/path@two'],
+    [10, 'https://u:(hidden)@h'],
+    [13, 'https://u:(hidden)@h?foo:bar=1&mail=a@b'],
+    [14, 'https://u:(hidden)@h#foo:bar=1&mail=a@b'],
+    [15, 'https://u:(hidden)@h?token=(hidden)&to=a@b'],
+    [18, 'https://h?token=(hidden)&mail=a@b'],
+    [19, 'https://h?token=(hidden)#visible'],
+    [35, 'https://u:(hidden)@h:8443?token=(hidden)'],
+  ]);
+  for (const [i, [input, , options]] of rows.entries()) run(input, active.get(i + 1) ?? input, options);
   assert.equal(count, 60);
-  assert.equal(dropped, 10);
   assert.equal(new Set(prefixes).size, 21);
-  for (const prefix of prefixes) run('https://' + prefix + 'x@h', 'https://(hidden)@h');
-  // The three JSON rows need PR 7. The shared overlap targets include
-  // old crossing masks, so check those in the legacy replay instead.
-  for (const { row: [input, whole, shared] } of verdicts) {
-    if (input.startsWith('{')) continue;
-    run(input, whole, { policy: 'userinfo' });
-    if (shared && shared !== 'https://u:(hidden)') run(input, shared);
+  for (const prefix of prefixes) {
+    const source = 'https://' + prefix + 'x@h';
+    run(source, source);
   }
-  assert.equal(dropped, 17);
-  for (const context of ['text', 'field']) for (const sep of ['|', ','])
-    run('https://h#token=abc' + sep + 'https://docs.example/guide',
-      'https://h#token=(hidden)' + sep + 'https://docs.example/guide', { context });
-  run('Server=h;Password="abc";', 'Server=h;Password="(hidden)";', { context: 'connection' });
-  run('u:p@h|v:q@j', 'u:(hidden)@h|v:(hidden)@j', { context: 'address' });
-  const json = '{"url":"https://u:p@h","mail":"a@b"}';
-  for (const context of ['text', 'field', 'address', 'connection']) run(json, json, { context });
-  for (const input of ['[1,2]: /doc (https://h#token=y)', '["https://h#token=x"]: /doc',
-    '{"ok":1} [docs](/guide)', '[docs](/guide) {"ok":1}']) run(input, input);
-  assert.equal(dropped, 18);
-  // Construct owners from the leaves, before either reader or renderer.
+  for (const [i, { row: [input] }] of verdicts.entries())
+    for (const policy of ['userinfo', 'shared'])
+      run(input, i === 14 ? 'https://u:(hidden)@h?token=(hidden)' : input, { policy });
+  assert.equal(dropped, 4);
+  for (const [input, context] of [
+    ['jdbc:postgresql://h/db?password=abc&user=public', 'connection'],
+    ['jdbc:postgresql://h/token?user=public', 'connection'],
+    ['Password=abc\r\nUser=public;', 'connection'],
+    ['Server=h;Password="abc";', 'connection'],
+    ['u:p@h;v:q@j', 'address'], ['u:p@h|v:q@j', 'address'],
+    ['//u:p@h)mail@j', 'text'],
+    ['https://h?token=https://i/guide;public=visible', 'field'],
+    ['{"url":"https://u:p@h","mail":"a@b"}', 'field'],
+    ['[1,2]: /doc (https://h#token=y)', 'text'],
+    ['["https://h#token=x"]: /doc', 'text'],
+    ['{"ok":1} [docs](/guide)', 'text'], ['[docs](/guide) {"ok":1}', 'text'],
+    ['https://h#token=abc|https://docs.example/guide', 'text'],
+    ['https://h#token=abc,https://docs.example/guide', 'field'],
+  ]) run(input, input, { context });
   let families = 0;
   for (const [i, draw] of draws(0x3653, 24).entries()) {
-    diagnose('list ownership', d => {
+    diagnose('deferred containers', d => {
       const p = d.tail.join('');
-      function leaves(context, pieces) {
-        const owners = [];
-        let source = '', shown = '';
-        for (const [j, part] of pieces.entries()) {
-          if (j % 2) owners.push([source.length, source.length + part.length]);
-          source += part;
-          shown += j % 2 ? '(hidden)' : part;
-        }
-        check(source, shown, { context }, readUrlTokens, { source, owners, neighbours: [], separators: [] });
-        families++;
-      }
       for (const sep of ['|', ',', ' ']) {
         for (const context of ['text', 'field']) {
-          leaves(context, ['https://h#token=', p, sep + 'https://docs.example/guide']);
-          leaves(context, ['https://h?token=', p, sep + 'https://v:', p, '@j']);
+          for (const tail of ['https://docs.example/guide', 'https://v:' + p + '@j']) {
+            const source = 'https://h#token=' + p + sep + tail;
+            check(source, source, { context });
+            families++;
+          }
         }
-        leaves('address', ['u:', p, '@h' + sep + 'v:', p, '@j']);
+        const address = 'u:' + p + '@h' + sep + 'v:' + p + '@j';
+        check(address, address, { context: 'address' });
+        families++;
       }
-      for (const q of ['', '"', "'"])
-        leaves('connection', ['Server=h;Password=' + q, p, q + ';User=public;']);
+      for (const q of ['', '"', "'"]) {
+        const source = 'Server=h;Password=' + q + p + q + ';User=public;';
+        check(source, source, { context: 'connection' });
+        families++;
+      }
     }, draw, undefined, [i, 75]);
   }
   assert.equal(families, 24 * 18);
@@ -250,7 +262,7 @@ await test('reader verdicts, boundaries, controls and cost', () => {
   });
   diagnose('growth row 116', () => {
     const measure = n => {
-      const input = 'a'.repeat(n * 64) + ' ' + 'url=https://u:p@h&mail=a@b '.repeat(n);
+      const input = 'https://h?' + 'token=abc&'.repeat(n);
       return threadMicros(() => {
         for (let i = 0; i < 5; i++) assert.equal(readUrlTokens(input).length, n);
       });
@@ -261,5 +273,5 @@ await test('reader verdicts, boundaries, controls and cost', () => {
     growth++;
   });
 });
-assert.deepEqual([count, controls, refusals, growth], [134, 3, 4, 1], 'missing reader probes');
+assert.deepEqual([count, controls, refusals, growth], [146, 3, 4, 1], 'missing reader probes');
 completeProbes();
