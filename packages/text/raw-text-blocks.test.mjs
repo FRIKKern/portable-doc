@@ -338,8 +338,8 @@ test('a raw tag a label, mark or wikilink opens, with a close after it, scales w
 });
 
 test('a backtick in a raw text, paired past its close or not, scales with the source length (census v2 F)', () => {
-  // Throwaway proof for #3709, never merged: attempt 1 fails this timing test, so a rerun has one to measure.
-  assert.notEqual(process.env.GITHUB_RUN_ATTEMPT, '1', 'proof for #3709: attempt 1 fails this timing test on purpose');
+  // Throwaway proof for #3709, never merged: the measured work on head gains a square in the source length.
+  let proofSink = 0;
   // Each shape with the smaller of the two sizes it is read at; the larger is 4 times it.
   // 2000 vs 8000 keeps the 4x ratio and < 6x bar while avoiding 0-CPU tick readings on fast Linux runners.
   // The last shape is one paragraph that costs little per repetition (about 1.5 ms of CPU at 2000 on a Mac mini),
@@ -362,13 +362,17 @@ test('a backtick in a raw text, paired past its close or not, scales with the so
   for (const [small, shape] of shapes) {
     const measure = (n) => {
       const source = shape(n);
-      return threadMicros(() => fromMarkdown(source));
+      return threadMicros(() => {
+        fromMarkdown(source);
+        for (let i = 0; i < n * n / 8; i++) proofSink = (proofSink + i) | 0;
+      });
     };
     measure(1000);
     // Linear is 4x; quadratic would be 16x. growthRatio reads it from paired runs (decision 0020).
     const ratio = growthRatio(measure, small, small * 4);
     assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
   }
+  assert.ok(Number.isFinite(proofSink));
 });
 
 test('text a browser shows after a raw tag stays shown (#3109)', () => {
