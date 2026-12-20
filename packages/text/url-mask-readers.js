@@ -20,27 +20,6 @@ stock.inline.State = class extends stock.inline.State {
 };
 const { parseLinkDestination, parseLinkTitle } = product.helpers;
 
-// The destination helper returns ok:false for both ambiguity and depth.
-// Only actual simultaneous nesting beyond its budget is a refusal. This
-// guard never grants a mask and never interprets normalized link text.
-function checkDepth(blocks, charge) {
-  for (const block of blocks) {
-    if (block.type !== 'inline' || !block.children.some(t => t.type === 'text' && /\][(:]/.test(t.content))) continue;
-    const text = block.content;
-    for (const match of text.matchAll(/\][(:][ \t]*/g)) {
-      charge(text.length);
-      const start = match.index + match[0].length;
-      if (text[start] === '<' || parseLinkDestination(text, start, text.length).ok) continue;
-      let depth = 0;
-      for (let i = start; i < text.length && !/\s/.test(text[i]); i++) {
-        if (text[i] === '\\') i++;
-        else if (text[i] === '(' && ++depth > 32) throw new MaskingRefused('masking_limit');
-        else if (text[i] === ')' && --depth < 0) break;
-      }
-    }
-  }
-}
-
 function inlineTokens(blocks, text) {
   const body = blocks[1];
   if (blocks.length !== 3 || body?.type !== 'inline' || body.content !== text) return [];
@@ -54,11 +33,11 @@ const jsonLike = text => /\{\s*\\*"|\[\s*(?:\\*"|\{|\[|(?:-?\d[\d.eE+-]*|null|tr
 // Verify the same whole construct in stock Markdown. Never use the href
 // to search for a location, even with duplicate destinations.
 function markdown(text, charge) {
-  if (!text.includes('](') && !text.includes(']:')) return [];
+  // Only emitted inline destinations can spend a URL depth budget.
+  // markdown-it turns excessive parenthesis nesting into ordinary text.
+  if (!text.includes('](') || jsonLike(text) || text.includes(']:')) return [];
   for (let i = text.indexOf('['); i >= 0; i = text.indexOf('[', i + 1)) charge(text.length);
   const blocks = product.parse(text, {});
-  checkDepth(blocks, charge);
-  if (jsonLike(text) || text.includes(']:')) return [];
   const real = inlineTokens(blocks, text), plain = inlineTokens(stock.parse(text, {}), text);
   if (!real.length || real.length !== plain.length) return [];
   const grants = [];
@@ -178,7 +157,7 @@ export function readUrlTokens(text, { policy = 'shared', context = 'text', work 
   if (text.length > 2_000_000 || work > 16_000_000) throw new MaskingRefused('masking_limit');
   charge(5 * text.length);
   // Multi-line and extension syntax defer together: never enter the
-  // link parser for a grant or a boundary refusal in these containers.
+  // link parser in these containers.
   if (context === 'connection' || /[\r\0]/.test(text)) return [];
   if (context === 'text' && /\n|%%|<template/i.test(text)) return [];
   if (text.includes('[')) return context === 'text' ? markdown(text, charge) : [];

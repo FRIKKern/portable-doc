@@ -4,6 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { parser as product } from '../packages/text/from-markdown-inline.js';
 import { readUrlTokens } from '../packages/text/url-mask-readers.js';
 import { MaskingRefused, renderProtected } from '../packages/text/url-mask-map.js';
 import { completeProbes, diagnose, requireInvariant, requireReach } from './lib/url-mask-diagnostics.mjs';
@@ -375,10 +376,6 @@ await test('reader verdicts, boundaries, controls and cost', async () => {
           const source = prefix + hidden + suffix;
           const shown = prefix + '(hidden)' + suffix;
           const before = [[prefix.length, prefix.length + hidden.length]];
-          if (n === 33 && prefix.startsWith('[docs](')) {
-            assert.throws(() => readUrlTokens(source), { name: 'MaskingRefused', code: 'masking_limit' });
-            continue;
-          }
           const tokens = readUrlTokens(source);
           const copy = s => ['copy', s.length, s.length];
           const pieces = [copy(prefix), ['mask', hidden.length, 8], copy(suffix)];
@@ -392,6 +389,28 @@ await test('reader verdicts, boundaries, controls and cost', async () => {
     }
   }
   assert.equal(malformed, 360);
+  diagnose('product destination depth row 191', () => {
+    const d = '('.repeat(33) + 'x' + ')'.repeat(33);
+    const emitted = input => product.parse(input, {}).flatMap(b => b.children ?? [])
+      .filter(t => t.type === 'link_open' && !t.markup).length;
+    for (const input of [
+      ']( ok `[x](' + d + ')`', '[x](https://h/\u00a0' + d + ')', '[x]: https://h/\u00a0' + d,
+      '[x](https://h/' + d + '#token=x)', '[x]: https://h/' + d + '#token=x',
+    ]) {
+      assert.equal(emitted(input), 0);
+      check(input, input, {});
+    }
+    // Inside angle delimiters parentheses are data, not Markdown nesting.
+    const angle = '[x](<https://h/' + d + '>)';
+    assert.equal(emitted(angle), 1);
+    check(angle, angle, {});
+    for (const n of [32, 33]) {
+      const input = '[x](' + 'https://h?next='.repeat(n) + 'x)';
+      assert.equal(emitted(input), 1);
+      if (n === 32) check(input, input, {});
+      else assert.throws(() => readUrlTokens(input), { name: 'MaskingRefused', code: 'masking_limit' });
+    }
+  });
   diagnose('controls row 115', () => {
     const [input, expected] = rows[12];
     for (const reader of [() => [], () => [{ layers: [[[0, input.length]]], matches: [[0, input.length]] }],
@@ -406,8 +425,6 @@ await test('reader verdicts, boundaries, controls and cost', async () => {
       refusals++;
     }
     refuse('https://u:p@h', { policy: 'invalid' }, 'masking_boundary');
-    for (const prefix of ['[x]: ', '[x]('])
-      refuse(prefix + 'https://h/' + '('.repeat(33) + 'x' + ')'.repeat(33) + '#token=x' + (prefix.endsWith('(') ? ')' : ''), {}, 'masking_limit');
     refuse('https://h?next='.repeat(5) + 'x'.repeat(1_900_000), {}, 'masking_limit');
     refuse('x'.repeat(2_000_001), {}, 'masking_limit');
     refuse('https://h?next='.repeat(33) + 'x', {}, 'masking_limit');
@@ -426,5 +443,5 @@ await test('reader verdicts, boundaries, controls and cost', async () => {
     growth++;
   });
 });
-assert.deepEqual([count, controls, refusals, growth], [178, 3, 7, 1], 'missing reader probes');
+assert.deepEqual([count, controls, refusals, growth], [178, 3, 5, 1], 'missing reader probes');
 completeProbes();

@@ -270,9 +270,7 @@ test('a 4 MB run is scanned in linear time', () => {
 test('URL masking exhaustion refuses before any output file is created', async () => {
   const file = path.join(tmp, 'nested-url.json');
   const out = path.join(tmp, 'nested-url-out.json');
-  for (const text of ['https://h?next='.repeat(33) + 'x',
-    '[x]: https://h/' + '('.repeat(33) + 'x' + ')'.repeat(33) + '#token=x',
-    '[x](https://h/' + '('.repeat(33) + 'x' + ')'.repeat(33) + '#token=x)']) {
+  for (const text of ['https://h?next='.repeat(33) + 'x']) {
     fs.writeFileSync(file, JSON.stringify({ blocks: [{ type: 'paragraph', text }] }));
     const result = await call([file, '-o', out]);
     assert.equal(result.status, 2);
@@ -288,6 +286,8 @@ test('ambiguous or unfinished Markdown writes the legacy document', async () => 
     ['[x](https://h?token=x%29', '[x](https://h?token=[redacted secret]'],
     ...[
       '[x](https://h#token=x',
+      '[x]: https://h/' + '('.repeat(33) + 'x' + ')'.repeat(33) + '#token=x',
+      '[x](https://h/' + '('.repeat(33) + 'x' + ')'.repeat(33) + '#token=x)',
       '{"ok":1} [x](https://h?%74oken=x',
       '[x](https://h?%74oken=x [docs](/guide)',
       '[x](https://h?%74oken=x\n',
@@ -300,7 +300,7 @@ test('ambiguous or unfinished Markdown writes the legacy document', async () => 
       '[x](https://h/' + '('.repeat(33) + 'x' + ')'.repeat(33) + '#token=x)\n',
     ].map(text => [text, text]),
   ];
-  assert.equal(rows.length, 14);
+  assert.equal(rows.length, 16);
   for (const [i, [text, expected]] of rows.entries()) {
     const file = path.join(tmp, 'legacy-in.json');
     const out = path.join(tmp, 'legacy-' + i + '.json');
