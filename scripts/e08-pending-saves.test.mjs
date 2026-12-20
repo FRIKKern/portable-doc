@@ -20,6 +20,8 @@ function writer(host, acknowledgements) {
     calls.push(['acknowledgeOps', seq, ok]);
   };
   host.attach(canvas);
+  // EMBED-CONTRACT: without opt-in the canvas does not send a sequence.
+  assert.equal(canvas.acknowledgedSaves, true, 'sender opted into acknowledged saves');
   return {
     calls,
     send(seq, id, text) {

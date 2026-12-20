@@ -34,6 +34,10 @@ test('E05 a renamed title stays live without turning plain wikilinks into aliase
     docs: [{ name: 'target.json', doc: target }, { name: 'notes.json', doc: imported.doc }],
     from: 'target.json', title: 'Roadmap',
   });
+  // rename_doc also retitles the target's matching plain h1.
+  assert.deepEqual(renamed.docs[0].doc, {
+    title: 'Roadmap', blocks: [{ type: 'heading', level: 1, text: 'Roadmap' }],
+  }, 'renamed target and matching heading');
   const doc = renamed.docs[1].doc;
   const markdown = await call('render', { doc, format: 'markdown' });
   const plain = await call('render', { doc, format: 'text' });
