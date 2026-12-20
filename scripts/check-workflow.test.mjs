@@ -54,7 +54,7 @@ test('npm run check is check:fast and then the root tests, the two parts the wor
 // The rerun guard (scripts/rerun-guard.mjs, decision 0024) runs in every attempt, with no step-level if:, before
 // the tests: on a first attempt it only says so, and on a rerun it measures an earlier timing failure on base and
 // head. It alone gets the token, which reads this run's earlier attempts (actions: read) and nothing more.
-test('the test job runs shards 1 and 2 of 2, check:fast in shard 1, the rerun guard before the tests, one red shard does not cancel the other, and a hung shard stops at 30 min (70 on a rerun)', () => {
+test('the test job runs shards 1 and 2 of 2, check:fast in shard 1, the rerun guard before the tests, one red shard does not cancel the other, and a hung shard stops at 30 min (on a rerun the guard's step gets 40 more, the tests still 30)', () => {
   assert.equal(
     jobs().test,
     [
@@ -79,6 +79,7 @@ test('the test job runs shards 1 and 2 of 2, check:fast in shard 1, the rerun gu
       '          RERUN_GUARD_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}',
       '          GITHUB_TOKEN: ${{ github.token }}',
       '      - run: node scripts/test-files.mjs --run --shard=${{ matrix.shard }}/2',
+      '        timeout-minutes: 30',
     ].join('\n'),
   );
   // RERUN_GUARD_JOB is the job's name above: the guard looks the shard up by it in the earlier attempts.

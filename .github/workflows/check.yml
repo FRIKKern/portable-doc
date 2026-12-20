@@ -40,7 +40,7 @@ jobs:
     runs-on: ${{ (vars.USE_STUDIO_RUNNER == 'true' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/sync/barkpark'))) && fromJSON('["self-hosted","studio-pd"]') || 'ubuntu-latest' }}
     # A shard takes about 5 min on the Studio (9 at most in recent runs) and longer on ubuntu-latest. 30 min ends a
     # hung run, such as a test that leaves a server waiting on stdin, long before GitHub's 6 h default. A rerun gets
-    # 40 more for the rerun guard's measurement (below).
+    # 40 more, for the rerun guard's step alone (below): the tests' own step stops at 30 on every attempt.
     timeout-minutes: ${{ github.run_attempt > 1 && 70 || 30 }}
     # actions: read lets the rerun guard read this run's earlier attempts and their logs; nothing here writes.
     permissions:
@@ -72,8 +72,9 @@ jobs:
       # The rerun guard (decision 0024). On a first attempt it prints one line and does nothing. On a rerun, when an
       # earlier attempt of this shard failed a timing test (a CPU budget or a growth ratio), it times that test on
       # base and on head in 7 alternating pairs on this runner and fails when head fails more runs than base, or
-      # most of them, so a rerun cannot turn such a failure green by passing once more. Any other failure reruns as
-      # before. The token reads this run's earlier attempts (actions: read); the tests it starts never see it.
+      # most of them, or takes 1.2 times base's time or more (median over the pairs), so a rerun cannot turn such a
+      # failure green by passing once more. Any other failure reruns as before. The token reads this run's earlier
+      # attempts (actions: read); the tests it starts never see it.
       - run: node scripts/rerun-guard.mjs
         timeout-minutes: 40
         env:
@@ -83,6 +84,7 @@ jobs:
       # node --test's default concurrency (cores - 1): at one file per core, CPU-budget tests ran 60% slower and one
       # went over its budget, and the shards took longer in total.
       - run: node scripts/test-files.mjs --run --shard=${{ matrix.shard }}/2
+        timeout-minutes: 30
   check:
     # always(): it runs when a job above fails or is cancelled, and then fails itself, so the required check is
     # never skipped (a skipped required check would count as passing). It checks out and runs nothing from the repo.
