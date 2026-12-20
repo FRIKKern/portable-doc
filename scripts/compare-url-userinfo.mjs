@@ -31,8 +31,8 @@ const title = 'replay the pinned URL masks at every exit and reproduce all six r
 async function replay(t) {
   const { assertCheckout, baseline, exits, historicalOutputs, independent, load, matrix, trace, traces } =
     await import('./lib/url-userinfo-baseline.mjs');
-  // #3681 tree. Require both the historical exit and the immediate parent.
-  const [old, parent, live] = await Promise.all([baseline(t), baseline(t, '46222b9deadbbd85efd9aa597be07ce97517da13'), load()]);
+  // #3681 squash on main. Require both the historical exit and the immediate parent.
+  const [old, parent, live] = await Promise.all([baseline(t), baseline(t, '8e5f81c74b1db7f93ea3aadb1ade9ea25da17967'), load()]);
   independent(parent, live);
   independent(old, parent);
   assertCheckout(live);

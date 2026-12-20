@@ -65,16 +65,22 @@ await test('source maps and bounded rendering', () => {
     assert.throws(() => renderProtected(pair, [{ layers: Array(33).fill([[0, 1]]), matches: [] }]), refusal('masking_limit'));
   });
 
-  diagnose('growth', () => {
+  // Warm both sizes and amortize short CPU disturbances over equal batches.
+  // Keep the seven alternating pairs, 4× step and 6× bar (decision 0020).
+  const ratio = diagnose('map work row 201', () => {
     const measure = n => {
       const value = plain('x'.repeat(n));
       const tokens = [{ layers: [[[0, n]]], matches: Array(n).fill([0, n]) }];
       return threadMicros(() => {
-        for (let i = 0; i < 8; i++) assert.equal(renderProtected(value, tokens).shown, '(hidden)');
+        for (let i = 0; i < 32; i++) assert.equal(renderProtected(value, tokens).shown, '(hidden)');
       });
     };
     measure(4096);
-    const ratio = growthRatio(measure, 4096, 16384);
+    measure(16384);
+    return growthRatio(measure, 4096, 16384);
+  });
+  // A budget failure has its own numeric record, separate from data checks.
+  diagnose('map growth row 202', () => {
     assert.ok(ratio > 0 && ratio <= 6);
     reached++;
   });

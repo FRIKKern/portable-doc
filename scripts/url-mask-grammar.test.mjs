@@ -19,8 +19,8 @@ const { renderProtected } = child ? await import('../packages/text/url-mask-map.
 
 const { activated, textExits, addresses, addressControls, example, containers, regressions, policies, growth } = child || privacyChild ? await import('./lib/url-mask-activation.mjs') : {};
 const { readUrlTokens } = child ? await import('../packages/text/url-mask-readers.js') : {};
-// Pin #3681 (736950723) by tree, so an identical squash retains the archive.
-const parent = '46222b9deadbbd85efd9aa597be07ce97517da13';
+// Pin the #3681 squash on main.
+const parent = '8e5f81c74b1db7f93ea3aadb1ade9ea25da17967';
 const seed = 0x3653;
 const kinds = [
   'duplicate', 'shared-slash', 'unicode', 'tail', 'assignment', 'bare', 'separate', 'joined', 'address', 'script', 'split',
