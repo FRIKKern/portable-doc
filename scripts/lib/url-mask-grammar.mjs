@@ -165,5 +165,11 @@ export function* linkGrammar({ password, depth }) {
     const body = 'a' + '('.repeat(depth) + password.join('') + ')'.repeat(depth) + 'c';
     yield [nested, 'https://docs.example/guide', sep(')')];
     yield [nested, 'https://i:', secret(body), sep('@'), 'docs.example/guide', sep(')')];
+    const wrap = s => s.repeat(depth);
+    const inner = wrap('[') + 'b' + wrap(']') + wrap('(') + 'c' + wrap(')');
+    yield ['[docs](https://i:', secret('a' + inner + password.join('')), sep('@'), 'docs.example/guide', sep(')')];
+    yield ['[docs](https://h/a' + inner, sep(sepName), secret(password.join('')), sep(')')];
+    yield [sep('[' + wrap('(')), 'https://h', sep(sepName), secret(password.join('')),
+      sep(wrap(')') + ']('), 'https://docs.example/guide', sep(' "title")')];
   }
 }
