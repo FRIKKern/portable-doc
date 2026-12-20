@@ -363,7 +363,7 @@ const bundles = new Map();
 const pages = [];
 after(() => pages.forEach((window) => window.close()));
 /** The playground page built with `cap`, mounted in jsdom on `hash`, once the editor shows. */
-async function mountPage({ cap = SMALL, hash = '', examples = [TINY, OVER_EXAMPLE, AT_EXAMPLE] } = {}) {
+async function mountPage({ cap = SMALL, hash = '', storage, examples = [TINY, OVER_EXAMPLE, AT_EXAMPLE] } = {}) {
   if (!bundles.has(cap)) bundles.set(cap, bundlePlayground({ cap }).toString('utf8'));
   const dom = new JSDOM('<!doctype html><div id="playground"></div><script type="application/json" id="pd-examples"></script>', { url: `https://playground.example/${hash}`, runScripts: 'outside-only', pretendToBeVisual: true });
   const { window } = dom;
@@ -373,6 +373,7 @@ async function mountPage({ cap = SMALL, hash = '', examples = [TINY, OVER_EXAMPL
   window.matchMedia = () => ({ matches: false, addEventListener() {} });
   document.execCommand = () => false; // as a browser that has no insertText command
   Object.assign(window, { TextDecoder, TextEncoder }); // browsers have them; jsdom does not
+  if (storage) Object.defineProperty(window, 'localStorage', { value: storage });
   window.eval(bundles.get(cap));
   const area = () => document.querySelector('textarea[aria-label="PortableDoc JSON"]');
   const page = {
@@ -402,6 +403,28 @@ const MB = (cap) => cap / 1_000_000;
 const refusal = (message) => `${message}. The editor still holds your doc.`;
 const tooBig = (cap) => refusal(`The doc is too big for the editor (over ${MB(cap)} MB)`);
 const typeIn = (page, text) => page.type(page.area(), text);
+
+// E01 in the mounted Playground. Drive real textarea input and let the save
+// effect settle. Only storage crosses into a fresh page. This checks local
+// drafts in jsdom, not native keystrokes, server sync or closing mid-debounce.
+test('E01 typing a paragraph saves the latest edit across a fresh opening', { timeout: 30_000 }, async () => {
+  const page = await mountPage({ examples: [TINY] });
+  const storage = page.window.localStorage;
+  const key = 'portable-doc:playground-draft';
+  const first = '{"blocks":[{"type":"paragraph","text":"Meet at noon"}]}';
+  const last = '{"blocks":[{"type":"paragraph","text":"Meet at noon by the café."}]}';
+  assert.deepEqual(JSON.parse(page.text()), TINY.doc);
+  assert.equal(storage.getItem(key), null);
+
+  typeIn(page, first);
+  await page.until(() => storage.getItem(key) === first, () => 'the first saved paragraph');
+  typeIn(page, last);
+  await page.until(() => storage.getItem(key) === last, () => 'the updated saved paragraph');
+
+  const reopened = await mountPage({ examples: [TINY], storage });
+  assert.equal(reopened.text(), last);
+});
+
 /** Each door: how to send it a doc of `bytes`, what the page says over and at the cap, and the text that goes in. */
 const DOORS = [
   {
