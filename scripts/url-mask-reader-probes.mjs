@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: Apache-2.0
+// Synthetic literal expectations live outside the reader and the renderer.
+// This file runs only inside the pipe-checked worker.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { readUrlTokens } from '../packages/text/url-mask-readers.js';
+import { MaskingRefused, renderProtected } from '../packages/text/url-mask-map.js';
+import { completeProbes, diagnose, requireReach } from './lib/url-mask-diagnostics.mjs';
+import { prefixes, verdicts } from './lib/url-userinfo-cases.mjs';
+import { growthRatio } from './lib/growth-ratio.mjs';
+import { threadMicros } from './lib/thread-cpu.mjs';
+
+const rows = [
+  ['https://guest@h/mod@v1', 'https://guest@h/mod@v1'],
+  ['https://guest@h:443/mod@v1', 'https://guest@h:443/mod@v1'],
+  ['https://h:8443//users/@me', 'https://h:8443//users/@me'],
+  ['https://[::1]:80/u/@me', 'https://[::1]:80/u/@me'],
+  ['https://[::1]/@me', 'https://[::1]/@me'],
+  ['https://h:8443?token=a@b', 'https://h:8443?token=(hidden)'],
+  ['https://u:@h', 'https://u:@h'],
+  ['https://u:p@', 'https://u:(hidden)@'],
+  ['https://u:p@one/path@two', 'https://u:(hidden)@two'],
+  ['https://u:p%40%2F%3F%23%3A%26%3B@h', 'https://u:(hidden)@h'],
+  ['https://u%3Ap@h', 'https://u%3Ap@h'],
+  ['https://u:p%Z"q@h', 'https://u:(hidden)@h'],
+  ['https://u:p@h?foo:bar=1&mail=a@b', 'https://u:(hidden)@h?foo:bar=1&mail=a@b'],
+  ['https://u:p@h#foo:bar=1&mail=a@b', 'https://u:(hidden)@h#foo:bar=1&mail=a@b'],
+  ['https://u:p@h?token=abc?x=1@b&to=a@b', 'https://u:(hidden)@(hidden)?token=(hidden)&to=a@b'],
+  ['https://u:123;token=abc@h', 'https://u:(hidden);token=(hidden)'],
+  ['https://h?next=https://u:123;ab=cd@h&mail=a@b', 'https://h?next=https://u:(hidden)@h&mail=a@b'],
+  ['https://h?token=https://u:p@h?a=b&mail=a@b', 'https://h?token=(hidden)?a=(hidden)&mail=a@b'],
+  ['https://h?token=abc#visible', 'https://h?token=(hidden)#visible'],
+  ['path?next=https://u:p@h&mail=a@b', 'path?next=https://u:(hidden)@h&mail=a@b'],
+  ['jdbc:sqlserver://h:1433;user=sa;password=ab//cd@x;db=z', 'jdbc:sqlserver://h:1433;user=sa;password=(hidden);db=z'],
+  ['Server=h;Password=x=y;User=ab@h', 'Server=h;Password=(hidden);User=ab@h', { context: 'connection' }],
+  ['//u:p@h,//v:q@h|{{proto}}://i:r@j', '//u:(hidden)@h,//v:(hidden)@h|{{proto}}://i:(hidden)@j'],
+  ['s+.-9://u:p@h<mail@x>\u0060//i:r@j\u0060', 's+.-9://u:(hidden)@h<mail@x>\u0060//i:(hidden)@j\u0060'],
+  ['"https://u:p@h"@x', '"https://u:(hidden)@h"@x'],
+  ['url="https://u:p&x=1@h"&mail=a@b', 'url="https://u:(hidden)@h"&mail=a@b'],
+  ['url="https://u:p\\"&x=1@h"&mail=a@b', 'url="https://u:(hidden)@h"&mail=a@b'],
+  ['note=x\r\n//u:p&ss@h', 'note=x\r\n//u:(hidden)@h'],
+  ['https://u:p&ss@h', 'https://u:(hidden)@h', { context: 'field' }],
+  ['u:p@h', 'u:(hidden)@h', { context: 'address' }],
+  ['url=https://u:p@h,https://i:q@j&mail=a@b', 'url=https://u:(hidden)@h,https://i:(hidden)@j&mail=a@b'],
+  ['https://h?to=//u:p@h;//i:q@j&mail=a@b', 'https://h?to=//u:(hidden)@h;//i:(hidden)@j&mail=a@b'],
+  ['https://u:p="x@h https://i:q@j"', 'https://u:(hidden)@h https://i:(hidden)@j"'],
+  ['path?token=x#visible', 'path?token=(hidden)#visible'],
+  ['https://u:p@h:8443?token=a@b', 'https://u:(hidden)@(hidden):8443?token=(hidden)'],
+  ['https://h?to=https://u:123;token=a@b', 'https://h?to=https://u:(hidden);token=(hidden)'],
+  ['https://abcdef1@h', 'https://abcdef1@h'],
+  ['https://abcdefg1@h', 'https://(hidden)@h'],
+  ['https://abcdefghijklmnopqrs@h', 'https://abcdefghijklmnopqrs@h'],
+  ['https://abcdefghijklmnopqrst@h', 'https://(hidden)@h'],
+];
+
+function check(input, expected, options, reader = readUrlTokens) {
+  const tokens = reader(input, options);
+  const trace = { shown: input, size: input.length, pieces: [['copy', input.length, input.length]] };
+  const output = renderProtected(trace, tokens);
+  assert.notEqual(output, trace);
+  assert.ok(output.shown === expected, 'wrong rendering');
+}
+
+let count = 0, controls = 0, refusals = 0, growth = 0;
+await test('reader verdicts, boundaries, controls and cost', () => {
+  const run = (...args) => diagnose('reader row ' + ++count, () => check(...args));
+  requireReach(rows.length);
+  for (const row of rows) run(...row);
+  assert.equal(count, 40);
+  assert.equal(new Set(prefixes).size, 21);
+  for (const prefix of prefixes) run('https://' + prefix + 'x@h', 'https://(hidden)@h');
+  // The three JSON rows need PR 7. The shared overlap targets include
+  // old crossing masks, so check those in the legacy replay instead.
+  for (const { row: [input, whole, shared] } of verdicts) {
+    if (input.startsWith('{')) continue;
+    run(input, whole, { policy: 'userinfo' });
+    if (shared && shared !== 'https://u:(hidden)') run(input, shared);
+  }
+  diagnose('controls row 101', () => {
+    const [input, expected] = rows[12];
+    for (const reader of [() => [], () => [{ layers: [[[0, input.length]]], matches: [[0, input.length]] }],
+      () => [{ layers: [[[10, input.lastIndexOf('@')]]], matches: [[0, input.lastIndexOf('@') - 10]] }]]) {
+      assert.notEqual(reader, readUrlTokens);
+      assert.throws(() => check(input, expected, {}, reader), /wrong rendering/);
+      controls++;
+    }
+    function refuse(input, options, code) {
+      assert.throws(() => readUrlTokens(input, options),
+        e => e instanceof MaskingRefused && e.code === code && e.message === 'URL masking could not finish' && !('cause' in e));
+      refusals++;
+    }
+    refuse('https://u:p@h', { policy: 'invalid' }, 'masking_boundary');
+    refuse('x'.repeat(2_000_001), {}, 'masking_limit');
+    refuse('https://h?next='.repeat(33) + 'x', {}, 'masking_limit');
+    refuse('https://u:p@h https://i:q@j', { work: 100 }, 'masking_limit');
+  });
+  diagnose('growth row 102', () => {
+    const measure = n => {
+      const input = 'a'.repeat(n * 64) + ' ' + 'url=https://u:p@h&mail=a@b '.repeat(n);
+      return threadMicros(() => {
+        for (let i = 0; i < 5; i++) assert.equal(readUrlTokens(input).length, n);
+      });
+    };
+    measure(512);
+    const ratio = growthRatio(measure, 512, 2048);
+    assert.ok(ratio > 0 && ratio <= 6);
+    growth++;
+  });
+});
+assert.deepEqual([count, controls, refusals, growth], [100, 3, 4, 1], 'missing reader probes');
+completeProbes();

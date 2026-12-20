@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// PR 3: compare the shadow renderer to independently emitted targets.
-// No new reader runs yet. Parent gaps are explicit, never exemptions from replay.
+// PR 4: feed shadow readers to the renderer and compare to emitted targets.
+// Parent gaps are explicit, never exemptions from replay.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
@@ -17,7 +17,10 @@ const { assertCheckout, baseline, exits, independent, load, postman, trace, trac
   child || privacyChild ? await import('./lib/url-userinfo-baseline.mjs') : {};
 const { renderProtected } = child ? await import('../packages/text/url-mask-map.js') : {};
 
-const parent = 'fff0ad7278f24f67d97f99c92d06d5feecf52e3c';
+const { readUrlTokens } = child ? await import('../packages/text/url-mask-readers.js') : {};
+// Pin #3663 (ace6262f7) by tree, so an identical squash retains the archive.
+const parent = '4a2bca50bd295cc8e47ad3c3ee355e03a61278ba';
+const deferred = new Set(['script', 'split', 'encoded', 'json', 'array', 'nested', 'escaped', 'json-unicode', 'json-quote', 'json-slash']);
 const seed = 0x3653;
 const kinds = [
   'duplicate', 'shared-slash', 'unicode', 'tail', 'assignment', 'bare', 'separate', 'joined', 'address', 'script', 'split',
@@ -67,8 +70,7 @@ function checkOutput(sample, actual, expected) {
   return actual;
 }
 
-// Build a copy/mask map from the actual exit trace. Only the grammar knows
-// the token bounds. PR 4 will supply reader candidates in local coordinates.
+// Build a copy/mask map from the actual exit trace.
 function mapped(size, { hidden, shown }, marker = '(hidden)', prefix = '', suffix = '') {
   const pieces = [];
   if (prefix) pieces.push(['insert', 0, prefix.length]);
@@ -84,9 +86,26 @@ function mapped(size, { hidden, shown }, marker = '(hidden)', prefix = '', suffi
   return { shown, size, pieces, marker: marker || '(hidden)' };
 }
 
-function shadow(sample, current) {
+function shadow(sample, current, route, kind) {
   const trace = mapped(sample.source.length, current);
-  const tokens = sample.owners.map(([a, b]) => ({ layers: [[[a, b]]], matches: [[0, b - a]] }));
+  let tokens;
+  if (deferred.has(kind)) {
+    // Keep PR 3's renderer probes until shell and decoding adapters arrive.
+    tokens = sample.owners.map(([a, b]) => ({ layers: [[[a, b]]], matches: [[0, b - a]] }));
+  } else {
+    tokens = readUrlTokens(sample.source, {
+      policy: route === 'shared' ? 'shared' : 'userinfo',
+      context: kind === 'address' ? 'address' : 'text',
+    });
+    // Even a password already hidden at every exit must be found from scratch.
+    // An internal // in a path is legacy coverage only.
+    const raw = mapped(sample.source.length, { shown: sample.source, hidden: [] });
+    const cold = renderProtected(raw, tokens);
+    const expected = kind === 'path' ? { shown: sample.source, hidden: [] } : sample.target;
+    protection(sample, [], cold, kind !== 'path');
+    checkOutput(sample, cold, expected);
+    assert.deepEqual(tokens.map(t => t.layers[0][0]), expected.hidden);
+  }
   checkOutput(sample, renderProtected(trace, []), current);
   const result = renderProtected(trace, tokens);
   assert.ok(Array.isArray(result.added));
@@ -111,7 +130,7 @@ function replay([old, previous, live], [route, kind, tree, depth]) {
   const current = checkLive(sample, actual, last);
   const complete = sample.parent.shown === sample.target.shown;
   protection(sample, before.hidden, current, complete);
-  const result = shadow(sample, current);
+  const result = shadow(sample, current, route, kind);
   if (['json', 'array', 'nested', 'escaped', 'json-unicode', 'json-quote', 'json-slash'].includes(kind)) {
     for (let value of [sample.source, before.shown, current.shown, result.shown]) {
       for (let i = 0; i < (depth ?? 1); i++) value = JSON.parse(value).url;
@@ -357,18 +376,23 @@ else if (child) {
   let runs = 0;
   await test('isolated URL grammar and shadow rendering', t => {
     runProbes(new URL(import.meta.url));
-    t.diagnostic('seed 0x3653, 1176 trees, 1080 field occurrences, 24 cuts, 22 known gap families');
+    t.diagnostic('seed 0x3653, 1176 trees, 936 reader comparisons, 1080 field occurrences, 24 cuts, 22 known gap families');
     runs++;
   });
   await test('mapped escape units, opaque output, refusals and 4× growth', () => {
     runProbes(new URL('./url-mask-map-probes.mjs', import.meta.url));
     runs++;
   });
-  assert.equal(runs, 2, 'skipped URL probes');
+  await test('bounded URL, field and text readers, refusal and 4× growth', t => {
+    runProbes(new URL('./url-mask-reader-probes.mjs', import.meta.url));
+    t.diagnostic('seed 0x3653, 100 literal comparisons, 3 reader mutants, 4 refusals');
+    runs++;
+  });
+  assert.equal(runs, 3, 'skipped URL probes');
 }
 
 async function suite() {
-  let reached = 0, placements = 0, rejected = 0, crossings = 0;
+  let reached = 0, readers = 0, placements = 0, rejected = 0, crossings = 0;
   await test('generated masking grammar agrees with both archives at every exit', async t => {
     t.diagnostic('seed 0x' + seed.toString(16));
     const apis = await Promise.all([baseline(t), baseline(t, parent), load()]);
@@ -400,6 +424,7 @@ async function suite() {
           return sample.parent.shown !== sample.target.shown;
         });
         if (siblings.includes(kind)) crossings++;
+        if (!deferred.has(kind)) readers++;
         if (gap) gaps.add(kind);
         reached++;
       }
@@ -415,6 +440,7 @@ async function suite() {
     t.diagnostic(`${reached} trees, ${placements} field occurrences, 24 cuts, ${gaps.size} known gap families, ${rejected} rejected controls, ${crossings} sibling crossings and ${crossings} value-only masks rejected`);
   });
   assert.equal(reached, 24 * 49, 'missing or skipped grammar');
+  assert.equal(readers, 24 * 39, 'missing reader probes');
   assert.equal(placements, 24 * 45, 'missing field probes');
   assert.equal(rejected, 36, 'missing negative controls');
   assert.equal(crossings, 24 * 6, 'missing sibling controls');
