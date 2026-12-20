@@ -131,11 +131,7 @@ export function editorErrors(barkpark, snapshot) {
 export function copyEditor(barkpark, root) {
   const prepared = prepareEditor(barkpark);
   if (prepared.errors.length) throw new Error(prepared.errors.join('\n'));
-  return stageSync(root, (stage, add) => {
-    const editor = prepared.stageAt(stage);
-    add(EDITOR_DIR);
-    return editor;
-  });
+  return stageSync(root, [EDITOR_DIR], (stage) => prepared.stageAt(stage));
 }
 
 export function checkEditor(root) {

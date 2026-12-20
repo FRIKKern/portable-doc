@@ -58,10 +58,13 @@ for (const dir of PACK_DIRS) {
     else throw new Error(`${from}: expected a regular file or directory`);
   }
 }
-const title = stageSync(root, (stage, add) => {
+const outputs = [...PACK_DIRS, EDITOR_DIR];
+if (schemaChanged) outputs.push(VSCODE_SCHEMA);
+if (values['pr-body']) outputs.push({ report: values['pr-body'] });
+outputs.push('SOURCE.json');
+const title = stageSync(root, outputs, (stage) => {
   for (const dir of PACK_DIRS) {
     fs.mkdirSync(path.join(stage, dir));
-    add(dir);
   }
   for (const { name, bytes, mode } of pack) {
     const to = path.join(stage, name);
@@ -69,13 +72,11 @@ const title = stageSync(root, (stage, add) => {
     if (bytes) fs.writeFileSync(to, bytes, { mode });
   }
   const editor = prepared.stageAt(stage);
-  add(EDITOR_DIR);
   const files = hashes(stage);
   const stagedSchema = path.join(stage, VSCODE_SCHEMA);
   if (schemaChanged) {
     fs.mkdirSync(path.dirname(stagedSchema), { recursive: true });
     fs.writeFileSync(stagedSchema, schema);
-    add(VSCODE_SCHEMA);
   }
   const after = stampId(stage);
   const d = diff(before.files, { ...files, ...prefixed(editor.files), [VSCODE_SCHEMA]: sha256(schemaChanged ? stagedSchema : schemaFile) });
@@ -100,11 +101,9 @@ ${list('changed')}
 ### Removed
 ${list('removed')}
 `);
-    add(report, values['pr-body']);
   }
   const sourceFile = { repo: BARKPARK_REPO, commit, path: BARKPARK_PACK, license: LICENSE, files, editor };
   fs.writeFileSync(path.join(stage, 'SOURCE.json'), JSON.stringify(sourceFile, null, 2) + '\n');
-  add('SOURCE.json');
   return `Sync from Barkpark ${commit.slice(0, 12)}: stamp ${before.stamp} → ${after}`;
 });
 console.log(title);

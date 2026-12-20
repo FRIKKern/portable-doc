@@ -10,7 +10,8 @@ import { BARKPARK_EDITOR, EDITOR_DIR, editorHashes } from './lib/editor.mjs';
 import { RENDERERS, editor, pack, report, stamp, syncScripts, write } from './lib/synthetic.mjs';
 
 const scripts = path.dirname(fileURLToPath(import.meta.url));
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pack test-'));
+// The sync refuses symlink ancestors, including macOS's /var alias in report paths.
+const tmp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'pack test-'));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 fs.symlinkSync(path.join(scripts, '..', 'node_modules'), path.join(tmp, 'node_modules'), 'junction');
 let n = 0;
@@ -366,6 +367,80 @@ for (const [file, failAt] of [
     }
     const checked = check(root);
     assert.equal(checked.code, 0, checked.out);
+  });
+}
+
+// Z9. A failed parent lookup must never turn packages/ into an install target.
+for (const fault of ['false exists', 'lstat error', 'symlink']) {
+  test(`Z9 refuses an unsafe packages parent before staging (${fault})`, { timeout: 5000 }, () => {
+    const root = repo();
+    const bp = barkpark({ tag: 'b', editorTag: 'b' });
+    const parent = path.join(fs.realpathSync(root), 'packages');
+    write(path.join(parent, 'react', 'keep.js'), 'unrelated');
+    if (fault === 'symlink') {
+      const other = path.join(tmp, `outside-${n++}`);
+      fs.renameSync(parent, other);
+      fs.symlinkSync(other, parent, 'dir');
+    }
+    const state = () => ({
+      pack: hashes(root), source: sha256(path.join(root, 'SOURCE.json')),
+      files: fs.readdirSync(parent, { recursive: true }).sort().map((name) => {
+        const file = path.join(parent, name);
+        return [name, fs.statSync(file).isFile() ? sha256(file) : null];
+      }),
+    });
+    const before = state();
+    const hook = `
+      import fs from 'node:fs';
+      const parent = ${JSON.stringify(parent)}, fault = ${JSON.stringify(fault)};
+      let writes = 0;
+      for (const method of ['mkdtempSync', 'mkdirSync', 'renameSync', 'writeFileSync', 'rmSync']) {
+        const original = fs[method];
+        fs[method] = (...args) => { writes++; return original(...args); };
+      }
+      const exists = fs.existsSync, stat = fs.lstatSync;
+      fs.existsSync = p => p === parent && fault === 'false exists' ? false : exists(p);
+      fs.lstatSync = (p, ...args) => {
+        if (p === parent && fault === 'lstat error') throw Object.assign(new Error('EIO ' + p), { code: 'EIO' });
+        return stat(p, ...args);
+      };
+      process.on('exit', () => console.error('writes', writes));
+    `;
+    const r = node(path.join(root, 'scripts/sync-from-barkpark.mjs'), [bp], {
+      ...process.env, NODE_OPTIONS: '--import=data:text/javascript,' + encodeURIComponent(hook),
+    });
+    assert.deepEqual(state(), before);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /packages/);
+    assert.match(r.out, /writes 0\b/);
+  });
+}
+
+for (const committed of [false, true]) {
+  test(`Z9 reports cleanup failure separately (committed=${committed})`, { timeout: 5000 }, () => {
+    const root = repo();
+    const bp = barkpark({ tag: 'b', editorTag: 'b' });
+    const original = sha256(path.join(root, 'SOURCE.json'));
+    const hook = `
+      import fs from 'node:fs';
+      const write = fs.writeFileSync;
+      fs.writeFileSync = (file, ...args) => {
+        if (!${committed} && file.endsWith('/SOURCE.json')) throw new Error('original ENOSPC');
+        return write(file, ...args);
+      };
+      fs.rmSync = () => { throw new Error('cleanup EACCES'); };
+    `;
+    const r = node(path.join(root, 'scripts/sync-from-barkpark.mjs'), [bp], {
+      ...process.env, NODE_OPTIONS: '--import=data:text/javascript,' + encodeURIComponent(hook),
+    });
+    assert.equal(r.code, 1, r.out);
+    assert.ok(r.out.includes(`cleanup failed (installation ${committed ? 'committed' : 'not committed'})`), r.out);
+    assert.match(r.out, /cleanup EACCES/);
+    if (!committed) assert.match(r.out, /Error: original ENOSPC/);
+    assert.equal(sha256(path.join(root, 'SOURCE.json')) !== original, committed);
+    assert.equal(fs.readdirSync(root).filter((name) => name.startsWith('.sync-')).length, 1);
+    const verified = check(root);
+    assert.equal(verified.code, 0, verified.out);
   });
 }
 

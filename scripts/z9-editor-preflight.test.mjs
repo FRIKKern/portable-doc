@@ -26,7 +26,7 @@ function fixture(t, fault) {
   t.mock.method(fs, 'realpathSync', (p) => p);
   t.mock.method(fs, 'existsSync', () => true);
   t.mock.method(fs, 'lstatSync', (p) => {
-    if (p === '/pd/packages/editor' || p === stage + '/packages/editor') {
+    if (p === '/pd/packages' || p === '/pd/packages/editor') {
       return { isDirectory: () => true, isSymbolicLink: () => false };
     }
     if (fault === 'missing' && p === source + 'package.json') return undefined;

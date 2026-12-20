@@ -1,47 +1,64 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { PACK_DIRS } from './pack.mjs';
 
-// Stage on the work tree's filesystem. Only renames touch live outputs, and
-// every successful rename has an inverse until the last one commits. This
-// handles synchronous failures, not process death or concurrent syncs.
-export function stageSync(root, prepare) {
+const directories = new Set([...PACK_DIRS, 'packages/editor']);
+const stat = (file) => fs.lstatSync(file, { throwIfNoEntry: false });
+
+// Parents are never swap targets. Inspect them top down before staging, and
+// create missing ones exclusively so a mistaken absence cannot replace data.
+function plan(root, outputs) {
+  const missing = new Set();
+  const moves = outputs.map((output) => {
+    const name = typeof output === 'string' ? output : 'body.md';
+    const to = typeof output === 'string' ? path.join(root, name) : path.resolve(output.report);
+    const parents = [];
+    for (let p = path.dirname(to); p !== root && p !== path.dirname(p); p = path.dirname(p)) parents.unshift(p);
+    for (const parent of parents) {
+      const info = stat(parent);
+      if (!info) missing.add(parent);
+      else if (!info.isDirectory() || !fs.existsSync(parent)) throw new Error(`unsafe sync parent: ${parent}`);
+    }
+    const old = stat(to);
+    const directory = directories.has(name);
+    if (old && !(directory ? old.isDirectory() : old.isFile())) throw new Error(`unexpected sync destination: ${to}`);
+    return { name, to, old };
+  });
+  for (const a of moves) for (const b of moves) {
+    if (a !== b && (a.to === b.to || a.to.startsWith(b.to + path.sep))) throw new Error(`overlapping sync outputs: ${a.to}`);
+  }
+  return { moves, missing };
+}
+
+// Only exact destinations are renamed. Undo successful steps in reverse
+// order on synchronous failure. This does not cover crashes or concurrent syncs.
+export function stageSync(root, outputs, prepare) {
+  root = path.resolve(root);
+  const { moves, missing } = plan(root, outputs);
   const stage = fs.mkdtempSync(path.join(root, '.sync-'));
-  const moves = [];
   const undo = [];
   let keep = false;
+  let committed = false;
   try {
-    const add = (name, destination = path.join(root, name)) => {
-      let from = path.join(stage, name);
-      let to = path.resolve(destination);
-      // A first sync may lack examples/vscode. Install the first missing
-      // ancestor as a unit so rollback leaves no newly made directories.
-      while (!fs.existsSync(path.dirname(to))) {
-        if (path.dirname(from) === stage) throw new Error(`missing parent of ${destination}`);
-        from = path.dirname(from);
-        to = path.dirname(to);
-      }
-      moves.push({ from, to });
-    };
-    const result = prepare(stage, add);
+    const result = prepare(stage);
     const move = (from, to) => {
       fs.renameSync(from, to);
-      undo.push([to, from]);
+      undo.push(() => fs.renameSync(to, from));
     };
-    for (const [index, { from, to }] of moves.entries()) {
-      const old = fs.lstatSync(to, { throwIfNoEntry: false });
-      if (old) {
-        if (old.isDirectory() !== fs.lstatSync(from).isDirectory() || old.isSymbolicLink()) {
-          throw new Error(`unexpected sync destination: ${to}`);
-        }
-        move(to, path.join(stage, `old-${index}`));
-      }
-      move(from, to);
+    for (const parent of missing) {
+      fs.mkdirSync(parent);
+      undo.push(() => fs.rmdirSync(parent));
     }
+    for (const [index, { name, to, old }] of moves.entries()) {
+      if (old) move(to, path.join(stage, `old-${index}`));
+      move(path.join(stage, name), to);
+    }
+    committed = true;
     return result;
   } catch (error) {
     const failures = [];
-    for (const [from, to] of undo.reverse()) {
-      try { fs.renameSync(from, to); } catch (failure) { failures.push(failure); }
+    for (const reverse of undo.reverse()) {
+      try { reverse(); } catch (failure) { failures.push(failure); }
     }
     if (failures.length) {
       keep = true;
@@ -49,6 +66,13 @@ export function stageSync(root, prepare) {
     }
     throw error;
   } finally {
-    if (!keep) fs.rmSync(stage, { recursive: true, force: true });
+    if (!keep) {
+      try {
+        fs.rmSync(stage, { recursive: true, force: true });
+      } catch (cleanup) {
+        console.error(`sync cleanup failed (installation ${committed ? 'committed' : 'not committed'}) at ${stage}: ${cleanup.message}`);
+        if (committed) throw cleanup;
+      }
+    }
   }
 }
