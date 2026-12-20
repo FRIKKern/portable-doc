@@ -50,6 +50,8 @@ test('E04 split, rich paste and merge round-trip in order', { timeout: 5000 }, a
   editor.view.dispatch(closeHistory(editor.state.tr));
   editor.commands.setTextSelection(8);
   step(() => editor.commands.joinBackward(), merged);
-  for (const doc of [pasted, split, original]) step(() => editor.commands.undo(), doc);
-  for (const doc of [split, pasted, merged]) step(() => editor.commands.redo(), doc);
+  // Exercise the host-facing commands too. A successful no-op must fail the
+  // transaction guard, and a command wired backwards must fail the snapshots.
+  for (const doc of [pasted, split, original]) step(() => canvas.undo(), doc);
+  for (const doc of [split, pasted, merged]) step(() => canvas.redo(), doc);
 });
