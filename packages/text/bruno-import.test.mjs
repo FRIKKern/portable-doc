@@ -108,6 +108,30 @@ test('a user and password written in the request URL are hidden, as the HAR impo
   assert.equal(doc.blocks.find((b) => b.type === 'api-endpoint').path, `https://${HIDDEN}@api.example.com/users?page=1`);
 });
 
+test('Bruno hides direct strings under secret JSON keys and preserves the rest of the body', () => {
+  const body = '{"client_secret":"abc", "items":[{"to\\u006ben":"a\\\"b","Cookie":"abc"}], "user":"abc", "n":1.00}';
+  const expected = '{"client_secret":"(hidden)", "items":[{"to\\u006ben":"(hidden)","Cookie":"(hidden)"}], "user":"abc", "n":1.00}';
+  for (const kind of ['json', 'graphql:vars']) {
+    const { doc, notices } = fromBruno('body:' + kind + ' {\n  ' + body + '\n}\n');
+    assert.ok(doc.blocks.at(-1).value === expected, kind);
+    assert.deepEqual(notices, []);
+  }
+});
+
+test('Bruno limits JSON masking to unambiguous named strings in JSON bodies', () => {
+  for (const [kind, body] of [
+    ['text', '{"token":"abc"}'],
+    ['json', '{"token":"abc"'],
+    ['json', '{"token":"abc","to\\u006ben":"def"}'],
+    ['json', '{"token":{"user":"abc"},"auth":true,"url":"https://h?token=abc"}'],
+    ['json', '{"token":"abc","deep":' + '['.repeat(32) + '1' + ']'.repeat(32) + '}'],
+    ['json', '{"token":"abc","large":"' + 'x'.repeat(2_000_000) + '"}'],
+  ]) {
+    const { doc } = fromBruno('body:' + kind + ' {\n  ' + body + '\n}\n');
+    assert.ok(doc.blocks.at(-1).value === body, 'preserve the original body');
+  }
+});
+
 test('a form body is a table and a text body keeps its kind', () => {
   // The method block names the form's kind formUrlEncoded; its block is body:form-urlencoded.
   const form = 'post {\n  url: https://example.com/login\n  body: formUrlEncoded\n}\n\nbody:json {\n  {}\n}\n\nbody:form-urlencoded {\n  user: ada\n  password: FORMSECRET\n  ~remember: yes\n}\n';

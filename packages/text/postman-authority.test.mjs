@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { plant } from '../../scripts/fixtures/import-secrets/planted.mjs';
 import { baseline, trace } from '../../scripts/lib/url-userinfo-baseline.mjs';
-import { casesFor, history, overlaps, passwords, regressions, sweep, verdicts } from '../../scripts/lib/url-userinfo-cases.mjs';
+import { casesFor, history, overlaps, passwords, prefixes, regressions, sweep, verdicts } from '../../scripts/lib/url-userinfo-cases.mjs';
 import { format } from './formats/postman.js';
 import { EXAMPLE_CUT, fromPostman } from './postman-import.js';
 
@@ -270,11 +270,20 @@ test('I1 at each Postman occurrence, byte-identical ordinary fixtures and single
   for (const [input, expected] of review)
     assert.deepEqual(outputs(fromPostman, placements(input)).rows, Array(23).fill(expected), input);
   const rows = [...corpus, ...review, ...[...separate, ...paths].map(input => [input])];
+  // 42 complete JSON URL values in the fixed sweep. Only the password
+  // tail changes. The legacy mask already covers the preceding username.
+  const extended = new Set(prefixes.flatMap(prefix => ['@', '@a=b'].map(punctuation =>
+    JSON.stringify({ url: 'https://team&ci:' + prefix + 'Synth' + punctuation + 'Tail9@host/x', mail: 'a@b' }))));
+  let widened = 0;
   let ordinary = 0, changes = 0;
   for (const [input] of rows) {
     const text = placements(input);
     const { rows: before, raw } = outputs(old, text), { rows: after } = outputs(fromPostman, text);
-    if (!ambiguousInput(input)) {
+    if (extended.has(input)) {
+      const expected = '{"url":"https://(hidden)@host/x","mail":"a@b"}';
+      assert.ok(after.every(value => value === expected));
+      widened++;
+    } else if (!ambiguousInput(input)) {
       assert.equal(JSON.stringify(after), JSON.stringify(before), input);
       ordinary++;
     }
@@ -288,6 +297,7 @@ test('I1 at each Postman occurrence, byte-identical ordinary fixtures and single
       changes++;
     }
   }
+  assert.equal(widened, 42);
   assert.ok(ordinary && changes);
   t.diagnostic(`${rows.length * 23} placements, ${ordinary} ordinary inputs byte-identical, ${changes} widened masks`);
 });

@@ -184,6 +184,17 @@ export function exits(api, password = 'p', allowed = 'Syn9', path = 'Synth9') {
   rows.options = [url, cell(unit[3]), shown];
   rows.exec = ['ExecStart=curl ' + url, unit[5].value, 'ExecStart=curl ' + shown];
   rows.env = [url, cell(unit[7]), shown];
+  Object.assign(rows, sharedImports(api, url, shared));
+
+  const cmd = `curl --url https://h/${path}?jwt=eyJSynthetic.eyJSynthetic.Synthetic`;
+  rows.jwt = [cmd, api.hideShellSecrets(cmd), 'curl --url (hidden)'];
+  const value = `https://u:${allowed}@one/path@two`;
+  return Object.assign(rows, documentExits(api, value, [allowed + '@one/path']));
+}
+
+export function sharedImports(api, url, shared) {
+  const rows = {};
+  const cell = (block) => block.rows[0][1][0].value;
   const cron = api.fromCrontab(`DB=${url}\n* * * * * curl ${url}`).doc.blocks;
   rows.crontab = [url, cell(cron[1]), shared];
   rows.job = ['curl ' + url, cron[3].rows[0][2][0].value, 'curl ' + shared];
@@ -194,16 +205,16 @@ export function exits(api, password = 'p', allowed = 'Syn9', path = 'Synth9') {
   const spec = { openapi: '3.0.0', info: { title: 'T', version: '1' }, servers: [{ url }], paths: {} };
   rows.openapi = [url, api.fromOpenApi(JSON.stringify(spec)).doc.blocks[2].items[0].content[0].value, shared];
 
-  const cmd = `curl --url https://h/${path}?jwt=eyJSynthetic.eyJSynthetic.Synthetic`;
-  rows.jwt = [cmd, api.hideShellSecrets(cmd), 'curl --url (hidden)'];
-  const value = `https://u:${allowed}@one/path@two`;
+  return rows;
+}
+
+export function documentExits(api, value, allow, protectedText = 'https://u:[redacted secret]@one/path@two') {
+  const rows = {};
   const marker = '[redacted secret]';
-  const protectedText = 'https://u:[redacted secret]@one/path@two';
   const doc = { meta: { [value]: value }, blocks: [
     { type: 'paragraph', content: [{ type: 'text', value, marks: [{ type: 'link', href: value }] }] },
     { type: 'code', value }, { type: 'image', src: value, alt: 'pic' },
   ] };
-  const allow = [allowed + '@one/path'];
   const cli = api.redactDoc(doc, { allow });
   const mcp = api.handler({ doc, allow }, {}).structuredContent;
   assert.deepEqual(mcp, cli);

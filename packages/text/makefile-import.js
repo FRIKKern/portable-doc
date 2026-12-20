@@ -18,7 +18,7 @@
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
-import { hideUrlPassword } from './url-secret.js';
+import { hideUrlPassword, maskedImport } from './url-secret.js';
 
 /** The work of one source line over its length. */
 export const LINE_WORK = 8;
@@ -95,7 +95,11 @@ export const isJustfile = (name) => /(?:^|[/\\])\.?justfile$|\.just$/i.test(type
  * Makefile; `title` the doc's title (the file name). `limits` are the import's limits or its meter. Never
  * throws, runs nothing, reads no file and fetches nothing.
  */
-export function fromMakefile(text, limits, { title, just = false } = {}) {
+export function fromMakefile(text, limits, options = {}) {
+  return maskedImport(read, text, limits, options);
+}
+
+function read(text, limits, { title, just = false } = {}) {
   const meter = meterFor(limits);
   const lines = (typeof text === 'string' ? text : '').replace(/^\uFEFF/, '').split(/\r\n?|\n/);
   const targets = new Map();

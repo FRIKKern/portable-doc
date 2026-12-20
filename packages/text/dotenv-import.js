@@ -12,7 +12,7 @@
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
-import { hideUrlPassword } from './url-secret.js';
+import { hideUrlPassword, maskedImport } from './url-secret.js';
 
 /** The work of one line (or one hop to a closing quote) over its length. */
 export const LINE_WORK = 8;
@@ -57,7 +57,11 @@ export const realEnv = (name) => {
  * A .env.example text as { doc, notices }, by the rules above; `name` the file's name (the doc's title, and how a
  * real .env is told). `limits` are the import's limits or its meter. Never throws, reads no file and fetches nothing.
  */
-export function fromDotenv(source, limits, { name } = {}) {
+export function fromDotenv(source, limits, options = {}) {
+  return maskedImport(read, source, limits, options);
+}
+
+function read(source, limits, { name } = {}) {
   const base = (typeof name === 'string' ? name : '').replace(/^.*[/\\]/, '');
   if (realEnv(base)) {
     const fix = `${base} may hold real secrets, so it is not read: import a .env.example, .env.sample or .env.template (convert --from dotenv) instead`;

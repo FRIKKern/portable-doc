@@ -152,3 +152,55 @@ export function* grammar({ password, tail, depth, items }) {
   }
   yield ['raw', 'overlap', ['https://', secret('u:' + p), sep('@'), gap(t), sep(';token='), secret('abc@host/x')]];
 }
+
+// Build link destinations from their own leaves. Surrounding syntax is
+// always visible to the cold reader. A label can still have legacy masks.
+export function* linkGrammar({ password, depth }) {
+  const p = password.join('');
+  const wrap = s => s.repeat(depth);
+  const body = 'a' + wrap('(') + p + wrap(')') + 'c';
+  const inner = wrap('[') + 'b' + wrap(']') + wrap('(') + 'c' + wrap(')');
+  for (const name of ['#token=', '?token=']) {
+    const label = '[https://h' + name + p + ']';
+    const nested = wrap('[') + label + wrap(']');
+    const docs = 'https://docs.example/guide';
+    // [source prefix, planted destination password, source suffix]
+    yield [label];
+    yield [label + '(' + docs + ')'];
+    yield [label + '(https://i:', 'q', '@docs.example/guide)'];
+    yield [nested + '(' + docs + ')'];
+    yield [nested + '(https://i:', body, '@docs.example/guide)'];
+    yield ['[docs](https://i:', 'a' + inner + p, '@docs.example/guide)'];
+    yield ['[docs](https://h/a' + inner + name, p, ')'];
+    yield ['[' + wrap('(') + 'https://h' + name + p + wrap(')') + '](' + docs + ' "title")'];
+  }
+}
+
+// 38 families of links for which no new Markdown owner may be granted.
+export function* uncertainLinks({ password }) {
+  const url = 'https://h#token=' + password.join('');
+  for (let n = 1; n <= 4; n++) {
+    const label = '['.repeat(n) + 'alt' + ']'.repeat(n);
+    for (const image of ['!', '']) yield '[' + image + label + '(' + url + ')PUBLIC](' + url + ')';
+    for (const quote of ['"', "'", '(']) yield label + '(https://h ' + quote + url + (quote === '(' ? ' tail' : ') tail');
+    for (const newline of ['\n', '\r\n']) {
+      yield label + '(' + newline + url + ')';
+      yield label + '(' + url + newline + ')';
+    }
+  }
+  yield '[docs](<' + url + '> "unfinished ' + url + ') tail';
+  yield '[docs](https://h "title" PUBLIC' + url + ')';
+}
+
+// Full, collapsed and shortcut references plus an ordinary bracketed label.
+// Any definition is separate syntax, even when its label looks like a pair.
+export function* referenceLabels({ tail }) {
+  for (const prefix of ['', '!']) for (const field of ['see #token=', 'password=', 'token=']) {
+    const label = '[' + field + tail.join('') + ']';
+    const definition = ': https://docs.example/guide';
+    yield prefix + label + '[ref]\n\n[ref]' + definition;
+    yield prefix + label + '[]\n\n' + label + definition;
+    yield prefix + label + '\n\n' + label + definition;
+    yield prefix + label;
+  }
+}

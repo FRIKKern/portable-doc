@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Internal shadow renderer. One call per occurrence. No access to original
+// Internal protected renderer. One call per occurrence. No access to original
 // bytes, only the previous output and half-open UTF-16 coordinates.
 export class MaskingRefused extends Error {
   constructor(code) {
@@ -136,6 +136,10 @@ export function renderProtected(trace, tokens, work = 16_000_000) {
       check(n && shown.slice(pos, stop) === marker);
       let id = owners[source];
       for (let i = source + 1; i < end; i++) if (owners[i] !== id) id = 0;
+      // A legacy crossing can end inside the last candidate. Present
+      // its covered tail with the existing marker, keeping the exact
+      // additions (and their one owner each) separate in added[].
+      if (trace.joinTail && !id && wanted[end - 1] === wanted[end]) id = wanted[end - 1];
       mask(source, end, id, true);
     } else if (kind === 'omit') {
       check(!m);

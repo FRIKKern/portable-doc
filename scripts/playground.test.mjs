@@ -10,6 +10,7 @@ import { parse as parseJs } from 'acorn';
 import { transformSync } from 'esbuild';
 import { underBudget } from './lib/cpu-budget.mjs';
 import { validate } from '@portable-doc/validate';
+import { renderPortableDocument } from '@portable-doc/react';
 import { bundlePlayground } from './playground/build.mjs';
 import { playgroundExamples } from './playground/examples.mjs';
 import { parseJson, prettyBytes, tidyJson } from './playground/parse.js';
@@ -363,7 +364,7 @@ const bundles = new Map();
 const pages = [];
 after(() => pages.forEach((window) => window.close()));
 /** The playground page built with `cap`, mounted in jsdom on `hash`, once the editor shows. */
-async function mountPage({ cap = SMALL, hash = '', examples = [TINY, OVER_EXAMPLE, AT_EXAMPLE] } = {}) {
+async function mountPage({ cap = SMALL, hash = '', storage, examples = [TINY, OVER_EXAMPLE, AT_EXAMPLE] } = {}) {
   if (!bundles.has(cap)) bundles.set(cap, bundlePlayground({ cap }).toString('utf8'));
   const dom = new JSDOM('<!doctype html><div id="playground"></div><script type="application/json" id="pd-examples"></script>', { url: `https://playground.example/${hash}`, runScripts: 'outside-only', pretendToBeVisual: true });
   const { window } = dom;
@@ -373,6 +374,7 @@ async function mountPage({ cap = SMALL, hash = '', examples = [TINY, OVER_EXAMPL
   window.matchMedia = () => ({ matches: false, addEventListener() {} });
   document.execCommand = () => false; // as a browser that has no insertText command
   Object.assign(window, { TextDecoder, TextEncoder }); // browsers have them; jsdom does not
+  if (storage) Object.defineProperty(window, 'localStorage', { value: storage });
   window.eval(bundles.get(cap));
   const area = () => document.querySelector('textarea[aria-label="PortableDoc JSON"]');
   const page = {
@@ -402,6 +404,28 @@ const MB = (cap) => cap / 1_000_000;
 const refusal = (message) => `${message}. The editor still holds your doc.`;
 const tooBig = (cap) => refusal(`The doc is too big for the editor (over ${MB(cap)} MB)`);
 const typeIn = (page, text) => page.type(page.area(), text);
+
+// E01 in the mounted Playground. Drive real textarea input and let the save
+// effect settle. Only storage crosses into a fresh page. This checks local
+// drafts in jsdom, not native keystrokes, server sync or closing mid-debounce.
+test('E01 typing a paragraph saves the latest edit across a fresh opening', { timeout: 30_000 }, async () => {
+  const page = await mountPage({ examples: [TINY] });
+  const storage = page.window.localStorage;
+  const key = 'portable-doc:playground-draft';
+  const first = '{"blocks":[{"type":"paragraph","text":"Meet at noon"}]}';
+  const last = '{"blocks":[{"type":"paragraph","text":"Meet at noon by the café."}]}';
+  assert.deepEqual(JSON.parse(page.text()), TINY.doc);
+  assert.equal(storage.getItem(key), null);
+
+  typeIn(page, first);
+  await page.until(() => storage.getItem(key) === first, () => 'the first saved paragraph');
+  typeIn(page, last);
+  await page.until(() => storage.getItem(key) === last, () => 'the updated saved paragraph');
+
+  const reopened = await mountPage({ examples: [TINY], storage });
+  assert.equal(reopened.text(), last);
+});
+
 /** Each door: how to send it a doc of `bytes`, what the page says over and at the cap, and the text that goes in. */
 const DOORS = [
   {
@@ -535,6 +559,46 @@ test('the README five-line example opens the same JSON and renders edits in the 
   example.blocks[0].text = 'Hello, reader!';
   typeIn(page, JSON.stringify(example));
   await page.until(() => preview.querySelector('h1')?.textContent === 'Hello, reader!', () => 'the edited heading');
+});
+
+// E09, semantic parity after a live Markdown edit. Both views use the React
+// renderer. Check the editor-only scroll markers before dropping block attributes,
+// then pin tags and text. This does not measure pixels or other hosts.
+test('E09 live Markdown preview and standalone reader show the same edited blocks', { timeout: 20_000 }, async () => {
+  const page = await mountPage({ examples: [TINY] });
+  const { document } = page.window;
+  const preview = document.querySelector('#pg-panel-render .bp-paper-article');
+  assert.ok(preview.querySelector('.bp-section-divider'), 'the starter divider rendered');
+  page.click('Edit as Markdown');
+  const editor = () => document.querySelector('textarea[aria-label="The doc as Markdown"]');
+  await page.until(editor, () => 'the Markdown editor');
+  const markdown = '## Ferry times\n\nLeave **early** for *Bergen*.';
+  page.type(editor(), markdown);
+  await page.until(() => preview.textContent.includes('Bergen'), () => 'the live edit before leaving Markdown mode');
+  assert.equal(editor().value, markdown);
+
+  const expected = '<h2>Ferry times</h2><p>Leave <span style="font-weight:bold">early</span> for <span style="font-style:italic">Bergen</span>.</p>';
+  const shape = (root) => Array.from(root.childNodes, (el) => {
+    assert.equal(el.nodeType, 1, 'each top-level node is a block');
+    const tag = el.localName;
+    return `<${tag}>${el.innerHTML}</${tag}>`;
+  }).join('');
+  assert.deepEqual(Array.from(preview.children, (el) => el.getAttribute('data-pg-block')), ['0', '1']);
+  assert.equal(shape(preview), expected, 'live editor');
+  page.click('Edit as JSON');
+  await page.until(page.area, () => 'the edited JSON');
+  const { blocks } = JSON.parse(page.text());
+  assert.deepEqual(blocks.map((block) => block.type), ['heading', 'paragraph']);
+  const reader = JSDOM.fragment(renderPortableDocument(blocks));
+  const checkReader = (root) => {
+    assert.equal(root.querySelector('[data-pg-block]'), null, 'reader contains preview markers');
+    assert.equal(shape(root), expected, 'standalone reader');
+  };
+  checkReader(reader);
+  // Both impostors have the right normalized HTML. A reference check alone
+  // would miss the second one.
+  assert.throws(() => checkReader(preview), /reader contains preview markers/);
+  assert.throws(() => checkReader(JSDOM.fragment(preview.innerHTML)), /reader contains preview markers/);
 });
 
 test('a share link on load holds the cap too: a byte over opens the first example and says why; a doc at the cap opens', async () => {

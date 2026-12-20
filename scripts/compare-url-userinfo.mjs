@@ -31,7 +31,12 @@ const title = 'replay the pinned URL masks at every exit and reproduce all six r
 async function replay(t) {
   const { assertCheckout, baseline, exits, historicalOutputs, independent, load, matrix, trace, traces } =
     await import('./lib/url-userinfo-baseline.mjs');
-  const [old, live] = await Promise.all([baseline(t), load()]);
+  // #3681 squash on main. Require both the historical exit and the immediate parent.
+  const [old, parent, shared, live] = await Promise.all([baseline(t), baseline(t, '8e5f81c74b1db7f93ea3aadb1ade9ea25da17967'), baseline(t, '2990ddbc62ab4fcbfba4b77f3ac1ae2ad7593fb8'), load()]);
+  independent(parent, shared);
+  independent(shared, live);
+  independent(parent, live);
+  independent(old, parent);
   assertCheckout(live);
   independent(old, live);
   for (const group of [passwords, destinations, overlaps, regressions, prefixes, punctuation]) assert.ok(group.length);
@@ -57,7 +62,7 @@ async function replay(t) {
         verify(hidden, trace(source, target).hidden, fixture.owners.map(([a, b]) => [a + offset, b + offset]));
       }
       if (key === 'shared') {
-        for (const api of [old, live]) assert.deepEqual(api.urlPasswords(source).map(({ start, end }) => [start, end]), hidden);
+        for (const api of [old, parent]) assert.deepEqual(api.urlPasswords(source).map(({ start, end }) => [start, end]), hidden);
       }
       let actual = shown;
       if (['raw', 'postman', 'header', 'variable'].includes(key) && current[key][1] !== shown) {
@@ -78,11 +83,106 @@ async function replay(t) {
     return gaps.join(' ');
   }
 
-  function check(row, fixture, hash, delta, index) {
+  // The same overlap occurs in the fixed table and verdict 15. Plant
+  // the query owner in the fixture. No other row admits a new span.
+  const changed = { table: 0, sweep: 0, verdict: 0, history: 0 };
+  function activate(group, index, previous, current) {
+    const expected = { ...previous };
+    if (previous.shared) {
+      const [source, shown, target] = previous.shared;
+      const overlap = (group === 'table' && index === 204) || (group === 'verdict' && index === 15);
+      const next = overlap ? 'https://u:(hidden)' : shown;
+      const owners = [];
+      if (overlap) {
+        assert.equal(source, 'https://u:p@h?token=abc?x=1@Synth9');
+        owners.push(['https://u:p@h?token='.length, source.length]);
+        assert.equal(next, target);
+      }
+      const before = traces(previous).shared.hidden;
+      const after = next === shown ? before : trace(source, next).hidden;
+      const actual = live.urlPasswords(source).map(({ start, end }) => [start, end]);
+      verify(before, actual, owners);
+      assert.deepEqual(actual, after);
+      expected.shared = [source, next, target];
+      if (next !== shown) {
+        changed[group]++;
+      }
+    }
+    assert.deepEqual(current, expected);
+  }
+  // PR 6. Source ranges come from fixed #3653 grammar productions.
+  // No other row may change, including counts and the DB= wrapper.
+  const shellChanges = { table: 0, sweep: 0, verdict: 0, history: 0 };
+  const tails = new Set([320, ...prefixes.flatMap((_, i) => [1076 + 200 * i, 1204 + 200 * i])]);
+  assert.equal(tails.size, 43);
+  // JSON URL passwords with a legacy mask ending at the first @.
+  // The fixture supplies the username, the final host and both bounds.
+  const jsonRows = new Set(prefixes.flatMap((_, i) => [1145 + 200 * i, 1205 + 200 * i]));
+  let jsonChanges = 0;
+  function shell(group, i, previous, current) {
+    const expected = { ...previous };
+    if (group === 'sweep' && jsonRows.has(i)) {
+      const [source, prior, target] = previous.raw;
+      const left = '{"url":"https://team&ci:';
+      const right = '@host/x","mail":"a@b"}';
+      assert.ok(source.startsWith(left) && source.endsWith(right));
+      const next = '{"url":"https://(hidden)' + right;
+      assert.notEqual(prior, next);
+      verify(trace(source, prior).hidden, trace(source, next).hidden, [[left.length, source.length - right.length]]);
+      expected.raw = [source, next, target];
+      jsonChanges++;
+    }
+    const query = (group === 'verdict' && i === 15) || (group === 'table' && i === 204);
+    const table = group === 'table' && [153, 154, 155, 156, 157, 159, 160].includes(i);
+    const tail = (group === 'sweep' && tails.has(i)) || (group === 'history' && [4, 5].includes(i));
+    for (const [route, prefix] of [['shell', ''], ['command', 'curl --url '], ['bare', 'curl ']]) {
+      // The command allowlist excludes # in table 155 and & in team&ci.
+      if (route !== 'shell' && ((group === 'table' && i === 155) ||
+          (group === 'sweep' && (i === 2148 || (i >= 1204 && i <= 5204 && (i - 1204) % 200 === 0))))) continue;
+      const adjacent = group === 'sweep' && route === 'bare' && [2020, 2076].includes(i);
+      if (!previous[route] || !(query || table || tail || adjacent)) continue;
+      const [source, prior, target] = previous[route];
+      const raw = source.slice(prefix.length);
+      const start = prefix.length + raw.indexOf(':', 8) + 1;
+      const end = table ? prefix.length + 15 : source.lastIndexOf('@');
+      const owners = query ? [[prefix.length + 20, source.length]] : [[start, end]];
+      let next = target;
+      if (query) next = prefix + 'https://(hidden)@h?token=(hidden)';
+      if (table) {
+        const suffix = ['host/x=y', 'host?to=a@b', 'host#ref@x', 'host//(hidden)@x?to=a@b',
+          'host:8443/a@b?to=c@d', null, 'host/x', 'host'][i - 153];
+        next = prefix + 'https://(hidden)@' + suffix;
+      }
+      if (adjacent) {
+        // Two opaque markers touch. Their union has one unique partition.
+        const visible = i === 2020 ? 'u:' : '';
+        next = 'curl https://' + visible + '(hidden)(hidden)';
+      }
+      const actual = current[route][1];
+      const shown = actual.text ?? actual;
+      const before = trace(source, prior.text ?? prior).hidden;
+      assert.equal(shown, next);
+      assert.notEqual(shown, prior.text ?? prior);
+      const after = trace(source, adjacent ? shown.replace('(hidden)(hidden)', '(hidden)') : shown).hidden;
+      verify(before, after, owners);
+      expected[route] = [source, route === 'shell' ? next : { text: next, hidden: prior.hidden }, target];
+      shellChanges[group]++;
+    }
+    assert.deepEqual(current, expected);
+  }
+  function check(row, fixture, hash, delta, index, group = 'verdict') {
     const before = matrix(old, row);
     hash?.update(JSON.stringify(before));
     assert.equal(Object.keys(before).join(' '), row[2] === undefined ? 'raw' : 'raw postman shell command bare environment shared');
-    return compare(before, matrix(live, row), fixture, delta, index);
+    const previous = matrix(parent, row);
+    const gaps = compare(before, previous, fixture, delta, index);
+    const current = matrix(live, row);
+    const prior = matrix(shared, row);
+    activate(group, index, previous, prior);
+    shell(group, index, prior, current);
+    if (!fixture) return gaps;
+    assert.equal(gaps, fixture.parentGaps);
+    return Object.entries(traces(current)).filter(([, exit]) => exit.shown !== exit.target).map(([key]) => key).join(' ');
   }
   const table = diagnose('fixed table', () => [...passwords.flatMap((p) => casesFor(p)), ...overlaps, ...regressions]);
   // KNOWN GAPS for the redesign. In these unquoted form/query values
@@ -105,16 +205,17 @@ async function replay(t) {
     assert.equal(new Set(inputs).size, count);
     const hash = createHash('sha256'); // Inputs, routes, original bytes, counts and historical targets, in #3653 order.
     const delta = createHash('sha256');
-    assert.equal(rows.filter((row, i) => diagnose(name + ' row ' + (i + 1), () => check(row, undefined, hash, delta, i + 1))).length, gaps);
+    assert.equal(rows.filter((row, i) => diagnose(name + ' row ' + (i + 1), () => check(row, undefined, hash, delta, i + 1, name))).length, gaps);
     assert.equal(delta.digest('hex'), additions);
     assert.equal(hash.digest('hex'), digest);
     t.diagnostic(`#3653 ${name}: ${count - gaps} exact matches, ${gaps} differences from historical targets`);
   }
   for (const [i, v] of verdicts.entries())
-    diagnose('verdict row ' + (i + 1), () => assert.equal(check(v.row, v), v.gaps));
+    diagnose('verdict row ' + (i + 1), () => assert.equal(check(v.row, v, undefined, undefined, i + 1), v.gaps));
   assert.deepEqual([1, 2, 3, 4, 5, 6, 'stopgap'].map(r => verdicts.filter(v => v.round === r).length), [5, 3, 4, 4, 6, 2, 1]);
   // The archived expectations include superseded rules. Keep their differences
   // separate from the gaps against the approved targets above.
+  let historyIndex = 0;
   const historyHash = createHash('sha256');
   for (const [round, size, differences] of [[0, 13, 10], [2, 15, 14], [3, 1, 0], [6, 8, 0]]) {
     const rows = history.filter(([r]) => r === round);
@@ -122,10 +223,17 @@ async function replay(t) {
     const changed = rows.filter((row, i) => diagnose(`history round ${round} row ${i + 1}`, () => {
       const before = historicalOutputs(old, row);
       historyHash.update(JSON.stringify([round, before]));
-      return compare(before, historicalOutputs(live, row));
+      const previous = historicalOutputs(parent, row);
+      const prior = historicalOutputs(shared, row);
+      activate('history', ++historyIndex, previous, prior);
+      shell('history', historyIndex, prior, historicalOutputs(live, row));
+      return compare(before, previous);
     }));
     assert.equal(changed.length, differences);
   }
+  assert.equal(jsonChanges, 42);
+  assert.deepEqual(shellChanges, { table: 22, sweep: 88, verdict: 3, history: 4 });
+  assert.deepEqual(changed, { table: 1, sweep: 0, verdict: 1, history: 0 });
   assert.equal(historyHash.digest('hex'), '75f37ae119d87356db86fc8ab9fc1ef9d829a9afa510fc361054efdcfbaa868a');
   const fields = diagnose('archived fields', () => exits(old));
   const names = [
@@ -151,7 +259,7 @@ if (process.argv.includes('--mask-worker')) {
   let ran = false;
   await test(title, t => {
     runProbes(new URL(import.meta.url));
-    t.diagnostic('14,882 comparisons including 4,635 shell counts, 209 table and 5,314 sweep inputs');
+    t.diagnostic('42 JSON changes, 117 shell changes and 2 shared changes (table 204 and verdict 15), 14,882 comparisons including 4,635 shell counts, 209 table and 5,314 sweep inputs');
     ran = true;
   });
   assert.ok(ran, 'skipped baseline');

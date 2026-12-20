@@ -43,7 +43,7 @@ function quiet(source) {
 await test('text readers have no process, console or filesystem access', () => {
   const root = new URL('../packages/text/', import.meta.url);
   const files = readdirSync(root, { recursive: true }).filter(path => path.endsWith('.js'));
-  for (const file of ['url-mask-map.js', 'url-secret.js', 'shell-secrets.js', 'postman-import.js']) assert.ok(files.includes(file));
+  for (const file of ['url-mask-readers.js', 'url-mask-map.js', 'url-secret.js', 'shell-secrets.js', 'postman-import.js']) assert.ok(files.includes(file));
   for (const file of files) assert.ok(quiet(readFileSync(new URL(file, root), 'utf8')), file);
   assert.ok(quiet("const lang = 'console'; // process"));
   for (const bad of ['process.stderr.write(x)', 'console.error(x)', "globalThis['console'].log(x)",
