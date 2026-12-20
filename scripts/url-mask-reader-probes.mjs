@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Synthetic literal expectations live outside the reader and the renderer.
 // This file runs only inside the pipe-checked worker.
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { parser as product } from '../packages/text/from-markdown-inline.js';
 import { readUrlTokens } from '../packages/text/url-mask-readers.js';
 import { MaskingRefused, renderProtected } from '../packages/text/url-mask-map.js';
 import { completeProbes, diagnose, requireInvariant, requireReach } from './lib/url-mask-diagnostics.mjs';
@@ -86,7 +88,7 @@ function check(input, expected, options, reader = readUrlTokens, sample) {
   // coordinates so neither side obtains its owners from the reader.
   sample ??= { source: input, owners: partition(input, expected).hidden, separators: [], neighbours: [] };
   const tokens = reader(input, options);
-  if (input.includes('[') && !options?.context) requireInvariant(!tokens.length, 'I2');
+
   const trace = { shown: input, size: input.length, pieces: [['copy', input.length, input.length]] };
   const output = renderProtected(trace, tokens);
   assert.notEqual(output, trace);
@@ -97,8 +99,69 @@ function check(input, expected, options, reader = readUrlTokens, sample) {
   assert.ok(output.shown === expected, 'wrong rendering');
 }
 
+
+// Reproduce the review streams exactly. A block-spanning twin can
+// never grant anything. Outside Markdown, compare to the pinned reader.
+function random(seed) {
+  return () => {
+    seed = seed + 0x6d2b79f5 | 0;
+    let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+function* twins() {
+  const rnd = random(0x7a11b00c);
+  const pick = a => a[Math.floor(rnd() * a.length)];
+  for (let i = 0; i < 60000; i++) {
+    const d = pick(['https://h#token=abc', 'x?token=ab*c*d', 'https://u:p@h/', 'x?key=a~~b~~c', '//u:p_q_@h', 'https://h?password=a**b**']);
+    const [o, c] = pick([['`', '`'], ['<!--', '-->'], ['<b title="', '">'], ['<?', '?>'], ['``', '``'], ['<![CDATA[', ']]>']]);
+    const mid = pick(['\n', '\n\n', '\n\n    ', '\n\n> ', '\n\n- ', '\n\n```\n', '\n\n# ', '\n\ntext ', '\n\n<div>\n']);
+    const t = pick(['', 'intro\n\n', '[x](https://docs.example/)\n\n']) + '[a' + o + ']: ' + d + mid + pick(['', 'q', 'q ']) + c + pick(['', ' x']) + ']: ' + d + pick(['', ' tail', '\n\nmore']);
+
+    yield [t, 'text'];
+  }
+}
+
+function* outside() {
+  const rnd = random(0xd1ff0b17);
+  const P = ['https://u:p@h/', 'https://h#token=abc', '?key=abc', 'password=abc', '//u:p@h', 'jdbc:x://h;password=abc', ' ', ' ', ';', ',', '|', '&', '=', '"', "'", '(', ')', '{', '}', '<', '>', '`', 'x', '\n', '@', ':', '#', '?', '{"a":', '[', ']', '[[', '[1,', '["'];
+  for (let i = 0; i < 300000; i++) {
+    let t = ''; for (let k = 1 + Math.floor(rnd() * 9); k > 0; k--) t += P[Math.floor(rnd() * P.length)];
+    const context = ['text', 'field', 'address', 'connection'][Math.floor(rnd() * 4)];
+    if (context === 'text' && t.includes('[')) continue;
+
+    yield [t, context];
+  }
+}
+
+async function streams() {
+  const raw = execFileSync('git', ['show', '3db7ac8e203a1e0171eb6fa26c40c91bfecfa10e:packages/text/url-mask-readers.js'],
+    { cwd: new URL('../', import.meta.url), encoding: 'utf8' });
+  const source = raw.replace("'./url-mask-map.js'", JSON.stringify(new URL('../packages/text/url-mask-map.js', import.meta.url)));
+  const parent = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
+  assert.notEqual(parent.readUrlTokens, readUrlTokens);
+  for (const [production, stream, expected] of [[78, twins(), 60000], [79, outside(), 267226]]) {
+    let total = 0;
+    // Keep the guard around the full replay. The last safe selection
+    // is the exact draw index within this deterministic stream.
+    const position = [0, production];
+    diagnose('Markdown replay', () => {
+      for (const [text, context] of stream) {
+        position[0] = total++;
+        const prior = production === 78 ? [] : parent.readUrlTokens(text, { context });
+        const actual = readUrlTokens(text, { context });
+        requireInvariant(JSON.stringify(prior) === JSON.stringify(actual), 'I2');
+      }
+    }, undefined, undefined, position);
+    assert.equal(total, expected);
+  }
+}
+
 let count = 0, controls = 0, refusals = 0, growth = 0;
-await test('reader verdicts, boundaries, controls and cost', () => {
+await test('reader verdicts, boundaries, controls and cost', async () => {
+  await streams();
   let dropped = 0;
   const run = (input, expected, options) => diagnose('reader row ' + ++count, () => {
     check(input, expected, options);
@@ -148,6 +211,87 @@ await test('reader verdicts, boundaries, controls and cost', () => {
     ['https://h#token=abc|https://docs.example/guide', 'text'],
     ['https://h#token=abc,https://docs.example/guide', 'field'],
   ]) run(input, input, { context });
+  for (const input of [
+    '[a`]: https://h#token=abc\n\n    code ` x]: https://h#token=abc',
+    '[a`]: https://u:p@h/\n\n```\ncode ` x]: https://u:p@h/\n```',
+    '[a<!--]: https://h?token=abc\n\n--> x]: https://h?token=abc',
+    '[a<b title="]: https://h?token=abc\n\n"> x]: https://h?token=abc',
+    '[a`]: x?token=ab*c*d\n\ntext ` x]: x?token=ab*c*d',
+    '[x]: https://h?token=abc',
+    'x %% [a](https://h#token=abc%%def)', 'x %% [a](https://h?token=abc%%def)',
+    '[[a]](https://u:p@h/)', '<template>[a](https://u:p@h/)</template>',
+    'https://x/[a](https://u:p@h/)', '[a](https://u:p@h/)\r', '[a](https://u:p@h/)\0',
+    '[<b title="](https://h#token=abc">x</b>)](https://docs.example/guide)',
+    '![<b title="](https://h#token=abc">x</b>)](https://docs.example/guide)',
+    '[x]: /doc (https://h#token=y)', '[x]: https://h/' + '('.repeat(32) + 'x' + ')'.repeat(32) + '#token=x',
+  ]) run(input, input);
+  for (const context of ['text', 'field', 'address', 'connection']) {
+    for (const input of ['[[],"jdbc:x://h;password=abc"]', 'Server=h;Extra=[[]];Password=abc',
+      '[ [],"[x](https://u:p@h/)"]']) run(input, input, { context });
+  }
+  run('[x](https://h?token=x)', '[x](https://h?token=(hidden))');
+  run('![alt](https://u:p@h/ "title")', '![alt](https://u:(hidden)@h/ "title")');
+  run('[x](https://u:p@h) ![x](https://u:p@h)', '[x](https://u:(hidden)@h) ![x](https://u:(hidden)@h)');
+  diagnose('unfinished Markdown row 190', () => {
+    for (const input of [
+      '<https://h/[x](?token=a>', 'a \\[x\\](https://h?token=abc b <!-- [x]( -->',
+      '[x](https://h?token=x%29', '[x](https://h#token=x', '{"ok":1} [x](https://h?%74oken=x',
+      '[x](https://h?%74oken=x [docs](/guide)', '[x](https://h?%74oken=x\n',
+      '[x](https://h#token=x\n', 'intro\n\n[x](https://h#token=x',
+      '[x](https://h/' + '('.repeat(33) + 'x' + ')'.repeat(33) + '#token=x)\n',
+      '[x](https://h#token=x <template>', '[x](https://h#token=x %%',
+      '[x](https://h#token=x\r', '[x](https://h#token=x\0',
+      '`y](https://h?token=abc`', '<!-- [x](https://h?token=abc -->',
+      'a <!-- [x](https://h?token=abc -->', '\\[x\\](https://h?token=abc',
+      '\\[x](https://h?token=abc', 'x[i]:(a;b=1',
+      '`[x](` \\[x](https://h?token=abc', '\\[x](https://h?token=abc `[x](`',
+    ]) check(input, input, {});
+    const code = '[docs](/guide) `[x](https://h?%74oken=x`';
+    check(code, code, {});
+  });
+  // Independent productions for the review seed. Only the first two
+  // plant owners. A later link cannot close an earlier unfinished one.
+  let boundaries = 0;
+  for (const [i, draw] of draws(0x5e173673, 1000).entries()) {
+    diagnose('product text boundaries', d => {
+      const body = encodeURIComponent(d.password.join(''));
+      const head = (i % 2 ? '![alt](' : '[label](') + 'https://h?%74oken=';
+      const part = head + body;
+      for (const suffix of [')', ' "title")']) {
+        const source = part + suffix;
+        check(source, head + '(hidden)' + suffix, {}, readUrlTokens,
+          { source, owners: [[head.length, part.length]], separators: [], neighbours: [] });
+      }
+      for (const source of ['`' + part + '`', '[docs](/guide) `' + part + '`', '``' + part + '``',
+        '    ' + part, '```\n' + part + '\n```', '{"ok":1} ' + part + ')', part + ')\n', part + '\n'])
+        check(source, source, {});
+      for (const source of ['{"ok":1} ' + part, part + ' [docs](/guide)'])
+        check(source, source, {});
+      boundaries += 12;
+    }, draw, undefined, [i, 81]);
+  }
+  assert.equal(boundaries, 12000);
+  let normalized = 0;
+  for (const [i, draw] of draws(0x3653, 24).entries()) {
+    diagnose('normalized URLs', d => {
+      const value = d.password.join('');
+      const raw = encodeURIComponent(value) + '+%40%2F';
+      for (const [open, close] of [['', ''], ['[x](', ')'], ['![x](', ' "image")']]) {
+        for (const [prefix, body, suffix] of [
+          ['https://u:', value + '@x', '@h/path'],
+          ['https://u:', value + ':x', '@h:8443/path?q=public'],
+          ['https://h?%74oken=', raw, '&x=y#public'],
+          ['https://h?key=&key=', raw, '&key=#public'],
+        ]) {
+          const a = open + prefix, b = suffix + close, source = a + body + b;
+          const owners = [[a.length, a.length + body.length]];
+          check(source, a + '(hidden)' + b, {}, readUrlTokens, { source, owners, separators: [], neighbours: [] });
+          normalized++;
+        }
+      }
+    }, draw, undefined, [i, 80]);
+  }
+  assert.equal(normalized, 288);
   let families = 0;
   for (const [i, draw] of draws(0x3653, 24).entries()) {
     diagnose('deferred containers', d => {
@@ -178,7 +322,10 @@ await test('reader verdicts, boundaries, controls and cost', () => {
       diagnose('link grammar', d => {
         const [left, body, right] = [...linkGrammar({ ...d, depth: i % 4 + 1 })][variant];
         const source = body ? left + body + right : left;
-        check(source, source, {});
+        const active = variant === 2 || variant === 10;
+        const owners = active ? [[left.length, left.length + body.length]] : [];
+        check(source, active ? left + '(hidden)' + right : source, {}, readUrlTokens,
+          { source, owners, separators: [], neighbours: [] });
       }, draw, undefined, [i, 50 + variant]);
       links++;
     }
@@ -242,7 +389,29 @@ await test('reader verdicts, boundaries, controls and cost', () => {
     }
   }
   assert.equal(malformed, 360);
-  diagnose('controls row 115', () => {
+  diagnose('product destination depth row 191', () => {
+    const d = '('.repeat(33) + 'x' + ')'.repeat(33);
+    const emitted = input => product.parse(input, {}).flatMap(b => b.children ?? [])
+      .filter(t => t.type === 'link_open' && !t.markup).length;
+    for (const input of [
+      ']( ok `[x](' + d + ')`', '[x](https://h/\u00a0' + d + ')', '[x]: https://h/\u00a0' + d,
+      '[x](https://h/' + d + '#token=x)', '[x]: https://h/' + d + '#token=x',
+    ]) {
+      assert.equal(emitted(input), 0);
+      check(input, input, {});
+    }
+    // Inside angle delimiters parentheses are data, not Markdown nesting.
+    const angle = '[x](<https://h/' + d + '>)';
+    assert.equal(emitted(angle), 1);
+    check(angle, angle, {});
+    for (const n of [32, 33]) {
+      const input = '[x](' + 'https://h?next='.repeat(n) + 'x)';
+      assert.equal(emitted(input), 1);
+      if (n === 32) check(input, input, {});
+      else assert.throws(() => readUrlTokens(input), { name: 'MaskingRefused', code: 'masking_limit' });
+    }
+  });
+  diagnose('controls row 192', () => {
     const [input, expected] = rows[12];
     for (const reader of [() => [], () => [{ layers: [[[0, input.length]]], matches: [[0, input.length]] }],
       () => [{ layers: [[[10, input.lastIndexOf('@')]]], matches: [[0, input.lastIndexOf('@') - 10]] }]]) {
@@ -256,22 +425,30 @@ await test('reader verdicts, boundaries, controls and cost', () => {
       refusals++;
     }
     refuse('https://u:p@h', { policy: 'invalid' }, 'masking_boundary');
+    refuse('https://h?next='.repeat(5) + 'x'.repeat(1_900_000), {}, 'masking_limit');
     refuse('x'.repeat(2_000_001), {}, 'masking_limit');
     refuse('https://h?next='.repeat(33) + 'x', {}, 'masking_limit');
     refuse('https://u:p@h https://i:q@j', { work: 100 }, 'masking_limit');
   });
-  diagnose('growth row 116', () => {
+  // Keep literal rows 1–178 distinct from count and timing failures.
+  // Five reads took about 0.5 ms at 512 fields. Amortize short CPU
+  // disturbances over equal batches, warming both sizes before pairing.
+  const ratio = diagnose('reader counts row 193', () => {
     const measure = n => {
       const input = 'https://h?' + 'token=abc&'.repeat(n);
       return threadMicros(() => {
-        for (let i = 0; i < 5; i++) assert.equal(readUrlTokens(input).length, n);
+        for (let i = 0; i < 32; i++) assert.equal(readUrlTokens(input).length, n);
       });
     };
     measure(512);
-    const ratio = growthRatio(measure, 512, 2048);
+    measure(2048);
+    return growthRatio(measure, 512, 2048);
+  });
+  // Production 91 carries only a bounded CPU ratio in thousandths.
+  diagnose('reader growth', () => {
     assert.ok(ratio > 0 && ratio <= 6);
     growth++;
-  });
+  }, undefined, undefined, [Math.min(999999, Math.ceil(1000 * ratio)), 91]);
 });
-assert.deepEqual([count, controls, refusals, growth], [146, 3, 4, 1], 'missing reader probes');
+assert.deepEqual([count, controls, refusals, growth], [178, 3, 5, 1], 'missing reader probes');
 completeProbes();
