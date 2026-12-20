@@ -34,7 +34,11 @@ export function wikilinks(blocks) {
           // Markdown stores a plain label as a copy of the target, including
           // any #heading. Different words or an explicit alias belong to the author.
           const label = Array.isArray(v.children) && v.children.length === 1 ? v.children[0] : null;
-          if (retitle && v.alias == null && label?.type === 'text' && label.value === v.target) label.value = target;
+          if (retitle && v.alias == null && label?.type === 'text' && typeof label.value === 'string') {
+            if (label.value === v.target) label.value = target;
+            // Record authored words before a new title can make them look like a plain label.
+            else if (label.value.trim()) v.alias = label.value;
+          }
           v.target = target;
         };
         return void out.push(Object.defineProperty(found, 'set', { value: set }));

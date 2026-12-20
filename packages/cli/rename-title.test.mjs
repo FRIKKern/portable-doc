@@ -82,6 +82,24 @@ test('rename --title --json updates plain and anchored labels but keeps authored
   }
 });
 
+test('rename --title --json keeps an alias matching the intermediate title across two writes', async () => {
+  const { dir, at } = folder();
+  try {
+    const file = at('notes/release.json');
+    const note = at('notes/monday.json');
+    fs.writeFileSync(file, JSON.stringify({ title: 'Plan', blocks: [] }));
+    fs.writeFileSync(note, JSON.stringify({ blocks: fromMarkdown('[[Plan]] and [[Plan|Roadmap]]') }));
+    for (const title of ['Roadmap', 'Timeline']) {
+      const r = await call(['rename', file, '--title', title, '--root', dir, '--json']);
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(JSON.parse(r.stdout).retitled.to, title);
+    }
+    assert.equal(toMarkdown(read(note).blocks), '[[Timeline]] and [[Timeline|Roadmap]]\n');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('rename with a new path and --title moves the doc, retitles it and prints both', async () => {
   const { dir, at } = folder();
   try {

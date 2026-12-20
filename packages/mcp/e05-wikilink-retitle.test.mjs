@@ -7,7 +7,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createServer } from './index.js';
 
-test('E05 a renamed title stays live without turning plain wikilinks into aliases', { timeout: 5000 }, async (t) => {
+async function connect(t) {
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'e05', version: '1.0.0' });
   const server = createServer({});
@@ -22,6 +22,11 @@ test('E05 a renamed title stays live without turning plain wikilinks into aliase
     return reply.structuredContent;
   };
 
+  return { call, sent };
+}
+
+test('E05 a renamed title stays live without turning plain wikilinks into aliases', { timeout: 5000 }, async (t) => {
+  const { call, sent } = await connect(t);
   const imported = await call('import_markdown', { markdown: '[[Plan]] and [[Plan|the plan]]' });
   assert.deepEqual(imported.notices, []);
   const target = { title: 'Plan', blocks: [{ type: 'heading', level: 1, text: 'Plan' }] };
@@ -37,4 +42,18 @@ test('E05 a renamed title stays live without turning plain wikilinks into aliase
     [imported, renamed, markdown, plain], 'results came from the server');
   assert.deepEqual(markdown, { markdown: '[[Roadmap]] and [[Roadmap|the plan]]\n' });
   assert.deepEqual(plain, { text: 'Roadmap and the plan\n' });
+});
+
+test('E05 an alias matching the intermediate title survives a second rename', { timeout: 5000 }, async (t) => {
+  const { call, sent } = await connect(t);
+  const imported = await call('import_markdown', { markdown: '[[Plan]] and [[Plan|Roadmap]] and [[Plan|Plan]]' });
+  const first = await call('rename_doc', {
+    docs: [{ name: 'target.json', doc: { title: 'Plan', blocks: [] } }, { name: 'notes.json', doc: imported.doc }],
+    from: 'target.json', title: 'Roadmap',
+  });
+  const next = await call('rename_doc', { docs: first.docs, from: 'target.json', title: 'Timeline' });
+  const rendered = await call('render', { doc: next.docs[1].doc, format: 'markdown' });
+  assert.equal(sent.mock.callCount(), 4);
+  assert.deepEqual(rendered, { markdown: '[[Timeline]] and [[Timeline|Roadmap]] and [[Timeline]]\n' });
+  assert.equal(first.docs[1].doc.blocks[0].content[2].alias, 'Roadmap');
 });
