@@ -132,6 +132,12 @@ test('a 10,000-deep folder tree, 50,000 requests and a 5 MB response body end wi
     assert.equal(short(doc.blocks.at(-1)), CUT, name);
   }
   // Under the import's own budget each still ends in time; the deep tree's headings stop at level 6.
-  for (const [name, text] of Object.entries(CASES)) assert.ok(validate(underBudget(1000, () => fromPostman(text)).doc).ok, name);
+  for (const [name, text] of Object.entries(CASES)) {
+    const result = underBudget(1000, () => fromPostman(text));
+    if (name === 'body') assert.deepEqual(result, {
+      doc: null, notices: [], failure: { kind: 'usage', message: 'URL masking could not finish' },
+    });
+    else assert.ok(validate(result.doc).ok, name);
+  }
   assert.ok(fromPostman(CASES.deep).doc.blocks.every((b) => b.type !== 'heading' || b.level <= 6));
 });

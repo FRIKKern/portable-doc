@@ -4,6 +4,7 @@
 // rescan it. Only whole values are hidden, as "(hidden)"; every other character is kept as written. Used by the
 // systemd import for Exec lines, Environment values and other key values; nothing is run or expanded.
 
+import { readJsonTokens } from './url-mask-readers.js';
 import { MaskingRefused } from './url-mask-map.js';
 import { candidates, commandTokens, Origins, wordRange } from './url-mask-shell.js';
 
@@ -522,7 +523,7 @@ export function previousCredentials(word) {
 }
 
 export function urlCredentials(word) {
-  const tokens = candidates(word);
+  const tokens = candidates(word).concat(readJsonTokens(word, secretName));
   if (!tokens.length) return previousCredentials(word);
   const map = new Origins(word.length);
   const previous = hideAtTail(urlCredentialsBase(word, map), map);
@@ -534,7 +535,7 @@ export function urlCredentials(word) {
  * space-separated NAME=value or NAME:value pairs whose name is secret, a JWT, URL credentials.
  */
 export function hideValueSecrets(value) {
-  return valueSecrets(value, candidates(value));
+  return valueSecrets(value, candidates(value).concat(readJsonTokens(value, secretName)));
 }
 
 function valueSecrets(value, tokens) {

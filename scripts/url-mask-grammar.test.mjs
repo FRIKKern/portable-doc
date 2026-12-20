@@ -17,8 +17,8 @@ const { assertCheckout, baseline, exits, independent, load, postman, trace, trac
   child || privacyChild ? await import('./lib/url-userinfo-baseline.mjs') : {};
 const { renderProtected } = child ? await import('../packages/text/url-mask-map.js') : {};
 
-const { shellBoundary, shellFields, shellControls, activated, textExits, addresses, addressControls, example, containers, regressions, policies, growth } = child || privacyChild ? await import('./lib/url-mask-activation.mjs') : {};
-const { readUrlTokens } = child ? await import('../packages/text/url-mask-readers.js') : {};
+const { jsonCases, jsonControls, shellBoundary, shellFields, shellControls, activated, textExits, addresses, addressControls, example, containers, regressions, policies, growth } = child || privacyChild ? await import('./lib/url-mask-activation.mjs') : {};
+const { readJsonTokens, readUrlTokens } = child ? await import('../packages/text/url-mask-readers.js') : {};
 // Pin #3673 (a14de39cc) by tree, so an identical squash retains the archive.
 const parent = 'ca0be794507aad0011ed6b5f588422bd30be8119';
 const seed = 0x3653;
@@ -192,7 +192,13 @@ function replay([old, previous, live], [route, kind, tree, depth]) {
   const before = checkOutput(sample, read(old, route, sample.source), sample.old);
   const last = checkOutput(sample, read(previous, route, sample.source), sample.parent);
   const actual = read(live, route, sample.source);
-  const current = checkLive(sample, actual, last, kind === 'tail' ? sample.target : last);
+  let expected = kind === 'tail' ? sample.target : last;
+  if (kind === 'json-slash' || kind === 'json-unicode') {
+    const [[start, end]] = sample.owners;
+    const at = start + (kind === 'json-slash' ? 2 : 7);
+    expected = { shown: sample.source.slice(0, at) + '(hidden)' + sample.source.slice(end), hidden: [[at, end]] };
+  }
+  const current = checkLive(sample, actual, last, expected);
   const complete = sample.parent.shown === sample.target.shown;
   protection(sample, before.hidden, current, complete);
   const result = shadow(sample, current, route, kind);
@@ -446,6 +452,7 @@ else if (child) {
   let runs = 0;
   await test('isolated URL grammar and shadow rendering', t => {
     runProbes(new URL(import.meta.url));
+    t.diagnostic('seeds 0x7a50cafe and 0x701dbeef, 4096 JSON cases each');
     t.diagnostic('seed 0x5e173673, 12000 document text occurrences');
     t.diagnostic('seed 0xadd53673, 1152 address occurrences, 384 query-only changes');
     t.diagnostic('seeds 0x3673cafe and 0xdec20a57, 1536 container regressions each, 456 activation exit checks');
@@ -486,6 +493,15 @@ async function suite() {
     families(apis[1]);
     requireReach(generated(0, cases[0], 'grammar', d => [...grammar(d)].length));
     rejected = runControls(apis, cases[0]) + privacy(cases[0]);
+    const systemd = await baseline(t, 'e7c7121acc7e0cecce8a889d4dd26160a5152a01');
+    independent(systemd, apis[2]);
+    diagnose('JSON row 205', () => jsonControls(apis[2], readJsonTokens));
+    for (const [seed, production] of [[0x7a50cafe, 87], [0x701dbeef, 88]]) {
+      let count = 0;
+      for (const [i, draw] of draws(seed, 256).entries())
+        count += diagnose('JSON values', d => jsonCases([systemd, apis[2]], d, readJsonTokens), draw, undefined, [i, production]);
+      assert.equal(count, 4096);
+    }
     diagnose('shell row 204', () => shellControls(apis));
     let shellCount = 0;
     for (const [i, draw] of cases.entries())

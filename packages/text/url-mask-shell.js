@@ -58,6 +58,18 @@ export class Origins {
     return new Origins(value.length, Int32Array.from(decoded.ends, pos => this.map[pos - 1]));
   }
 
+  // A saved example can end partway through a generated marker. Keep
+  // its visible part as an opaque insertion, never as copied source.
+  keepPrefix(stop) {
+    if (stop >= this.map.length) return;
+    this.map = this.map.subarray(0, stop);
+    for (let i = 0; i < stop; i++) {
+      if (this.map[i] >= 0) continue;
+      if (i + 8 > stop) this.map.fill(0, i);
+      i += 7;
+    }
+  }
+
   finish(size, shown, tokens) {
     const pieces = [];
     let from = 0;

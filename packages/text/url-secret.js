@@ -3,7 +3,7 @@
 // then project new credential and field matches onto the protected output.
 // The original pair order and overlap rules live in previousPasswords.
 
-import { readUrlTokens } from './url-mask-readers.js';
+import { readJsonTokens, readUrlTokens } from './url-mask-readers.js';
 import { MaskingRefused, renderProtected } from './url-mask-map.js';
 
 const SCHEME = /[A-Za-z0-9+.-]/;
@@ -117,7 +117,8 @@ function previousPasswords(text) {
 // caller can combine its legacy URL spans with all its other detectors.
 // Apply permission to each new candidate independently, before rendering.
 export function protectUrls(text, { scan, permitted, cut = Infinity } = {}) {
-  const tokens = readUrlTokens(text).filter(({ layers }) => {
+  const json = readJsonTokens(text);
+  const tokens = (json.length ? json : readUrlTokens(text)).filter(({ layers }) => {
     const [a, b] = layers[0][0];
     const value = text.slice(a, b);
     return !SHOWN_HIDDEN.test(value) && !permitted?.(value);

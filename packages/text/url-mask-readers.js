@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Internal, shadow only. A complete URL is the unit of authority. Never
+// Internal readers. A complete URL is the unit of authority. Never
 // search arbitrary text for a plausible prefix or borrow a sibling's @.
 import { MaskingRefused } from './url-mask-map.js';
 
@@ -163,4 +163,69 @@ export function readUrlTokens(text, { policy = 'shared', context = 'text', work 
   if (text.includes('[')) return context === 'text' ? markdown(text, charge) : [];
   if (jsonLike(text)) return [];
   return complete(text, 0, charge);
+}
+
+// JSON.parse validates the entire grammar, including numbers and escapes.
+// Tokenize the original spelling separately. A parsed object would lose
+// duplicate keys, escape widths and the location of repeated values.
+export function readJsonTokens(source, isSecret = secret) {
+  if (!/^[ \r\n\t]*[{"[]/.test(source)) return [];
+  if (source.length > 2_000_000) throw new MaskingRefused('masking_limit');
+  try { JSON.parse(source); } catch { return []; }
+  let work = 16_000_000 - 5 * source.length;
+  function charge(n, depth = 0) {
+    if ((work -= n) < 0 || depth > 32) throw new MaskingRefused('masking_limit');
+  }
+  const stack = [], strings = [];
+  let at = 0, named = false;
+  // Each JSON escape represents exactly one UTF-16 code unit, including
+  // each half of a surrogate pair. Never search for a decoded substring.
+  const next = i => source[i] !== '\\' ? i + 1 : source[i + 1] === 'u' ? i + 6 : i + 2;
+  while (at < source.length) {
+    const c = source[at++];
+    if (c === '{' || c === '[') {
+      charge(1, stack.length + 1);
+      stack.push(c === '{' ? new Set() : null);
+    } else if (c === '}' || c === ']') stack.pop();
+    else if (c === '"') {
+      const start = at;
+      while (source[at] !== '"') at = next(at);
+      const end = at++;
+      const value = JSON.parse(source.slice(start - 1, at));
+      if (!value.isWellFormed()) return [];
+      while (at < source.length && /[ \r\n\t]/.test(source[at])) at++;
+      if (source[at] === ':') {
+        const keys = stack.at(-1);
+        if (keys.has(value)) return [];
+        keys.add(value);
+        named = isSecret(value);
+        at++;
+        continue;
+      }
+      if (value && (named || absolute.test(value))) strings.push({ start, end, value, named });
+    } else if (/[ \r\n\t]/.test(c)) continue;
+    // A name owns only its direct string value, never a child or sibling.
+    named = false;
+  }
+
+  const tokens = [];
+  for (const { start, end, value, named } of strings) {
+    if (named) {
+      tokens.push(mark('field', start, end));
+      continue;
+    }
+    let raw = start, decoded = 0;
+    function offset(i) {
+      while (decoded < i) { raw = next(raw); decoded++; }
+      return raw;
+    }
+    for (const token of complete(value, 0, charge)) {
+      const [[a, b]] = token.layers[0];
+      if (a < decoded || b > value.length) return [];
+      const left = offset(a), right = offset(b);
+      if (left < start || right > end || right <= left) return [];
+      tokens.push(mark(token.kind, left, right));
+    }
+  }
+  return tokens;
 }
