@@ -6,7 +6,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { BARKPARK_PACK, BARKPARK_REPO, MIN_BLOCK_GOLDENS, VSCODE_SCHEMA, hashes, sha256 } from './lib/pack.mjs';
-import { BARKPARK_EDITOR, EDITOR_DIR, editorHashes } from './lib/editor.mjs';
+import { BARKPARK_EDITOR, EDITOR_DIR, copyEditor, editorHashes } from './lib/editor.mjs';
 import { RENDERERS, editor, pack, report, stamp, syncScripts, write } from './lib/synthetic.mjs';
 
 const scripts = path.dirname(fileURLToPath(import.meta.url));
@@ -444,6 +444,55 @@ for (const committed of [false, true]) {
   });
 }
 
+// Keep the raw spelling: path.join would erase the traversal under test.
+test('Z9 refuses unsafe report paths before replacing any output', { timeout: 15000 }, () => {
+  const root = repo();
+  const bp = barkpark({ tag: 'b', editorTag: 'b' });
+  const cli = path.join(root, 'packages/cli');
+  const outside = path.join(tmp, `outside-${n++}`);
+  const keep = path.join(cli, 'keep.js');
+  write(keep, 'keep');
+  write(path.join(outside, 'reports/keep.js'), 'outside');
+  fs.symlinkSync(path.join(outside, 'reports'), path.join(cli, 'out'), 'dir');
+  execFileSync('git', ['init', '-q', root]);
+  write(path.join(root, 'tracked.md'), 'tracked');
+  const git = (...args) => execFileSync('git', ['-C', root, ...args], { stdio: 'pipe' });
+  write(path.join(root, 'removed.md'), 'still in HEAD');
+  git('add', 'removed.md');
+  git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'synthetic');
+  git('rm', '--cached', 'removed.md');
+  git('add', 'tracked.md');
+  const before = sha256(path.join(root, 'SOURCE.json'));
+  for (const body of [
+    cli + '/out/../keep.js', cli + '/out/new.md', keep,
+    path.join(outside, 'reports/keep.js'), path.join(root, 'tracked.md'),
+    path.join(root, '.git/report'), path.join(root, VSCODE_SCHEMA), path.join(root, 'removed.md'),
+  ]) {
+    const result = run(root, 'sync-from-barkpark.mjs', bp, '--pr-body', body);
+    assert.equal(result.code, 1, body + ': ' + result.out);
+    assert.match(result.out, /unsafe sync path|unsafe report/);
+    assert.equal(sha256(path.join(root, 'SOURCE.json')), before);
+    assert.equal(fs.readFileSync(keep, 'utf8'), 'keep');
+    assert.equal(fs.readFileSync(path.join(outside, 'reports/keep.js'), 'utf8'), 'outside');
+    assert.equal(fs.readFileSync(path.join(root, 'tracked.md'), 'utf8'), 'tracked');
+    assert.ok(!fs.existsSync(path.join(outside, 'reports/new.md')));
+    assert.equal(check(root).code, 0);
+  }
+});
+
+test('Z9 copyEditor refuses a symlinked destination root', { timeout: 5000 }, () => {
+  const root = repo();
+  const alias = path.join(tmp, `alias-${n++}`);
+  fs.symlinkSync(root, alias, 'dir');
+  const before = editorHashes(root);
+  const bp = barkpark({ editorTag: 'b' });
+  assert.throws(() => copyEditor(bp, alias), /unsafe sync path/);
+  const sourceAlias = path.join(tmp, `bp-alias-${n++}`);
+  fs.symlinkSync(bp, sourceAlias, 'dir');
+  assert.throws(() => copyEditor(sourceAlias, root), /unsafe sync path/);
+  assert.deepEqual(editorHashes(root), before);
+});
+
 // Z9. Fail a real sync with different old and incoming bytes. A write may
 // leave a partial file, and a rename may fail after earlier swaps. Compare
 // the whole synthetic tree, including empty directories and unrelated files.
@@ -451,6 +500,7 @@ test('Z9 ENOSPC leaves all original sync outputs and no staging debris', { timeo
   const root = repo();
   const bp = barkpark({ tag: 'b', editorTag: 'b' });
   const body = path.join(root, 'body.md');
+  execFileSync('git', ['init', '-q', root]);
   write(body, 'previous report');
   write(path.join(root, VSCODE_SCHEMA), '{}');
   write(path.join(root, '.sync-keep', 'mine'), 'unrelated');
@@ -526,7 +576,8 @@ test('sync refreshes the VS Code schema from the incoming block schema and leave
   const bp = barkpark({ spec: { $comment: 'source', definitions: { inline: { type: 'string' } }, items: { $ref: '#' } } });
   const file = path.join(root, VSCODE_SCHEMA);
   write(file, '{}\n');
-  const body = path.join(tmp, `body-${n++}.md`);
+  execFileSync('git', ['init', '-q', root]);
+  const body = path.join(root, 'body.md');
   const runSync = () => run(root, 'sync-from-barkpark.mjs', bp, '--pr-body', body);
   const first = runSync();
   assert.equal(first.code, 0, first.out);

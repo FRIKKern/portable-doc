@@ -4,7 +4,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { stageSync } from './sync-stage.mjs';
+import { checkedPath, stageSync } from './sync-stage.mjs';
 import { diff, readObject, sha256 } from './pack.mjs';
 
 export const EDITOR_DIR = 'packages/editor';
@@ -129,7 +129,7 @@ export function editorErrors(barkpark, snapshot) {
 }
 
 export function copyEditor(barkpark, root) {
-  const prepared = prepareEditor(barkpark);
+  const prepared = prepareEditor(checkedPath(barkpark));
   if (prepared.errors.length) throw new Error(prepared.errors.join('\n'));
   return stageSync(root, [EDITOR_DIR], (stage) => prepared.stageAt(stage));
 }
