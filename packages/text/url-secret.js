@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-// The secrets in a URL: its user part's password (scheme://user:password@host, any scheme), a token used as the user
-// (https://TOKEN@host), and a secret query or ;-pair value (?password=x, &token=x, jdbc:...;password=x;). Found by
-// urlPasswords as spans and shown as (hidden) by hideUrlPassword; the user name, host, port, path and other pairs are
-// kept as written. The one masker: the importers and redact (packages/cli/commands/redact.js) use it.
-// Linear in the text: from each ://, the walk reads to the end of its word or to the next // (the next URL of a list
-// joined by , or |; one // inside a base64 password is read through), so each character is read once; the pair pass
-// reads each word once.
+// Shared URL masking. Preserve every previously hidden source position,
+// then project new credential and field matches onto the protected output.
+// The original pair order and overlap rules live in previousPasswords.
+
+import { readUrlTokens } from './url-mask-readers.js';
+import { MaskingRefused, renderProtected } from './url-mask-map.js';
 
 const SCHEME = /[A-Za-z0-9+.-]/;
 // A character a base64 or URL-safe password holds (= is padding, checked apart).
@@ -21,7 +20,7 @@ const PAIR = /(^|[?&;\s])([A-Za-z_][\w.-]{0,64})=([^&;#\s"'`<>\\]*)/g;
 const SECRET_PAIR = /pass(?:word|wd)?$|^pwd$|secret|token|api[-_]?key|^key$|^auth$|credential|accountkey|accesskey|^sig$|signature/i;
 
 /** The secret spans of the URLs in `text`: [{ start, end }], in order, not overlapping; one shown hidden already is left out. */
-export function urlPasswords(text) {
+function previousPasswords(text) {
   const spans = [];
   if (typeof text !== 'string') return spans;
   // The user-part spans found only by reading through a // (none would be found without it).
@@ -114,11 +113,66 @@ export function urlPasswords(text) {
   return all;
 }
 
-/** `text` with each URL secret shown as (hidden): scheme://user:(hidden)@host…, ?password=(hidden); a URL with none is unchanged. */
+// The original scanner makes every decision on original text. A document
+// caller can combine its legacy URL spans with all its other detectors.
+// Apply permission to each new candidate independently, before rendering.
+export function protectUrls(text, { scan, permitted, cut = Infinity } = {}) {
+  const tokens = readUrlTokens(text).filter(({ layers }) => {
+    const [a, b] = layers[0][0];
+    const value = text.slice(a, b);
+    return !SHOWN_HIDDEN.test(value) && !permitted?.(value);
+  });
+  const prior = previousPasswords(text);
+  const old = scan ? scan(prior) : prior;
+  if (!tokens.length && !old.length) return { previous: text, shown: text.slice(0, cut), spans: [] };
+  const marker = scan ? '[redacted secret]' : '(hidden)';
+  const pieces = [], other = [];
+  let previous = '', from = 0;
+  // Freeze the old visible prefix, including a cut through a marker.
+  function piece(n, value, kind) {
+    const shown = Math.max(0, Math.min(cut - previous.length, value.length));
+    previous += value;
+    if (!n) return;
+    if (kind === 'copy') {
+      if (shown) pieces.push(['copy', shown, shown]);
+      if (shown < n) pieces.push(['omit', n - shown, 0]);
+    } else if (kind === 'secret' && shown === value.length) pieces.push(['mask', n, shown]);
+    else {
+      pieces.push(['omit', n, 0]);
+      if (shown) pieces.push(['insert', 0, shown]);
+    }
+  }
+  for (const { start, end, kind = 'secret' } of old) {
+    piece(start - from, text.slice(from, start), 'copy');
+    piece(end - start, scan ? '[redacted ' + kind + ']' : marker, kind);
+    if (kind !== 'secret') other.push({ start, end, kind });
+    from = end;
+  }
+  piece(text.length - from, text.slice(from), 'copy');
+  const shown = previous.slice(0, cut);
+  const result = renderProtected({ size: text.length, shown, marker, pieces, joinTail: true }, tokens);
+  const spans = result.hidden.map(([start, end]) => scan ? { start, end, kind: 'secret' } : { start, end });
+  if (other.length) {
+    for (const span of other) spans.push(span);
+    spans.sort((a, b) => a.start - b.start);
+  }
+  return { previous, shown: result.shown, spans };
+}
+
+export function urlPasswords(text) {
+  return typeof text === 'string' ? protectUrls(text).spans : [];
+}
+
 export function hideUrlPassword(text) {
-  if (typeof text !== 'string') return text;
-  let out = '';
-  let from = 0;
-  for (const { start, end } of urlPasswords(text)) (out += `${text.slice(from, start)}(hidden)`), (from = end);
-  return from ? out + text.slice(from) : text;
+  return typeof text === 'string' ? protectUrls(text).shown : text;
+}
+
+// Decision 0022. A caller must discard every partially constructed block.
+export function maskedImport(read, source, limits, options) {
+  try {
+    return read(source, limits, options);
+  } catch (error) {
+    if (!(error instanceof MaskingRefused)) throw error;
+    return { doc: null, notices: [], failure: { kind: 'usage', message: error.message } };
+  }
 }

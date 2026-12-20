@@ -31,7 +31,10 @@ const title = 'replay the pinned URL masks at every exit and reproduce all six r
 async function replay(t) {
   const { assertCheckout, baseline, exits, historicalOutputs, independent, load, matrix, trace, traces } =
     await import('./lib/url-userinfo-baseline.mjs');
-  const [old, live] = await Promise.all([baseline(t), load()]);
+  // #3681 squash on main. Require both the historical exit and the immediate parent.
+  const [old, parent, live] = await Promise.all([baseline(t), baseline(t, '8e5f81c74b1db7f93ea3aadb1ade9ea25da17967'), load()]);
+  independent(parent, live);
+  independent(old, parent);
   assertCheckout(live);
   independent(old, live);
   for (const group of [passwords, destinations, overlaps, regressions, prefixes, punctuation]) assert.ok(group.length);
@@ -57,7 +60,7 @@ async function replay(t) {
         verify(hidden, trace(source, target).hidden, fixture.owners.map(([a, b]) => [a + offset, b + offset]));
       }
       if (key === 'shared') {
-        for (const api of [old, live]) assert.deepEqual(api.urlPasswords(source).map(({ start, end }) => [start, end]), hidden);
+        for (const api of [old, parent]) assert.deepEqual(api.urlPasswords(source).map(({ start, end }) => [start, end]), hidden);
       }
       let actual = shown;
       if (['raw', 'postman', 'header', 'variable'].includes(key) && current[key][1] !== shown) {
@@ -78,11 +81,44 @@ async function replay(t) {
     return gaps.join(' ');
   }
 
-  function check(row, fixture, hash, delta, index) {
+  // The same overlap occurs in the fixed table and verdict 15. Plant
+  // the query owner in the fixture. No other row admits a new span.
+  const changed = { table: 0, sweep: 0, verdict: 0, history: 0 };
+  function activate(group, index, previous, current) {
+    const expected = { ...previous };
+    if (previous.shared) {
+      const [source, shown, target] = previous.shared;
+      const overlap = (group === 'table' && index === 204) || (group === 'verdict' && index === 15);
+      const next = overlap ? 'https://u:(hidden)' : shown;
+      const owners = [];
+      if (overlap) {
+        assert.equal(source, 'https://u:p@h?token=abc?x=1@Synth9');
+        owners.push(['https://u:p@h?token='.length, source.length]);
+        assert.equal(next, target);
+      }
+      const before = traces(previous).shared.hidden;
+      const after = next === shown ? before : trace(source, next).hidden;
+      const actual = live.urlPasswords(source).map(({ start, end }) => [start, end]);
+      verify(before, actual, owners);
+      assert.deepEqual(actual, after);
+      expected.shared = [source, next, target];
+      if (next !== shown) {
+        changed[group]++;
+      }
+    }
+    assert.deepEqual(current, expected);
+  }
+  function check(row, fixture, hash, delta, index, group = 'verdict') {
     const before = matrix(old, row);
     hash?.update(JSON.stringify(before));
     assert.equal(Object.keys(before).join(' '), row[2] === undefined ? 'raw' : 'raw postman shell command bare environment shared');
-    return compare(before, matrix(live, row), fixture, delta, index);
+    const previous = matrix(parent, row);
+    const gaps = compare(before, previous, fixture, delta, index);
+    const current = matrix(live, row);
+    activate(group, index, previous, current);
+    if (!fixture) return gaps;
+    assert.equal(gaps, fixture.parentGaps);
+    return Object.entries(traces(current)).filter(([, exit]) => exit.shown !== exit.target).map(([key]) => key).join(' ');
   }
   const table = diagnose('fixed table', () => [...passwords.flatMap((p) => casesFor(p)), ...overlaps, ...regressions]);
   // KNOWN GAPS for the redesign. In these unquoted form/query values
@@ -105,16 +141,17 @@ async function replay(t) {
     assert.equal(new Set(inputs).size, count);
     const hash = createHash('sha256'); // Inputs, routes, original bytes, counts and historical targets, in #3653 order.
     const delta = createHash('sha256');
-    assert.equal(rows.filter((row, i) => diagnose(name + ' row ' + (i + 1), () => check(row, undefined, hash, delta, i + 1))).length, gaps);
+    assert.equal(rows.filter((row, i) => diagnose(name + ' row ' + (i + 1), () => check(row, undefined, hash, delta, i + 1, name))).length, gaps);
     assert.equal(delta.digest('hex'), additions);
     assert.equal(hash.digest('hex'), digest);
     t.diagnostic(`#3653 ${name}: ${count - gaps} exact matches, ${gaps} differences from historical targets`);
   }
   for (const [i, v] of verdicts.entries())
-    diagnose('verdict row ' + (i + 1), () => assert.equal(check(v.row, v), v.gaps));
+    diagnose('verdict row ' + (i + 1), () => assert.equal(check(v.row, v, undefined, undefined, i + 1), v.gaps));
   assert.deepEqual([1, 2, 3, 4, 5, 6, 'stopgap'].map(r => verdicts.filter(v => v.round === r).length), [5, 3, 4, 4, 6, 2, 1]);
   // The archived expectations include superseded rules. Keep their differences
   // separate from the gaps against the approved targets above.
+  let historyIndex = 0;
   const historyHash = createHash('sha256');
   for (const [round, size, differences] of [[0, 13, 10], [2, 15, 14], [3, 1, 0], [6, 8, 0]]) {
     const rows = history.filter(([r]) => r === round);
@@ -122,10 +159,13 @@ async function replay(t) {
     const changed = rows.filter((row, i) => diagnose(`history round ${round} row ${i + 1}`, () => {
       const before = historicalOutputs(old, row);
       historyHash.update(JSON.stringify([round, before]));
-      return compare(before, historicalOutputs(live, row));
+      const previous = historicalOutputs(parent, row);
+      activate('history', ++historyIndex, previous, historicalOutputs(live, row));
+      return compare(before, previous);
     }));
     assert.equal(changed.length, differences);
   }
+  assert.deepEqual(changed, { table: 1, sweep: 0, verdict: 1, history: 0 });
   assert.equal(historyHash.digest('hex'), '75f37ae119d87356db86fc8ab9fc1ef9d829a9afa510fc361054efdcfbaa868a');
   const fields = diagnose('archived fields', () => exits(old));
   const names = [
@@ -151,7 +191,7 @@ if (process.argv.includes('--mask-worker')) {
   let ran = false;
   await test(title, t => {
     runProbes(new URL(import.meta.url));
-    t.diagnostic('14,882 comparisons including 4,635 shell counts, 209 table and 5,314 sweep inputs');
+    t.diagnostic('2 shared changes (table 204 and verdict 15), 14,882 comparisons including 4,635 shell counts, 209 table and 5,314 sweep inputs');
     ran = true;
   });
   assert.ok(ran, 'skipped baseline');

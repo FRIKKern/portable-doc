@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// PR 4: feed shadow readers to the renderer and compare to emitted targets.
+// PR 5: activate shared masking and keep other routes under exact replay.
 // Parent gaps are explicit, never exemptions from replay.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -17,9 +17,10 @@ const { assertCheckout, baseline, exits, independent, load, postman, trace, trac
   child || privacyChild ? await import('./lib/url-userinfo-baseline.mjs') : {};
 const { renderProtected } = child ? await import('../packages/text/url-mask-map.js') : {};
 
+const { activated, textExits, addresses, addressControls, example, containers, regressions, policies, growth } = child || privacyChild ? await import('./lib/url-mask-activation.mjs') : {};
 const { readUrlTokens } = child ? await import('../packages/text/url-mask-readers.js') : {};
-// Pin #3663 (ace6262f7) by tree, so an identical squash retains the archive.
-const parent = '4a2bca50bd295cc8e47ad3c3ee355e03a61278ba';
+// Pin the #3681 squash on main.
+const parent = '8e5f81c74b1db7f93ea3aadb1ade9ea25da17967';
 const seed = 0x3653;
 const kinds = [
   'duplicate', 'shared-slash', 'unicode', 'tail', 'assignment', 'bare', 'separate', 'joined', 'address', 'script', 'split',
@@ -179,12 +180,11 @@ function families(previous) {
   }
 }
 
-function checkLive(sample, actual, last) {
+function checkLive(sample, actual, last, expected = last) {
   requireInvariant(!last.hidden.length || actual.shown !== sample.source, 'I1');
   if (!actual.hidden) actual.hidden = trace(sample.source, actual.shown).hidden;
   protection(sample, last.hidden, actual, false);
-  // Re-prove the mutated-reader controls when activation relaxes equality.
-  return checkOutput(sample, actual, last);
+  return checkOutput(sample, actual, expected);
 }
 
 function replay([old, previous, live], [route, kind, tree, depth]) {
@@ -276,6 +276,11 @@ function controls(apis, first) {
   const row = (name, draw = first) => productions(draw).find(([, kind]) => kind === name);
   const sample = emit(row('duplicate')[2]);
   checkLive(sample, read(live, 'shared', sample.source), sample.parent);
+  const added = example('xyz');
+  checkLive(added, read(live, 'shared', added.source), added.parent, added.target);
+  reject(() => checkLive(added, structuredClone(added.parent), added.parent, added.target), /unexpected output/);
+  reject(() => checkLive(added, { shown: added.source, hidden: [] }, added.parent, added.target), /I1/);
+  reject(() => checkLive(added, { shown: '(hidden)', hidden: [[0, added.source.length]] }, added.parent, added.target), /I2/);
   const [one, two] = sample.owners;
   const wrong = hidden => ({ hidden, shown: sample.parent.shown });
   // Dropping either occurrence, covering the separator, or lying about the
@@ -441,6 +446,9 @@ else if (child) {
   let runs = 0;
   await test('isolated URL grammar and shadow rendering', t => {
     runProbes(new URL(import.meta.url));
+    t.diagnostic('seed 0x5e173673, 12000 document text occurrences');
+    t.diagnostic('seed 0xadd53673, 1152 address occurrences, 384 query-only changes');
+    t.diagnostic('seeds 0x3673cafe and 0xdec20a57, 1536 container regressions each, 456 activation exit checks');
     t.diagnostic('seed 0x3653, 1176 trees, 1176 reader comparisons, 1080 field occurrences, 24 cuts, 22 known gap families');
     runs++;
   });
@@ -460,7 +468,7 @@ else if (child) {
 }
 
 async function suite() {
-  let reached = 0, readers = 0, placements = 0, rejected = 0, crossings = 0;
+  let activatedCount = 0, reached = 0, readers = 0, placements = 0, rejected = 0, crossings = 0;
   await test('generated masking grammar agrees with both archives at every exit', async t => {
     t.diagnostic('seed 0x' + seed.toString(16));
     const apis = await Promise.all([baseline(t), baseline(t, parent), load()]);
@@ -477,6 +485,24 @@ async function suite() {
     families(apis[1]);
     requireReach(generated(0, cases[0], 'grammar', d => [...grammar(d)].length));
     rejected = runControls(apis, cases[0]) + privacy(cases[0]);
+    diagnose('address row 203', () => addressControls(apis));
+    let texts = 0;
+    for (const [i, draw] of draws(0x5e173673, 1000).entries())
+      texts += diagnose('document text', d => textExits(apis, d.tail.join('')), draw, undefined, [i, 81]);
+    assert.equal(texts, 12000);
+    let addressCount = 0;
+    for (const [i, draw] of draws(0xadd53673, 32).entries())
+      addressCount += diagnose('address fields', d => addresses(apis, i, d.tail.join('')), draw, undefined, [i, 82]);
+    assert.equal(addressCount, 1152);
+    diagnose('container row 202', () => containers(apis));
+    for (const [production, seed] of [[72, 0x3673cafe], [77, 0xdec20a57]]) {
+      let count = 0;
+      for (const [i, leaf] of draws(seed, 512).entries())
+        count += diagnose('container regression', d => regressions(apis, i, d.tail.join('')), leaf, undefined, [i, production]);
+      assert.equal(count, 1536);
+    }
+    diagnose('policy row 200', () => policies(apis));
+    diagnose('growth row 201', () => growth(apis[2]));
     const gaps = new Set(), depths = new Set(), atoms = new Set();
     for (const [index, draw] of cases.entries()) {
       const rows = generated(index, draw, 'grammar', d => {
@@ -497,6 +523,7 @@ async function suite() {
         if (gap) gaps.add(kind);
         reached++;
       }
+      activatedCount += generated(index, draw, 'shared-slash', d => activated(apis, example(d.tail.join(''))));
       placements += generated(index, draw, 'fields', d => fields(apis, d));
     }
     assert.equal(atoms.size, 7);
@@ -512,6 +539,7 @@ async function suite() {
   assert.equal(dropChecks, 144, 'missing first-mask controls');
   assert.equal(readers, 24 * 49, 'missing reader probes');
   assert.equal(placements, 24 * 45, 'missing field probes');
-  assert.equal(rejected, 36, 'missing negative controls');
+  assert.equal(activatedCount, 24 * 19, 'missing activated exits');
+  assert.equal(rejected, 39, 'missing negative controls');
   assert.equal(crossings, 24 * 6, 'missing sibling controls');
 }
