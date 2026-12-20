@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Internal, shadow only. Each reader sees its container, never an unbounded
+// Internal. Each reader sees its container, never an unbounded
 // suffix of the document. Offsets into that container are UTF-16 indices.
 import MarkdownIt from 'markdown-it';
 import { MaskingRefused } from './url-mask-map.js';
@@ -110,7 +110,7 @@ export function readUrlTokens(text, { policy = 'shared', context = 'text', work 
         const name = PAIR.exec(value)?.[1];
         // Before the first @ the URL reader must also inspect the left
         // side of a secret pair. Afterwards ;name= is a sibling here.
-        if (!name || (authority && context !== 'connection')) continue;
+        if (i + 1 < value.length && (!name || (authority && context !== 'connection'))) continue;
       }
       const start = eq < 0 ? from : eq + 1;
       const hide = forced || (eq >= 0 && secret(value.slice(from, eq)));

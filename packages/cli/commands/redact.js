@@ -5,7 +5,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { urlPasswords } from '@portable-doc/text';
+import { MaskingRefused, redactUrlText } from '@portable-doc/text/url-mask';
 import { MAX_VALUE_DEPTH, walkDepth } from '@portable-doc/validate';
 import { isHeading, levelOf } from '../block-walk.js';
 import { isFolder, jsonFiles } from '../check.js';
@@ -138,7 +138,7 @@ export function redactDoc(input, { keep = [], allow = [], allowHosts = [] } = {}
   for (const b of hidden) ids(b, 0);
 
   /** The spans of `text` to redact: [{ start, end, kind }], in order, none overlapping. */
-  const scan = (text, code) => {
+  const scan = (text, code, prior) => {
     const spans = [];
     const add = (start, end, kind) => void (skip.has(kind) || allowed.has(text.slice(start, end)) || spans.push({ start, end, kind }));
     const each = (pattern, found) => {
@@ -172,7 +172,7 @@ export function redactDoc(input, { keep = [], allow = [], allowHosts = [] } = {}
       add(m.index, end, 'secret');
     });
     // A URL's password (scheme://user:password@host), found by the masker the importers hide it with.
-    for (const p of urlPasswords(text)) add(p.start, p.end, 'secret');
+    for (const p of prior) add(p.start, p.end, 'secret');
     each(URL_IN_TEXT, (m) => {
       const url = m[0].replace(/[).,;:!?\]]+$/, '');
       if (internal(url, hosts)) add(m.index, m.index + url.length, 'host');
@@ -193,14 +193,21 @@ export function redactDoc(input, { keep = [], allow = [], allowHosts = [] } = {}
     return kept;
   };
   const found = (spans, at) => spans.forEach((s) => findings.push({ path: at, kind: s.kind, length: s.end - s.start }));
+  const protect = (text, code) => {
+    try {
+      return redactUrlText(text, {
+        scan: prior => scan(text, code, prior),
+        permitted: value => skip.has('secret') || allowed.has(value),
+      });
+    } catch (error) {
+      if (!(error instanceof MaskingRefused)) throw error;
+      throw new RedactRefused(error.message, 'bad_argument');
+    }
+  };
   const words = (text, at, code) => {
-    const spans = scan(text, code);
-    if (!spans.length) return text;
+    const { spans, shown } = protect(text, code);
     found(spans, at);
-    let out = '';
-    let from = 0;
-    for (const s of spans) (out += `${text.slice(from, s.start)}[redacted ${s.kind}]`), (from = s.end);
-    return out + text.slice(from);
+    return shown;
   };
   // The kind that takes the address `href` (at `at`) out: a link to a private block, an internal host or a finding in it; null to keep it.
   const gone = (href, at) => {
@@ -209,7 +216,7 @@ export function redactDoc(input, { keep = [], allow = [], allowHosts = [] } = {}
       findings.push({ path: at, kind: 'host', length: href.length });
       return 'host';
     }
-    const spans = scan(href, false);
+    const { spans } = protect(href, false);
     found(spans, at);
     return spans[0]?.kind ?? null;
   };
@@ -230,15 +237,19 @@ export function redactDoc(input, { keep = [], allow = [], allowHosts = [] } = {}
     }
     const inCode = code || isCode(v);
     for (let [k, x] of Object.entries(v)) {
-      const at = `${ptr}/${step(k)}`;
-      // A key is words too: one that holds a finding is renamed, never kept.
-      const named = words(k, at, false);
+      // A newly protected key must not reappear in the findings for
+      // itself or its descendants. Leave unrelated pointers unchanged.
+      const key = protect(k, false);
+      const named = key.shown;
+      const original = k;
       if (named !== k) {
         delete v[k];
         k = named;
         for (let n = 2; Object.hasOwn(v, k); n++) k = `${named} ${n}`;
         v[k] = x;
       }
+      const at = `${ptr}/${step(key.changed ? k : original)}`;
+      found(key.spans, at);
       if (hidden.has(x)) {
         delete v[k];
         findings.push({ path: at, kind: 'private', length: JSON.stringify(x).length });

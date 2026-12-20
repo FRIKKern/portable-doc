@@ -261,7 +261,18 @@ test('a 4 MB run is scanned in linear time', () => {
   const runs = ['a'.repeat(MB), `${'a.'.repeat(MB / 4)}@${'b-'.repeat(MB / 4)}`, '+1 '.repeat(MB / 3), `eyJ${'a'.repeat(MB)}`, 'http://'.repeat(MB / 7)];
   const text = runs.join(' ');
   assert.ok(text.length >= 4 * MB);
-  const doc = { blocks: [{ type: 'paragraph', text }, { type: 'code', code: text }] };
+  assert.throws(() => redactDoc({ blocks: [{ text }] }), e => e instanceof RedactRefused && e.code === 'bad_argument');
+  const doc = { blocks: runs.flatMap(value => [{ type: 'paragraph', text: value }, { type: 'code', code: value }]) };
   const { findings } = underBudget(3000, () => redactDoc(doc));
   assert.ok(Array.isArray(findings));
+});
+
+test('URL masking exhaustion refuses before any output file is created', async () => {
+  const file = path.join(tmp, 'nested-url.json');
+  const out = path.join(tmp, 'nested-url-out.json');
+  fs.writeFileSync(file, JSON.stringify({ blocks: [{ type: 'paragraph', text: 'https://h?next='.repeat(33) + 'x' }] }));
+  const result = await call([file, '-o', out]);
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /URL masking could not finish/);
+  assert.ok(!result.stderr.includes('https:') && !fs.existsSync(out));
 });

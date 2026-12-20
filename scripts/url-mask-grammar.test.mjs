@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// PR 4: feed shadow readers to the renderer and compare to emitted targets.
+// PR 5: activate shared masking and keep other routes under exact replay.
 // Parent gaps are explicit, never exemptions from replay.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -17,9 +17,10 @@ const { assertCheckout, baseline, exits, independent, load, postman, trace, trac
   child || privacyChild ? await import('./lib/url-userinfo-baseline.mjs') : {};
 const { renderProtected } = child ? await import('../packages/text/url-mask-map.js') : {};
 
+const { activated, policies, growth } = child ? await import('./lib/url-mask-activation.mjs') : {};
 const { readUrlTokens } = child ? await import('../packages/text/url-mask-readers.js') : {};
-// Pin #3663 (ace6262f7) by tree, so an identical squash retains the archive.
-const parent = '4a2bca50bd295cc8e47ad3c3ee355e03a61278ba';
+// Pin #3666 (05dbb5331) by tree, so an identical squash retains the archive.
+const parent = '68ce6f24f14e7693a0de8aa50d53bdf8f0f75574';
 const deferred = new Set(['script', 'split', 'encoded', 'json', 'array', 'nested', 'escaped', 'json-unicode', 'json-quote', 'json-slash']);
 const seed = 0x3653;
 const kinds = [
@@ -125,12 +126,12 @@ function shadow(sample, current, route, kind) {
   return result;
 }
 
-function checkLive(sample, actual, last) {
+function checkLive(sample, actual, last, expected = last) {
   requireInvariant(!last.hidden.length || actual.shown !== sample.source, 'I1');
   if (!actual.hidden) actual.hidden = trace(sample.source, actual.shown).hidden;
   protection(sample, last.hidden, actual, false);
-  // Re-prove the mutated-reader controls when activation relaxes equality.
-  return checkOutput(sample, actual, last);
+  // Only the shared reader activates. Every other route stays exact.
+  return checkOutput(sample, actual, expected);
 }
 
 function replay([old, previous, live], [route, kind, tree, depth]) {
@@ -138,7 +139,7 @@ function replay([old, previous, live], [route, kind, tree, depth]) {
   const before = checkOutput(sample, read(old, route, sample.source), sample.old);
   const last = checkOutput(sample, read(previous, route, sample.source), sample.parent);
   const actual = read(live, route, sample.source);
-  const current = checkLive(sample, actual, last);
+  const current = checkLive(sample, actual, last, route === 'shared' ? sample.target : last);
   const complete = sample.parent.shown === sample.target.shown;
   protection(sample, before.hidden, current, complete);
   const result = shadow(sample, current, route, kind);
@@ -222,6 +223,11 @@ function controls(apis, first) {
   const row = (name, draw = first) => productions(draw).find(([, kind]) => kind === name);
   const sample = emit(row('duplicate')[2]);
   checkLive(sample, read(live, 'shared', sample.source), sample.parent);
+  const slash = emit(row('shared-slash')[2]);
+  checkLive(slash, read(live, 'shared', slash.source), slash.parent, slash.target);
+  reject(() => checkLive(slash, structuredClone(slash.parent), slash.parent, slash.target), /unexpected output/);
+  reject(() => checkLive(slash, { shown: slash.source, hidden: [] }, slash.parent, slash.target), /I1/);
+  reject(() => checkLive(slash, { shown: '(hidden)', hidden: [[0, slash.source.length]] }, slash.parent, slash.target), /I2/);
   const [one, two] = sample.owners;
   const wrong = hidden => ({ hidden, shown: sample.parent.shown });
   // Dropping either occurrence, covering the separator, or lying about the
@@ -387,7 +393,7 @@ else if (child) {
   let runs = 0;
   await test('isolated URL grammar and shadow rendering', t => {
     runProbes(new URL(import.meta.url));
-    t.diagnostic('seed 0x3653, 1176 trees, 936 reader comparisons, 1080 field occurrences, 24 cuts, 22 known gap families');
+    t.diagnostic('seed 0x3653, 1176 trees, 936 reader comparisons, 1080 stable and 456 activated field probes, 24 cuts, 21 remaining gap families, shared-slash closed');
     runs++;
   });
   await test('mapped escape units, opaque output, refusals and 4× growth', () => {
@@ -403,7 +409,7 @@ else if (child) {
 }
 
 async function suite() {
-  let reached = 0, readers = 0, placements = 0, rejected = 0, crossings = 0;
+  let activatedCount = 0, reached = 0, readers = 0, placements = 0, rejected = 0, crossings = 0;
   await test('generated masking grammar agrees with both archives at every exit', async t => {
     t.diagnostic('seed 0x' + seed.toString(16));
     const apis = await Promise.all([baseline(t), baseline(t, parent), load()]);
@@ -419,6 +425,8 @@ async function suite() {
     requireReach(cases.length);
     requireReach(generated(0, cases[0], 'grammar', d => [...grammar(d)].length));
     rejected = runControls(apis, cases[0]) + privacy(cases[0]);
+    diagnose('policy row 200', () => policies(apis));
+    diagnose('growth row 201', () => growth(apis[2]));
     const gaps = new Set(), depths = new Set(), atoms = new Set();
     for (const [index, draw] of cases.entries()) {
       const rows = generated(index, draw, 'grammar', d => {
@@ -432,28 +440,31 @@ async function suite() {
         const gap = generated(index, draw, kind, d => {
           const sample = replay(apis, d === draw ? rows[i] : productions(d)[i]);
           if (siblings.includes(kind)) rejectCrossing(sample, d);
-          return sample.parent.shown !== sample.target.shown;
+          return rows[i][0] !== 'shared' && sample.parent.shown !== sample.target.shown;
         });
         if (siblings.includes(kind)) crossings++;
         if (!deferred.has(kind)) readers++;
         if (gap) gaps.add(kind);
         reached++;
       }
+      activatedCount += generated(index, draw, 'shared-slash', d =>
+        activated(apis, emit(productions(d).find(([, kind]) => kind === 'shared-slash')[2])));
       placements += generated(index, draw, 'fields', d => fields(apis, d));
     }
     assert.equal(atoms.size, 7);
     assert.equal(depths.size, 3);
     assert.deepEqual([...gaps].sort(), [
-      'shared-slash', 'tail', 'encoded', 'array', 'json-unicode', 'json-quote', 'json-slash', 'network-query',
+      'tail', 'encoded', 'array', 'json-unicode', 'json-quote', 'json-slash', 'network-query',
       'slash', 'network', 'jdbc', 'apostrophe', 'backslash', 'xml', 'after-escape',
       'list-comma', 'list-semicolon', 'list-fields', 'list-link', ';more=', '&more=', 'overlap',
     ].sort());
     t.diagnostic(`${reached} trees, ${placements} field occurrences, 24 cuts, ${gaps.size} known gap families, ${rejected} rejected controls, ${crossings} sibling crossings and ${crossings} value-only masks rejected`);
   });
   assert.equal(reached, 24 * 49, 'missing or skipped grammar');
+  assert.equal(activatedCount, 24 * 19, 'missing activated exits');
   assert.equal(dropChecks, 144, 'missing first-mask controls');
   assert.equal(readers, 24 * 39, 'missing reader probes');
   assert.equal(placements, 24 * 45, 'missing field probes');
-  assert.equal(rejected, 36, 'missing negative controls');
+  assert.equal(rejected, 39, 'missing negative controls');
   assert.equal(crossings, 24 * 6, 'missing sibling controls');
 }

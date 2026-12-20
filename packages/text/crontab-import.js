@@ -13,7 +13,7 @@
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { numberText } from './number-text.js';
-import { hideUrlPassword } from './url-secret.js';
+import { hideUrlPassword, maskedImport, protectUrls } from './url-secret.js';
 
 /** The work of one line or one list item over its length. */
 export const ITEM_WORK = 8;
@@ -135,7 +135,11 @@ export function describe(parts, meter) {
  * A crontab's text as { doc, notices }, by the rules above; `title` the doc's title (the file name), `system`
  * for a file whose jobs name a user. `limits` are the import's limits or its meter. Never throws.
  */
-export function fromCrontab(source, limits, { title, system = false } = {}) {
+export function fromCrontab(source, limits, options = {}) {
+  return maskedImport(read, source, limits, options);
+}
+
+function read(source, limits, { title, system = false } = {}) {
   const meter = meterFor(limits);
   const src = (typeof source === 'string' ? source : '').replace(/^﻿/, '');
   const env = [];
@@ -171,7 +175,7 @@ export function fromCrontab(source, limits, { title, system = false } = {}) {
       const bad = when.bad;
       if (bad) notices.push({ code: RANGE, path: '', line: line + 1, fix: `this job's schedule is not valid: ${bad}` });
       const [, user, command] = system ? /^(\S+)\s+([\s\S]*)$/.exec(m[2]) : [, '', m[2]];
-      jobs.push({ schedule: m[1].replace(/\s+/g, ' '), words: bad ? `not valid: ${bad}` : when.words, user, command: hideUrlPassword(hideSettings(command)), desc: note.join(' ') });
+      jobs.push({ schedule: m[1].replace(/\s+/g, ' '), words: bad ? `not valid: ${bad}` : when.words, user, command: protectUrls(hideSettings(command), { cut: COMMAND_CUT }), desc: note.join(' ') });
       note = [];
     } else {
       notices.push({ code: SYNTAX, path: '', line: line + 1, fix: `this line is no job, setting or comment, so it is left out${system ? '' : ' (a /etc/crontab or cron.d file names a user before each command)'}` });
@@ -190,8 +194,11 @@ export function fromCrontab(source, limits, { title, system = false } = {}) {
   } else if (env.length) cut = true;
   const rows = [];
   for (const job of jobs) {
-    const command = job.command.length > COMMAND_CUT ? `${job.command.slice(0, COMMAND_CUT)}…` : job.command;
-    if (!pay(CELL_WORK * 5 + command.length + job.words.length + job.desc.length)) {
+    const { previous, shown } = job.command;
+    const charge = Math.min(COMMAND_CUT, previous.length) + Number(previous.length > COMMAND_CUT);
+    // A growing marker must not push an old visible neighbour past the cut.
+    const command = previous.length > COMMAND_CUT ? shown + '…' : shown;
+    if (!pay(CELL_WORK * 5 + charge + job.words.length + job.desc.length)) {
       cut = true;
       break;
     }
