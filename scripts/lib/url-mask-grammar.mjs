@@ -191,3 +191,16 @@ export function* uncertainLinks({ password }) {
   yield '[docs](<' + url + '> "unfinished ' + url + ') tail';
   yield '[docs](https://h "title" PUBLIC' + url + ')';
 }
+
+// Full, collapsed and shortcut references plus an ordinary bracketed label.
+// Any definition is separate syntax, even when its label looks like a pair.
+export function* referenceLabels({ tail }) {
+  for (const prefix of ['', '!']) for (const field of ['see #token=', 'password=', 'token=']) {
+    const label = '[' + field + tail.join('') + ']';
+    const definition = ': https://docs.example/guide';
+    yield prefix + label + '[ref]\n\n[ref]' + definition;
+    yield prefix + label + '[]\n\n' + label + definition;
+    yield prefix + label + '\n\n' + label + definition;
+    yield prefix + label;
+  }
+}
