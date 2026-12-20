@@ -234,17 +234,16 @@ export function readUrlTokens(text, { policy = 'shared', context = 'text', work 
     for (let i = text.indexOf('['); i >= 0; i = text.indexOf('[', i)) {
       const stop = parseLinkLabel(state, i, false);
       if (stop < 0) {
+        // No trustworthy close. Withhold all further shadow grants.
         bounded(from, i);
         return;
       }
       const label = text.slice(i + 1, stop);
       if (text[stop + 1] !== '(') {
-        // Preserve non-link syntax such as IPv6 and token[].
-        if (scheme(label) || label.includes('](')) {
-          bounded(from, i);
-          from = stop + 1;
-        }
-        i = stop + 1;
+        // Labels, including shortcut references and images, are never
+        // field data. Each side gets its own grant, even without a URL.
+        bounded(from, i);
+        from = i = stop + 1;
         continue;
       }
       bounded(from, i);
