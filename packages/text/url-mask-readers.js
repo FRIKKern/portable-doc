@@ -63,6 +63,71 @@ function destinations(text, charge) {
   }
   return text.includes('[', from) ? [] : grants;
 }
+// Markdown-it deliberately emits ordinary text for unfinished markup.
+// Inspect rejected constructs for refusal only. Such a fallback can never
+// grant a mask. Successful references need a block token and matching href.
+function markdownRanges(value, charge) {
+  const invalid = () => { throw new MaskingRefused('masking_boundary'); };
+  const candidate = s => (s.includes('//') && s.includes('@')) || /[?&#;][^?&#;\s=]+=/.test(s);
+  const state = new markdown.inline.State(value, markdown, {}, []);
+  const env = {}, blocks = [], definitions = new Map();
+  const lines = [0];
+  for (let i = 0; i < value.length; i++) if (value[i] === '\n') lines.push(i + 1);
+  markdown.block.parse(value, markdown, env, blocks);
+  for (const token of blocks) if (token.type === 'reference_definition') {
+    let start = lines[token.map[0]];
+    while (value[start] === ' ') start++;
+    if (value[start] === '[') definitions.set(start, token.meta.label);
+  }
+  function spaces(pos, newline = true) {
+    while (value[pos] === ' ' || value[pos] === '\t' || (newline && /[\r\n]/.test(value[pos]))) pos++;
+    return pos;
+  }
+  const grants = [];
+  for (let i = value.indexOf('['); i >= 0; i = value.indexOf('[', i)) {
+    const open = i, stop = parseLinkLabel(state, open, false);
+    if (stop < 0) {
+      if (candidate(value.slice(open))) invalid();
+      return [];
+    }
+    i = stop + 1;
+    const ref = value[i] === ':' && (open === 0 || /\s/.test(value[open - 1]));
+    if (!ref && value[i] !== '(') continue;
+    const start = spaces(i + 1);
+    if (!ref && value[start] === ')') { i = start + 1; continue; }
+    const dest = parseLinkDestination(value, start, value.length);
+    if (!dest.ok) {
+      const part = value.slice(start).split(/\s/, 1)[0];
+      // The helper reports its depth limit and an unclosed destination
+      // with the same ok:false. Neither path receives a grant.
+      if ((part.match(/\(/g)?.length ?? 0) > 32) throw new MaskingRefused('masking_limit');
+      if (candidate(part)) invalid();
+      return [];
+    }
+    let close = spaces(dest.pos, !ref);
+    if (close > dest.pos && /["'(]/.test(value[close])) {
+      const title = parseLinkTitle(value, close, value.length);
+      if (!title.ok) {
+        if (candidate(value.slice(start))) invalid();
+        return [];
+      }
+      close = spaces(title.pos, !ref);
+    }
+    if (ref) {
+      const key = definitions.get(open);
+      if (key && env.references[key].href === markdown.normalizeLink(dest.str)) grants.push([start, dest.pos]);
+      i = close;
+    } else {
+      if (value[close] !== ')') {
+        if (!value.includes(')', close) && candidate(value.slice(start))) invalid();
+        return [];
+      }
+      i = close + 1;
+    }
+  }
+  return definitions.size ? grants : destinations(value, charge);
+}
+
 const PREFIX = /^(?:gh[oprsu]_|github_pat_|glpat-|xox[abprs]-|npm_|sk_live_|sk_test_|rk_live_|rk_test_|sk-|AKIA|ASIA|AIza)/;
 const SECRET = /pass(?:word|wd)?$|^pwd$|secret|token|api[-_]?key|^key$|^auth$|credential|accountkey|accesskey|^sig$|signature/i;
 const secret = name => SECRET.test(name) && !/(?:name|file|path)$/i.test(name);
@@ -304,10 +369,10 @@ export function readUrlTokens(text, { policy = 'shared', context = 'text', work 
 
   // JSON structure and decoding belong to a later adapter. Never infer
   // ownership inside a serialized value from a URL-shaped substring.
-  if (/\{\s*\\*"|\[\s*(?:\\*"|\{|\[|(?:-?\d[\d.eE+-]*|null|true|false)\s*,)/.test(text)) return tokens;
+  if (/\{\s*\\*"|\[\s*(?:\\*"|\{|(?:-?\d[\d.eE+-]*|null|true|false)\s*,)/.test(text)) return tokens;
   if (context === 'connection') return connection();
   if (context === 'text' && text.includes('[')) {
-    for (const [a, b] of destinations(text, charge)) {
+    for (const [a, b] of markdownRanges(text, charge)) {
       lower = a;
       upper = b;
       scan(text.slice(a, b), a, 0, false, true);
