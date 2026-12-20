@@ -163,10 +163,10 @@ export function shellWords(line) {
  * a secret NAME=value (env DB_PASS=X), a word holding a JWT, a URL's user and password, and the same inside a shell
  * script (sh -c, bash -lc, env -S). `depth` stops a script nested three deep.
  */
-export function hideShellSecrets(line, depth = 0) {
+export function hideShellSecrets(line, depth = 0, systemd = false) {
   if (line.length > 2_000_000) throw new MaskingRefused('masking_limit');
   const words = shellWords(line);
-  const tokens = depth ? [] : commandTokens(line, words, SHELLS);
+  const tokens = depth ? [] : commandTokens(line, words, systemd);
   if (!tokens.length) return previousShell(line, depth, words);
   try {
     const trace = new Origins(line.length);
@@ -516,15 +516,17 @@ function hideAtTail(text, map) {
   return shown;
 }
 
-export function credentialRendering(word) {
-  const tokens = candidates(word);
-  const map = tokens.length ? new Origins(word.length) : null;
-  const previous = hideAtTail(urlCredentialsBase(word, map), map);
-  return { previous, shown: map ? map.finish(word.length, previous, tokens).shown : previous };
+export function previousCredentials(word) {
+  if (word.length > 2_000_000) throw new MaskingRefused('masking_limit');
+  return hideAtTail(urlCredentialsBase(word));
 }
 
 export function urlCredentials(word) {
-  return credentialRendering(word).shown;
+  const tokens = candidates(word);
+  if (!tokens.length) return previousCredentials(word);
+  const map = new Origins(word.length);
+  const previous = hideAtTail(urlCredentialsBase(word, map), map);
+  return map.finish(word.length, previous, tokens).shown;
 }
 
 /**

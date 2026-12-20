@@ -450,7 +450,7 @@ else if (child) {
     t.diagnostic('seed 0xadd53673, 1152 address occurrences, 384 query-only changes');
     t.diagnostic('seeds 0x3673cafe and 0xdec20a57, 1536 container regressions each, 456 activation exit checks');
     t.diagnostic('seed 0x3653, 1176 trees, 1176 reader comparisons, 1080 field occurrences, 24 cuts, 21 known gap families, 288 shell and systemd occurrences');
-    t.diagnostic('seeds 0x3687c0de and 0xa176c0de, 12000 shell boundary and count checks each');
+    t.diagnostic('seeds 0x3687c0de, 0xa176c0de and 0x3687f17e, 17000 shell boundary and count checks each');
     runs++;
   });
   await test('mapped escape units, opaque output, refusals and 4× growth', () => {
@@ -491,11 +491,11 @@ async function suite() {
     for (const [i, draw] of cases.entries())
       shellCount += diagnose('shell fields', d => shellFields(apis, encodeURIComponent(d.password.join(''))), draw, undefined, [i, 83]);
     assert.equal(shellCount, 24 * 12);
-    for (const [seed, production] of [[0x3687c0de, 84], [0xa176c0de, 85]]) {
+    for (const [seed, production] of [[0x3687c0de, 84], [0xa176c0de, 85], [0x3687f17e, 86]]) {
       let count = 0;
       for (const [i, draw] of draws(seed, 1000).entries())
         count += diagnose('shell boundaries', d => shellBoundary(apis, encodeURIComponent(d.password.join(''))), draw, undefined, [i, production]);
-      assert.equal(count, 12000);
+      assert.equal(count, 17000);
     }
     diagnose('address row 203', () => addressControls(apis));
     let texts = 0;

@@ -119,20 +119,25 @@ export function candidates(value) {
 // counted source word, regardless of how many matches the URL contains.
 export const wordRange = ({ start, end }) => start + ':' + end;
 
-export function commandTokens(line, words, shells) {
-  limit(line.length <= 2_000_000);
-  if (!line.includes('//') || /[\r\n\0<>\x60;|$]|[{[]/.test(line)) return [];
+// A shell word alone is insufficient evidence of a URL argument. Limit
+// grants to a single simple invocation of these URL-taking commands.
+const COMMAND = /^(?:\/(?:usr\/)?bin\/)?(?:curl|wget|http|git)$/;
+export function commandTokens(line, words, systemd) {
+  if (!line.includes('//') || /[&;|#\x60$()<>{}\r\n\0]/.test(line)) return [];
   const tokens = [];
+  let command = false;
   for (const word of words) {
     const { start, end, value } = word;
     const raw = line.slice(start, end);
     const map = raw === value ? null : projection(line, start, end);
     if (map && (map.quote || map.value !== value)) return [];
-    // Do not infer a script, comment or subsequent command boundary.
-    // Even a URL-shaped script argument is outside this grant.
-    const name = value.slice(value.lastIndexOf('/') + 1).replace(/^[-@+!:]+/, '');
-    if (raw.startsWith('#') || raw === '&' || shells.has(name) ||
-        /^-S|^--split-string(?:=|$)/.test(value)) return [];
+    if (!command) {
+      if (/^[A-Za-z_]\w*=/.test(raw)) continue;
+      const program = systemd ? value.replace(/^[-@:+!]+/, '') : value;
+      if (!COMMAND.test(program)) return [];
+      command = true;
+      continue;
+    }
     if (!value.includes('//')) continue;
     for (const token of candidates(value)) {
       const [[lo, hi]] = token.layers[0];

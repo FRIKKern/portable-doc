@@ -16,7 +16,7 @@
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { maskedImport } from './url-secret.js';
-import { hideShellSecrets, hideSystemdText, holdsJwt, secretName, shellWords, credentialRendering } from './shell-secrets.js';
+import { hideShellSecrets, hideSystemdText, holdsJwt, secretName, shellWords, previousCredentials } from './shell-secrets.js';
 import { safeUrl } from './util.js';
 
 /** The work of one line over its length. */
@@ -195,12 +195,18 @@ function readSystemd(source, limits, { name } = {}) {
   // hidden whole, never shown unread. The secrets in it are found by one linear pass (shell-secrets.js).
   const paid = (v) => pay(v.length) || ((hidden++, false));
   const hide = (v) => {
-    const out = credentialRendering(v);
-    if (out.shown !== v) hidden++;
+    const out = previousCredentials(v);
+    if (out !== v) hidden++;
     return out;
   };
   const counted = ({ text, hidden: n }) => ((hidden += n), text);
-  const shownExec = (v) => (paid(v) ? counted(hideShellSecrets(v)) : '(hidden)');
+  // Keep the old grouping of Exec* settings. Only actual command keys
+  // may supply additional URL arguments.
+  const shownExec = ({ key, value }) => {
+    if (!paid(value)) return '(hidden)';
+    return counted(/^(?:ExecStart(?:Pre|Post)?|ExecReload|ExecStop(?:Post)?)$/.test(key)
+      ? hideShellSecrets(value, 0, true) : hideSystemdText(value, true));
+  };
   // A credential set inline (SetCredential=id:data) shows its id only.
   const shownValue = (k) => (!paid(k.value) ? '(hidden)' : /^SetCredential/.test(k.key) && k.value.includes(':') ? ((hidden++), `${k.value.slice(0, k.value.indexOf(':'))}:(hidden)`) : counted(hideSystemdText(k.value, false)));
   // An Environment pair's value: null when it is secret as a whole (by its name or shape, or unpaid), else its words
@@ -213,7 +219,7 @@ function readSystemd(source, limits, { name } = {}) {
   const valueCell = (k) => {
     if (SECRET_KEY.test(k.key)) return hidden++, t('(hidden)');
     // An Exec line in any section ([Socket], [Path]) is hidden as [Service]'s are.
-    if (/^Exec/.test(k.key)) return code(shownExec(k.value));
+    if (/^Exec/.test(k.key)) return code(shownExec(k));
     // An Environment line outside [Service] keeps each quoted pair whole, as [Service]'s table does.
     if (k.key === 'Environment')
       return code(envPairs(k.value).map((p) => {
@@ -223,8 +229,8 @@ function readSystemd(source, limits, { name } = {}) {
       }).join(' '));
     if (k.key !== 'Documentation') return code(shownValue(k));
     return k.value.split(/\s+/).flatMap((w, i) => {
-      const { previous, shown } = hide(w);
-      const href = safeUrl(previous) && safeUrl(shown);
+      const shown = hide(w);
+      const href = safeUrl(shown);
       return [...(i ? t(' ') : []), href ? { type: 'link', href, children: t(shown) } : { type: 'code', value: shown }];
     });
   };
@@ -254,7 +260,7 @@ function readSystemd(source, limits, { name } = {}) {
       table(HEAD, rest.map((k, i) => [k, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([k]) => row(k)));
       if (exec.length) {
         blocks.push({ type: 'heading', level: 2, content: t('Runs') });
-        blocks.push({ type: 'code', lang: 'ini', value: exec.map((k) => `${k.key}=${shownExec(k.value)}`).join('\n') });
+        blocks.push({ type: 'code', lang: 'ini', value: exec.map((k) => `${k.key}=${shownExec(k)}`).join('\n') });
       }
       if (env.length || files.length) blocks.push({ type: 'heading', level: 2, content: t('Environment') });
       table(['Name', 'Value', 'Note'].map(t), env.flatMap((k) => envPairs(k.value).map((p) => {

@@ -121,7 +121,10 @@ async function replay(t) {
     const table = group === 'table' && [153, 154, 155, 156, 157, 159, 160].includes(i);
     const tail = (group === 'sweep' && tails.has(i)) || (group === 'history' && [4, 5].includes(i));
     for (const [route, prefix] of [['shell', ''], ['command', 'curl --url '], ['bare', 'curl ']]) {
-      const adjacent = group === 'sweep' && route === 'bare' && [2020, 2076, 2148, 2204].includes(i);
+      // The command allowlist excludes # in table 155 and & in team&ci.
+      if (route !== 'shell' && ((group === 'table' && i === 155) ||
+          (group === 'sweep' && (i === 2148 || (i >= 1204 && i <= 5204 && (i - 1204) % 200 === 0))))) continue;
+      const adjacent = group === 'sweep' && route === 'bare' && [2020, 2076].includes(i);
       if (!previous[route] || !(query || table || tail || adjacent)) continue;
       const [source, prior, target] = previous[route];
       const raw = source.slice(prefix.length);
@@ -137,7 +140,7 @@ async function replay(t) {
       }
       if (adjacent) {
         // Two opaque markers touch. Their union has one unique partition.
-        const visible = i === 2020 ? 'u:' : i === 2148 ? 'team&ci:' : '';
+        const visible = i === 2020 ? 'u:' : '';
         next = 'curl https://' + visible + '(hidden)(hidden)';
       }
       const actual = current[route][1];
@@ -213,7 +216,7 @@ async function replay(t) {
     }));
     assert.equal(changed.length, differences);
   }
-  assert.deepEqual(shellChanges, { table: 24, sweep: 131, verdict: 3, history: 4 });
+  assert.deepEqual(shellChanges, { table: 22, sweep: 88, verdict: 3, history: 4 });
   assert.deepEqual(changed, { table: 1, sweep: 0, verdict: 1, history: 0 });
   assert.equal(historyHash.digest('hex'), '75f37ae119d87356db86fc8ab9fc1ef9d829a9afa510fc361054efdcfbaa868a');
   const fields = diagnose('archived fields', () => exits(old));
@@ -240,7 +243,7 @@ if (process.argv.includes('--mask-worker')) {
   let ran = false;
   await test(title, t => {
     runProbes(new URL(import.meta.url));
-    t.diagnostic('162 shell changes and 2 shared changes (table 204 and verdict 15), 14,882 comparisons including 4,635 shell counts, 209 table and 5,314 sweep inputs');
+    t.diagnostic('117 shell changes and 2 shared changes (table 204 and verdict 15), 14,882 comparisons including 4,635 shell counts, 209 table and 5,314 sweep inputs');
     ran = true;
   });
   assert.ok(ran, 'skipped baseline');

@@ -314,13 +314,13 @@ export function shellFields([, parent, api], body) {
   for (const [reader, expected] of [[parent, url], [api, masked]]) {
     const { doc: { blocks }, notices } = reader.fromSystemd(unit);
     const link = blocks[1].rows[0][1][0];
-    assert.equal(link.href, expected);
-    assert.equal(link.children[0].value, expected);
+    assert.equal(link.href, url);
+    assert.equal(link.children[0].value, url);
     assert.equal(blocks[3].rows[0][1][0].value, url);
     assert.equal(blocks[5].value, 'ExecStart=curl ' + expected);
     assert.equal(blocks[7].rows[0][1][0].value, url);
     assert.deepEqual(notices.map(n => [n.code, n.fix.split(' ')[0]]),
-      reader === parent ? [] : [['systemd_values_hidden', '2']]);
+      reader === parent ? [] : [['systemd_values_hidden', '1']]);
   }
   return 12;
 }
@@ -333,8 +333,21 @@ export function shellControls([, parent, api]) {
     ['curl ' + head + 'x\\yz', 'curl ' + masked, 1],
     ['curl --token ' + url, 'curl --token (hidden)', 1],
     ['curl --header "Authorization: Basic abc" ' + url, 'curl --header Authorization: Basic (hidden) ' + masked, 2],
-    ['curl ' + url + '&%74oken=abc', 'curl ' + masked + '&%74oken=(hidden)', 1],
   ]) assert.deepEqual(api.hideShellSecrets(source), { text, hidden });
+  for (const source of [
+    'echo hi&# see https://h?sig=x here', 'true&&sh -c https://h?sig=x', 'env -iS https://h?sig=x',
+    ...['sh', 'bash', 'env', 'xargs', 'sudo', 'exec', 'echo', 'printf', 'curlx', '-curl'].map(cmd => cmd + ' ' + url),
+    ...[...'&;|#\x60$()<>{}\n'].map(c => 'curl a' + c + 'b ' + url),
+  ]) assert.deepEqual(api.hideShellSecrets(source), parent.hideShellSecrets(source));
+  for (const key of ['ExecStart', 'ExecStartPre', 'ExecStartPost', 'ExecReload', 'ExecStop', 'ExecStopPost']) {
+    const line = key + '=-@:+!/usr/bin/curl ' + url;
+    const result = api.fromSystemd('[Service]\n' + line);
+    assert.ok(result.doc.blocks.some(b => b.value === line.replace(url, masked)));
+  }
+  for (const name of ['curl', 'wget', 'http', 'git']) {
+    const prefix = 'VAR=value ' + name + ' ';
+    assert.deepEqual(api.hideShellSecrets(prefix + url), { text: prefix + masked, hidden: 1 });
+  }
   const ambiguous = "sh -c 'curl https://h?sig=x --token \"abc\\'";
   const service = '[Service]\nExecStart=' + ambiguous;
   const previous = parent.fromSystemd(service);
@@ -361,8 +374,8 @@ export function shellControls([, parent, api]) {
   }
   for (const text of ['https://h?next='.repeat(33) + 'x', 'x'.repeat(2_000_001)]) {
     for (const key of ['urlCredentials', 'hideShellSecrets', 'hideValueSecrets'])
-      assert.throws(() => api[key](text), { name: 'MaskingRefused', code: 'masking_limit', message: 'URL masking could not finish' });
-    assert.deepEqual(api.fromSystemd('[Service]\nExecStart=' + text),
+      assert.throws(() => api[key](key === 'hideShellSecrets' ? 'curl ' + text : text), { name: 'MaskingRefused', code: 'masking_limit', message: 'URL masking could not finish' });
+    assert.deepEqual(api.fromSystemd('[Service]\nExecStart=curl ' + text),
       { doc: null, notices: [], failure: { kind: 'usage', message: 'URL masking could not finish' } });
   }
   const measure = n => {
@@ -383,6 +396,7 @@ export function shellBoundary([, parent, api], body) {
   const url = 'https://h?sig=' + body;
   let reached = 0;
   for (const source of [
+    'echo hi&# see ' + url + ' here', 'true&&sh -c ' + url, 'env -iS ' + url,
     "sh -c 'echo hi;# see " + url + " here'",
     "echo sh -c 'see " + url + " here'",
     "sh -c 'echo hi' -c 'see " + url + " here'",
@@ -396,7 +410,7 @@ export function shellBoundary([, parent, api], body) {
     assert.equal(after.hidden, before.hidden);
     reached++;
   }
-  for (const line of ['Environment="MSG=see ' + url + ' here"', 'Description=' + url]) {
+  for (const line of ['ExecSearchPath=/bin ' + url, 'ExecSearchPath=curl ' + url, 'Environment="MSG=see ' + url + ' here"', 'Description=' + url]) {
     const source = '[Service]\n' + line;
     const before = parent.fromSystemd(source);
     assert.ok(before.doc);
@@ -411,10 +425,10 @@ export function shellBoundary([, parent, api], body) {
   protection({ source, owners: [[head.length, source.length]], neighbours: [], separators: [] },
     [], trace(source, after.text));
   assert.deepEqual(after, { text: head + '(hidden)', hidden: 1 });
-  // Two matches in the same word and a separate legacy argument.
-  const mixed = 'curl -u u:p ' + url + '&sig=' + body;
+  // A previous mask in the first argument and a separate new one.
+  const mixed = 'curl -u u:p ' + url;
   assert.deepEqual(api.hideShellSecrets(mixed), {
-    text: 'curl -u u:(hidden) https://h?sig=(hidden)&sig=(hidden)', hidden: 2,
+    text: 'curl -u u:(hidden) https://h?sig=(hidden)', hidden: 2,
   });
   return reached + 2;
 }
