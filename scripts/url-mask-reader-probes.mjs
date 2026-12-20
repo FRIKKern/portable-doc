@@ -57,6 +57,9 @@ const rows = [
   ['[https://h#token=x](https://docs.example/guide)', '[https://h#token=(hidden)](https://docs.example/guide)'],
   ['https://h#token=x]', 'https://h#token=(hidden)]'],
   ['[https://h?token=x](https://docs.example/guide)', '[https://h?token=(hidden)](https://docs.example/guide)'],
+  ['[docs](https://i:a(b)c@docs.example/guide)', '[docs](https://i:(hidden)@docs.example/guide)'],
+  ['[[https://h#token=x]](https://docs.example/guide)', '[[https://h#token=(hidden)]](https://docs.example/guide)'],
+  ['[[https://h?token=x]](https://docs.example/guide)', '[[https://h?token=(hidden)]](https://docs.example/guide)'],
 ];
 
 function check(input, expected, options, reader = readUrlTokens, sample) {
@@ -67,17 +70,28 @@ function check(input, expected, options, reader = readUrlTokens, sample) {
   const trace = { shown: input, size: input.length, pieces: [['copy', input.length, input.length]] };
   const output = renderProtected(trace, tokens);
   assert.notEqual(output, trace);
-  protection(sample, [], output, false);
+  // A missing first mask shifts all later token ids. Prove coverage
+  // before comparing those ids with the independently planted owners.
   protection(sample, sample.owners, { hidden: output.hidden, shown: output.shown });
+  protection(sample, [], output, false);
   assert.ok(output.shown === expected, 'wrong rendering');
 }
 
 let count = 0, controls = 0, refusals = 0, growth = 0;
 await test('reader verdicts, boundaries, controls and cost', () => {
-  const run = (...args) => diagnose('reader row ' + ++count, () => check(...args));
+  let dropped = 0;
+  const run = (input, expected, options) => diagnose('reader row ' + ++count, () => {
+    check(input, expected, options);
+    if (expected.split('(hidden)').length > 2) {
+      const rest = readUrlTokens(input, options).slice(1);
+      assert.throws(() => check(input, expected, options, () => rest), /I1/);
+      dropped++;
+    }
+  });
   requireReach(rows.length);
   for (const row of rows) run(...row);
-  assert.equal(count, 43);
+  assert.equal(count, 46);
+  assert.equal(dropped, 10);
   assert.equal(new Set(prefixes).size, 21);
   for (const prefix of prefixes) run('https://' + prefix + 'x@h', 'https://(hidden)@h');
   // The three JSON rows need PR 7. The shared overlap targets include
@@ -87,9 +101,10 @@ await test('reader verdicts, boundaries, controls and cost', () => {
     run(input, whole, { policy: 'userinfo' });
     if (shared && shared !== 'https://u:(hidden)') run(input, shared);
   }
+  assert.equal(dropped, 17);
   let links = 0;
   for (const [i, draw] of draws(0x3653, 24).entries()) {
-    for (let variant = 0; variant < 6; variant++) {
+    for (let variant = 0; variant < 10; variant++) {
       diagnose('link grammar', d => {
         const sample = emit([...linkGrammar(d)][variant]);
         check(sample.source, sample.target.shown, {}, readUrlTokens, sample);
@@ -97,8 +112,8 @@ await test('reader verdicts, boundaries, controls and cost', () => {
       links++;
     }
   }
-  assert.equal(links, 144);
-  diagnose('controls row 104', () => {
+  assert.equal(links, 240);
+  diagnose('controls row 107', () => {
     const [input, expected] = rows[12];
     for (const reader of [() => [], () => [{ layers: [[[0, input.length]]], matches: [[0, input.length]] }],
       () => [{ layers: [[[10, input.lastIndexOf('@')]]], matches: [[0, input.lastIndexOf('@') - 10]] }]]) {
@@ -116,7 +131,7 @@ await test('reader verdicts, boundaries, controls and cost', () => {
     refuse('https://h?next='.repeat(33) + 'x', {}, 'masking_limit');
     refuse('https://u:p@h https://i:q@j', { work: 100 }, 'masking_limit');
   });
-  diagnose('growth row 105', () => {
+  diagnose('growth row 108', () => {
     const measure = n => {
       const input = 'a'.repeat(n * 64) + ' ' + 'url=https://u:p@h&mail=a@b '.repeat(n);
       return threadMicros(() => {
@@ -129,5 +144,5 @@ await test('reader verdicts, boundaries, controls and cost', () => {
     growth++;
   });
 });
-assert.deepEqual([count, controls, refusals, growth], [103, 3, 4, 1], 'missing reader probes');
+assert.deepEqual([count, controls, refusals, growth], [106, 3, 4, 1], 'missing reader probes');
 completeProbes();

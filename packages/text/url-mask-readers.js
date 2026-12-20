@@ -177,7 +177,8 @@ export function readUrlTokens(text, { policy = 'shared', context = 'text', work 
 
   function scan(value, base, depth, forced, top) {
     charge(value.length, depth);
-    let start = 0, form = false, query = false, nested = false, destination = false;
+    let start = 0, form = false, query = false, nested = false;
+    let brackets = 0, parens = 0;
     for (let i = 0; i <= value.length; i++) {
       const c = value[i];
       if (i === start) {
@@ -199,16 +200,33 @@ export function readUrlTokens(text, { policy = 'shared', context = 'text', work 
       }
       // First reserve the siblings of a form or query. Its values will
       // re-enter here and split their own lists, bounded by those siblings.
-      // Markdown syntax belongs to the enclosing text, even after a
-      // secret assignment. A destination starts with fresh field state.
-      const link = c === ']' && value[i + 1] === '(';
-      const close = (c === ']' && nested && (i + 1 === value.length || STOP.test(value[i + 1]))) ||
-        (destination && c === ')');
+      // Reserve a balanced run of label closers before field parsing.
+      // Pass the destination through its own scan state. Parentheses
+      // inside userinfo (or a path) do not close the outer destination.
+      if (c === '[') brackets++;
+      if (c === ']') {
+        let end = i + 1;
+        while (value[end] === ']') end++;
+        const count = Math.min(end - i, brackets);
+        brackets -= count;
+        const link = value[end] === '(';
+        if (link || (nested && (end === value.length || STOP.test(value[end])))) {
+          const stop = end - Math.max(1, count);
+          if (start < stop) word(value.slice(start, stop), base + start, depth, forced, top);
+          if (link) parens = 1;
+          start = end + Number(link);
+          i = start - 1;
+          continue;
+        }
+        i = end - 1;
+        continue;
+      }
+      if (parens && c === '(') parens++;
+      const close = parens && c === ')' && --parens === 0;
+      if (c === '\n' || c === '\r') brackets = parens = 0;
       const list = /[,;|]/.test(c) && starts(value, i + 1);
-      if (i < value.length && !link && !close && !STOP.test(c) && (form || nested || !list)) continue;
+      if (i < value.length && !close && !STOP.test(c) && (form || nested || !list)) continue;
       if (start < i) word(value.slice(start, i), base + start, depth, forced, top);
-      destination = link;
-      if (link) i++;
       start = i + 1;
     }
   }
