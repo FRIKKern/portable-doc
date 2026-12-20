@@ -67,8 +67,8 @@ const PREFIX = /^(?:gh[oprsu]_|github_pat_|glpat-|xox[abprs]-|npm_|sk_live_|sk_t
 const SECRET = /pass(?:word|wd)?$|^pwd$|secret|token|api[-_]?key|^key$|^auth$|credential|accountkey|accesskey|^sig$|signature/i;
 const secret = name => SECRET.test(name) && !/(?:name|file|path)$/i.test(name);
 const START = /(?:[A-Za-z][A-Za-z0-9+.-]*|\{\{[\w.-]+\}\}):\/\/|\/\//y;
-const NAME = /^[^\s:/?#&=;<>`"']+=/;
-const PAIR = /([^\s;?&#=]+)=/y;
+const NAME = /^[^\s:/?#&=;,|<>`"']+=/;
+const PAIR = /([^\s;,|?&#=]+)=/y;
 const STOP = /[\s<>`]/;
 
 function starts(value, at) {
@@ -165,7 +165,7 @@ export function readUrlTokens(text, { policy = 'shared', context = 'text', work 
         const name = PAIR.exec(value)?.[1];
         // Before the first @ the URL reader must also inspect the left
         // side of a secret pair. Afterwards ;name= is a sibling here.
-        if (!name || (authority && context !== 'connection')) continue;
+        if (i + 1 < value.length && (!name || authority)) continue;
       }
       const start = eq < 0 ? from : eq + 1;
       const hide = forced || (eq >= 0 && secret(value.slice(from, eq)));
@@ -260,16 +260,52 @@ export function readUrlTokens(text, { policy = 'shared', context = 'text', work 
           continue;
         }
       }
-      // First reserve the siblings of a form or query. Its values will
-      // re-enter here and split their own lists, bounded by those siblings.
-      const close = nested && c === ']' && (i + 1 === value.length || STOP.test(value[i + 1]));
-      const list = /[,;|]/.test(c) && starts(value, i + 1);
-      if (i < value.length && !close && !STOP.test(c) && (form || nested || !list)) continue;
+      // Split a list before parsing even the first field. A secret
+      // parent's flag can never reach the next URL or address.
+      const split = !form && (c === ',' || c === '|');
+      const close = nested && /[\]})"']/.test(c);
+      const list = c === ';' && starts(value, i + 1);
+      if (i < value.length && !split && !close && !STOP.test(c) && (form || nested || !list)) continue;
       if (start < i) word(value.slice(start, i), base + start, depth, forced, top);
+      forced = false;
       start = i + 1;
     }
   }
 
+  // Only the connection grammar owns semicolons. Strip a matched quote
+  // pair before handing a value to the URL reader. Never resume in a
+  // broken quote or treat the trailing delimiter as a value.
+  function connection() {
+    for (let from = 0; from < text.length;) {
+      const next = text.indexOf(';', from);
+      const end = next < 0 ? text.length : next;
+      const field = text.slice(from, end);
+      const eq = field.indexOf('=');
+      const name = field.slice(0, eq).trim();
+      let a = from + eq + 1, b = end;
+      while (a < b && /\s/.test(text[a])) a++;
+      while (b > a && /\s/.test(text[b - 1])) b--;
+      if (text[a] === '"' || text[a] === "'") {
+        if (closing(text, a) !== b - 1) return [];
+        a++;
+        b--;
+      }
+      if (a < b) {
+        const value = text.slice(a, b);
+        if (eq > 0 && secret(name)) {
+          if (/[,|]/.test(value)) return [];
+          mark(a, b, 'field');
+        } else scan(value, a, 1, false, false);
+      }
+      from = end + 1;
+    }
+    return tokens;
+  }
+
+  // JSON structure and decoding belong to a later adapter. Never infer
+  // ownership inside a serialized value from a URL-shaped substring.
+  if (/\{\s*\\*"|\[\s*(?:\\*"|\{|\[|(?:-?\d[\d.eE+-]*|null|true|false)\s*,)/.test(text)) return tokens;
+  if (context === 'connection') return connection();
   if (context === 'text' && text.includes('[')) {
     for (const [a, b] of destinations(text, charge)) {
       lower = a;

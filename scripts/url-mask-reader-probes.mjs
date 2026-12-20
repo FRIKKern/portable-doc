@@ -147,6 +147,44 @@ await test('reader verdicts, boundaries, controls and cost', () => {
     if (shared && shared !== 'https://u:(hidden)') run(input, shared);
   }
   assert.equal(dropped, 17);
+  for (const context of ['text', 'field']) for (const sep of ['|', ','])
+    run('https://h#token=abc' + sep + 'https://docs.example/guide',
+      'https://h#token=(hidden)' + sep + 'https://docs.example/guide', { context });
+  run('Server=h;Password="abc";', 'Server=h;Password="(hidden)";', { context: 'connection' });
+  run('u:p@h|v:q@j', 'u:(hidden)@h|v:(hidden)@j', { context: 'address' });
+  const json = '{"url":"https://u:p@h","mail":"a@b"}';
+  for (const context of ['text', 'field', 'address', 'connection']) run(json, json, { context });
+  for (const input of ['[1,2]: /doc (https://h#token=y)', '["https://h#token=x"]: /doc',
+    '{"ok":1} [docs](/guide)', '[docs](/guide) {"ok":1}']) run(input, input);
+  assert.equal(dropped, 18);
+  // Construct owners from the leaves, before either reader or renderer.
+  let families = 0;
+  for (const [i, draw] of draws(0x3653, 24).entries()) {
+    diagnose('list ownership', d => {
+      const p = d.tail.join('');
+      function leaves(context, pieces) {
+        const owners = [];
+        let source = '', shown = '';
+        for (const [j, part] of pieces.entries()) {
+          if (j % 2) owners.push([source.length, source.length + part.length]);
+          source += part;
+          shown += j % 2 ? '(hidden)' : part;
+        }
+        check(source, shown, { context }, readUrlTokens, { source, owners, neighbours: [], separators: [] });
+        families++;
+      }
+      for (const sep of ['|', ',', ' ']) {
+        for (const context of ['text', 'field']) {
+          leaves(context, ['https://h#token=', p, sep + 'https://docs.example/guide']);
+          leaves(context, ['https://h?token=', p, sep + 'https://v:', p, '@j']);
+        }
+        leaves('address', ['u:', p, '@h' + sep + 'v:', p, '@j']);
+      }
+      for (const q of ['', '"', "'"])
+        leaves('connection', ['Server=h;Password=' + q, p, q + ';User=public;']);
+    }, draw, undefined, [i, 75]);
+  }
+  assert.equal(families, 24 * 18);
   let links = 0;
   for (const [i, draw] of draws(0x3653, 24).entries()) {
     for (let variant = 0; variant < 16; variant++) {
@@ -262,5 +300,5 @@ await test('reader verdicts, boundaries, controls and cost', () => {
     growth++;
   });
 });
-assert.deepEqual([count, controls, refusals, growth], [129, 3, 4, 1], 'missing reader probes');
+assert.deepEqual([count, controls, refusals, growth], [143, 3, 4, 1], 'missing reader probes');
 completeProbes();
