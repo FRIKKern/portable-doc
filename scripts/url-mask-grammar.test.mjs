@@ -108,8 +108,9 @@ function shadow(sample, current, route, kind) {
     // An internal // in a path is legacy coverage only.
     const raw = mapped(sample.source.length, { shown: sample.source, hidden: [] });
     const cold = renderProtected(raw, tokens);
-    const expected = kind === 'path' ? { shown: sample.source, hidden: [] } : sample.target;
-    coldCheck(sample, cold, expected, kind === 'path');
+    const legacyOnly = kind === 'path' || kind === 'list-link';
+    const expected = legacyOnly ? { shown: sample.source, hidden: [] } : sample.target;
+    coldCheck(sample, cold, expected, legacyOnly);
     if (expected.hidden.length > 1) {
       const missing = renderProtected(raw, tokens.slice(1));
       assert.throws(() => coldCheck(sample, missing, expected, false), /I1/);
@@ -120,8 +121,8 @@ function shadow(sample, current, route, kind) {
   checkOutput(sample, renderProtected(trace, []), current);
   const result = renderProtected(trace, tokens);
   assert.ok(Array.isArray(result.added));
-  protection(sample, current.hidden, result);
-  checkOutput(sample, result, sample.target);
+  protection(sample, current.hidden, result, kind !== 'list-link');
+  checkOutput(sample, result, kind === 'list-link' ? current : sample.target);
   return result;
 }
 
@@ -396,7 +397,7 @@ else if (child) {
   });
   await test('bounded URL, field and text readers, refusal and 4× growth', t => {
     runProbes(new URL('./url-mask-reader-probes.mjs', import.meta.url));
-    t.diagnostic('seed 0x3653, 125 literal comparisons, 576 references, 384 link cases, 912 uncertain, 360 malformed, 161 first-mask drops, 3 reader mutants, 4 refusals');
+    t.diagnostic('seed 0x3653, 120 literal comparisons, 576 references, 384 bracket exclusions, 912 uncertain, 360 malformed, 161 first-mask drops, 3 reader mutants, 4 refusals');
     runs++;
   });
   assert.equal(runs, 3, 'skipped URL probes');

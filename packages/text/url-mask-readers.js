@@ -1,63 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Internal, shadow only. Each reader sees its container, never an unbounded
 // suffix of the document. Offsets into that container are UTF-16 indices.
-import MarkdownIt from 'markdown-it';
 import { MaskingRefused } from './url-mask-map.js';
 
-// markdown-it emits no public inline offsets. Record its own UTF-16
-// cursor at emission on this parser instance only. Link rules constrain
-// pos..posMax to the label. Image rules push at ! and retain raw content.
-const markdown = new MarkdownIt();
-const labels = new WeakMap();
-markdown.inline.State = class extends markdown.inline.State {
-  push(type, tag, nesting) {
-    const token = super.push(type, tag, nesting);
-    if (type === 'link_open') labels.set(token, [this.pos - 1, this.posMax]);
-    if (type === 'image') labels.set(token, [this.pos + 1]);
-    return token;
-  }
-};
-const syntax = new MarkdownIt('zero').enable(['escape', 'backticks']);
-const { parseLinkLabel, parseLinkDestination, parseLinkTitle } = markdown.helpers;
-
-// Only a top-level emitted link/image can grant a destination. Require
-// unmodified source coordinates and agreement with the raw syntax. Never
-// resume a text scan after an apparent label close. Ambiguity cancels
-// the whole grant list, including any earlier provisional destinations.
-function destinations(text, charge) {
-  if (!text.includes('](') || /[\r\n]/.test(text)) return [];
-  // Bound work before entering the parser, including failed label scans.
-  for (let i = text.indexOf('['); i >= 0; i = text.indexOf('[', i + 1)) charge(text.length);
-  const blocks = markdown.parse(text, {});
-  if (blocks.length !== 3 || blocks[1].type !== 'inline' || blocks[1].content !== text) return [];
-  const state = new syntax.inline.State(text, syntax, {}, []);
-  const grants = [];
-  let from = 0;
-  function spaces(pos) {
-    while (text[pos] === ' ' || text[pos] === '\t') pos++;
-    return pos;
-  }
-  for (const token of blocks[1].children) {
-    if (token.level || !labels.has(token) || token.markup === 'autolink' || token.meta?.label) continue;
-    const [open, stop = open + 1 + token.content.length] = labels.get(token);
-    if (open !== text.indexOf('[', from) || text[open] !== '[' || text[stop] !== ']' ||
-        parseLinkLabel(state, open, false) !== stop || text[stop + 1] !== '(' ||
-        text.slice(open + 1, stop).includes('](')) return [];
-    const start = spaces(stop + 2);
-    const dest = parseLinkDestination(text, start, text.length);
-    if (!dest.ok || markdown.normalizeLink(dest.str) !== token.attrGet(token.type === 'image' ? 'src' : 'href')) return [];
-    let close = spaces(dest.pos);
-    if (close > dest.pos && text[close] !== ')') {
-      const title = parseLinkTitle(text, close, text.length);
-      if (!title.ok || title.str !== (token.attrGet('title') ?? '')) return [];
-      close = spaces(title.pos);
-    }
-    if (text[close] !== ')') return [];
-    grants.push([start, dest.pos]);
-    from = close + 1;
-  }
-  return text.includes('[', from) ? [] : grants;
-}
 const PREFIX = /^(?:gh[oprsu]_|github_pat_|glpat-|xox[abprs]-|npm_|sk_live_|sk_test_|rk_live_|rk_test_|sk-|AKIA|ASIA|AIza)/;
 const SECRET = /pass(?:word|wd)?$|^pwd$|secret|token|api[-_]?key|^key$|^auth$|credential|accountkey|accesskey|^sig$|signature/i;
 const secret = name => SECRET.test(name) && !/(?:name|file|path)$/i.test(name);
@@ -124,7 +69,6 @@ export function readUrlTokens(text, { policy = 'shared', context = 'text', work 
       !['text', 'field', 'address', 'connection'].includes(context) || !Number.isSafeInteger(work) || work < 0)
     throw new MaskingRefused('masking_boundary');
   const tokens = [];
-  let lower = 0, upper = text.length;
   function charge(n, depth = 0) {
     if ((work -= n) < 0 || depth > 32) throw new MaskingRefused('masking_limit');
   }
@@ -132,9 +76,7 @@ export function readUrlTokens(text, { policy = 'shared', context = 'text', work 
   charge(text.length);
   function mark(start, end, kind) {
     if (start === end) return;
-    // A nested field may narrow its caller's grant but cannot escape
-    // it. In a Markdown link the grant is exactly the raw destination.
-    if (start < lower || end > upper || start < (tokens.at(-1)?.layers[0][0][1] ?? 0) || end < start)
+    if (start < 0 || end > text.length || start < (tokens.at(-1)?.layers[0][0][1] ?? 0) || end < start)
       throw new MaskingRefused('masking_boundary');
     charge(8);
     tokens.push({ kind, layers: [[[start, end]]], matches: [[0, end - start]] });
@@ -265,12 +207,8 @@ export function readUrlTokens(text, { policy = 'shared', context = 'text', work 
     }
   }
 
-  if (context === 'text' && text.includes('[')) {
-    for (const [a, b] of destinations(text, charge)) {
-      lower = a;
-      upper = b;
-      scan(text.slice(a, b), a, 0, false, true);
-    }
-  } else scan(text, 0, 0, false, context !== 'field');
+  // Bracketed text has no grant until the Markdown adapter owns it.
+  if (context === 'text' && text.includes('[')) return tokens;
+  scan(text, 0, 0, false, context !== 'field');
   return tokens;
 }
