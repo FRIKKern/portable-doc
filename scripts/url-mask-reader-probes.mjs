@@ -7,6 +7,8 @@ import { readUrlTokens } from '../packages/text/url-mask-readers.js';
 import { MaskingRefused, renderProtected } from '../packages/text/url-mask-map.js';
 import { completeProbes, diagnose, requireInvariant, requireReach } from './lib/url-mask-diagnostics.mjs';
 import { protection } from './lib/url-mask-checks.mjs';
+import MarkdownIt from 'markdown-it';
+import { parser as product } from '../packages/text/from-markdown-inline.js';
 import { draws, linkGrammar, referenceLabels, uncertainLinks } from './lib/url-mask-grammar.mjs';
 import { trace as partition } from './lib/url-userinfo-baseline.mjs';
 import { prefixes, verdicts } from './lib/url-userinfo-cases.mjs';
@@ -57,13 +59,17 @@ const rows = [
   ['[https://h#token=x](https://docs.example/guide)', '[https://h#token=x](https://docs.example/guide)'],
   ['https://h#token=x]', 'https://h#token=(hidden)]'],
   ['[https://h?token=x](https://docs.example/guide)', '[https://h?token=x](https://docs.example/guide)'],
+  ['[docs](https://i:a(b)c@docs.example/guide)', '[docs](https://i:(hidden)@docs.example/guide)'],
   ['[[https://h#token=x]](https://docs.example/guide)', '[[https://h#token=x]](https://docs.example/guide)'],
   ['[[https://h?token=x]](https://docs.example/guide)', '[[https://h?token=x]](https://docs.example/guide)'],
+  ['[docs](https://i:a[[b]]((c))d@docs.example/guide)', '[docs](https://i:(hidden)@docs.example/guide)'],
+  ['[docs](https://h/a[b](c)#token=x)', '[docs](https://h/a[b](c)#token=(hidden))'],
   ['[((https://h#token=x))](https://docs.example/guide)', '[((https://h#token=x))](https://docs.example/guide)'],
   ['[docs](https://h/a(bd#token=x) tail', '[docs](https://h/a(bd#token=x) tail'],
   ['[![alt](https://h#token=x)PUBLIC](https://example)', '[![alt](https://h#token=x)PUBLIC](https://example)'],
   ['[docs](https://h "https://h#token=x) tail', '[docs](https://h "https://h#token=x) tail'],
   ['[docs](\nhttps://h#token=x)', '[docs](\nhttps://h#token=x)'],
+  ['[docs](<https://h#token=x> "PUBLIC")', '[docs](<https://h#token=(hidden)> "PUBLIC")'],
   ...[
     '![<https://x/]> [x]key=abc][ref]',
     '![<https://x/]> [x]#token=abc][ref]',
@@ -74,6 +80,13 @@ const rows = [
     const input = alt.endsWith('[ref]') ? alt + '\n\n[ref]: https://docs.example/guide' : alt;
     return [input, input];
   }),
+  ['![alt](https://h#token=x)', '![alt](https://h#token=(hidden))'],
+  ...[
+    '[<b title="](https://h#token=abc">x</b>)](https://docs.example/guide)',
+    '![<b title="](https://h#token=abc">x</b>)](https://docs.example/guide)',
+    'https://x/[a](https://u:p@h/)',
+    'https://x/![a](https://u:p@h/)',
+  ].map(input => [input, input]),
   ...['[see #token=abc][ref]', '[password=abc][ref]', '![chart #token=abc][ref]', '[token=abc][]', '[password=abc]']
     .map((label, i) => {
       const input = label + (i === 4 ? '' : '\n\n' + (i === 3 ? '[token=abc]' : '[ref]') + ': https://docs.example/guide');
@@ -81,12 +94,22 @@ const rows = [
     }),
 ];
 
+const markdown = new MarkdownIt('default', product.options);
 function check(input, expected, options, reader = readUrlTokens, sample) {
   // Literal rows have a unique source partition. Trees carry planted
   // coordinates so neither side obtains its owners from the reader.
   sample ??= { source: input, owners: partition(input, expected).hidden, separators: [], neighbours: [] };
   const tokens = reader(input, options);
-  if (input.includes('[') && !options?.context) requireInvariant(!tokens.length, 'I2');
+  // A second parser instance bounds every actual addition in single-link
+  // probes. The grammar independently fixes the exact permitted positions.
+  if (input.startsWith('[') && tokens.length) {
+    const state = new markdown.inline.State(input, markdown, {}, []);
+    const end = markdown.helpers.parseLinkLabel(state, 0, true);
+    const dest = markdown.helpers.parseLinkDestination(input, end + 2, input.length);
+    requireInvariant(end > 0 && input[end + 1] === '(' && dest.ok, 'I2');
+    for (const token of tokens) for (const [a, b] of token.layers[0])
+      requireInvariant(end + 2 <= a && b <= dest.pos, 'I2');
+  }
   const trace = { shown: input, size: input.length, pieces: [['copy', input.length, input.length]] };
   const output = renderProtected(trace, tokens);
   assert.notEqual(output, trace);
@@ -110,7 +133,9 @@ await test('reader verdicts, boundaries, controls and cost', () => {
   });
   requireReach(rows.length);
   for (const row of rows) run(...row);
-  assert.equal(count, 60);
+  assert.equal(count, 69);
+  assert.equal(markdown.options.html, true);
+  assert.equal(markdown.options.linkify, true);
   assert.equal(dropped, 10);
   assert.equal(new Set(prefixes).size, 21);
   for (const prefix of prefixes) run('https://' + prefix + 'x@h', 'https://(hidden)@h');
@@ -127,8 +152,11 @@ await test('reader verdicts, boundaries, controls and cost', () => {
     for (let variant = 0; variant < 16; variant++) {
       diagnose('link grammar', d => {
         const [left, body, right] = [...linkGrammar({ ...d, depth: i % 4 + 1 })][variant];
-        const source = body ? left + body + right : left;
-        check(source, source, {});
+        if (!body) return check(left, left, {});
+        const source = left + body + right;
+        const owners = [[left.length, left.length + body.length]];
+        check(source, left + '(hidden)' + right, {}, readUrlTokens,
+          { source, owners, neighbours: [[0, left.length], [left.length + body.length, source.length]], separators: [] });
       }, draw, undefined, [i, 50 + variant]);
       links++;
     }
@@ -150,6 +178,17 @@ await test('reader verdicts, boundaries, controls and cost', () => {
     }, draw, undefined, [i, 71]);
   }
   assert.equal(references, 576);
+  diagnose('multiple destinations row 126', () => {
+    // Independently planted offsets for both tokens, with the same URL in
+    // plain text, a label, an image description and the destination pair.
+    const url = 'https://h#token=x';
+    const left = url + ' [' + url + '](https://h#token=';
+    const middle = ') ![' + url + '](https://h#token=';
+    const source = left + 'x' + middle + 'x)';
+    const owners = [[left.length, left.length + 1], [source.length - 2, source.length - 1]];
+    check(source, left + '(hidden)' + middle + '(hidden))', {}, readUrlTokens,
+      { source, owners, neighbours: [], separators: [] });
+  });
   let ambiguous = 0;
   for (const [i, draw] of draws(0x3653, 24).entries()) {
     for (let variant = 0; variant < 38; variant++) {
@@ -223,5 +262,5 @@ await test('reader verdicts, boundaries, controls and cost', () => {
     growth++;
   });
 });
-assert.deepEqual([count, controls, refusals, growth], [120, 3, 4, 1], 'missing reader probes');
+assert.deepEqual([count, controls, refusals, growth], [129, 3, 4, 1], 'missing reader probes');
 completeProbes();
