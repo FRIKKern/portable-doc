@@ -74,6 +74,7 @@ export function readUrlTokens(text, { policy = 'shared', context = 'text', work 
       !['text', 'field', 'address', 'connection'].includes(context) || !Number.isSafeInteger(work) || work < 0)
     throw new MaskingRefused('masking_boundary');
   const tokens = [];
+  let lower = 0, upper = text.length;
   function charge(n, depth = 0) {
     if ((work -= n) < 0 || depth > 32) throw new MaskingRefused('masking_limit');
   }
@@ -81,7 +82,9 @@ export function readUrlTokens(text, { policy = 'shared', context = 'text', work 
   charge(text.length);
   function mark(start, end, kind) {
     if (start === end) return;
-    if (start < (tokens.at(-1)?.layers[0][0][1] ?? 0) || end < start || end > text.length)
+    // A nested field may narrow its caller's grant but cannot escape
+    // it. In a Markdown link the grant is exactly the raw destination.
+    if (start < lower || end > upper || start < (tokens.at(-1)?.layers[0][0][1] ?? 0) || end < start)
       throw new MaskingRefused('masking_boundary');
     charge(8);
     tokens.push({ kind, layers: [[[start, end]]], matches: [[0, end - start]] });
@@ -212,80 +215,58 @@ export function readUrlTokens(text, { policy = 'shared', context = 'text', work 
     }
   }
 
-  // Derive Markdown spans before scanning fields. Never feed a parsed
-  // destination back into the link parser. Use the raw offsets, not the
-  // helper's decoded URL, so escapes cannot shift the source map.
-  function line(value, base) {
-    const state = new markdown.inline.State(value, markdown, {}, []);
-    const end = value.length;
-    function read(a, b) {
-      if (a < b) scan(value.slice(a, b), base + a, 0, false, true);
-    }
+  function bounded(a, b) {
+    lower = a;
+    upper = b;
+    if (a < b) scan(text.slice(a, b), a, 0, false, true);
+  }
+
+  // Grant no ownership inside a link until the entire construct is
+  // recognised. Keep the raw source offsets. Labels, titles, nested
+  // images/links and multiline constructs retain only prior coverage.
+  function links() {
+    const state = new markdown.inline.State(text, markdown, {}, []);
     function spaces(pos) {
-      while (value[pos] === ' ' || value[pos] === '\t') pos++;
+      while (/[ \t\r\n]/.test(text[pos])) pos++;
       return pos;
     }
-    function label(a, b) {
-      // Peel only wrappers confirmed by the parser. Delimiters inside
-      // the URL remain data. A parser limit leaves the old mask intact.
-      while (value[a] === '[' || value[a] === '(') {
-        charge(b - a);
-        const close = value[a] === '[' ? parseLinkLabel(state, a, false)
-          : parseLinkDestination(value, a + 1, b).pos;
-        if (close !== b - 1 || (value[a] === '(' && value[close] !== ')')) return;
-        a++;
-        b--;
-      }
-      read(a, b);
-    }
     let from = 0;
-    for (let i = value.indexOf('['); i >= 0; i = value.indexOf('[', i)) {
+    for (let i = text.indexOf('['); i >= 0; i = text.indexOf('[', i)) {
       const stop = parseLinkLabel(state, i, false);
       if (stop < 0) {
-        // An incomplete label cannot own a trustworthy continuation.
-        read(from, i);
+        bounded(from, i);
         return;
       }
-      if (value[stop + 1] !== '(') {
-        if (scheme(value.slice(i + 1, stop))) {
-          read(from, i);
-          label(i + 1, stop);
+      const label = text.slice(i + 1, stop);
+      if (text[stop + 1] !== '(') {
+        // Preserve non-link syntax such as IPv6 and token[].
+        if (scheme(label) || label.includes('](')) {
+          bounded(from, i);
           from = stop + 1;
         }
         i = stop + 1;
         continue;
       }
-      read(from, i);
+      bounded(from, i);
       const start = spaces(stop + 2);
-      const dest = parseLinkDestination(value, start, end);
-      let pos = spaces(dest.ok ? dest.pos : start);
-      const title = dest.ok && pos > dest.pos ? parseLinkTitle(value, pos, end) : null;
-      const close = title?.ok ? spaces(title.pos) : pos;
-      if ((dest.ok || value[start] === ')') && value[close] === ')') {
-        label(i + 1, stop);
-        if (dest.ok) read(start, dest.pos);
-        if (title?.ok) read(pos + 1, title.pos - 1);
-        from = i = close + 1;
-      } else {
-        // Invalid or over-nested destination. Add nothing to this
-        // occurrence. Resume after its word, without borrowing a closing
-        // delimiter or searching inside it for another link.
-        pos = start;
-        while (pos < end && !/\s/.test(value[pos])) pos++;
-        from = i = pos;
+      const dest = parseLinkDestination(text, start, text.length);
+      // No reliable end means no further grants in this text container.
+      // In particular never resume inside a broken title or destination.
+      if (!dest.ok) return;
+      let close = spaces(dest.pos);
+      if (close > dest.pos && text[close] !== ')') {
+        const title = parseLinkTitle(text, close, text.length);
+        if (!title.ok) return;
+        close = spaces(title.pos);
       }
+      if (text[close] !== ')') return;
+      if (!label.includes('](') && !/[\r\n]/.test(text.slice(i, close)))
+        bounded(start, dest.pos);
+      from = i = close + 1;
     }
-    read(from, end);
+    bounded(from, text.length);
   }
-  if (context === 'text' && text.includes('[')) {
-    for (let from = 0; from < text.length;) {
-      const next = text.indexOf('\n', from);
-      const end = next < 0 ? text.length : next;
-      const value = text.slice(from, end);
-      if (value.includes('[')) line(value, from);
-      else scan(value, from, 0, false, true);
-      from = end + 1;
-    }
-  } else scan(text, 0, 0, false, context !== 'field');
+  if (context === 'text' && text.includes('[')) links();
+  else scan(text, 0, 0, false, context !== 'field');
   return tokens;
 }
