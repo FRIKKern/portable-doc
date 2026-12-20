@@ -27,9 +27,9 @@ function batch(record, sha, digest, tag) {
   return ops;
 }
 
-function expected(tag, level) {
+function expected(tag, level, title) {
   return { blocks: [
-    { type: 'heading', id: 'title', level, text: 'Notes' },
+    { type: 'heading', id: 'title', level, text: title },
     { type: 'paragraph', id: 's-paragraph', content: [
       { type: 'text', value: 'A body paragraph with ' },
       { type: 'text', value: 'bold emphasis', marks: [{ type: 'bold' }] },
@@ -49,7 +49,12 @@ async function replay(t, fault = null) {
   const next = batch(candidate, '4c3da92cb152105b074637e6182feadc4026ff4c',
     'd4ea08e72dac5438143e982811e04e24fcbffe639d405d99187c1e141770ba0d', ' new');
   assert.strictEqual(next, candidate.ops[0].ops, 'candidate capture supplies the new batch');
-  next.push({ op: 'patch-block', id: 'title', patch: { level: 3 } });
+  // The CLI README's apply_ops contract runs edits in order. The first patch
+  // supplies the new title, the last wins on level. Neither can be dropped.
+  next.push(
+    { op: 'patch-block', id: 'title', patch: { text: 'Revised', level: 1 } },
+    { op: 'patch-block', id: 'title', patch: { level: 3 } },
+  );
   const late = structuredClone(old);
   late[0].patch.content.at(-1).value += ' again';
   let calls = 0;
@@ -60,9 +65,10 @@ async function replay(t, fault = null) {
         const args = request.params.arguments;
         calls++;
         if (calls === fault) args.ops = [];
+        if (calls === 2 && fault === 'reverse batch') args.ops.reverse();
         if (calls === 3 && fault === 'discard state') args.doc = structuredClone(draft);
         if (calls === 2 && fault === 'baseline for candidate') {
-          // Keep the new marker so only the missing heading change can expose the swap.
+          // Keep the new marker so only the missing heading edits can expose the swap.
           args.ops = structuredClone(old);
           args.ops[0].patch.content.at(-1).value = '. upgrade-replay-save new';
         }
@@ -81,8 +87,13 @@ async function replay(t, fault = null) {
   try {
     await server.connect(back);
     await client.connect(front);
-    for (const [i, ops] of [old, next, late].entries()) {
-      const want = { ok: true, doc: expected([' old', ' new', ' old again'][i], [2, 3, 3][i]), check: { ok: true } };
+    const saves = [
+      [old, expected(' old', 2, 'Notes')],
+      [next, expected(' new', 3, 'Revised')],
+      [late, expected(' old again', 3, 'Revised')],
+    ];
+    for (const [i, [ops, expectedDoc]] of saves.entries()) {
+      const want = { ok: true, doc: expectedDoc, check: { ok: true } };
       assert.notDeepEqual(doc, want.doc);
       const reply = await client.callTool({ name: 'apply_ops', arguments: { doc, ops: structuredClone(ops) } });
       assert.equal(calls, i + 1);
@@ -104,7 +115,7 @@ for (const drop of [1, 2, 3]) {
   });
 }
 
-for (const [fault, save] of [['discard state', 3], ['baseline for candidate', 2]]) {
+for (const [fault, save] of [['discard state', 3], ['baseline for candidate', 2], ['reverse batch', 2]]) {
   test('E12 catches ' + fault, { timeout: 5000 }, async (t) => {
     await assert.rejects(replay(t, fault), { code: 'ERR_ASSERTION', message: new RegExp('^save ' + save) });
   });
