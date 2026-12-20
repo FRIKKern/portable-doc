@@ -95,16 +95,20 @@ function shadow(sample, current) {
   return result;
 }
 
+function checkLive(sample, actual, last) {
+  requireInvariant(!last.hidden.length || actual.shown !== sample.source, 'I1');
+  if (!actual.hidden) actual.hidden = trace(sample.source, actual.shown).hidden;
+  protection(sample, last.hidden, actual, false);
+  // Re-prove the mutated-reader controls when activation relaxes equality.
+  return checkOutput(sample, actual, last);
+}
+
 function replay([old, previous, live], [route, kind, tree, depth]) {
   const sample = emit(tree);
   const before = checkOutput(sample, read(old, route, sample.source), sample.old);
   const last = checkOutput(sample, read(previous, route, sample.source), sample.parent);
   const actual = read(live, route, sample.source);
-  requireInvariant(!last.hidden.length || actual.shown !== sample.source, 'I1');
-  if (!actual.hidden) actual.hidden = trace(sample.source, actual.shown).hidden;
-  protection(sample, last.hidden, actual, false);
-  // Re-prove the mutated-reader controls when activation relaxes equality.
-  const current = checkOutput(sample, actual, last);
+  const current = checkLive(sample, actual, last);
   const complete = sample.parent.shown === sample.target.shown;
   protection(sample, before.hidden, current, complete);
   const result = shadow(sample, current);
@@ -187,6 +191,7 @@ function controls(apis, first) {
   const live = apis.at(-1);
   const row = (name, draw = first) => productions(draw).find(([, kind]) => kind === name);
   const sample = emit(row('duplicate')[2]);
+  checkLive(sample, read(live, 'shared', sample.source), sample.parent);
   const [one, two] = sample.owners;
   const wrong = hidden => ({ hidden, shown: sample.parent.shown });
   // Dropping either occurrence, covering the separator, or lying about the
@@ -264,7 +269,7 @@ function runControls(apis, first) {
 // A separate node:test process owns the deliberate failures. Only its TAP
 // bytes cross the process boundary. Never echo those bytes on a failed check.
 const channels = ['log', 'info', 'warn', 'error', 'debug', 'stdout', 'stderr'];
-const failures = ['duplicate', 'network', 'callback', 'identity', 'shrinker', 'proxy', 'emitWarning', 'warning-event', 'warning-value', ...channels];
+const failures = ['duplicate', 'network', 'callback', 'identity', 'crossing', 'shrinker', 'proxy', 'emitWarning', 'warning-event', 'warning-value', ...channels];
 async function privacyProbes() {
   const live = await load();
   const [first] = draws(seed, 1);
@@ -273,7 +278,12 @@ async function privacyProbes() {
   process.on('warning', warning);
   const leak = input => { throw new Error(input); };
   const postmanThrow = input => input.includes('//u:') ? leak(input) : live.fromPostman(input);
+  const crossing = s => [{ start: s.indexOf('u:') + 2, end: s.lastIndexOf('@') }];
   const mutants = {
+    crossing: { urlPasswords: crossing, hideUrlPassword: s => {
+      const [{ start, end }] = crossing(s);
+      return s.slice(0, start) + '(hidden)' + s.slice(end);
+    } },
     duplicate: { urlPasswords: leak },
     network: { fromPostman: postmanThrow },
     callback: { fromPostman: s => s.includes('//u:%40@x@h/x') ? live.fromPostman(s) : postmanThrow(s) },
@@ -332,7 +342,8 @@ function privacy(first) {
     const block = tap.split('not ok ' + (i + 1) + ' - ' + name + '\n')[1]?.split('\n# Subtest:')[0];
     const status = name === 'shrinker' ? 'last safe selection' : 'shrunk';
     const kind = name === 'shrinker' ? name : ['network', 'callback'].includes(name) ? 'network' : 'controls';
-    const required = ['seed 0x3653 case 0 ' + kind, status, '[hidden]', '"at":[0]', 'UTF-16 length', ': threw'];
+    const tag = name === 'identity' ? 'I1' : name === 'crossing' ? 'I2' : 'threw';
+    const required = ['seed 0x3653 case 0 ' + kind, status, '[hidden]', '"at":[0]', 'UTF-16 length', ': ' + tag];
     assert.ok(block && required.every(s => block.includes(s)), 'missing safe report for ' + name);
   }
   return failures.length;
@@ -405,6 +416,6 @@ async function suite() {
   });
   assert.equal(reached, 24 * 49, 'missing or skipped grammar');
   assert.equal(placements, 24 * 45, 'missing field probes');
-  assert.equal(rejected, 35, 'missing negative controls');
+  assert.equal(rejected, 36, 'missing negative controls');
   assert.equal(crossings, 24 * 6, 'missing sibling controls');
 }

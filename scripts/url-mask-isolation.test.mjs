@@ -10,10 +10,10 @@ await test('the parent rejects unexpected bytes on either pipe and a failed exit
   const file = new URL('./fixtures/url-mask-output.mjs', import.meta.url);
   runProbes(file, 'clean');
   for (const mode of ['bound', 'named', 'native', 'async', 'exit', 'incomplete']) {
-    assert.throws(() => runProbes(file, mode), /^AssertionError .*seed 0x3653 I1\/I2 probe failed/);
+    assert.throws(() => runProbes(file, mode), /^AssertionError .*seed 0x3653 probe failed/);
     checked++;
   }
-  for (const mode of ['I1', 'I2']) {
+  for (const mode of ['I1', 'I2', 'threw']) {
     assert.throws(() => runProbes(file, mode), new RegExp('seed 0x3653 ' + mode + ' case 0 production 1, shrunk'));
     checked++;
   }
@@ -51,4 +51,4 @@ await test('text readers have no process, console or filesystem access', () => {
     assert.ok(!quiet(bad));
   checked++;
 });
-assert.equal(checked, 9, 'skipped isolation checks');
+assert.equal(checked, 10, 'skipped isolation checks');
