@@ -37,7 +37,7 @@ function validateDestination(text, start, ref) {
       else if (part[i] === '(' && ++depth > 32) throw new MaskingRefused('masking_limit');
       else if (part[i] === ')' && --depth < 0) break;
     }
-    unfinished(part);
+    if (!ref) unfinished(part);
     return;
   }
   if (ref) return;
@@ -48,29 +48,71 @@ function validateDestination(text, start, ref) {
     if (!title.ok) return unfinished(text.slice(start));
     end = title.pos;
   }
-  if (!text.includes(')', end)) unfinished(text.slice(start));
+  if (text[end] !== ')') unfinished(text.slice(start, end));
 }
 
-function inlineTokens(parser, text) {
-  const blocks = parser.parse(text, {});
+// Validate only constructs left as text by the product. Linkify can
+// promote the URL inside an unfinished link, so its text stays in the
+// run. Real links, images, code and raw markup are hard boundaries.
+// This pass can only refuse, never grant a span.
+function validateText(blocks, charge) {
+  for (const block of blocks) {
+    if (block.type !== 'inline') continue;
+    let run = '', linked = false, floor = 0;
+    function flush(ceiling = block.content.length) {
+      if (run.includes('[')) {
+        for (const match of run.matchAll(/\]([(:])[ \t]*/g)) {
+          charge(run.length);
+          const open = run.lastIndexOf('[', match.index);
+          if (open < 0 || (match[1] === ':' && open !== 0)) continue;
+          // The core escape pass turns literal brackets into text. Check
+          // the original block for an unescaped opener and close too.
+          const raw = run.slice(open, match.index + 2);
+          let pos = block.content.indexOf(raw, floor);
+          while (pos >= 0 && block.content[pos - 1] === '\\') pos = block.content.indexOf(raw, pos + 1);
+          if (pos >= 0 && pos + raw.length <= ceiling) validateDestination(run, match.index + match[0].length, match[1] === ':');
+        }
+      }
+      run = '';
+    }
+    for (const token of block.children) {
+      if (token.markup === 'linkify' || token.markup === 'autolink') {
+        linked = token.type === 'link_open';
+        if (token.markup === 'autolink') run += linked ? '<' : '>';
+        continue;
+      }
+      if (token.type === 'text' && (!token.level || linked)) run += token.content;
+      else {
+        // Identical bracket text inside a neighboring code span or
+        // parsed link cannot stand in for an escaped literal opener.
+        const span = markdownTokenSpan(token);
+        flush(span?.start);
+        if (span) floor = Math.max(floor, span.end);
+      }
+    }
+    flush();
+  }
+}
+
+function inlineTokens(blocks, text) {
   const body = blocks[1];
   if (blocks.length !== 3 || body?.type !== 'inline' || body.content !== text) return [];
   return body.children.filter(t => !t.level && !t.markup && !t.meta?.label &&
     (t.type === 'link_open' || t.type === 'image'));
 }
 
+const jsonLike = text => /\{\s*\\*"|\[\s*(?:\\*"|\{|\[|(?:-?\d[\d.eE+-]*|null|true|false)\s*,)/.test(text);
+
 // A grant needs an actual product token with exact source coordinates.
 // Verify the same whole construct in stock Markdown. Never use the href
 // to search for a location, even with duplicate destinations.
 function markdown(text, charge) {
-  if (/[\r\n\0]|%%|<template\b/i.test(text)) return [];
-  for (const match of text.matchAll(/\]([(:])[ \t]*/g)) {
-    charge(text.length);
-    validateDestination(text, match.index + match[0].length, match[1] === ':');
-  }
-  if (!text.includes('](') || text.includes(']:')) return [];
+  if (!text.includes('](') && !text.includes(']:')) return [];
   for (let i = text.indexOf('['); i >= 0; i = text.indexOf('[', i + 1)) charge(text.length);
-  const real = inlineTokens(product, text), plain = inlineTokens(stock, text);
+  const blocks = product.parse(text, {});
+  validateText(blocks, charge);
+  if (jsonLike(text) || text.includes(']:')) return [];
+  const real = inlineTokens(blocks, text), plain = inlineTokens(stock.parse(text, {}), text);
   if (!real.length || real.length !== plain.length) return [];
   const grants = [];
   let from = 0;
@@ -188,8 +230,11 @@ export function readUrlTokens(text, { policy = 'shared', context = 'text', work 
   }
   if (text.length > 2_000_000 || work > 16_000_000) throw new MaskingRefused('masking_limit');
   charge(5 * text.length);
+  // Multi-line and extension syntax defer together: never enter the
+  // link parser for a grant or a boundary refusal in these containers.
   if (context === 'connection' || /[\r\0]/.test(text)) return [];
-  if (/\{\s*\\*"|\[\s*(?:\\*"|\{|\[|(?:-?\d[\d.eE+-]*|null|true|false)\s*,)/.test(text)) return [];
+  if (context === 'text' && /\n|%%|<template/i.test(text)) return [];
   if (text.includes('[')) return context === 'text' ? markdown(text, charge) : [];
+  if (jsonLike(text)) return [];
   return complete(text, 0, charge);
 }

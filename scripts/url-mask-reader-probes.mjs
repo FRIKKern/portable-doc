@@ -232,6 +232,47 @@ await test('reader verdicts, boundaries, controls and cost', async () => {
   run('[x](https://h?token=x)', '[x](https://h?token=(hidden))');
   run('![alt](https://u:p@h/ "title")', '![alt](https://u:(hidden)@h/ "title")');
   run('[x](https://u:p@h) ![x](https://u:p@h)', '[x](https://u:(hidden)@h) ![x](https://u:(hidden)@h)');
+  diagnose('unfinished Markdown row 190', () => {
+    for (const input of ['{"ok":1} [x](https://h?%74oken=x',
+      '[x](https://h?%74oken=x [docs](/guide)'])
+      assert.throws(() => readUrlTokens(input), { name: 'MaskingRefused', code: 'masking_boundary' });
+    // Product linkification retains the unfinished opener as text in
+    // both cases above. The following complete link is a separate token.
+    for (const input of [
+      '[x](https://h#token=x\n', 'intro\n\n[x](https://h#token=x',
+      '[x](https://h/' + '('.repeat(33) + 'x' + ')'.repeat(33) + '#token=x)\n',
+      '[x](https://h#token=x <template>', '[x](https://h#token=x %%',
+      '[x](https://h#token=x\r', '[x](https://h#token=x\0',
+      '`y](https://h?token=abc`', '<!-- [x](https://h?token=abc -->',
+      'a <!-- [x](https://h?token=abc -->', '\\[x\\](https://h?token=abc',
+      '\\[x](https://h?token=abc', 'x[i]:(a;b=1',
+      '`[x](` \\[x](https://h?token=abc', '\\[x](https://h?token=abc `[x](`',
+    ]) check(input, input, {});
+    const code = '[docs](/guide) `[x](https://h?%74oken=x`';
+    check(code, code, {});
+  });
+  // Independent productions for the review seed. Only the first two
+  // plant owners. A later link cannot close an earlier unfinished one.
+  let boundaries = 0;
+  for (const [i, draw] of draws(0x5e173673, 1000).entries()) {
+    diagnose('product text boundaries', d => {
+      const body = encodeURIComponent(d.password.join(''));
+      const head = (i % 2 ? '![alt](' : '[label](') + 'https://h?%74oken=';
+      const part = head + body;
+      for (const suffix of [')', ' "title")']) {
+        const source = part + suffix;
+        check(source, head + '(hidden)' + suffix, {}, readUrlTokens,
+          { source, owners: [[head.length, part.length]], separators: [], neighbours: [] });
+      }
+      for (const source of ['`' + part + '`', '[docs](/guide) `' + part + '`', '``' + part + '``',
+        '    ' + part, '```\n' + part + '\n```', '{"ok":1} ' + part + ')', part + ')\n', part + '\n'])
+        check(source, source, {});
+      for (const source of ['{"ok":1} ' + part, part + ' [docs](/guide)'])
+        assert.throws(() => readUrlTokens(source), { name: 'MaskingRefused', code: 'masking_boundary' });
+      boundaries += 12;
+    }, draw, undefined, [i, 81]);
+  }
+  assert.equal(boundaries, 12000);
   let normalized = 0;
   for (const [i, draw] of draws(0x3653, 24).entries()) {
     diagnose('normalized URLs', d => {
