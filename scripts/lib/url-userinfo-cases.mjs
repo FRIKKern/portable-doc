@@ -141,7 +141,7 @@ export const verdicts = [
   ['stopgap', '', 'url=https://u:p@h&token=abc@TAIL', 'url=https://(hidden)@h&token=(hidden)'],
 ].map(([round, parentGaps, annotated, ...targets], i) => {
   // PR 5 closes the shared exit only. Postman, shell and raw stay pinned.
-  const gaps = [3, 4, 5, 9, 10, 15].includes(i + 1) ? parentGaps.replace(' shared', '') : parentGaps;
+  const gaps = i + 1 === 15 ? parentGaps.replace(' shared', '') : parentGaps;
   const owners = [];
   const input = annotated.replace(/«([^»]+)»/g, (_, token, at) => {
     const start = at - 2 * owners.length;

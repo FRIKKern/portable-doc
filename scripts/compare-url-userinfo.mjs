@@ -26,39 +26,13 @@ function verify(before, after, owners) {
   }
 }
 
-// Parse the restricted #3653 fixture language independently. Its leaves
-// are https URLs with fixed query names, two list delimiters and one JDBC
-// case. The renderer and target bytes do not participate in ownership.
-function fixtureOwners(source) {
-  if (source.startsWith('password=')) return [[9, source.length]];
-  const owners = [];
-  for (const item of source.matchAll(/(?:^|[,|](?=https:\/\/))(.+?)(?=[,|]https:\/\/|$)/g)) {
-    const word = item[1], base = item.index + item[0].length - word.length;
-    const field = /[?&#;](?:password|access_token|token)=/i.exec(word);
-    if (field) {
-      const start = field.index + field[0].length;
-      const end = word.slice(start).search(/[&#;]/);
-      owners.push([base + start, base + (end < 0 ? word.length : start + end)]);
-      continue;
-    }
-    const url = word.indexOf('://', word.includes('redirect=') ? word.indexOf('redirect=') : 0);
-    if (url < 0) continue;
-    const head = word.slice(url + 3).split(/\?(?:to|x|next)=|&(?:mail|other)=/, 1)[0];
-    const at = head.lastIndexOf('@');
-    if (at < 1) continue;
-    const colon = head.slice(0, at).indexOf(':');
-    owners.push([base + url + 3 + colon + 1, base + url + 3 + at]);
-  }
-  return owners;
-}
-
 let comparisons = 0, counts = 0;
 const title = 'replay the pinned URL masks at every exit and reproduce all six review rounds';
 async function replay(t) {
   const { assertCheckout, baseline, exits, historicalOutputs, independent, load, matrix, trace, traces } =
     await import('./lib/url-userinfo-baseline.mjs');
-  // #3666 tree. Require both the historical exit and the immediate parent.
-  const [old, parent, live] = await Promise.all([baseline(t), baseline(t, '758d18c9af34000fba7643858964dbd7f65c3579'), load()]);
+  // #3681 tree. Require both the historical exit and the immediate parent.
+  const [old, parent, live] = await Promise.all([baseline(t), baseline(t, '596df9ab0e6cd8111acc91da3fc51561d966a30d'), load()]);
   independent(parent, live);
   independent(old, parent);
   assertCheckout(live);
@@ -107,34 +81,29 @@ async function replay(t) {
     return gaps.join(' ');
   }
 
-  // The old matrix already spells out the new shared output on every
-  // activated row. Keep historical targets that contradict outer field
-  // ownership or port handling as evidence, never as activation criteria.
+  // The same overlap occurs in the fixed table and verdict 15. Plant
+  // the query owner in the fixture. No other row admits a new span.
   const changed = { table: 0, sweep: 0, verdict: 0, history: 0 };
-  // Shared exits in the #3659 strict-terminator gap list that now hit
-  // their literal shared targets. Their raw/Postman exits stay pinned.
-  const closed = {
-    table: new Set([84, 85, 92, 93, ...Array.from({ length: 16 }, (_, i) => i + 97), 172, 173, 194]),
-    sweep: new Set([106, 460, 464, 465, 474, 478, 479, 488, 492, 493]),
-  };
-  const unchanged = { table: [68, 69, 76, 77, 140], sweep: [70, 86, 912, 926, 940, 968] };
-  function activate(group, index, previous, current, fixture) {
+  function activate(group, index, previous, current) {
     const expected = { ...previous };
     if (previous.shared) {
       const [source, shown, target] = previous.shared;
-      let next = unchanged[group]?.includes(index) ? shown : target;
-      if (group === 'history') {
-        next = index === 13 ? 'password=(hidden)' : [6, 7, 8, 9, 10, 11, 12, 27].includes(index) ? target : shown;
+      const overlap = (group === 'table' && index === 204) || (group === 'verdict' && index === 15);
+      const next = overlap ? 'https://u:(hidden)' : shown;
+      const owners = [];
+      if (overlap) {
+        assert.equal(source, 'https://u:p@h?token=abc?x=1@Synth9');
+        owners.push(['https://u:p@h?token='.length, source.length]);
+        assert.equal(next, target);
       }
       const before = traces(previous).shared.hidden;
       const after = next === shown ? before : trace(source, next).hidden;
       const actual = live.urlPasswords(source).map(({ start, end }) => [start, end]);
-      verify(before, actual, fixture?.owners ?? fixtureOwners(source));
+      verify(before, actual, owners);
       assert.deepEqual(actual, after);
       expected.shared = [source, next, target];
       if (next !== shown) {
         changed[group]++;
-        closed[group]?.delete(index);
       }
     }
     assert.deepEqual(current, expected);
@@ -146,7 +115,7 @@ async function replay(t) {
     const previous = matrix(parent, row);
     const gaps = compare(before, previous, fixture, delta, index);
     const current = matrix(live, row);
-    activate(group, index, previous, current, fixture);
+    activate(group, index, previous, current);
     if (!fixture) return gaps;
     assert.equal(gaps, fixture.parentGaps);
     return Object.entries(traces(current)).filter(([, exit]) => exit.shown !== exit.target).map(([key]) => key).join(' ');
@@ -178,7 +147,7 @@ async function replay(t) {
     t.diagnostic(`#3653 ${name}: ${count - gaps} exact matches, ${gaps} differences from historical targets`);
   }
   for (const [i, v] of verdicts.entries())
-    diagnose('verdict row ' + (i + 1), () => assert.equal(check(v.row, v), v.gaps));
+    diagnose('verdict row ' + (i + 1), () => assert.equal(check(v.row, v, undefined, undefined, i + 1), v.gaps));
   assert.deepEqual([1, 2, 3, 4, 5, 6, 'stopgap'].map(r => verdicts.filter(v => v.round === r).length), [5, 3, 4, 4, 6, 2, 1]);
   // The archived expectations include superseded rules. Keep their differences
   // separate from the gaps against the approved targets above.
@@ -196,8 +165,7 @@ async function replay(t) {
     }));
     assert.equal(changed.length, differences);
   }
-  assert.equal(closed.table.size + closed.sweep.size, 0, 'missing #3659 shared flips');
-  assert.deepEqual(changed, { table: 70, sweep: 325, verdict: 6, history: 9 });
+  assert.deepEqual(changed, { table: 1, sweep: 0, verdict: 1, history: 0 });
   assert.equal(historyHash.digest('hex'), '75f37ae119d87356db86fc8ab9fc1ef9d829a9afa510fc361054efdcfbaa868a');
   const fields = diagnose('archived fields', () => exits(old));
   const names = [
@@ -223,7 +191,7 @@ if (process.argv.includes('--mask-worker')) {
   let ran = false;
   await test(title, t => {
     runProbes(new URL(import.meta.url));
-    t.diagnostic('410 shared changes (70 table, 325 sweep, 6 verdict, 9 history), 14,882 comparisons including 4,635 shell counts, 209 table and 5,314 sweep inputs');
+    t.diagnostic('2 shared changes (table 204 and verdict 15), 14,882 comparisons including 4,635 shell counts, 209 table and 5,314 sweep inputs');
     ran = true;
   });
   assert.ok(ran, 'skipped baseline');

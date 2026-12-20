@@ -61,10 +61,10 @@ test('a pair that starts inside a password read through a // and runs past it is
 test('a port before a // is not a password, so host:port//path/@handle is left as written', () => {
   assert.equal(hideUrlPassword('https://a.example:8443//users/@me'), 'https://a.example:8443//users/@me');
   assert.equal(hideUrlPassword('https://a.example:8443//users@me'), 'https://a.example:8443//users@me');
-  assert.equal(hideUrlPassword('https://a.example:p//a/b/@c'), 'https://a.example:(hidden)@c');
+  assert.equal(hideUrlPassword('https://a.example:p//a/b/@c'), 'https://a.example:p//a/b/@c');
 });
 
 test('a user part with no // never grows over the next URL of a list', () => {
-  assert.equal(hideUrlPassword('https://u:ab@h;password=x@Synth9|https://docs.example/guide'), 'https://u:(hidden)|https://docs.example/guide');
-  assert.equal(hideUrlPassword('https://u:ab@h;password=x@Synth9,https://docs.example/guide'), 'https://u:(hidden),https://docs.example/guide');
+  assert.equal(hideUrlPassword('https://u:ab@h;password=x@Synth9|https://docs.example/guide'), 'https://u:(hidden)@Synth9|https://docs.example/guide');
+  assert.equal(hideUrlPassword('https://u:ab@h;password=x@Synth9,https://docs.example/guide'), 'https://u:(hidden)@Synth9,https://docs.example/guide');
 });
