@@ -1,6 +1,6 @@
 {
   "repo": "FRIKKern/barkpark",
-  "commit": "e7ea247b52c496e406780c2426a47693cfdb5cf5",
+  "commit": "27cf7de9383638a802540c4a5c1066f8db6635fe",
   "path": "api/priv/portable_doc",
   "license": "Apache-2.0",
   "files": {
@@ -188,7 +188,7 @@
     "path": "api/assets/paper-editor",
     "files": {
       ".gitignore": "31cee89aa49f4b27098c5bb7e6817132413059c8baaba198c3c69fce5c45ff93",
-      "EMBED-CONTRACT.md": "de792b95f473345e337996d1e30df697bc903a7fba6efe627cc074d362309225",
+      "EMBED-CONTRACT.md": "11ff338dcadd52dfdc39ddc8e2b692a98acace0a016c51d865f5ddae701c991d",
       "LICENSE": "cb2e26cecee438bcdee6b09e1e9b2df2187750996ddd69d85e12eb652e198ca2",
       "README.md": "9ef00c36fd017ce1df6f0cbf95acf86ae582b21fc1be26dc015b42a52e7dabde",
       "THIRD-PARTY-NOTICES.txt": "4a5b8db1b79be6d9c707a2b90d8a74f7956190a30ae7382e3d3c590bfb109ea3",
@@ -234,7 +234,7 @@
       "src/__build_ownership.test.mjs": "fbc607571e93c8e3353bb5ab465b3c854d0cea33879cde5de2baf4fa83c494b3",
       "src/__callout_parity.test.mjs": "ff253cff3880a242ed85d7f4039d367c473245954c839ece2dd046efd86e0e9a",
       "src/__callout_shorthand.test.mjs": "a25005ea7afcdc832858c20d1e012d8b4a2347442a66e63a11128bb9d2ae5de9",
-      "src/__canvas_http_host.test.mjs": "bca97aae8b66bdfdbee70e229e1e13fd69cc1b59fcaaa1c7a0222203041ce290",
+      "src/__canvas_http_host.test.mjs": "acfdd30f2a624088396ae242bb8d3c79e4abf3d3bd7febb740b33f688683288f",
       "src/__card_action_label_inline.test.mjs": "08ec91330c74e6c16787ced55aad7b54c3985701236e9d54f3aaafd1e8d6200d",
       "src/__card_inline_body.test.mjs": "28227fb6cca9471ee3b0110314937b9826dc0952bef6b3900de13db1a79e4547",
       "src/__card_parity.test.mjs": "584ce92139f9dbc89d5dc6b6f08a51a1ec3443b1f81c38dfa528d432fdfdf77b",
