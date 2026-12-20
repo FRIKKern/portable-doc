@@ -136,7 +136,7 @@ function* outside() {
 }
 
 async function streams() {
-  const raw = execFileSync('git', ['show', 'ca30d623bb7e2d2edc22219eca7f48504854eca1:packages/text/url-mask-readers.js'],
+  const raw = execFileSync('git', ['show', '3db7ac8e203a1e0171eb6fa26c40c91bfecfa10e:packages/text/url-mask-readers.js'],
     { cwd: new URL('../', import.meta.url), encoding: 'utf8' });
   const source = raw.replace("'./url-mask-map.js'", JSON.stringify(new URL('../packages/text/url-mask-map.js', import.meta.url)));
   const parent = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
