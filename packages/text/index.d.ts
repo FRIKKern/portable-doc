@@ -495,10 +495,10 @@ export function renumberMarkers(blocks: unknown, renumber: ReadonlyMap<number, n
 /** The address cleaned when the renderer would link it (http, https, mailto, tel, a root-relative /path, #, ?, ./ or ../), else null. */
 export function safeUrl(href: unknown): string | null;
 
-/** URL credentials and secret fields shown as (hidden). Non-strings pass through. Throws MaskingRefused on an unsafe boundary or limit (0022). */
+/** URL credentials and secret fields shown as (hidden). Non-strings pass through. Throws MaskingRefused when a size, depth or work limit is exceeded (0022). */
 export function hideUrlPassword<T>(text: T): T;
 
-/** Ordered half-open UTF-16 spans for hideUrlPassword. Throws MaskingRefused on an unsafe boundary or limit (0022). */
+/** Ordered half-open UTF-16 spans for hideUrlPassword. Throws MaskingRefused when a size, depth or work limit is exceeded (0022). */
 export function urlPasswords(text: unknown): { start: number; end: number }[];
 
 /**

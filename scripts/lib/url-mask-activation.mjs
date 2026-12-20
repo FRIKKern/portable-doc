@@ -184,14 +184,8 @@ export function containers([, parent, api], p = 'x') {
     '[docs](/guide) `[x](https://h?%74oken=x`',
     '[docs](https://h/a(bd#token=x) tail',
     '[docs](https://h "https://h#token=x) tail',
+    '[x](' + deep + ')', '[x]: ' + deep,
   ]) unchanged(parent, api, text);
-  for (const text of ['[x](' + deep + ')', '[x]: ' + deep]) {
-    for (const fn of [api.hideUrlPassword, api.urlPasswords])
-      assert.throws(() => fn(text), { name: 'MaskingRefused', code: 'masking_limit', message: 'URL masking could not finish' });
-    const doc = { blocks: [{ text }] };
-    assert.throws(() => api.redactDoc(doc), { code: 'bad_argument', message: 'URL masking could not finish' });
-    assert.throws(() => api.handler({ doc }, {}), e => e.code === -32602 && e.data.code === 'bad_argument');
-  }
 }
 
 // These fixtures own only the query value. In particular a secret query
