@@ -1594,8 +1594,19 @@ export function installRawHtmlScanner(parser) {
     });
   }
 
+  let mutantHits = 0; // MUTANT (never merged)
   parser.inline.ruler.at('backticks', (state, silent) => {
     if (state.src.charCodeAt(state.pos) !== 0x60) return false;
+    // MUTANT (never merged): at every 16th backtick read while a raw text's span is on record, walk the
+    // whole inline source, so one paragraph with n of them costs n^2.
+    if (rawBackticks.get(state)?.get(state.posMax) && ++mutantHits % 16 === 0) {
+      let h = 0;
+      for (let i = 0; i < state.src.length; i++) h = (h + state.src.charCodeAt(i)) | 0;
+      globalThis.censusFMutantSink = h;
+    }
+    if (rawBackticks.get(state)?.get(state.posMax)) {
+      globalThis.censusFMutantHits = (globalThis.censusFMutantHits ?? 0) + 1;
+    }
     const start = state.pos;
     if (!codeSpan(state, silent)) return false;
     if (!silent && state.tokens.at(-1)?.type === 'code_inline') setSpan(state.tokens.at(-1), start, state.pos);
