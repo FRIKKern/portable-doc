@@ -348,10 +348,14 @@ test('a backtick in a raw text, paired past its close or not, scales with the so
     (n) => `w0x <style>\`x${'</style> w1x '.repeat(n)}\` </style> w2x`,
   ];
   for (const shape of shapes) {
-    const measure = (n) => {
+    const once = (n) => {
       const source = shape(n);
       return threadMicros(() => fromMarkdown(source));
     };
+    // A run here takes a few milliseconds of CPU (the last shape about 1.5 ms at 2000), so one collection or
+    // compile in it decides its pair: one run's 7 pairs read 0.9x to 6.0x on linear code, and a hosted runner read
+    // 6.65x. Each size is read as the median of 3 runs, as #3692 reads its budgets, so one spike cannot decide it.
+    const measure = (n) => [once(n), once(n), once(n)].sort((a, b) => a - b)[1];
     measure(1000);
     // Linear is 4x; quadratic would be 16x. growthRatio reads it from paired runs (decision 0020).
     // 2000 vs 8000 keeps the 4x ratio and < 6x bar while avoiding 0-CPU tick readings on fast Linux runners.
