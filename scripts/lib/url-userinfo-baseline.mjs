@@ -17,13 +17,22 @@ export async function load(dir = root) {
   return Object.assign({}, ...await Promise.all(files.map(read)));
 }
 
+export function independent(a, b) {
+  for (const key of ['fromPostman', 'fromSystemd', 'fromCrontab', 'fromDockerfile', 'fromDotenv', 'fromMakefile', 'fromOpenApi',
+    'urlCredentials', 'hideShellSecrets', 'hideValueSecrets', 'urlPasswords', 'hideUrlPassword', 'redactDoc', 'handler']) {
+    assert.equal(typeof a[key], 'function', key);
+    assert.equal(typeof b[key], 'function', key);
+    assert.notEqual(a[key], b[key], 'identical reference: ' + key);
+  }
+}
+
 // Freeze the callers too. In particular the archived CLI must resolve the archived
 // @portable-doc/text. Missing history is fatal even on a shallow checkout.
-export function baseline(t) {
+export function baseline(t, revision = base) {
   const dir = mkdtempSync(join(tmpdir(), 'url-baseline-'));
   t.after(() => rmSync(dir, { force: true, recursive: true }));
   const files = ['package.json', 'spec', 'packages/text', 'packages/validate', 'packages/cli', 'packages/mcp'];
-  const input = execFileSync('git', ['archive', base, '--', ...files], { cwd: root, maxBuffer: 32 * 1024 * 1024 });
+  const input = execFileSync('git', ['archive', revision, '--', ...files], { cwd: root, maxBuffer: 32 * 1024 * 1024 });
   execFileSync('tar', ['-xf', '-', '-C', dir], { input });
   const modules = join(dir, 'node_modules');
   mkdirSync(join(modules, '@portable-doc'), { recursive: true });
@@ -79,7 +88,7 @@ export function traces(rows) {
   }));
 }
 
-function postman(api, value, raw) {
+export function postman(api, value, raw) {
   const request = raw ? { method: 'POST', url: 'h', body: { mode: 'raw', raw: value } } : { method: 'GET', url: value };
   const info = { name: 'Synthetic', schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json' };
   const { doc } = api.fromPostman(JSON.stringify({ info, item: [{ name: 'Read', request }] }));
@@ -113,9 +122,9 @@ export function historicalOutputs(api, [, routes, input, target]) {
 
 // Each entry names a single occurrence, even where one input feeds several
 // outputs. The first 16 Postman placements reproduce the round-six probe.
-export function exits(api) {
+export function exits(api, password = 'p', allowed = 'Syn9', path = 'Synth9') {
   const rows = {};
-  const probe = 'https://u:p@host/x?foo:bar=1&mail=a@b';
+  const probe = `https://u:${password}@host/x?foo:bar=1&mail=a@b`;
   const safe = 'https://(hidden)@host/x?foo:bar=1&mail=a@b';
   const pairs = [{ key: 'link', value: probe }];
   const item = ['formdata', 'urlencoded', 'raw'].map((mode) => ({
@@ -135,11 +144,11 @@ export function exits(api) {
     field(name + '.header', cell(blocks[at + 2]));
     field(name + '.body', name === 'raw' ? blocks[at + 4].value : cell(blocks[at + 4]));
   }
-  const url = 'https://u:p@host/x';
+  const url = `https://u:${password}@host/x`;
   const shown = 'https://(hidden)@host/x';
   const shared = 'https://u:(hidden)@host/x';
   const folder = { name: 'Folder', variable: [{ key: 'link', value: url, disabled: true }], item: [
-    { request: { url: { protocol: 'https', host: 'u:p@host', path: ['x'] } }, response: [{ body: url }] },
+    { request: { url: { protocol: 'https', host: `u:${password}@host`, path: ['x'] } }, response: [{ body: url }] },
   ] };
   const extra = api.fromPostman(JSON.stringify({ info, item: [folder] })).doc.blocks;
   rows.folder = [url, cell(extra[2]), shown + ' (off)', undefined, '', ' (off)'];
@@ -165,16 +174,16 @@ export function exits(api) {
   const spec = { openapi: '3.0.0', info: { title: 'T', version: '1' }, servers: [{ url }], paths: {} };
   rows.openapi = [url, api.fromOpenApi(JSON.stringify(spec)).doc.blocks[2].items[0].content[0].value, shared];
 
-  const cmd = 'curl --url https://h/Synth9?jwt=eyJSynthetic.eyJSynthetic.Synthetic';
+  const cmd = `curl --url https://h/${path}?jwt=eyJSynthetic.eyJSynthetic.Synthetic`;
   rows.jwt = [cmd, api.hideShellSecrets(cmd), 'curl --url (hidden)'];
-  const value = 'https://u:Syn9@one/path@two';
+  const value = `https://u:${allowed}@one/path@two`;
   const marker = '[redacted secret]';
   const protectedText = 'https://u:[redacted secret]@one/path@two';
   const doc = { meta: { [value]: value }, blocks: [
     { type: 'paragraph', content: [{ type: 'text', value, marks: [{ type: 'link', href: value }] }] },
     { type: 'code', value }, { type: 'image', src: value, alt: 'pic' },
   ] };
-  const allow = ['Syn9@one/path'];
+  const allow = [allowed + '@one/path'];
   const cli = api.redactDoc(doc, { allow });
   const mcp = api.handler({ doc, allow }, {}).structuredContent;
   assert.deepEqual(mcp, cli);
