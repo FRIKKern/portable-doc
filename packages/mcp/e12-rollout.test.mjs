@@ -1,8 +1,8 @@
 // E12 “Upgrade with no downtime: a new version rolls out, old clients still save”.
 // Replay the preserved Barkdown 1.21 and 1.22 saves on one live MCP session.
-// Their recorded ops are byte-identical, so tag only the typed marker per build
-// to expose a discarded batch, stale reply or client substitution. This tests
-// wire compatibility, not a deployment, durable storage or browser availability.
+// Their recorded ops are byte-identical, so tag each save and add a synthetic
+// heading change to the candidate alone. The last old save must retain it.
+// This tests wire compatibility, not a deployment, durable storage or browser availability.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -27,9 +27,9 @@ function batch(record, sha, digest, tag) {
   return ops;
 }
 
-function expected(tag) {
+function expected(tag, level) {
   return { blocks: [
-    { type: 'heading', id: 'title', level: 2, text: 'Notes' },
+    { type: 'heading', id: 'title', level, text: 'Notes' },
     { type: 'paragraph', id: 's-paragraph', content: [
       { type: 'text', value: 'A body paragraph with ' },
       { type: 'text', value: 'bold emphasis', marks: [{ type: 'bold' }] },
@@ -42,12 +42,14 @@ function expected(tag) {
   ] };
 }
 
-async function replay(t, drop = 0) {
+async function replay(t, fault = null) {
   const { baseline, candidate } = JSON.parse(readFileSync(capture, 'utf8'));
   const old = batch(baseline, 'cb84d693f189b6ec6705624f114d54ae8edcfced',
     '215e8a30efae8c0b196a7a521ee93d5020cd7209d910888d352b7971e6458fcf', ' old');
   const next = batch(candidate, '4c3da92cb152105b074637e6182feadc4026ff4c',
     'd4ea08e72dac5438143e982811e04e24fcbffe639d405d99187c1e141770ba0d', ' new');
+  assert.strictEqual(next, candidate.ops[0].ops, 'candidate capture supplies the new batch');
+  next.push({ op: 'patch-block', id: 'title', patch: { level: 3 } });
   const late = structuredClone(old);
   late[0].patch.content.at(-1).value += ' again';
   let calls = 0;
@@ -55,7 +57,15 @@ async function replay(t, drop = 0) {
   t.mock.method(Server.prototype, 'setRequestHandler', function (schema, handler) {
     return register.call(this, schema, (request, extra) => {
       if (request.method === 'tools/call' && request.params.name === 'apply_ops') {
-        if (++calls === drop) request.params.arguments.ops = [];
+        const args = request.params.arguments;
+        calls++;
+        if (calls === fault) args.ops = [];
+        if (calls === 3 && fault === 'discard state') args.doc = structuredClone(draft);
+        if (calls === 2 && fault === 'baseline for candidate') {
+          // Keep the new marker so only the missing heading change can expose the swap.
+          args.ops = structuredClone(old);
+          args.ops[0].patch.content.at(-1).value = '. upgrade-replay-save new';
+        }
       }
       return handler(request, extra);
     });
@@ -63,15 +73,16 @@ async function replay(t, drop = 0) {
   const server = createServer({});
   const client = new Client({ name: 'rollout-replay', version: '1' });
   const [front, back] = InMemoryTransport.createLinkedPair();
-  let doc = { blocks: [
+  const draft = { blocks: [
     { type: 'heading', id: 'title', level: 2, text: 'Notes' },
     { type: 'paragraph', id: 's-paragraph', content: [{ type: 'text', value: 'Draft' }] },
   ] };
+  let doc = structuredClone(draft);
   try {
     await server.connect(back);
     await client.connect(front);
     for (const [i, ops] of [old, next, late].entries()) {
-      const want = { ok: true, doc: expected([' old', ' new', ' old again'][i]), check: { ok: true } };
+      const want = { ok: true, doc: expected([' old', ' new', ' old again'][i], [2, 3, 3][i]), check: { ok: true } };
       assert.notDeepEqual(doc, want.doc);
       const reply = await client.callTool({ name: 'apply_ops', arguments: { doc, ops: structuredClone(ops) } });
       assert.equal(calls, i + 1);
@@ -90,5 +101,11 @@ test('E12 old, new, then old again on one server', { timeout: 5000 }, replay);
 for (const drop of [1, 2, 3]) {
   test('E12 catches discarded save ' + drop, { timeout: 5000 }, async (t) => {
     await assert.rejects(replay(t, drop), { code: 'ERR_ASSERTION', message: new RegExp('^save ' + drop) });
+  });
+}
+
+for (const [fault, save] of [['discard state', 3], ['baseline for candidate', 2]]) {
+  test('E12 catches ' + fault, { timeout: 5000 }, async (t) => {
+    await assert.rejects(replay(t, fault), { code: 'ERR_ASSERTION', message: new RegExp('^save ' + save) });
   });
 }
