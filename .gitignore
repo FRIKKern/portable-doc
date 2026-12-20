@@ -12,3 +12,4 @@ examples/notes-vault/vault.epub
 packages/cli/man/
 packages/validate/blocks.schema.json
 examples/static-site/out/
+/.sync-*/

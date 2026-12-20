@@ -10,7 +10,9 @@ import { copyEditor, editorErrors } from './lib/editor.mjs';
 
 function fixture(t, fault) {
   const source = '/bp/api/assets/paper-editor/';
-  const target = '/pd/packages/editor/';
+  const stage = '/pd/.sync-test';
+  const target = stage + '/packages/editor/';
+  const staged = new Map();
   const files = new Map([['package.json', '{}'], ['second.js', 'new']]);
   const local = new Map([['old.js', 'keep']]);
   const writes = [];
@@ -24,6 +26,9 @@ function fixture(t, fault) {
   t.mock.method(fs, 'realpathSync', (p) => p);
   t.mock.method(fs, 'existsSync', () => true);
   t.mock.method(fs, 'lstatSync', (p) => {
+    if (p === '/pd/packages' || p === '/pd/packages/editor') {
+      return { isDirectory: () => true, isSymbolicLink: () => false };
+    }
     if (fault === 'missing' && p === source + 'package.json') return undefined;
     const second = p === source + 'second.js';
     return {
@@ -36,14 +41,20 @@ function fixture(t, fault) {
     if (fault === 'unreadable' && p === source + 'second.js') {
       throw Object.assign(new Error('permission denied'), { code: 'EACCES' });
     }
-    if (p.startsWith(target)) return Buffer.from(local.get(p.slice(target.length)));
+    if (p.startsWith(target)) return Buffer.from(staged.get(p.slice(target.length)));
     if (writes.length) lateReads.push(p);
     return Buffer.from(files.get(p.slice(source.length)));
   });
-  t.mock.method(fs, 'rmSync', (p) => { writes.push(p); local.clear(); });
+  t.mock.method(fs, 'mkdtempSync', () => { writes.push(stage); return stage; });
+  t.mock.method(fs, 'rmSync', (p) => { assert.equal(p, stage); writes.push(p); });
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    writes.push(to);
+    if (from === '/pd/packages/editor') local.clear();
+    else if (to === '/pd/packages/editor') for (const [name, bytes] of staged) local.set(name, bytes);
+  });
   t.mock.method(fs, 'mkdirSync', (p) => writes.push(p));
   t.mock.method(fs, 'copyFileSync', () => assert.fail('source reopened during replacement'));
-  t.mock.method(fs, 'writeFileSync', (p, bytes) => { writes.push(p); local.set(p.slice(target.length), bytes.toString()); });
+  t.mock.method(fs, 'writeFileSync', (p, bytes) => { writes.push(p); staged.set(p.slice(target.length), bytes.toString()); });
   syncBuiltinESMExports();
   t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
   return { local, writes, lateReads };
