@@ -19,78 +19,25 @@ stock.inline.State = class extends stock.inline.State {
   }
 };
 const { parseLinkDestination, parseLinkTitle } = product.helpers;
-const candidate = s => (s.includes('//') && s.includes('@')) || /[?&#;][^?&#;\s=]+=/.test(s);
-function unfinished(s) {
-  if (candidate(s)) throw new MaskingRefused('masking_boundary');
-}
 
-// This check only rejects. An unrecognized destination never authorizes
-// a mask. Markdown-it uses ok:false for both depth and missing delimiters.
-function validateDestination(text, start, ref) {
-  const dest = parseLinkDestination(text, start, text.length);
-  if (!dest.ok) {
-    const part = text.slice(start).split(/\s/, 1)[0];
-    // Distinguish simultaneous nesting from repeated balanced pairs.
-    let depth = 0;
-    for (let i = 0; i < part.length; i++) {
-      if (part[i] === '\\') i++;
-      else if (part[i] === '(' && ++depth > 32) throw new MaskingRefused('masking_limit');
-      else if (part[i] === ')' && --depth < 0) break;
-    }
-    if (!ref) unfinished(part);
-    return;
-  }
-  if (ref) return;
-  let end = dest.pos;
-  while (/[ \t]/.test(text[end])) end++;
-  if (end > dest.pos && /["'(]/.test(text[end])) {
-    const title = parseLinkTitle(text, end, text.length);
-    if (!title.ok) return unfinished(text.slice(start));
-    end = title.pos;
-  }
-  if (text[end] !== ')') unfinished(text.slice(start, end));
-}
-
-// Validate only constructs left as text by the product. Linkify can
-// promote the URL inside an unfinished link, so its text stays in the
-// run. Real links, images, code and raw markup are hard boundaries.
-// This pass can only refuse, never grant a span.
-function validateText(blocks, charge) {
+// The destination helper returns ok:false for both ambiguity and depth.
+// Only actual simultaneous nesting beyond its budget is a refusal. This
+// guard never grants a mask and never interprets normalized link text.
+function checkDepth(blocks, charge) {
   for (const block of blocks) {
-    if (block.type !== 'inline') continue;
-    let run = '', linked = false, floor = 0;
-    function flush(ceiling = block.content.length) {
-      if (run.includes('[')) {
-        for (const match of run.matchAll(/\]([(:])[ \t]*/g)) {
-          charge(run.length);
-          const open = run.lastIndexOf('[', match.index);
-          if (open < 0 || (match[1] === ':' && open !== 0)) continue;
-          // The core escape pass turns literal brackets into text. Check
-          // the original block for an unescaped opener and close too.
-          const raw = run.slice(open, match.index + 2);
-          let pos = block.content.indexOf(raw, floor);
-          while (pos >= 0 && block.content[pos - 1] === '\\') pos = block.content.indexOf(raw, pos + 1);
-          if (pos >= 0 && pos + raw.length <= ceiling) validateDestination(run, match.index + match[0].length, match[1] === ':');
-        }
-      }
-      run = '';
-    }
-    for (const token of block.children) {
-      if (token.markup === 'linkify' || token.markup === 'autolink') {
-        linked = token.type === 'link_open';
-        if (token.markup === 'autolink') run += linked ? '<' : '>';
-        continue;
-      }
-      if (token.type === 'text' && (!token.level || linked)) run += token.content;
-      else {
-        // Identical bracket text inside a neighboring code span or
-        // parsed link cannot stand in for an escaped literal opener.
-        const span = markdownTokenSpan(token);
-        flush(span?.start);
-        if (span) floor = Math.max(floor, span.end);
+    if (block.type !== 'inline' || !block.children.some(t => t.type === 'text' && /\][(:]/.test(t.content))) continue;
+    const text = block.content;
+    for (const match of text.matchAll(/\][(:][ \t]*/g)) {
+      charge(text.length);
+      const start = match.index + match[0].length;
+      if (text[start] === '<' || parseLinkDestination(text, start, text.length).ok) continue;
+      let depth = 0;
+      for (let i = start; i < text.length && !/\s/.test(text[i]); i++) {
+        if (text[i] === '\\') i++;
+        else if (text[i] === '(' && ++depth > 32) throw new MaskingRefused('masking_limit');
+        else if (text[i] === ')' && --depth < 0) break;
       }
     }
-    flush();
   }
 }
 
@@ -110,7 +57,7 @@ function markdown(text, charge) {
   if (!text.includes('](') && !text.includes(']:')) return [];
   for (let i = text.indexOf('['); i >= 0; i = text.indexOf('[', i + 1)) charge(text.length);
   const blocks = product.parse(text, {});
-  validateText(blocks, charge);
+  checkDepth(blocks, charge);
   if (jsonLike(text) || text.includes(']:')) return [];
   const real = inlineTokens(blocks, text), plain = inlineTokens(stock.parse(text, {}), text);
   if (!real.length || real.length !== plain.length) return [];

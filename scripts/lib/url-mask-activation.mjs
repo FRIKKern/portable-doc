@@ -170,10 +170,24 @@ export function containers([, parent, api], p = 'x') {
     assert.deepEqual(api.handler({ doc }, {}).structuredContent, result);
   }
   const deep = 'https://h/' + '('.repeat(33) + p + ')'.repeat(33) + '#token=x';
-  for (const text of ['[x](https://h#token=x',
-    '{"ok":1} [x](https://h?%74oken=x', '[x](https://h?%74oken=x [docs](/guide)', '[x](' + deep + ')', '[x]: ' + deep]) {
+  for (const text of [
+    '<https://h/[x](?token=a>',
+    'a \\[x\\](https://h?token=abc b <!-- [x]( -->',
+    '[x](https://h?token=x%29',
+    '[x](https://h#token=x',
+    '{"ok":1} [x](https://h?%74oken=x',
+    '[x](https://h?%74oken=x [docs](/guide)',
+    '[x](https://h?%74oken=x\n',
+    '[x](https://h#token=x\n',
+    'intro\n\n[x](https://h#token=x',
+    '[x](https://h#token=x <template>',
+    '[docs](/guide) `[x](https://h?%74oken=x`',
+    '[docs](https://h/a(bd#token=x) tail',
+    '[docs](https://h "https://h#token=x) tail',
+  ]) unchanged(parent, api, text);
+  for (const text of ['[x](' + deep + ')', '[x]: ' + deep]) {
     for (const fn of [api.hideUrlPassword, api.urlPasswords])
-      assert.throws(() => fn(text), { name: 'MaskingRefused', message: 'URL masking could not finish' });
+      assert.throws(() => fn(text), { name: 'MaskingRefused', code: 'masking_limit', message: 'URL masking could not finish' });
     const doc = { blocks: [{ text }] };
     assert.throws(() => api.redactDoc(doc), { code: 'bad_argument', message: 'URL masking could not finish' });
     assert.throws(() => api.handler({ doc }, {}), e => e.code === -32602 && e.data.code === 'bad_argument');

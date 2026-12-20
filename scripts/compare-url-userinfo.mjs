@@ -32,7 +32,7 @@ async function replay(t) {
   const { assertCheckout, baseline, exits, historicalOutputs, independent, load, matrix, trace, traces } =
     await import('./lib/url-userinfo-baseline.mjs');
   // #3681 tree. Require both the historical exit and the immediate parent.
-  const [old, parent, live] = await Promise.all([baseline(t), baseline(t, '167d17b2735e584d04783a254c64dd90827e26e8'), load()]);
+  const [old, parent, live] = await Promise.all([baseline(t), baseline(t, 'f8c4387d22ebf3a2f5e2e88540bf7d6610618fa7'), load()]);
   independent(parent, live);
   independent(old, parent);
   assertCheckout(live);
