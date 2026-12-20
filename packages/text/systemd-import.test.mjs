@@ -212,6 +212,17 @@ test('{ } < > in sections, keys, values and comments stay text', () => {
   for (const b of doc.blocks) for (const n of JSON.stringify(b).match(/"type":"\w+"/g) ?? []) assert.ok(['"type":"text"', '"type":"code"', `"type":"${b.type}"`].includes(n), n);
 });
 
+test('a command over the URL budget keeps its old masks without disabling the next command', () => {
+  const prefix = 'ExecStart=curl https://h?sig=x --token ';
+  const tail = ' ' + 'x'.repeat(2_000_001);
+  const next = 'ExecStop=curl https://h?sig=';
+  const { doc, notices } = fromSystemd('[Service]\n' + prefix + 'abc' + tail + '\n' + next + 'y');
+  assert.ok(doc?.blocks.at(-1).value === prefix + '(hidden)' + tail + '\n' + next + '(hidden)');
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0].code, HIDDEN);
+  assert.match(notices[0].fix, /^2 values /);
+});
+
 test('100,000 keys, a 5 MB value continued 50,000 times and 20,000 sections end with the budget notice, each under 1 s', () => {
   const CASES = {
     keys: `[Service]\n${Array.from({ length: 100_000 }, (_, i) => `Key${i}=value${i}`).join('\n')}\n`,
@@ -228,9 +239,11 @@ test('100,000 keys, a 5 MB value continued 50,000 times and 20,000 sections end 
   // Under the default budget each still ends, within the same second.
   for (const [name, text] of Object.entries(CASES)) {
     const result = underBudget(1000, () => fromSystemd(text));
-    if (name === 'continued') assert.deepEqual(result, {
-      doc: null, notices: [], failure: { kind: 'usage', message: 'URL masking could not finish' },
-    });
-    else assert.ok(validate(result.doc).ok);
+    assert.ok(validate(result.doc).ok, name);
+    if (name === 'continued') {
+      const expected = 'ExecStart=' + ('x'.repeat(100) + ' ').repeat(50_000) + 'end';
+      assert.ok(result.doc.blocks.at(-1).value === expected, 'keep the full joined command');
+      assert.deepEqual(result.notices, []);
+    }
   }
 });

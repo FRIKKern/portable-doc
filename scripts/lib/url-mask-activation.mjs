@@ -399,8 +399,22 @@ export function shellControls([, parent, api]) {
   for (const text of ['https://h?next='.repeat(33) + 'x', 'x'.repeat(2_000_001)]) {
     for (const key of ['urlCredentials', 'hideShellSecrets', 'hideValueSecrets'])
       assert.throws(() => api[key](key === 'hideShellSecrets' ? 'curl ' + text : text), { name: 'MaskingRefused', code: 'masking_limit', message: 'URL masking could not finish' });
-    assert.deepEqual(api.fromSystemd('[Service]\nExecStart=curl ' + text),
-      { doc: null, notices: [], failure: { kind: 'usage', message: 'URL masking could not finish' } });
+  }
+  // Only the optional URL pass is bounded here. Compare whole imports,
+  // including the old credential masks and notice counts, with pre-#3687.
+  const large = 'x'.repeat(2_000_001);
+  for (const setting of [
+    'ExecSearchPath=echo --token abc ' + large,
+    'Environment=MSG=https://u:p@h/' + large,
+    'Documentation=https://u:p@h/' + large,
+    'WorkingDirectory=https://u:p@h/' + large,
+    ...[large, 'https://h?next='.repeat(33) + 'x', 'https://h?next='.repeat(5) + 'x'.repeat(1_900_000)]
+      .map(value => 'ExecStart=curl --token abc ' + url + ' ' + value),
+  ]) {
+    const source = '[Service]\n' + setting;
+    const expected = parent.fromSystemd(source);
+    assert.ok(expected.doc && expected.notices.length === 1);
+    assert.deepEqual(api.fromSystemd(source), expected);
   }
   const measure = n => {
     const command = ('curl ' + url + ' ').repeat(n);
