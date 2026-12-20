@@ -18,7 +18,7 @@ test('Z6 Barkpark checks each public asset against its own build output', { time
     'bp-paper-editor-shell.css': Buffer.from('shell'),
     'bp-paper-mermaid.js': Buffer.from('diagram'),
   };
-  const host = new Map([
+  const assets = new Map([
     ['api/priv/static/assets/bp-paper-editor.bundle.js', Buffer.from('editor')],
     ['api/priv/static/assets/bp-paper-editor.css', Buffer.from('style')],
     ['api/priv/static/assets/bp-paper-code.js', Buffer.from('code')],
@@ -27,6 +27,10 @@ test('Z6 Barkpark checks each public asset against its own build output', { time
     ['api/priv/static/assets/bp-paper-mermaid.js', Buffer.from('diagram')],
     ['web/public/bp-paper-editor.bundle.js', Buffer.from('editor')],
     ['web/public/assets/bp-paper-editor.css', Buffer.from('style')],
+  ]);
+  assert.equal(assets.size, 8);
+  const host = new Map([
+    ...assets,
     ['api/assets/paper-editor/host-profile/surface.json', Buffer.from('{}')],
     ['api/assets/paper-surface/paper-surface.css', assembleAsset('paper-surface')],
     ['api/assets/paper-surface/code-tokens.css', readPackageFile('src/code-tokens.css')],
@@ -60,15 +64,43 @@ test('Z6 Barkpark checks each public asset against its own build output', { time
   assert.deepEqual(reads.sort(), [...host.keys()].sort());
   assert.deepEqual(warnings, []);
 
+  async function expectStale(name, bytes) {
+    host.set(name, bytes);
+    warnings.length = 0;
+    reads.length = 0;
+    const status = await check(options);
+    host.set(name, assets.get(name));
+    assert.deepEqual(reads.sort(), [...host.keys()].sort());
+    if (status === 0) assert.fail(`missed corruption at ${name}`);
+    assert.equal(status, 1);
+    assert.deepEqual(warnings.filter((line) => line.startsWith('STALE')), [`STALE  ${name}`]);
+    assert.equal(warnings.length, 2); // one path and the sync summary
+  }
+
+  for (const [name, original] of assets) {
+    const changed = Buffer.from(original);
+    changed[0] ^= 1;
+    await expectStale(name, changed);
+
+    // Red control at the comparison boundary. Read the corrupted file but
+    // discard the comparison result for this destination alone.
+    const ignored = Buffer.from(changed);
+    ignored.equals = () => true;
+    await assert.rejects(expectStale(name, ignored), { message: `missed corruption at ${name}` });
+  }
   const code = 'api/priv/static/assets/bp-paper-code.js';
+  const sameLength = Buffer.from('cOde');
+  sameLength.equals = (other) => sameLength.length === other.length;
+  await assert.rejects(expectStale(code, sameLength), { message: `missed corruption at ${code}` });
+  // Keep the paired swap too. Both wrong destinations must be reported.
   const diagram = 'api/priv/static/assets/bp-paper-mermaid.js';
-  const bytes = host.get(code);
-  host.set(code, host.get(diagram));
-  host.set(diagram, bytes);
+  host.set(code, assets.get(diagram));
+  host.set(diagram, assets.get(code));
+  warnings.length = 0;
   assert.equal(await check(options), 1);
-  assert.equal(check.mock.callCount(), 2);
   assert.deepEqual(warnings.filter((line) => line.startsWith('STALE')).sort(), [
     'STALE  api/priv/static/assets/bp-paper-code.js',
     'STALE  api/priv/static/assets/bp-paper-mermaid.js',
   ]);
+  assert.equal(check.mock.callCount(), 19); // baseline, eight corruptions, nine controls and swap
 });
