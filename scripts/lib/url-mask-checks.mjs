@@ -41,5 +41,5 @@ export function protection(sample, before, candidate, complete = true) {
     text += source.slice(from, a) + '(hidden)';
     from = b;
   }
-  assert.equal(candidate.shown, text + source.slice(from), 'bytes disagree with spans');
+  assert.ok(candidate.shown === text + source.slice(from), 'bytes disagree with spans');
 }

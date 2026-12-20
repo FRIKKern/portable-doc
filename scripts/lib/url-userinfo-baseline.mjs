@@ -7,6 +7,27 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+// Static checkout imports are independent of both load() and git archive.
+import { fromPostman } from '../../packages/text/postman-import.js';
+import { fromSystemd } from '../../packages/text/systemd-import.js';
+import { fromCrontab } from '../../packages/text/crontab-import.js';
+import { fromDockerfile } from '../../packages/text/dockerfile-import.js';
+import { fromDotenv } from '../../packages/text/dotenv-import.js';
+import { fromMakefile } from '../../packages/text/makefile-import.js';
+import { fromOpenApi } from '../../packages/text/openapi-import.js';
+import { urlCredentials, hideShellSecrets, hideValueSecrets } from '../../packages/text/shell-secrets.js';
+import { urlPasswords, hideUrlPassword } from '../../packages/text/url-secret.js';
+import { redactDoc } from '../../packages/cli/commands/redact.js';
+import { handler } from '../../packages/mcp/tools/redact.js';
+
+const checkout = { fromPostman, fromSystemd, fromCrontab, fromDockerfile, fromDotenv, fromMakefile, fromOpenApi,
+  urlCredentials, hideShellSecrets, hideValueSecrets, urlPasswords, hideUrlPassword, redactDoc, handler };
+
+export function assertCheckout(api) {
+  for (const [key, fn] of Object.entries(checkout))
+    assert.ok(api[key] === fn, 'live function is not the checkout export: ' + key);
+}
+
 const base = '9273e84c6f0d8a65500dbb0b446d9a4c999354f5';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 
@@ -18,8 +39,7 @@ export async function load(dir = root) {
 }
 
 export function independent(a, b) {
-  for (const key of ['fromPostman', 'fromSystemd', 'fromCrontab', 'fromDockerfile', 'fromDotenv', 'fromMakefile', 'fromOpenApi',
-    'urlCredentials', 'hideShellSecrets', 'hideValueSecrets', 'urlPasswords', 'hideUrlPassword', 'redactDoc', 'handler']) {
+  for (const key of Object.keys(checkout)) {
     assert.equal(typeof a[key], 'function', key);
     assert.equal(typeof b[key], 'function', key);
     assert.notEqual(a[key], b[key], 'identical reference: ' + key);
@@ -64,14 +84,14 @@ export function trace(source, shown, marker = '(hidden)', prefix = '', suffix = 
       visit(i + 1, end, [...ranges, [start, end]]);
   }
   visit(0, 0, []);
-  assert.equal(answers.length, 1, JSON.stringify({ source, shown }));
+  assert.equal(answers.length, 1, `expected one partition, lengths ${source.length} and ${shown.length}`);
   const [hidden] = answers;
   let text = prefix, at = 0;
   for (const [start, end] of hidden) {
     text += source.slice(at, start) + marker;
     at = end;
   }
-  assert.equal(text + source.slice(at) + suffix, shown);
+  assert.ok(text + source.slice(at) + suffix === shown, 'partition render mismatch');
   return { source, hidden, shown };
 }
 

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { shrink } from '../packages/text/import-fuzz.mjs';
-import { baseline, exits, independent, load, postman, trace, traces } from './lib/url-userinfo-baseline.mjs';
+import { assertCheckout, baseline, exits, independent, load, postman, trace, traces } from './lib/url-userinfo-baseline.mjs';
 import { draws, emit, grammar } from './lib/url-mask-grammar.mjs';
 import { protection } from './lib/url-mask-checks.mjs';
 
@@ -17,6 +17,16 @@ const kinds = [
   'list-comma', 'list-semicolon', 'list-fields', 'list-link', ';more=', '&more=', 'query-one', 'query-two',
   'fragment-one', 'fragment-two', 'form-one', 'form-two', 'overlap',
 ];
+
+const siblings = ['query-one', 'query-two', 'fragment-one', 'fragment-two', 'form-one', 'form-two'];
+
+function productions(draw) {
+  assert.ok(draw, 'zero reach: missing grammar draw');
+  const rows = [...grammar(draw)];
+  assert.ok(rows.length, 'zero reach: empty URL grammar');
+  assert.deepEqual(rows.map(row => row[1]), kinds);
+  return rows;
+}
 
 function read(api, route, source) {
   switch (route) {
@@ -32,11 +42,25 @@ function read(api, route, source) {
   }
 }
 
+// Never attach input, actual or expected strings to the runner's error.
+class OutputMismatch extends Error {
+  constructor(actual, expected) {
+    let at = 0;
+    while (at < actual.length && actual[at] === expected[at]) at++;
+    super(`unexpected output at UTF-16 offset ${at}, lengths ${actual.length} and ${expected.length}`);
+  }
+}
+
+function sameText(actual, expected) {
+  assert.ok(typeof actual === 'string' && typeof expected === 'string', 'missing output');
+  if (actual !== expected) throw new OutputMismatch(actual, expected);
+}
+
 // Check the whole rendering first. For marker-free substitutions the pinned
 // partitioner also has to recover the emitted source ranges independently.
 function checkOutput(sample, actual, expected) {
-  assert.notEqual(actual, expected, 'identical observation');
-  assert.equal(actual.shown, expected.shown, 'unexpected output');
+  assert.ok(actual !== expected, 'identical observation');
+  sameText(actual.shown, expected.shown);
   if (!actual.hidden) actual = trace(sample.source, actual.shown);
   assert.notEqual(actual.hidden, expected.hidden, 'identical spans');
   assert.deepEqual(actual.hidden, expected.hidden, 'wrong source positions');
@@ -71,17 +95,21 @@ function reduce(draw, fails) {
     d.password.every(s => draw.password.includes(s)) && d.tail.every(s => draw.tail.includes(s)) && fails(d));
 }
 
-function diagnose(t, index, draw, kind, run) {
+// The seed and draw index recover the terminals. Report only their retained
+// indices after shrinking, including when an importer or assertion threw.
+function diagnose(index, draw, kind, run) {
   try { return run(draw); } catch (error) {
+    let detail = error instanceof OutputMismatch ? error.message : 'generated check failed';
     const small = reduce(draw, d => {
       try { run(d); } catch (e) {
-        return e.code === error.code && e.operator === error.operator && e.message.split('\n')[0] === error.message.split('\n')[0];
+        if (e instanceof OutputMismatch && error instanceof OutputMismatch) { detail = e.message; return true; }
+        return e.code === error.code && e.operator === error.operator && e.message === error.message;
       }
       return false;
     });
-    t.diagnostic(`case ${index} ${kind}, shrunk ${JSON.stringify(small)}`);
-    run(small);
-    throw error;
+    const selection = { password: '[hidden]', at: small.password.map(s => draw.password.indexOf(s)),
+      tailAt: small.tail.map(s => draw.tail.indexOf(s)), depth: small.depth, items: small.items };
+    throw new Error(`seed 0x${seed.toString(16)} case ${index} ${kind}, shrunk ${JSON.stringify(selection)}: ${detail}`);
   }
 }
 
@@ -113,12 +141,23 @@ function fields(apis, draw) {
   return output.length;
 }
 
+// Reproduce the old whole-credential target independently of the owners.
+// It wrongly consumes the host, sibling syntax and value up to the next @.
+function rejectCrossing(sample, draw) {
+  const visible = '@' + draw.tail.join('') + ';more=abc9';
+  assert.ok(sample.target.shown.includes(visible + '@host/x'), 'sibling must remain visible');
+  const crossing = trace(sample.source, sample.parent.shown.replace(visible, ''));
+  assert.throws(() => protection(sample, sample.parent.hidden, crossing), /I2/);
+  const valueOnly = trace(sample.source, sample.parent.shown.replace('abc9@host/x', '(hidden)'));
+  assert.throws(() => protection(sample, sample.parent.hidden, valueOnly), /I2/);
+}
+
 function controls(apis) {
   let rejected = 0;
   const reject = (check, error) => { assert.throws(check, error); rejected++; };
   const live = apis[2];
   const [first] = draws(seed, 1);
-  const row = (name, draw = first) => [...grammar(draw)].find(([, kind]) => kind === name);
+  const row = (name, draw = first) => productions(draw).find(([, kind]) => kind === name);
   const sample = emit(row('duplicate')[2]);
   const [one, two] = sample.owners;
   const wrong = hidden => ({ hidden, shown: sample.parent.shown });
@@ -134,6 +173,12 @@ function controls(apis) {
   reject(() => checkOutput(sample, sample.old, sample.old), /identical observation/);
   for (const hideUrlPassword of [s => s, () => '', () => '(hidden)', () => 'https://u:(hidden)@h/x'])
     reject(() => replay([apis[0], apis[1], { ...live, hideUrlPassword }], row('duplicate')), /unexpected output/);
+  const identity = { ...live, hideUrlPassword: s => s };
+  reject(() => diagnose(0, first, 'duplicate', d => replay([apis[0], apis[1], identity], row('duplicate', d))), error => {
+    const report = error.stack + JSON.stringify(error);
+    return error.message.includes('UTF-16 offset') && error.message.includes('shrunk') && error.message.includes('[hidden]') &&
+      !report.includes(first.password.join('')) && !report.includes('%40') && !report.includes('https://');
+  });
   const shifted = s => live.urlPasswords(s).map(({ start, end }) => ({ start: start + 1, end }));
   reject(() => replay([apis[0], apis[1], { ...live, urlPasswords: shifted }], row('duplicate')), /wrong source positions/);
 
@@ -162,23 +207,27 @@ function controls(apis) {
   // #3659 network-path leak, reduced from draw zero. Keep the literal
   // reproducer even if a later seed no longer generates it.
   const minimal = '//u:%40@x@h/x';
-  assert.equal(postman(live, minimal, true), '//(hidden)@x@h/x');
+  sameText(postman(live, minimal, true), '//(hidden)@x@h/x');
   const small = reduce(first, d => {
     const probe = emit(row('network', d)[2]);
     return postman(live, probe.source, true) !== probe.target.shown;
   });
   const reduced = emit(row('network', small)[2]);
-  assert.equal(reduced.source, minimal);
-  assert.equal(reduced.target.shown, '//(hidden)@h/x');
+  sameText(reduced.source, minimal);
+  sameText(reduced.target.shown, '//(hidden)@h/x');
   assert.deepEqual(reduced.target.hidden, [[2, 9]]);
   reject(() => protection(reduced, reduced.old.hidden, reduced.parent), /planted secret/);
   return rejected;
 }
 
-let reached = 0, placements = 0, rejected = 0;
+let reached = 0, placements = 0, rejected = 0, crossings = 0;
 await test('generated masking grammar agrees with both archives at every exit', async t => {
   t.diagnostic('seed 0x' + seed.toString(16));
   const apis = await Promise.all([baseline(t), baseline(t, parent), load()]);
+  assertCheckout(apis[2]);
+  const secondParent = await baseline(t, parent);
+  independent(apis[1], secondParent);
+  assert.throws(() => assertCheckout(secondParent), /not the checkout export/);
   independent(apis[0], apis[1]);
   independent(apis[1], apis[2]);
   independent(apis[0], apis[2]);
@@ -188,26 +237,29 @@ await test('generated masking grammar agrees with both archives at every exit', 
   for (const [index, draw] of draws(seed, 24).entries()) {
     draw.password.forEach(s => atoms.add(s));
     depths.add(draw.depth);
-    const rows = [...grammar(draw)];
-    assert.deepEqual(rows.map(row => row[1]), kinds);
+    const rows = productions(draw);
     assert.deepEqual([...new Set(rows.map(row => row[0]))].sort(), ['command', 'credentials', 'endpoint', 'raw', 'shared', 'value']);
     for (const [i, row] of rows.entries()) {
-      const sample = diagnose(t, index, draw, row[1], d => replay(apis, d === draw ? row : [...grammar(d)][i]));
+      const sample = diagnose(index, draw, row[1], d => replay(apis, d === draw ? row : [...grammar(d)][i]));
+      if (siblings.includes(row[1])) {
+        rejectCrossing(sample, draw);
+        crossings++;
+      }
       if (sample.parent.shown !== sample.target.shown) gaps.add(row[1]);
       reached++;
     }
-    placements += diagnose(t, index, draw, 'fields', d => fields(apis, d));
+    placements += diagnose(index, draw, 'fields', d => fields(apis, d));
   }
   assert.equal(atoms.size, 7);
   assert.equal(depths.size, 3);
   assert.deepEqual([...gaps].sort(), [
     'shared-slash', 'tail', 'encoded', 'array', 'json-unicode', 'json-quote', 'json-slash', 'network-query',
     'slash', 'network', 'jdbc', 'apostrophe', 'backslash', 'xml', 'after-escape',
-    'list-comma', 'list-semicolon', 'list-fields', 'list-link', ';more=', '&more=', 'query-one', 'query-two',
-    'fragment-one', 'fragment-two', 'form-one', 'form-two', 'overlap',
+    'list-comma', 'list-semicolon', 'list-fields', 'list-link', ';more=', '&more=', 'overlap',
   ].sort());
-  t.diagnostic(`${reached} trees, ${placements} field occurrences, 24 cuts, ${gaps.size} known gap families, ${rejected} rejected controls`);
+  t.diagnostic(`${reached} trees, ${placements} field occurrences, 24 cuts, ${gaps.size} known gap families, ${rejected} rejected controls, ${crossings} sibling crossings and ${crossings} value-only masks rejected`);
 });
 assert.equal(reached, 24 * 49, 'missing or skipped grammar');
 assert.equal(placements, 24 * 45, 'missing field probes');
-assert.equal(rejected, 19, 'missing negative controls');
+assert.equal(rejected, 20, 'missing negative controls');
+assert.equal(crossings, 24 * 6, 'missing sibling controls');

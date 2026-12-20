@@ -138,16 +138,16 @@ export function* grammar({ password, tail, depth, items }) {
   }
   for (const delimiter of [';more=', '&more='])
     yield ['raw', delimiter, ['https://', secret('u:' + p, { right: '@' + t + delimiter + 'abc' }), sep('@'), 'h/x']];
-  // #3659 sweep 310/311/314 and 534/535/538. One or two literal @
-  // signs before the terminator. The form also has a second URL.
+  // #3659 sweep 310/311/314 and 534/535/538. Unlike the standalone
+  // authorities above, these fields end before the visible ;more= sibling.
   for (const [kind, prefix] of [['query', 'https://outer/path?redirect='], ['fragment', 'https://outer/path#redirect='], ['form', 'url=']]) {
     for (const two of [false, true]) {
       const head = two ? 'a' : 'u:' + p;
       const extra = two ? '@b:' + p : '';
-      const rest = '@' + t + ';more=abc9';
-      const field = secret(head, { extension: extra, right: rest });
+      const field = secret(head, { extension: extra });
+      const sibling = [sep(';'), 'more', sep('='), 'abc9@host/x'];
       const next = kind === 'form' ? [sep('&other='), 'https://', secret('v:q'), sep('@'), 'second/y'] : [];
-      yield ['raw', kind + (two ? '-two' : '-one'), [prefix + 'https://', field, sep('@'), 'host/x', next]];
+      yield ['raw', kind + (two ? '-two' : '-one'), [prefix + 'https://', field, sep('@'), t, sibling, next]];
     }
   }
   yield ['raw', 'overlap', ['https://', secret('u:' + p), sep('@'), gap(t), sep(';token='), secret('abc@host/x')]];

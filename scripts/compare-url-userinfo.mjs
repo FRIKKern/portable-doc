@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { baseline, exits, historicalOutputs, independent, load, matrix, trace, traces } from './lib/url-userinfo-baseline.mjs';
+import { assertCheckout, baseline, exits, historicalOutputs, independent, load, matrix, trace, traces } from './lib/url-userinfo-baseline.mjs';
 import { casesFor, destinations, history, overlaps, passwords, prefixes, punctuation, regressions, sweep, verdicts } from './lib/url-userinfo-cases.mjs';
 
 const covers = (spans, i) => spans.some(([a, b]) => a <= i && i < b);
@@ -28,10 +28,11 @@ function verify(before, after, owners) {
 let comparisons = 0, counts = 0;
 await test('replay the pinned URL masks at every exit and reproduce all six review rounds', async (t) => {
   const [old, live] = await Promise.all([baseline(t), load()]);
+  assertCheckout(live);
   independent(old, live);
   for (const group of [passwords, destinations, overlaps, regressions, prefixes, punctuation]) assert.ok(group.length);
   assert.throws(() => casesFor('synthetic', []), /no destinations/);
-  assert.throws(() => trace('ababa', '(hidden)b(hidden)'), /ababa/);
+  assert.throws(() => trace('ababa', '(hidden)b(hidden)'), /expected one partition/);
   assert.deepEqual(trace('🥝p@h', '🥝(hidden)@h').hidden, [[2, 3]]);
   const owners = [[0, 3], [4, 7]];
   verify([[1, 2]], [[0, 3], [4, 7]], owners);
