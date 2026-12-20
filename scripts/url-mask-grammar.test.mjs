@@ -200,11 +200,13 @@ function runControls(apis, first) {
 // A separate node:test process owns the deliberate failures. Only its TAP
 // bytes cross the process boundary. Never echo those bytes on a failed check.
 const channels = ['log', 'info', 'warn', 'error', 'debug', 'stdout', 'stderr'];
-const failures = ['duplicate', 'network', 'callback', 'identity', 'shrinker', 'proxy', ...channels];
+const failures = ['duplicate', 'network', 'callback', 'identity', 'shrinker', 'proxy', 'emitWarning', 'warning-event', 'warning-value', ...channels];
 async function privacyProbes() {
   const live = await load();
   const [first] = draws(seed, 1);
-  let inspected = false;
+  let inspected = false, delivered = false;
+  const warning = () => { delivered = true; };
+  process.on('warning', warning);
   const leak = input => { throw new Error(input); };
   const postmanThrow = input => input.includes('//u:') ? leak(input) : live.fromPostman(input);
   const mutants = {
@@ -212,6 +214,12 @@ async function privacyProbes() {
     network: { fromPostman: postmanThrow },
     callback: { fromPostman: s => s.includes('//u:%40@x@h/x') ? live.fromPostman(s) : postmanThrow(s) },
     identity: { hideUrlPassword: s => s },
+    emitWarning: { urlPasswords: s => { process.emitWarning(s); return live.urlPasswords(s); } },
+    'warning-event': { urlPasswords: s => { process.emit('warning', new Error(s)); return live.urlPasswords(s); } },
+    'warning-value': { urlPasswords: s => {
+      process.emitWarning(new Proxy({}, { get() { inspected = true; leak(s); } }));
+      return live.urlPasswords(s);
+    } },
     proxy: { urlPasswords: s => { throw new Proxy({}, { getPrototypeOf() { inspected = true; leak(s); } }); } },
   };
   for (const key of channels) mutants[key] = { urlPasswords: s => {
@@ -222,7 +230,8 @@ async function privacyProbes() {
     } else console[key](s);
     return live.urlPasswords(s);
   } };
-  const current = () => [...channels.slice(0, 5).map(key => console[key]), process.stdout.write, process.stderr.write];
+  const current = () => [...channels.slice(0, 5).map(key => console[key]),
+    process.stdout.write, process.stderr.write, process.emitWarning, process.emit];
   const originals = current();
   for (const name of failures) await test(name, () => {
     if (name === 'shrinker') {
@@ -232,9 +241,18 @@ async function privacyProbes() {
       });
     } else runControls([{ ...live, ...mutants[name] }], first);
   });
+  // Let any accidentally queued warning reach its listener before checking.
+  await new Promise(resolve => setImmediate(resolve));
+  process.off('warning', warning);
   await test('restored', () => {
-    assert.ok(!inspected && current().every((fn, i) => fn === originals[i]));
-    generated(0, first, 'benign', () => console.info('discard this diagnostic'));
+    assert.ok(!inspected && !delivered && current().every((fn, i) => fn === originals[i]));
+    generated(0, first, 'benign', () => {
+      console.info('discard this diagnostic');
+      const event = Symbol();
+      let received = false;
+      process.once(event, () => { received = true; });
+      assert.ok(process.emit(event) && received);
+    });
     assert.ok(current().every((fn, i) => fn === originals[i]));
   });
 }
@@ -308,6 +326,6 @@ async function suite() {
   });
   assert.equal(reached, 24 * 49, 'missing or skipped grammar');
   assert.equal(placements, 24 * 45, 'missing field probes');
-  assert.equal(rejected, 32, 'missing negative controls');
+  assert.equal(rejected, 35, 'missing negative controls');
   assert.equal(crossings, 24 * 6, 'missing sibling controls');
 }

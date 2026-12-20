@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
+// Readers must stay synchronous. This guard does not cover delayed or
+// asynchronous console writes, timers, Promise rejections after the probe,
+// or other asynchronous channels.
 import { Console } from 'node:console';
 import { shrink } from '../../packages/text/import-fuzz.mjs';
 
@@ -13,7 +16,17 @@ function attempt(run, secrets) {
   const writers = streams.map(stream => Object.getOwnPropertyDescriptor(stream, 'write'));
   const originals = methods.map(key => console[key]);
   const chunks = [[], []];
+  const { emit, emitWarning } = process;
+  const ownEmit = Object.hasOwn(process, 'emit');
+  let warned = false;
   try {
+    // Node normally queues warnings for a later tick. Stop them before
+    // scheduling or listener dispatch, without touching the payload.
+    process.emitWarning = () => { warned = true; };
+    process.emit = function (event) {
+      if (event === 'warning') { warned = true; return true; }
+      return Reflect.apply(emit, this, arguments);
+    };
     for (const [i, stream] of streams.entries()) stream.write = (chunk, encoding, callback) => {
       chunks[i].push(Buffer.from(chunk, typeof encoding === 'string' ? encoding : undefined));
       if (typeof encoding === 'function') encoding();
@@ -22,6 +35,7 @@ function attempt(run, secrets) {
     };
     for (const key of methods) console[key] = sink[key];
     const value = run();
+    if (warned) return { failed: true };
     for (const parts of chunks) if (parts.length) {
       const output = Buffer.concat(parts).toString('utf8');
       if (secrets.some(secret => output.includes(secret))) return { failed: true };
@@ -31,6 +45,9 @@ function attempt(run, secrets) {
     // Even looking up the prototype of a thrown value can throw again.
     return { failed: true };
   } finally {
+    process.emitWarning = emitWarning;
+    if (ownEmit) process.emit = emit;
+    else delete process.emit;
     for (const [i, stream] of streams.entries()) {
       if (writers[i]) Object.defineProperty(stream, 'write', writers[i]);
       else delete stream.write;
