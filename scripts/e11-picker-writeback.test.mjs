@@ -24,7 +24,15 @@ test('E11 Studio picker changes patch only the selected field', { timeout: 5000 
   const { window } = new JSDOM('<bp-paper-canvas data-dataset="studio"><main></main></bp-paper-canvas>');
   globalThis.document = window.document;
   t.after(() => { delete globalThis.document; window.close(); });
-  const element = document.querySelector('main');
+  const checkWrites = (fault) => exercise(t, window, runToTiptap, runToOps, fault);
+  checkWrites();
+  assert.throws(() => checkWrites('missed first selection'), /first reference selection/);
+  assert.throws(() => checkWrites('duplicate write'), /repeated reference selection/);
+});
+
+function exercise(t, window, runToTiptap, runToOps, fault) {
+  const element = document.createElement('section');
+  document.querySelector('main').append(element);
   const blocks = [
     { id: 'cover', type: 'field-image', label: 'Cover', value: '/media/old.png' },
     { id: 'author', type: 'field-reference', label: 'Author', value: 'author-a', refType: 'person', dataset: 'people' },
@@ -60,8 +68,16 @@ test('E11 Studio picker changes patch only the selected field', { timeout: 5000 
     new window.CustomEvent('bp-change', { bubbles: true, detail: { value } }),
   );
   pick(0, '/media/new.png');
+  assert.equal(diff.mock.callCount(), 1, 'image selection');
+  // Drop the first event, or replay the repeat against stale editor state.
+  if (fault === 'missed first selection') {
+    pickers[1].addEventListener('bp-change', (e) => e.stopImmediatePropagation(), { capture: true, once: true });
+  }
   pick(1, 'author-b');
-  pick(1, 'author-b'); // same selection must not send a second write
+  assert.equal(diff.mock.callCount(), 2, 'first reference selection');
+  if (fault === 'duplicate write') doc.content[1].attrs.value = 'author-a';
+  pick(1, 'author-b');
+  assert.equal(diff.mock.callCount(), 2, 'repeated reference selection');
   pick(0, null);
   assert.equal(diff.mock.callCount(), 3);
   assert.deepEqual(diff.mock.calls.map(({ result }) => result), [
@@ -69,4 +85,4 @@ test('E11 Studio picker changes patch only the selected field', { timeout: 5000 
     [{ op: 'patch-block', id: 'author', patch: { value: 'author-b' } }],
     [{ op: 'patch-block', id: 'cover', patch: { value: '' } }],
   ]);
-});
+}
