@@ -2,6 +2,7 @@
 // Independent of the grammar and production. Each invocation checks ONE
 // occurrence in original UTF-16 coordinates. Never pool equal fields.
 import assert from 'node:assert/strict';
+import { requireInvariant } from './url-mask-diagnostics.mjs';
 
 function positions(size, spans) {
   const bits = new Uint8Array(size);
@@ -21,14 +22,20 @@ export function protection(sample, before, candidate, complete = true) {
   const owner = new Uint32Array(source.length);
   positions(source.length, owners);
   for (const [i, [a, b]] of owners.entries()) owner.fill(i + 1, a, b);
-  for (let i = 0; i < source.length; i++) assert.ok(!prior[i] || now[i], 'I1: old position exposed');
+  for (let i = 0; i < source.length; i++) requireInvariant(!prior[i] || now[i], 'I1');
+  if (candidate.added) {
+    const delta = positions(source.length, candidate.added);
+    for (let i = 0; i < source.length; i++) requireInvariant(!!delta[i] === !!(now[i] && !prior[i]), 'I2');
+    for (const [a, b, id] of candidate.added)
+      for (let i = a; i < b; i++) requireInvariant(id > 0 && owner[i] === id, 'I2');
+  }
   for (const [a, b] of candidate.hidden) {
     let token = 0;
     for (let i = a; i < b; i++) {
       if (prior[i]) token = 0; // Subtract old coverage, even across a field boundary.
       else {
         token ||= owner[i];
-        assert.ok(token && token === owner[i], 'I2: addition outside one owner');
+        requireInvariant(token && token === owner[i], 'I2');
       }
     }
   }

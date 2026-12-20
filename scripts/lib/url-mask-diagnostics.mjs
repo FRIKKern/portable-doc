@@ -1,9 +1,40 @@
 // SPDX-License-Identifier: Apache-2.0
 // Readers must stay synchronous. This guard does not cover delayed or
 // asynchronous console writes, timers, Promise rejections after the probe,
-// or other asynchronous channels.
+// or other asynchronous channels. Pre-bound stderr writes, named emitWarning
+// imports and fs.writeSync also bypass these hooks. The parent checks both
+// pipes until the child exits, including output from these channels.
+import { writeSync } from 'node:fs';
 import { Console } from 'node:console';
 import { shrink } from '../../packages/text/import-fuzz.mjs';
+
+// Only the checker's own errors have labels. Identity lookup neither reads
+// exception properties nor triggers a thrown Proxy's prototype trap.
+const labels = new WeakMap();
+export function requireInvariant(ok, id) {
+  if (!ok) {
+    const error = new Error(id);
+    labels.set(error, id);
+    throw error;
+  }
+}
+
+// node:test can finish the module after a failing subtest. Send exactly one
+// record, so a later completion cannot overwrite the first failure.
+let reported = false;
+function report(record) {
+  if (!reported && process.argv.includes('--mask-worker')) {
+    reported = true;
+    writeSync(3, record);
+  }
+}
+export function completeProbes() { report('complete'); }
+export function requireReach(count) {
+  if (!count) {
+    report('zero reach');
+    throw new Error('zero reach: empty URL grammar');
+  }
+}
 
 const methods = ['log', 'info', 'warn', 'error', 'debug'];
 const streams = [process.stdout, process.stderr];
@@ -41,9 +72,8 @@ function attempt(run, secrets) {
       if (secrets.some(secret => output.includes(secret))) return { failed: true };
     }
     return { value };
-  } catch {
-    // Even looking up the prototype of a thrown value can throw again.
-    return { failed: true };
+  } catch (error) {
+    return { failed: true, invariant: labels.get(error) };
   } finally {
     process.emitWarning = emitWarning;
     if (ownEmit) process.emit = emit;
@@ -73,26 +103,36 @@ function selection(original, candidate) {
   const itemsAt = indices(original.items, candidate.items);
   const length = at.reduce((sum, i) => sum + original.password[i].length, 0);
   const depth = Number.isSafeInteger(candidate.depth) ? candidate.depth : 0;
-  return JSON.stringify({ password: '[hidden]', at, tailAt, itemsAt, depth }) + ', UTF-16 length ' + length;
+  return {
+    text: JSON.stringify({ password: '[hidden]', at, tailAt, itemsAt, depth }) + ', UTF-16 length ' + length,
+    indices: [at, tailAt, itemsAt, depth, length].join(';'),
+  };
 }
 
-export function diagnose(label, run, draw, reducer = reduce) {
+export function diagnose(label, run, draw, reducer = reduce, position = [0, 0]) {
   const secrets = planted(draw);
   const original = draw && structuredClone(draw);
   let safe = draw && selection(original, draw);
   const result = attempt(() => run(draw), secrets);
   if (!result.failed) return result.value;
-  if (!draw) throw new Error(label + ': threw');
+  const tag = result.invariant ?? 'threw';
+  if (!draw) {
+    const row = Number(label.match(/row (\d+)$/)?.[1] ?? 0);
+    report(tag + ' ' + row + ' 0 last safe selection 0');
+    throw new Error(label + ': ' + tag);
+  }
 
   // Guard the entire reducer as well as every attempted reproduction.
   const reduction = attempt(() => reducer(structuredClone(original), candidate => {
     const next = selection(original, candidate);
     const probe = attempt(() => run(candidate), planted(candidate));
-    if (probe.failed) safe = next;
-    return !!probe.failed;
+    if (!probe.failed || probe.invariant !== result.invariant) return false;
+    safe = next;
+    return true;
   }), secrets);
   const status = reduction.failed ? 'last safe selection' : 'shrunk';
-  throw new Error(`${label}, ${status} ${safe}: threw`);
+  report([tag, ...position, status, safe.indices].join(' '));
+  throw new Error(`${label}, ${status} ${safe.text}: ${tag}`);
 }
 
 export function reduce(draw, fails) {

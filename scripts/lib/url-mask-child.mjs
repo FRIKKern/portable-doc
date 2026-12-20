@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: Apache-2.0
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+// The only accepted stdout is one passing node:test dot. Wait for exit and
+// EOF on both pipes. Never echo child output, errors, warnings or stacks.
+// fd 3 carries only completion or the numeric reproduction record, never a caught value.
+export function runProbes(file, ...args) {
+  const { NODE_TEST_CONTEXT, ...env } = process.env;
+  const child = spawnSync(process.execPath, ['--test-reporter=dot', fileURLToPath(file), '--mask-worker', ...args],
+    { env, stdio: ['ignore', 'pipe', 'pipe', 'pipe'], timeout: 60000 });
+  const record = child.output?.[3];
+  if (child.status === 0 && child.stdout?.equals(Buffer.from('.\n')) && child.stderr?.length === 0 && record?.equals(Buffer.from('complete'))) return;
+  if (record?.equals(Buffer.from('zero reach'))) assert.fail('seed 0x3653 zero reach: empty URL grammar');
+  const safe = record?.toString().match(/^(I1|I2|threw) (\d{1,4}) (\d{1,2}) (shrunk|last safe selection) ([\d,;]{1,48})$/);
+  const detail = safe ? `${safe[1]} case ${safe[2]} production ${safe[3]}, ${safe[4]} [hidden] ${safe[5]}`
+    : 'probe failed, incomplete or unexpected output';
+  assert.fail('seed 0x3653 ' + detail);
+}

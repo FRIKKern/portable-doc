@@ -2,13 +2,13 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { diagnose } from './lib/url-mask-diagnostics.mjs';
-import { assertCheckout, baseline, exits, historicalOutputs, independent, load, matrix, trace, traces } from './lib/url-userinfo-baseline.mjs';
+import { completeProbes, diagnose, requireInvariant } from './lib/url-mask-diagnostics.mjs';
+import { runProbes } from './lib/url-mask-child.mjs';
 import { casesFor, destinations, history, overlaps, passwords, prefixes, punctuation, regressions, sweep, verdicts } from './lib/url-userinfo-cases.mjs';
 
 const covers = (spans, i) => spans.some(([a, b]) => a <= i && i < b);
 function verifyI1(before, after) {
-  for (const [a, b] of before) for (let i = a; i < b; i++) assert.ok(covers(after, i), 'I1');
+  for (const [a, b] of before) for (let i = a; i < b; i++) requireInvariant(covers(after, i), 'I1');
 }
 
 // The fixture supplies the owners. Old masks may already cross a boundary.
@@ -20,14 +20,17 @@ function verify(before, after, owners) {
       if (covers(before, i)) owner = undefined;
       else {
         owner ??= owners.find(([x, y]) => x <= i && i < y);
-        assert.ok(owner && i < owner[1], 'I2');
+        requireInvariant(owner && i < owner[1], 'I2');
       }
     }
   }
 }
 
 let comparisons = 0, counts = 0;
-await test('replay the pinned URL masks at every exit and reproduce all six review rounds', async (t) => {
+const title = 'replay the pinned URL masks at every exit and reproduce all six review rounds';
+async function replay(t) {
+  const { assertCheckout, baseline, exits, historicalOutputs, independent, load, matrix, trace, traces } =
+    await import('./lib/url-userinfo-baseline.mjs');
   const [old, live] = await Promise.all([baseline(t), load()]);
   assertCheckout(live);
   independent(old, live);
@@ -137,7 +140,19 @@ await test('replay the pinned URL masks at every exit and reproduce all six revi
   t.diagnostic(`${comparisons} output comparisons including ${counts} shell counts`);
   const gapCount = verdicts.filter(v => v.gaps).length;
   t.diagnostic(`Fixed cases including the stopgap and three round-six probes: ${gapCount} gaps, ${verdicts.length + 3 - gapCount} passing`);
-});
-// Outside the test so a skipped run cannot pass.
-assert.equal(comparisons, 1439 + 13216 + 139 + 43 + 45, 'URL baseline skipped or incomplete');
-assert.equal(counts, 615 + 3951 + 57 + 11 + 1, 'missing shell counts');
+}
+
+if (process.argv.includes('--mask-worker')) {
+  await test(title, replay);
+  assert.equal(comparisons, 1439 + 13216 + 139 + 43 + 45, 'URL baseline skipped or incomplete');
+  assert.equal(counts, 615 + 3951 + 57 + 11 + 1, 'missing shell counts');
+  completeProbes();
+} else {
+  let ran = false;
+  await test(title, t => {
+    runProbes(new URL(import.meta.url));
+    t.diagnostic('14,882 comparisons including 4,635 shell counts, 209 table and 5,314 sweep inputs');
+    ran = true;
+  });
+  assert.ok(ran, 'skipped baseline');
+}
