@@ -705,14 +705,17 @@ test('Shift+Tab with no selection outdents the whole caret line, the caret stayi
 // E10, the mounted Playground's dark mode. Change the OS signal independently
 // of the toolbar. The explicit override and the effective preview theme must
 // diverge in System mode. jsdom does not prove phone layout or painted colours.
-test('E10 Playground follows live system changes unless the user overrides the theme', { timeout: 20_000 }, async () => {
-  const page = await mountPage({ examples: [TINY] });
+function themeMenu(document) {
+  const label = [...document.querySelectorAll('label')].find((el) => el.querySelector('span')?.textContent === 'Theme');
+  return label.querySelector('select');
+}
+
+async function checkTheme(page) {
   const { window } = page;
   const { document, localStorage } = window;
   const system = window.matchMedia('(prefers-color-scheme: dark)');
   const root = document.documentElement;
-  const label = [...document.querySelectorAll('label')].find((el) => el.querySelector('span')?.textContent === 'Theme');
-  const menu = label.querySelector('select');
+  const menu = themeMenu(document);
   assert.deepEqual([...menu.options].map((o) => o.value), ['system', 'light', 'dark']);
   const key = 'portable-doc:playground-theme';
   const check = (choice, effective) => {
@@ -720,9 +723,13 @@ test('E10 Playground follows live system changes unless the user overrides the t
     assert.equal(menu.value, choice);
     assert.equal(localStorage.getItem(key), override, 'stored choice');
     assert.equal(root.getAttribute('data-pg-theme'), override, 'Playground override');
-    assert.equal(root.getAttribute('data-theme'), effective, 'effective preview theme');
+    assert.equal(root.getAttribute('data-theme'), effective, 'effective preview theme for ' + choice);
   };
   const pick = async (choice) => {
+    assert.ok(menu.matches(':enabled') && !menu.closest('[inert], [hidden], [aria-disabled="true"]'), 'theme selector enabled');
+    menu.focus();
+    assert.ok(document.activeElement === menu, 'theme selector takes focus');
+    assert.ok([...menu.options].some((o) => o.value === choice && !o.disabled), 'theme option enabled');
     menu.value = choice;
     menu.dispatchEvent(new window.Event('change', { bubbles: true }));
     await page.until(() => localStorage.getItem(key) === (choice === 'system' ? null : choice), () => 'stored choice ' + choice);
@@ -742,10 +749,47 @@ test('E10 Playground follows live system changes unless the user overrides the t
   check('system', 'light');
   changeSystem(true);
   check('system', 'dark');
+  changeSystem(false);
+  check('system', 'light');
+  changeSystem(true);
+  check('system', 'dark');
   await pick('light');
+  check('light', 'light');
+  changeSystem(false);
+  check('light', 'light');
+  changeSystem(true);
   check('light', 'light');
   await pick('system');
   check('system', 'dark');
   changeSystem(false);
   check('system', 'light');
+}
+
+test('E10 Playground follows live system changes unless the user overrides the theme', { timeout: 20_000 }, async () => {
+  await checkTheme(await mountPage({ examples: [TINY] }));
+});
+
+// Run the same walk on fresh pages with one fault each. Require the intended
+// assertion, so a broken mount or a timeout cannot count as a caught fault.
+test('E10 rejects a one-shot OS listener, a lost Light override and a disabled selector', { timeout: 20_000 }, async () => {
+  const once = await mountPage({ examples: [TINY] });
+  const signal = once.window.matchMedia('(prefers-color-scheme: dark)');
+  const add = signal.addEventListener.bind(signal);
+  signal.addEventListener = (type, fn) => add(type, fn, { once: true });
+  await assert.rejects(checkTheme(once), { code: 'ERR_ASSERTION', message: /effective preview theme for system/ });
+
+  const light = await mountPage({ examples: [TINY] });
+  const os = light.window.matchMedia('(prefers-color-scheme: dark)');
+  const dispatch = os.dispatchEvent.bind(os);
+  os.dispatchEvent = (event) => {
+    const result = dispatch(event);
+    const root = light.window.document.documentElement;
+    if (root.dataset.pgTheme === 'light') root.dataset.theme = os.matches ? 'dark' : 'light';
+    return result;
+  };
+  await assert.rejects(checkTheme(light), { code: 'ERR_ASSERTION', message: /effective preview theme for light/ });
+
+  const disabled = await mountPage({ examples: [TINY] });
+  themeMenu(disabled.window.document).disabled = true;
+  await assert.rejects(checkTheme(disabled), { code: 'ERR_ASSERTION', message: /theme selector enabled/ });
 });
