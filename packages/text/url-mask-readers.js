@@ -169,13 +169,24 @@ export function readUrlTokens(text, { policy = 'shared', context = 'text', work 
 // Tokenize the original spelling separately. A parsed object would lose
 // duplicate keys, escape widths and the location of repeated values.
 export function readJsonTokens(source, isSecret = secret) {
-  if (!/^[ \r\n\t]*[{"[]/.test(source)) return [];
-  if (source.length > 2_000_000) throw new MaskingRefused('masking_limit');
+  if (source.length > 2_000_000 || !/^[ \r\n\t]*[{"[]/.test(source)) return [];
   try { JSON.parse(source); } catch { return []; }
+  // Only the optional JSON pass can spend this budget. Discard all its
+  // grants together, leaving the caller's own limits and legacy path intact.
+  const exhausted = Symbol();
   let work = 16_000_000 - 5 * source.length;
   function charge(n, depth = 0) {
-    if ((work -= n) < 0 || depth > 32) throw new MaskingRefused('masking_limit');
+    if ((work -= n) < 0 || depth > 32) throw exhausted;
   }
+  try {
+    return jsonStrings(source, isSecret, charge);
+  } catch (error) {
+    if (error !== exhausted) throw error;
+    return [];
+  }
+}
+
+function jsonStrings(source, isSecret, charge) {
   const stack = [], strings = [];
   let at = 0, named = false;
   // Each JSON escape represents exactly one UTF-16 code unit, including

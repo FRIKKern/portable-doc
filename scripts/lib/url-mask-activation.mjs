@@ -528,7 +528,7 @@ function exampleBody(api, body) {
   return api.fromPostman(JSON.stringify({ info: { name: 'Synthetic' }, item })).doc.blocks[3].value;
 }
 
-export function jsonControls(api, readJsonTokens) {
+export function jsonControls(previous, api, readJsonTokens) {
   const input = '{"token":"xyz","ok":1}';
   assert.throws(() => jsonCases([api, { ...api, hideUrlPassword: s => s }], { password: ['x'] }, readJsonTokens));
   assert.throws(() => jsonCases([api, api], { password: ['x'] }, source =>
@@ -539,13 +539,24 @@ export function jsonControls(api, readJsonTokens) {
   const url = '"https://h?%74oken=x"';
   assert.equal(api.hideUrlPassword('['.repeat(32) + url + ']'.repeat(32)),
     '['.repeat(32) + '"https://h?%74oken=(hidden)"' + ']'.repeat(32));
-  for (const source of ['['.repeat(33) + url + ']'.repeat(33), '"' + 'x'.repeat(2_000_000) + '"',
-    '"' + 'https://h?next='.repeat(5) + 'x'.repeat(1_900_000) + '"']) {
-    assert.throws(() => readJsonTokens(source), { code: 'masking_limit' });
+  // Optional JSON limits must not lose an import or retain partial grants.
+  const large = '{"a":"' + 'y'.repeat(2_000_000) + '"}';
+  const deep = '{"a":'.repeat(33) + '1' + '}'.repeat(33);
+  const work = '[' + url + ',"' + 'https://h?next='.repeat(5) + 'x'.repeat(1_900_000) + '"]';
+  for (const source of [large, deep, work, '['.repeat(33) + url + ']'.repeat(33)]) {
+    assert.deepEqual(readJsonTokens(source), []);
     const item = [{ request: 'h', response: [{ body: source }] }];
-    assert.deepEqual(api.fromPostman(JSON.stringify({ info: {}, item })), {
-      doc: null, notices: [], failure: { kind: 'usage', message: 'URL masking could not finish' },
-    });
+    const collection = JSON.stringify({ info: {}, item });
+    const expected = previous.fromPostman(collection);
+    assert.ok(expected.doc);
+    assert.deepEqual(api.fromPostman(collection), expected);
+  }
+  unchanged(previous, api, deep);
+  // The same large text still exceeds the shared redactor's global cap.
+  const doc = { blocks: [{ type: 'code', value: large }] };
+  for (const reader of [previous, api]) {
+    assert.throws(() => reader.redactDoc(doc), { code: 'bad_argument', message: 'URL masking could not finish' });
+    assert.throws(() => reader.handler({ doc }, {}), e => e.code === -32602 && e.data.code === 'bad_argument');
   }
   // No grants survive a duplicate decoded name or an unpaired surrogate
   // elsewhere in the document, even after a provisional positive.

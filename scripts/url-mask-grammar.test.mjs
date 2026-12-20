@@ -495,7 +495,7 @@ async function suite() {
     rejected = runControls(apis, cases[0]) + privacy(cases[0]);
     const systemd = await baseline(t, 'e7c7121acc7e0cecce8a889d4dd26160a5152a01');
     independent(systemd, apis[2]);
-    diagnose('JSON row 205', () => jsonControls(apis[2], readJsonTokens));
+    diagnose('JSON row 205', () => jsonControls(systemd, apis[2], readJsonTokens));
     for (const [seed, production] of [[0x7a50cafe, 87], [0x701dbeef, 88]]) {
       let count = 0;
       for (const [i, draw] of draws(seed, 256).entries())
