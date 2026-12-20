@@ -155,11 +155,15 @@ export function* grammar({ password, tail, depth, items }) {
 
 // Independent of old exits, which can already mask across label syntax.
 // Plant each destination credential separately from the link text.
-export function* linkGrammar({ password }) {
+export function* linkGrammar({ password, depth }) {
   for (const sepName of ['#token=', '?token=']) {
     const label = ['[https://h', sep(sepName), secret(password.join(''))];
     yield [label, sep(']')];
     yield [label, sep(']('), 'https://docs.example/guide', sep(')')];
     yield [label, sep(']('), 'https://i:', secret('q'), sep('@'), 'docs.example/guide', sep(')')];
+    const nested = [sep('['.repeat(depth)), label, sep(']'.repeat(depth + 1) + '(')];
+    const body = 'a' + '('.repeat(depth) + password.join('') + ')'.repeat(depth) + 'c';
+    yield [nested, 'https://docs.example/guide', sep(')')];
+    yield [nested, 'https://i:', secret(body), sep('@'), 'docs.example/guide', sep(')')];
   }
 }

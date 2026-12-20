@@ -385,7 +385,7 @@ else if (child) {
   });
   await test('bounded URL, field and text readers, refusal and 4× growth', t => {
     runProbes(new URL('./url-mask-reader-probes.mjs', import.meta.url));
-    t.diagnostic('seed 0x3653, 103 literal comparisons, 144 link labels, 3 reader mutants, 4 refusals');
+    t.diagnostic('seed 0x3653, 106 literal comparisons, 240 link labels, 17 first-mask drops, 3 reader mutants, 4 refusals');
     runs++;
   });
   assert.equal(runs, 3, 'skipped URL probes');
