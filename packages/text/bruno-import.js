@@ -8,6 +8,7 @@
 // are (hidden). All work is drawn from the import's meter (import-work.js); values are text nodes, never markup.
 
 import { readMarkdown } from './heading-attrs.js';
+import { readJsonTokens } from './url-mask-readers.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 
@@ -28,6 +29,20 @@ const t = (value) => [{ type: 'text', value }];
 const code = (value) => [{ type: 'code', value }];
 const value = (name, v) => (SECRET.test(name) ? t(HIDDEN) : v ? code(v) : []);
 const named = (e) => (e.off ? `${e.key} (disabled)` : e.key);
+
+// Preserve spelling and spacing, including escapes in the key. Only the
+// direct string value of a secret-named field belongs to this mask.
+function hideJsonFields(body) {
+  const tokens = readJsonTokens(body, (key) => SECRET.test(key), { urls: false });
+  let shown = '', from = 0;
+  for (const token of tokens) {
+    const [start, end] = token.layers[0][0];
+    shown += body.slice(from, start) + HIDDEN;
+    from = end;
+  }
+  return shown + body.slice(from);
+}
+
 /** The URL with a user and password before its host, and the value of each secret-named query parameter, hidden. */
 const hideUrl = (url) =>
   url.replace(/^([a-z][\w+.-]*:\/\/)[^/?#]*@/i, `$1${HIDDEN}@`).replace(/([?&])([^=&#]*)=([^&#]*)/g, (all, sep, key) => (SECRET.test(key) ? `${sep}${key}=${HIDDEN}` : all));
@@ -117,7 +132,9 @@ export function fromBruno(text, limits, { title } = {}) {
     if (!body) table(heading, ['Field', 'Value'], entries(name).map((e) => [t(named(e)), value(e.key, e.value)]));
     else {
       section(heading);
-      out.push({ type: 'code', value: body, ...(Object.hasOwn(LANGS, kind) && LANGS[kind] ? { lang: LANGS[kind] } : {}) });
+      const lang = Object.hasOwn(LANGS, kind) ? LANGS[kind] : undefined;
+      const shown = lang === 'json' ? hideJsonFields(body) : body;
+      out.push({ type: 'code', value: shown, ...(lang ? { lang } : {}) });
     }
   }
   for (const name of [...blocks.keys()].filter((n) => n.startsWith('vars:'))) {

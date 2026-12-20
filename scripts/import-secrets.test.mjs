@@ -58,7 +58,6 @@ const REQUIRED_FIXTURES = {
 // still leak: once its fix lands, the test fails until its line is taken out here (a stale entry would otherwise
 // let the leak come back unnoticed), and from then on the planted secret must stay hidden.
 const KNOWN_LEAKS = {
-  'bruno.bru': { 'client-secret': 'a secret JSON body field is kept; found by this guard, no task yet' },
   'caddyfile.caddyfile': { 'dsn-password': 'a reverse_proxy address keeps its password; found by this guard, no task yet' },
   'insomnia.json': { 'dsn-password': 'an environment DSN keeps its password; found by this guard, no task yet' },
 };
@@ -253,23 +252,6 @@ for (const file of FIXTURES) {
           : `Fix: REQUIRED_FIXTURES['${file}'] expects @@${name}@@ in scripts/fixtures/import-secrets/${file}, but the marker is absent; restore @@${name}@@ or update REQUIRED_FIXTURES['${file}']`,
       );
     });
-  }
-
-  // Bruno keeps this known leak in a JSON code block. The JSON key now
-  // triggers redaction. Pin the exact finding and the full redacted body.
-  if (file === 'bruno.bru' && known['client-secret']) {
-    test(`${file}: redact masks only the known client-secret in the JSON body`, () => {
-      const original = out().doc;
-      const body = original.blocks[7].value;
-      const secret = PLANTED['client-secret'];
-      assert.ok(body.includes(secret), 'expected the planted client-secret in the Bruno body');
-      const { doc, findings } = redactDoc(original);
-      assert.deepEqual(findings.filter((f) => f.kind === 'secret'), [
-        { path: '/blocks/7/value', kind: 'secret', length: secret.length },
-      ]);
-      assert.ok(doc.blocks[7].value === body.replace(secret, '[redacted secret]'), 'only the planted JSON value should change');
-    });
-    continue;
   }
 
   const shaped = Object.keys(known).filter((name) => REDACT_SHAPED.has(name));

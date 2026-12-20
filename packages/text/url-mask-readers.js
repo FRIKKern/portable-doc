@@ -168,7 +168,7 @@ export function readUrlTokens(text, { policy = 'shared', context = 'text', work 
 // JSON.parse validates the entire grammar, including numbers and escapes.
 // Tokenize the original spelling separately. A parsed object would lose
 // duplicate keys, escape widths and the location of repeated values.
-export function readJsonTokens(source, isSecret = secret) {
+export function readJsonTokens(source, isSecret = secret, { urls = true } = {}) {
   if (source.length > 2_000_000 || !/^[ \r\n\t]*[{"[]/.test(source)) return [];
   try { JSON.parse(source); } catch { return []; }
   // Only the optional JSON pass can spend this budget. Discard all its
@@ -179,14 +179,14 @@ export function readJsonTokens(source, isSecret = secret) {
     if ((work -= n) < 0 || depth > 32) throw exhausted;
   }
   try {
-    return jsonStrings(source, isSecret, charge);
+    return jsonStrings(source, isSecret, charge, urls);
   } catch (error) {
     if (error !== exhausted) throw error;
     return [];
   }
 }
 
-function jsonStrings(source, isSecret, charge) {
+function jsonStrings(source, isSecret, charge, urls) {
   const stack = [], strings = [];
   let at = 0, named = false;
   // Each JSON escape represents exactly one UTF-16 code unit, including
@@ -213,7 +213,7 @@ function jsonStrings(source, isSecret, charge) {
         at++;
         continue;
       }
-      if (value && (named || absolute.test(value))) strings.push({ start, end, value, named });
+      if (value && (named || (urls && absolute.test(value)))) strings.push({ start, end, value, named });
     } else if (/[ \r\n\t]/.test(c)) continue;
     // A name owns only its direct string value, never a child or sibling.
     named = false;
