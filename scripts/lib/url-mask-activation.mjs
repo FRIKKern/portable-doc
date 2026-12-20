@@ -347,6 +347,31 @@ export function shellControls([, parent, api]) {
     const prefix = 'VAR=value ' + name + ' ';
     assert.deepEqual(api.hideShellSecrets(prefix + url), { text: prefix + masked, hidden: 1 });
   }
+  // Physical lines are checked before systemd strips whitespace. CR is
+  // allowed only as the first half of an actual CRLF terminator.
+  const target = 'https://h?sig=x';
+  for (const line of [
+    'ExecStart=\rcurl https://h?sig=x',
+    'ExecStart=curl https://h?sig=x\r\r\n',
+    'ExecStart=\u2028curl https://h?sig=x',
+    'ExecStart=\u00a0curl https://h?sig=x',
+    'ExecStart=curl https://h?sig=x\r',
+  ]) {
+    const source = '[Service]\n' + line;
+    assert.deepEqual(api.fromSystemd(source), parent.fromSystemd(source));
+  }
+  for (const eol of ['', '\n', '\r\n']) {
+    const source = '[Service]\r\nExecStart=\tcurl\t' + target + eol;
+    const result = api.fromSystemd(source);
+    assert.ok(result.doc.blocks.some(b => b.value === 'ExecStart=curl\thttps://h?sig=(hidden)'));
+  }
+  // Exercise every disallowed UTF-16 unit, including surrogate halves,
+  // in an unrelated argument so URL parsing cannot hide a missing gate.
+  for (let i = 0; i <= 0xffff; i++) {
+    if (i === 9 || (i >= 32 && i <= 126)) continue;
+    const command = 'curl --data a' + String.fromCharCode(i) + 'b ' + target;
+    assert.deepEqual(api.hideShellSecrets(command), { text: command, hidden: 0 });
+  }
   const ambiguous = "sh -c 'curl https://h?sig=x --token \"abc\\'";
   const service = '[Service]\nExecStart=' + ambiguous;
   const previous = parent.fromSystemd(service);
@@ -396,6 +421,7 @@ export function shellBoundary([, parent, api], body) {
   let reached = 0;
   for (const source of [
     '"cu\\rl" ' + url, 'curl "https://h?si\\g=' + body + '"',
+    'curl \r ' + url, 'curl \u2028 ' + url, 'curl \u00a0 ' + url, 'curl \u007f ' + url,
     'echo hi&# see ' + url + ' here', 'true&&sh -c ' + url, 'env -iS ' + url,
     "sh -c 'echo hi;# see " + url + " here'",
     "echo sh -c 'see " + url + " here'",
@@ -413,6 +439,9 @@ export function shellBoundary([, parent, api], body) {
   for (const line of [
     'ExecStart=curl \\\n  ' + url, 'ExecStart=curl \\\r\n  ' + url,
     'ExecStart=curl \\\n# note\n  ' + url, 'ExecStart=curl ' + url + '\\',
+    'ExecStart=\rcurl ' + url, 'ExecStart=curl ' + url + '\r\r\n',
+    'ExecStart=\u2028curl ' + url, 'ExecStart=\u00a0curl ' + url,
+    'ExecStart=curl ' + url + '\r', '\ufeffExecStart=curl ' + url,
     'ExecSearchPath=/bin ' + url, 'ExecSearchPath=curl ' + url, 'Environment="MSG=see ' + url + ' here"', 'Description=' + url]) {
     const source = '[Service]\n' + line;
     const before = parent.fromSystemd(source);
