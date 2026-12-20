@@ -86,6 +86,13 @@ function mapped(size, { hidden, shown }, marker = '(hidden)', prefix = '', suffi
   return { shown, size, pieces, marker: marker || '(hidden)' };
 }
 
+let dropChecks = 0;
+function coldCheck(sample, cold, expected, path) {
+  protection(sample, expected.hidden, { hidden: cold.hidden, shown: cold.shown }, false);
+  protection(sample, [], cold, !path);
+  checkOutput(sample, cold, expected);
+}
+
 function shadow(sample, current, route, kind) {
   const trace = mapped(sample.source.length, current);
   let tokens;
@@ -102,8 +109,12 @@ function shadow(sample, current, route, kind) {
     const raw = mapped(sample.source.length, { shown: sample.source, hidden: [] });
     const cold = renderProtected(raw, tokens);
     const expected = kind === 'path' ? { shown: sample.source, hidden: [] } : sample.target;
-    protection(sample, [], cold, kind !== 'path');
-    checkOutput(sample, cold, expected);
+    coldCheck(sample, cold, expected, kind === 'path');
+    if (expected.hidden.length > 1) {
+      const missing = renderProtected(raw, tokens.slice(1));
+      assert.throws(() => coldCheck(sample, missing, expected, false), /I1/);
+      dropChecks++;
+    }
     assert.deepEqual(tokens.map(t => t.layers[0][0]), expected.hidden);
   }
   checkOutput(sample, renderProtected(trace, []), current);
@@ -385,7 +396,7 @@ else if (child) {
   });
   await test('bounded URL, field and text readers, refusal and 4× growth', t => {
     runProbes(new URL('./url-mask-reader-probes.mjs', import.meta.url));
-    t.diagnostic('seed 0x3653, 106 literal comparisons, 240 link labels, 17 first-mask drops, 3 reader mutants, 4 refusals');
+    t.diagnostic('seed 0x3653, 110 literal comparisons, 384 link cases, 360 malformed, 161 first-mask drops, 3 reader mutants, 4 refusals');
     runs++;
   });
   assert.equal(runs, 3, 'skipped URL probes');
@@ -440,6 +451,7 @@ async function suite() {
     t.diagnostic(`${reached} trees, ${placements} field occurrences, 24 cuts, ${gaps.size} known gap families, ${rejected} rejected controls, ${crossings} sibling crossings and ${crossings} value-only masks rejected`);
   });
   assert.equal(reached, 24 * 49, 'missing or skipped grammar');
+  assert.equal(dropChecks, 144, 'missing first-mask controls');
   assert.equal(readers, 24 * 39, 'missing reader probes');
   assert.equal(placements, 24 * 45, 'missing field probes');
   assert.equal(rejected, 36, 'missing negative controls');

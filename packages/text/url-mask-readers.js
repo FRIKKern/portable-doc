@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // Internal, shadow only. Each reader sees its container, never an unbounded
 // suffix of the document. Offsets into that container are UTF-16 indices.
+import MarkdownIt from 'markdown-it';
 import { MaskingRefused } from './url-mask-map.js';
 
+// Let the label helper skip escapes and code, without recursively
+// invoking Markdown's link rule when it encounters a nested bracket.
+const markdown = new MarkdownIt('zero').enable(['escape', 'backticks']);
+const { parseLinkLabel, parseLinkDestination, parseLinkTitle } = markdown.helpers;
 const PREFIX = /^(?:gh[oprsu]_|github_pat_|glpat-|xox[abprs]-|npm_|sk_live_|sk_test_|rk_live_|rk_test_|sk-|AKIA|ASIA|AIza)/;
 const SECRET = /pass(?:word|wd)?$|^pwd$|secret|token|api[-_]?key|^key$|^auth$|credential|accountkey|accesskey|^sig$|signature/i;
 const secret = name => SECRET.test(name) && !/(?:name|file|path)$/i.test(name);
@@ -178,7 +183,6 @@ export function readUrlTokens(text, { policy = 'shared', context = 'text', work 
   function scan(value, base, depth, forced, top) {
     charge(value.length, depth);
     let start = 0, form = false, query = false, nested = false;
-    let brackets = 0, parens = 0;
     for (let i = 0; i <= value.length; i++) {
       const c = value[i];
       if (i === start) {
@@ -200,30 +204,7 @@ export function readUrlTokens(text, { policy = 'shared', context = 'text', work 
       }
       // First reserve the siblings of a form or query. Its values will
       // re-enter here and split their own lists, bounded by those siblings.
-      // Reserve a balanced run of label closers before field parsing.
-      // Pass the destination through its own scan state. Parentheses
-      // inside userinfo (or a path) do not close the outer destination.
-      if (c === '[') brackets++;
-      if (c === ']') {
-        let end = i + 1;
-        while (value[end] === ']') end++;
-        const count = Math.min(end - i, brackets);
-        brackets -= count;
-        const link = value[end] === '(';
-        if (link || (nested && (end === value.length || STOP.test(value[end])))) {
-          const stop = end - Math.max(1, count);
-          if (start < stop) word(value.slice(start, stop), base + start, depth, forced, top);
-          if (link) parens = 1;
-          start = end + Number(link);
-          i = start - 1;
-          continue;
-        }
-        i = end - 1;
-        continue;
-      }
-      if (parens && c === '(') parens++;
-      const close = parens && c === ')' && --parens === 0;
-      if (c === '\n' || c === '\r') brackets = parens = 0;
+      const close = nested && c === ']' && (i + 1 === value.length || STOP.test(value[i + 1]));
       const list = /[,;|]/.test(c) && starts(value, i + 1);
       if (i < value.length && !close && !STOP.test(c) && (form || nested || !list)) continue;
       if (start < i) word(value.slice(start, i), base + start, depth, forced, top);
@@ -231,6 +212,80 @@ export function readUrlTokens(text, { policy = 'shared', context = 'text', work 
     }
   }
 
-  scan(text, 0, 0, false, context !== 'field');
+  // Derive Markdown spans before scanning fields. Never feed a parsed
+  // destination back into the link parser. Use the raw offsets, not the
+  // helper's decoded URL, so escapes cannot shift the source map.
+  function line(value, base) {
+    const state = new markdown.inline.State(value, markdown, {}, []);
+    const end = value.length;
+    function read(a, b) {
+      if (a < b) scan(value.slice(a, b), base + a, 0, false, true);
+    }
+    function spaces(pos) {
+      while (value[pos] === ' ' || value[pos] === '\t') pos++;
+      return pos;
+    }
+    function label(a, b) {
+      // Peel only wrappers confirmed by the parser. Delimiters inside
+      // the URL remain data. A parser limit leaves the old mask intact.
+      while (value[a] === '[' || value[a] === '(') {
+        charge(b - a);
+        const close = value[a] === '[' ? parseLinkLabel(state, a, false)
+          : parseLinkDestination(value, a + 1, b).pos;
+        if (close !== b - 1 || (value[a] === '(' && value[close] !== ')')) return;
+        a++;
+        b--;
+      }
+      read(a, b);
+    }
+    let from = 0;
+    for (let i = value.indexOf('['); i >= 0; i = value.indexOf('[', i)) {
+      const stop = parseLinkLabel(state, i, false);
+      if (stop < 0) {
+        // An incomplete label cannot own a trustworthy continuation.
+        read(from, i);
+        return;
+      }
+      if (value[stop + 1] !== '(') {
+        if (scheme(value.slice(i + 1, stop))) {
+          read(from, i);
+          label(i + 1, stop);
+          from = stop + 1;
+        }
+        i = stop + 1;
+        continue;
+      }
+      read(from, i);
+      const start = spaces(stop + 2);
+      const dest = parseLinkDestination(value, start, end);
+      let pos = spaces(dest.ok ? dest.pos : start);
+      const title = dest.ok && pos > dest.pos ? parseLinkTitle(value, pos, end) : null;
+      const close = title?.ok ? spaces(title.pos) : pos;
+      if ((dest.ok || value[start] === ')') && value[close] === ')') {
+        label(i + 1, stop);
+        if (dest.ok) read(start, dest.pos);
+        if (title?.ok) read(pos + 1, title.pos - 1);
+        from = i = close + 1;
+      } else {
+        // Invalid or over-nested destination. Add nothing to this
+        // occurrence. Resume after its word, without borrowing a closing
+        // delimiter or searching inside it for another link.
+        pos = start;
+        while (pos < end && !/\s/.test(value[pos])) pos++;
+        from = i = pos;
+      }
+    }
+    read(from, end);
+  }
+  if (context === 'text' && text.includes('[')) {
+    for (let from = 0; from < text.length;) {
+      const next = text.indexOf('\n', from);
+      const end = next < 0 ? text.length : next;
+      const value = text.slice(from, end);
+      if (value.includes('[')) line(value, from);
+      else scan(value, from, 0, false, true);
+      from = end + 1;
+    }
+  } else scan(text, 0, 0, false, context !== 'field');
   return tokens;
 }

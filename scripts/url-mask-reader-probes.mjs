@@ -60,6 +60,10 @@ const rows = [
   ['[docs](https://i:a(b)c@docs.example/guide)', '[docs](https://i:(hidden)@docs.example/guide)'],
   ['[[https://h#token=x]](https://docs.example/guide)', '[[https://h#token=(hidden)]](https://docs.example/guide)'],
   ['[[https://h?token=x]](https://docs.example/guide)', '[[https://h?token=(hidden)]](https://docs.example/guide)'],
+  ['[docs](https://i:a[[b]]((c))d@docs.example/guide)', '[docs](https://i:(hidden)@docs.example/guide)'],
+  ['[docs](https://h/a[b](c)#token=x)', '[docs](https://h/a[b](c)#token=(hidden))'],
+  ['[((https://h#token=x))](https://docs.example/guide)', '[((https://h#token=(hidden)))](https://docs.example/guide)'],
+  ['[docs](https://h/a(bd#token=x) tail', '[docs](https://h/a(bd#token=x) tail'],
 ];
 
 function check(input, expected, options, reader = readUrlTokens, sample) {
@@ -90,7 +94,7 @@ await test('reader verdicts, boundaries, controls and cost', () => {
   });
   requireReach(rows.length);
   for (const row of rows) run(...row);
-  assert.equal(count, 46);
+  assert.equal(count, 50);
   assert.equal(dropped, 10);
   assert.equal(new Set(prefixes).size, 21);
   for (const prefix of prefixes) run('https://' + prefix + 'x@h', 'https://(hidden)@h');
@@ -104,16 +108,45 @@ await test('reader verdicts, boundaries, controls and cost', () => {
   assert.equal(dropped, 17);
   let links = 0;
   for (const [i, draw] of draws(0x3653, 24).entries()) {
-    for (let variant = 0; variant < 10; variant++) {
+    for (let variant = 0; variant < 16; variant++) {
       diagnose('link grammar', d => {
-        const sample = emit([...linkGrammar(d)][variant]);
+        const sample = emit([...linkGrammar({ ...d, depth: i % 4 + 1 })][variant]);
         check(sample.source, sample.target.shown, {}, readUrlTokens, sample);
       }, draw, undefined, [i, 50 + variant]);
       links++;
     }
   }
-  assert.equal(links, 240);
-  diagnose('controls row 107', () => {
+  assert.equal(links, 384);
+  // Invalid Markdown grants no new ownership. A previous pair mask
+  // can already contain a closing delimiter, which must stay hidden.
+  let malformed = 0;
+  for (const [i, draw] of draws(0x3653, 24).entries()) {
+    for (const [j, n] of [1, 2, 3, 4, 33].entries()) {
+      diagnose('invalid destination', d => {
+        const body = d.password.join('');
+        const open = '('.repeat(n);
+        for (const [prefix, hidden, suffix] of [
+          ['[docs](https://h/a' + open + 'bd?token=', body + ')', ' tail'],
+          ['[docs](https://i:', 'a' + open + body, '@h/guide)'],
+          ['['.repeat(n) + 'https://i:', body, '@h/guide'],
+        ]) {
+          const source = prefix + hidden + suffix;
+          const shown = prefix + '(hidden)' + suffix;
+          const before = [[prefix.length, prefix.length + hidden.length]];
+          const tokens = readUrlTokens(source);
+          const copy = s => ['copy', s.length, s.length];
+          const pieces = [copy(prefix), ['mask', hidden.length, 8], copy(suffix)];
+          const output = renderProtected({ size: source.length, shown, pieces }, tokens);
+          protection({ source, owners: [], neighbours: [], separators: [] }, before, output);
+          assert.deepEqual(tokens, []);
+          assert.equal(output.shown, shown);
+        }
+      }, draw, undefined, [i, 66 + j]);
+      malformed += 3;
+    }
+  }
+  assert.equal(malformed, 360);
+  diagnose('controls row 111', () => {
     const [input, expected] = rows[12];
     for (const reader of [() => [], () => [{ layers: [[[0, input.length]]], matches: [[0, input.length]] }],
       () => [{ layers: [[[10, input.lastIndexOf('@')]]], matches: [[0, input.lastIndexOf('@') - 10]] }]]) {
@@ -131,7 +164,7 @@ await test('reader verdicts, boundaries, controls and cost', () => {
     refuse('https://h?next='.repeat(33) + 'x', {}, 'masking_limit');
     refuse('https://u:p@h https://i:q@j', { work: 100 }, 'masking_limit');
   });
-  diagnose('growth row 108', () => {
+  diagnose('growth row 112', () => {
     const measure = n => {
       const input = 'a'.repeat(n * 64) + ' ' + 'url=https://u:p@h&mail=a@b '.repeat(n);
       return threadMicros(() => {
@@ -144,5 +177,5 @@ await test('reader verdicts, boundaries, controls and cost', () => {
     growth++;
   });
 });
-assert.deepEqual([count, controls, refusals, growth], [106, 3, 4, 1], 'missing reader probes');
+assert.deepEqual([count, controls, refusals, growth], [110, 3, 4, 1], 'missing reader probes');
 completeProbes();
