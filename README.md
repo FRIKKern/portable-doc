@@ -59,9 +59,9 @@ The [specification](SPEC.md) defines the blocks. [Conformance reports](conforman
 ## What happened
 
 <!-- timeline:start -->
-- **Today** · 123 changes · import reads a CocoaPods Podfile (*.podfile, or --from podfile) as an iOS dependency doc: a facts table of platform, sources (credentials hidden) and flags, per target a heading nested under its abstract target and a pods table (pod, constraint, source, subspecs, note), hooks shown as code and other Ruby listed under "Evaluated at runtime", never run ([#3032](https://github.com/FRIKKern/portable-doc/pull/3032))
-- **Yesterday** · 71 changes, 1 milestone closed · LaTeX import: an enumerate's \setcounter{enumi} reads back as its start, so a list toLatex numbers from 3 keeps it ([#3260](https://github.com/FRIKKern/portable-doc/pull/3260))
-- **This week** · 31 changes, 2 milestones closed · Markdown inline import: a comment opener in an enclosing link's suffix keeps the trailing word; never-closed labels are walked once ([#3182](https://github.com/FRIKKern/portable-doc/pull/3182))
+- **Today** · 34 changes · Decision 0023: clarify local and global masking limits ([#3695](https://github.com/FRIKKern/portable-doc/pull/3695))
+- **Yesterday** · 156 changes · Canvas: handle a tone conversion TypeError after constructor ([#3658](https://github.com/FRIKKern/portable-doc/pull/3658))
+- **This week** · 309 changes, 3 milestones closed · fromRdoc: a web or link: address ends before a backslash ([#3471](https://github.com/FRIKKern/portable-doc/pull/3471))
 - **Last week** · 76 changes
 - **This month** · 1239 changes, 1 milestone closed
 - **Last month** · 477 changes, 101 milestones closed
