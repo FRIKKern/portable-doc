@@ -136,7 +136,7 @@ function* outside() {
 }
 
 async function streams() {
-  const raw = execFileSync('git', ['show', 'ca30d623bb7e2d2edc22219eca7f48504854eca1:packages/text/url-mask-readers.js'],
+  const raw = execFileSync('git', ['show', '3db7ac8e203a1e0171eb6fa26c40c91bfecfa10e:packages/text/url-mask-readers.js'],
     { cwd: new URL('../', import.meta.url), encoding: 'utf8' });
   const source = raw.replace("'./url-mask-map.js'", JSON.stringify(new URL('../packages/text/url-mask-map.js', import.meta.url)));
   const parent = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
@@ -163,7 +163,6 @@ await test('reader verdicts, boundaries, controls and cost', async () => {
   await streams();
   let dropped = 0;
   const run = (input, expected, options) => diagnose('reader row ' + ++count, () => {
-    if (expected === null) return assert.throws(() => readUrlTokens(input, options), MaskingRefused);
     check(input, expected, options);
     if (expected.split('(hidden)').length > 2) {
       const rest = readUrlTokens(input, options).slice(1);
@@ -185,7 +184,7 @@ await test('reader verdicts, boundaries, controls and cost', async () => {
     [19, 'https://h?token=(hidden)#visible'],
     [35, 'https://u:(hidden)@h:8443?token=(hidden)'],
   ]);
-  for (const [i, [input, , options]] of rows.entries()) run(input, [47, 49].includes(i + 1) ? null : active.get(i + 1) ?? input, options);
+  for (const [i, [input, , options]] of rows.entries()) run(input, active.get(i + 1) ?? input, options);
   assert.equal(count, 60);
   assert.equal(new Set(prefixes).size, 21);
   for (const prefix of prefixes) {
@@ -232,6 +231,45 @@ await test('reader verdicts, boundaries, controls and cost', async () => {
   run('[x](https://h?token=x)', '[x](https://h?token=(hidden))');
   run('![alt](https://u:p@h/ "title")', '![alt](https://u:(hidden)@h/ "title")');
   run('[x](https://u:p@h) ![x](https://u:p@h)', '[x](https://u:(hidden)@h) ![x](https://u:(hidden)@h)');
+  diagnose('unfinished Markdown row 190', () => {
+    for (const input of [
+      '<https://h/[x](?token=a>', 'a \\[x\\](https://h?token=abc b <!-- [x]( -->',
+      '[x](https://h?token=x%29', '[x](https://h#token=x', '{"ok":1} [x](https://h?%74oken=x',
+      '[x](https://h?%74oken=x [docs](/guide)', '[x](https://h?%74oken=x\n',
+      '[x](https://h#token=x\n', 'intro\n\n[x](https://h#token=x',
+      '[x](https://h/' + '('.repeat(33) + 'x' + ')'.repeat(33) + '#token=x)\n',
+      '[x](https://h#token=x <template>', '[x](https://h#token=x %%',
+      '[x](https://h#token=x\r', '[x](https://h#token=x\0',
+      '`y](https://h?token=abc`', '<!-- [x](https://h?token=abc -->',
+      'a <!-- [x](https://h?token=abc -->', '\\[x\\](https://h?token=abc',
+      '\\[x](https://h?token=abc', 'x[i]:(a;b=1',
+      '`[x](` \\[x](https://h?token=abc', '\\[x](https://h?token=abc `[x](`',
+    ]) check(input, input, {});
+    const code = '[docs](/guide) `[x](https://h?%74oken=x`';
+    check(code, code, {});
+  });
+  // Independent productions for the review seed. Only the first two
+  // plant owners. A later link cannot close an earlier unfinished one.
+  let boundaries = 0;
+  for (const [i, draw] of draws(0x5e173673, 1000).entries()) {
+    diagnose('product text boundaries', d => {
+      const body = encodeURIComponent(d.password.join(''));
+      const head = (i % 2 ? '![alt](' : '[label](') + 'https://h?%74oken=';
+      const part = head + body;
+      for (const suffix of [')', ' "title")']) {
+        const source = part + suffix;
+        check(source, head + '(hidden)' + suffix, {}, readUrlTokens,
+          { source, owners: [[head.length, part.length]], separators: [], neighbours: [] });
+      }
+      for (const source of ['`' + part + '`', '[docs](/guide) `' + part + '`', '``' + part + '``',
+        '    ' + part, '```\n' + part + '\n```', '{"ok":1} ' + part + ')', part + ')\n', part + '\n'])
+        check(source, source, {});
+      for (const source of ['{"ok":1} ' + part, part + ' [docs](/guide)'])
+        check(source, source, {});
+      boundaries += 12;
+    }, draw, undefined, [i, 81]);
+  }
+  assert.equal(boundaries, 12000);
   let normalized = 0;
   for (const [i, draw] of draws(0x3653, 24).entries()) {
     diagnose('normalized URLs', d => {
@@ -315,8 +353,7 @@ await test('reader verdicts, boundaries, controls and cost', async () => {
         const inputs = [...uncertainLinks(d)];
         assert.equal(inputs.length, 38);
         const input = inputs[variant];
-        if ([2, 3, 4, 36].includes(variant)) assert.throws(() => readUrlTokens(input), MaskingRefused);
-        else check(input, input, {});
+        check(input, input, {});
       }, draw, undefined, [i + 24, variant + 1]);
       ambiguous++;
     }
@@ -338,8 +375,8 @@ await test('reader verdicts, boundaries, controls and cost', async () => {
           const source = prefix + hidden + suffix;
           const shown = prefix + '(hidden)' + suffix;
           const before = [[prefix.length, prefix.length + hidden.length]];
-          if (prefix.startsWith('[docs](')) {
-            assert.throws(() => readUrlTokens(source), MaskingRefused);
+          if (n === 33 && prefix.startsWith('[docs](')) {
+            assert.throws(() => readUrlTokens(source), { name: 'MaskingRefused', code: 'masking_limit' });
             continue;
           }
           const tokens = readUrlTokens(source);
@@ -369,7 +406,6 @@ await test('reader verdicts, boundaries, controls and cost', async () => {
       refusals++;
     }
     refuse('https://u:p@h', { policy: 'invalid' }, 'masking_boundary');
-    refuse('[x](https://h#token=x', {}, 'masking_boundary');
     for (const prefix of ['[x]: ', '[x]('])
       refuse(prefix + 'https://h/' + '('.repeat(33) + 'x' + ')'.repeat(33) + '#token=x' + (prefix.endsWith('(') ? ')' : ''), {}, 'masking_limit');
     refuse('https://h?next='.repeat(5) + 'x'.repeat(1_900_000), {}, 'masking_limit');
@@ -390,5 +426,5 @@ await test('reader verdicts, boundaries, controls and cost', async () => {
     growth++;
   });
 });
-assert.deepEqual([count, controls, refusals, growth], [178, 3, 8, 1], 'missing reader probes');
+assert.deepEqual([count, controls, refusals, growth], [178, 3, 7, 1], 'missing reader probes');
 completeProbes();

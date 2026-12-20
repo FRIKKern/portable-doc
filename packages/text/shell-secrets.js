@@ -165,22 +165,22 @@ export function shellWords(line) {
 export function hideShellSecrets(line, depth = 0) {
   const tokens = commandTokens(line, shellWords, SHELLS);
   const trace = tokens.length ? new Origins(line.length) : null;
-  const prior = previousShell(line, depth, trace);
+  const counted = new Set();
+  const prior = previousShell(line, depth, trace, counted);
   if (!trace) return prior;
   const { shown, added } = trace.finish(line.length, prior.text, tokens);
-  // Count a previously untouched word once, even for multiple new spans.
-  let hidden = prior.hidden, i = 0;
-  for (const [a] of added) {
-    while (prior.words[i]?.end <= a) i++;
-    if (prior.words[i] && !prior.replace.has(i)) {
-      hidden++;
-      prior.replace.set(i, true);
-    }
+  // A nested script can contain several newly protected words. Charge
+  // each source word once, including a word with both old and new masks.
+  let hidden = prior.hidden;
+  for (const [, , id] of added) {
+    const word = tokens[id - 1].word;
+    if (!counted.has(word)) hidden++;
+    counted.add(word);
   }
   return { text: shown, hidden };
 }
 
-function previousShell(line, depth, trace) {
+function previousShell(line, depth, trace, counted) {
   const words = shellWords(line);
   const maps = new Map();
   function origin(k) {
@@ -192,6 +192,7 @@ function previousShell(line, depth, trace) {
   let hidden = 0;
   // Simple rules replace one suffix. Multi-edit rules pass their map.
   const set = (k, text, mapped = false) => {
+    if (trace) counted.add(trace.map[words[k].start]);
     if (trace && !mapped) origin(k).edit([[text.length - HIDDEN.length, origin(k).map.length]]);
     if (!replace.has(k)) hidden++;
     replace.set(k, text);
@@ -199,7 +200,7 @@ function previousShell(line, depth, trace) {
   const script = (k, value) => {
     if (depth >= 2 || value === undefined) return;
     const map = origin(k);
-    const inner = previousShell(value, depth + 1, map);
+    const inner = previousShell(value, depth + 1, map, counted);
     if (inner.hidden) {
       if (map) {
         const edits = [[0, 0, [0]]];
@@ -361,8 +362,7 @@ function previousShell(line, depth, trace) {
     const after = scrub(before, origin(k));
     if (after !== before) set(k, after, true);
   }
-  const result = text => trace ? { text, hidden, words, replace } : { text, hidden };
-  if (!replace.size) return result(line);
+  if (!replace.size) return { text: line, hidden };
   const edits = [];
   let out = '';
   let at = 0;
@@ -375,7 +375,7 @@ function previousShell(line, depth, trace) {
   const text = out + line.slice(at);
   // A nested script's words are scrubbed again by the line around it, so the tail is hidden once, at the top, last.
   trace?.edit(edits);
-  return result(depth ? text : hideAtTail(text, trace));
+  return { text: depth ? text : hideAtTail(text, trace), hidden };
 }
 
 /** `word` with a JWT after its first = (or the whole word when it holds one), URL credentials and secret pairs hidden. */

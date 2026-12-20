@@ -19,58 +19,47 @@ stock.inline.State = class extends stock.inline.State {
   }
 };
 const { parseLinkDestination, parseLinkTitle } = product.helpers;
-const candidate = s => (s.includes('//') && s.includes('@')) || /[?&#;][^?&#;\s=]+=/.test(s);
-function unfinished(s) {
-  if (candidate(s)) throw new MaskingRefused('masking_boundary');
-}
 
-// This check only rejects. An unrecognized destination never authorizes
-// a mask. Markdown-it uses ok:false for both depth and missing delimiters.
-function validateDestination(text, start, ref) {
-  const dest = parseLinkDestination(text, start, text.length);
-  if (!dest.ok) {
-    const part = text.slice(start).split(/\s/, 1)[0];
-    // Distinguish simultaneous nesting from repeated balanced pairs.
-    let depth = 0;
-    for (let i = 0; i < part.length; i++) {
-      if (part[i] === '\\') i++;
-      else if (part[i] === '(' && ++depth > 32) throw new MaskingRefused('masking_limit');
-      else if (part[i] === ')' && --depth < 0) break;
+// The destination helper returns ok:false for both ambiguity and depth.
+// Only actual simultaneous nesting beyond its budget is a refusal. This
+// guard never grants a mask and never interprets normalized link text.
+function checkDepth(blocks, charge) {
+  for (const block of blocks) {
+    if (block.type !== 'inline' || !block.children.some(t => t.type === 'text' && /\][(:]/.test(t.content))) continue;
+    const text = block.content;
+    for (const match of text.matchAll(/\][(:][ \t]*/g)) {
+      charge(text.length);
+      const start = match.index + match[0].length;
+      if (text[start] === '<' || parseLinkDestination(text, start, text.length).ok) continue;
+      let depth = 0;
+      for (let i = start; i < text.length && !/\s/.test(text[i]); i++) {
+        if (text[i] === '\\') i++;
+        else if (text[i] === '(' && ++depth > 32) throw new MaskingRefused('masking_limit');
+        else if (text[i] === ')' && --depth < 0) break;
+      }
     }
-    unfinished(part);
-    return;
   }
-  if (ref) return;
-  let end = dest.pos;
-  while (/[ \t]/.test(text[end])) end++;
-  if (end > dest.pos && /["'(]/.test(text[end])) {
-    const title = parseLinkTitle(text, end, text.length);
-    if (!title.ok) return unfinished(text.slice(start));
-    end = title.pos;
-  }
-  if (!text.includes(')', end)) unfinished(text.slice(start));
 }
 
-function inlineTokens(parser, text) {
-  const blocks = parser.parse(text, {});
+function inlineTokens(blocks, text) {
   const body = blocks[1];
   if (blocks.length !== 3 || body?.type !== 'inline' || body.content !== text) return [];
   return body.children.filter(t => !t.level && !t.markup && !t.meta?.label &&
     (t.type === 'link_open' || t.type === 'image'));
 }
 
+const jsonLike = text => /\{\s*\\*"|\[\s*(?:\\*"|\{|\[|(?:-?\d[\d.eE+-]*|null|true|false)\s*,)/.test(text);
+
 // A grant needs an actual product token with exact source coordinates.
 // Verify the same whole construct in stock Markdown. Never use the href
 // to search for a location, even with duplicate destinations.
 function markdown(text, charge) {
-  if (/[\r\n\0]|%%|<template\b/i.test(text)) return [];
-  for (const match of text.matchAll(/\]([(:])[ \t]*/g)) {
-    charge(text.length);
-    validateDestination(text, match.index + match[0].length, match[1] === ':');
-  }
-  if (!text.includes('](') || text.includes(']:')) return [];
+  if (!text.includes('](') && !text.includes(']:')) return [];
   for (let i = text.indexOf('['); i >= 0; i = text.indexOf('[', i + 1)) charge(text.length);
-  const real = inlineTokens(product, text), plain = inlineTokens(stock, text);
+  const blocks = product.parse(text, {});
+  checkDepth(blocks, charge);
+  if (jsonLike(text) || text.includes(']:')) return [];
+  const real = inlineTokens(blocks, text), plain = inlineTokens(stock.parse(text, {}), text);
   if (!real.length || real.length !== plain.length) return [];
   const grants = [];
   let from = 0;
@@ -188,8 +177,11 @@ export function readUrlTokens(text, { policy = 'shared', context = 'text', work 
   }
   if (text.length > 2_000_000 || work > 16_000_000) throw new MaskingRefused('masking_limit');
   charge(5 * text.length);
+  // Multi-line and extension syntax defer together: never enter the
+  // link parser for a grant or a boundary refusal in these containers.
   if (context === 'connection' || /[\r\0]/.test(text)) return [];
-  if (/\{\s*\\*"|\[\s*(?:\\*"|\{|\[|(?:-?\d[\d.eE+-]*|null|true|false)\s*,)/.test(text)) return [];
+  if (context === 'text' && /\n|%%|<template/i.test(text)) return [];
   if (text.includes('[')) return context === 'text' ? markdown(text, charge) : [];
+  if (jsonLike(text)) return [];
   return complete(text, 0, charge);
 }

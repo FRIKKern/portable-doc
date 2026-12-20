@@ -7,7 +7,7 @@ import { makeDocSchema } from '../packages/cli/doc-schema.js';
 import { jsonText } from '../packages/cli/json.js';
 import { readBlockSchema } from '../packages/validate/spec-merge.js';
 import { draw } from './lib/heatmap.mjs';
-import { BARKPARK_EDITOR, copyEditor, editorErrors, editorHashes, prefixed } from './lib/editor.mjs';
+import { BARKPARK_EDITOR, editorHashes, prefixed, prepareEditor } from './lib/editor.mjs';
 import { BARKPARK_PACK, BARKPARK_REPO, PACK_DIRS, VSCODE_SCHEMA, checkPack, diff, hashes, sha256, stampId } from './lib/pack.mjs';
 
 const { values, positionals } = parseArgs({
@@ -24,7 +24,8 @@ const LICENSE = 'Apache-2.0';
 const barkpark = positionals[0];
 const source = path.join(barkpark, BARKPARK_PACK);
 const root = fileURLToPath(new URL('..', import.meta.url));
-const sourceErrors = [...checkPack(source), ...draw(source).errors, ...editorErrors(barkpark)];
+const prepared = prepareEditor(barkpark);
+const sourceErrors = [...checkPack(source), ...draw(source).errors, ...prepared.errors];
 if (sourceErrors.length) {
   console.error(`Barkpark's pack or editor at ${barkpark} is not valid, nothing copied:\n${sourceErrors.join('\n')}`);
   process.exit(1);
@@ -35,20 +36,40 @@ const schemaFile = path.join(root, VSCODE_SCHEMA);
 // Core and its packs where Barkpark's spec is split (its decision 0014), so no pack's types drop out of the schema.
 const blockSchema = readBlockSchema(path.join(source, 'spec'));
 const schema = Buffer.from(jsonText(makeDocSchema(blockSchema)));
+const schemaChanged = !fs.existsSync(schemaFile) || !fs.readFileSync(schemaFile).equals(schema);
 const all = () => ({
   ...hashes(root),
   ...prefixed(editorHashes(root)),
   ...(fs.existsSync(schemaFile) && { [VSCODE_SCHEMA]: sha256(schemaFile) }),
 });
 const before = { stamp: stampId(root), files: all() };
+// Finish all upstream reads before removing anything. Preserve empty folders
+// and reject non-regular entries just as check-pack does at the destination.
+const pack = [];
 for (const dir of PACK_DIRS) {
-  fs.rmSync(path.join(root, dir), { recursive: true, force: true });
-  fs.cpSync(path.join(source, dir), path.join(root, dir), { recursive: true });
+  const base = path.join(source, dir);
+  if (!fs.lstatSync(base).isDirectory()) throw new Error(`${base}: expected a directory`);
+  for (const entry of fs.readdirSync(base, { recursive: true, withFileTypes: true })) {
+    const from = path.join(entry.parentPath, entry.name);
+    const to = path.join(root, path.relative(source, from));
+    if (entry.isDirectory()) pack.push({ to });
+    else if (entry.isFile()) pack.push({ to, bytes: fs.readFileSync(from), mode: fs.statSync(from).mode & 0o777 });
+    else throw new Error(`${from}: expected a regular file or directory`);
+  }
 }
-const editor = copyEditor(barkpark, root);
+for (const dir of PACK_DIRS) {
+  const to = path.join(root, dir);
+  fs.rmSync(to, { recursive: true, force: true });
+  fs.mkdirSync(to, { recursive: true });
+}
+for (const { to, bytes, mode } of pack) {
+  fs.mkdirSync(bytes ? path.dirname(to) : to, { recursive: true });
+  if (bytes) fs.writeFileSync(to, bytes, { mode });
+}
+const editor = prepared.copyTo(root);
 const files = hashes(root);
 fs.writeFileSync(path.join(root, 'SOURCE.json'), `${JSON.stringify({ repo: BARKPARK_REPO, commit, path: BARKPARK_PACK, license: LICENSE, files, editor }, null, 2)}\n`);
-if (!fs.existsSync(schemaFile) || !fs.readFileSync(schemaFile).equals(schema)) {
+if (schemaChanged) {
   fs.mkdirSync(path.dirname(schemaFile), { recursive: true });
   fs.writeFileSync(schemaFile, schema);
 }

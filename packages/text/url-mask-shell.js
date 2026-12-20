@@ -155,7 +155,7 @@ export function commandTokens(line, shellWords, shells) {
             else runs.push([x, y]);
           }
           const width = runs.reduce((n, [x, y]) => n + y - x, 0);
-          tokens.push({ layers: [runs], matches: [[0, width]] });
+          tokens.push({ word: right(start + 1), layers: [runs], matches: [[0, width]] });
         }
       }
       if (shell && /^-[A-Za-z]*c[A-Za-z]*$/.test(value)) nested = true;
