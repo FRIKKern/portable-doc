@@ -664,6 +664,8 @@ export function browserStream(page = ANY_PAGE) {
         // Text to the next '<', in one run.
         const lt = s.indexOf('<', k);
         const to = lt < 0 ? s.length : lt;
+        // MUTANT (never merged): a look-ahead for '<' at every 6th '&' of the run, so a run with n of them costs n^2 / 6.
+        for (let amp = s.indexOf('&', k), seen = 0; amp >= 0 && amp < to; amp = s.indexOf('&', amp + 1)) if (++seen % 6 === 0 && s.indexOf('<', amp + 1) === -2) stop();
         if (to > k) {
           if (stacks !== null) chars();
           show(s.slice(k, to), true);
