@@ -141,12 +141,16 @@ function readSystemd(source, limits, { name } = {}) {
     const here = line;
     // A line and the lines its trailing \ continues, each one charged before it is read.
     const parts = [];
+    let hasBackslash = false;
     for (;;) {
       const nl = src.indexOf('\n', at) === -1 ? src.length : src.indexOf('\n', at);
       if (!meter.spend(LINE_WORK + nl - at)) break;
       const text = src.slice(at, nl).replace(/\r$/, '');
       at = nl + 1;
       line++;
+      // Check physical lines before joining or skipping comments. Even a
+      // final backslash without a following physical line is significant.
+      if (text.includes('\\')) hasBackslash = true;
       const comment = /^[ \t]*[#;]/.test(text);
       if (parts.length && comment && at < src.length) continue; // a comment inside a continued line is skipped
       if (!(parts.length && comment)) parts.push(text.replace(/\\$/, ''));
@@ -175,7 +179,7 @@ function readSystemd(source, limits, { name } = {}) {
       const had = section.byKey.get(key) ?? [];
       if (value === '') for (const k of had.splice(0)) k.gone = true;
       else {
-        const k = { key, value, note: note.join(' ') };
+        const k = { key, value, hasBackslash, note: note.join(' ') };
         section.keys.push(k);
         had.push(k);
         section.byKey.set(key, had);
@@ -202,9 +206,9 @@ function readSystemd(source, limits, { name } = {}) {
   const counted = ({ text, hidden: n }) => ((hidden += n), text);
   // Keep the old grouping of Exec* settings. Only actual command keys
   // may supply additional URL arguments.
-  const shownExec = ({ key, value }) => {
+  const shownExec = ({ key, value, hasBackslash }) => {
     if (!paid(value)) return '(hidden)';
-    return counted(/^(?:ExecStart(?:Pre|Post)?|ExecReload|ExecStop(?:Post)?)$/.test(key)
+    return counted(!hasBackslash && /^(?:ExecStart(?:Pre|Post)?|ExecReload|ExecStop(?:Post)?)$/.test(key)
       ? hideShellSecrets(value, 0, true) : hideSystemdText(value, true));
   };
   // A credential set inline (SetCredential=id:data) shows its id only.

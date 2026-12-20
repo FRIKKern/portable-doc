@@ -330,7 +330,6 @@ export function shellControls([, parent, api]) {
   const url = head + 'xyz', masked = head + '(hidden)';
   for (const [source, text, hidden] of [
     ['curl ' + head + 'x"y"z', 'curl ' + masked + '"(hidden)"(hidden)', 1],
-    ['curl ' + head + 'x\\yz', 'curl ' + masked, 1],
     ['curl --token ' + url, 'curl --token (hidden)', 1],
     ['curl --header "Authorization: Basic abc" ' + url, 'curl --header Authorization: Basic (hidden) ' + masked, 2],
   ]) assert.deepEqual(api.hideShellSecrets(source), { text, hidden });
@@ -396,6 +395,7 @@ export function shellBoundary([, parent, api], body) {
   const url = 'https://h?sig=' + body;
   let reached = 0;
   for (const source of [
+    '"cu\\rl" ' + url, 'curl "https://h?si\\g=' + body + '"',
     'echo hi&# see ' + url + ' here', 'true&&sh -c ' + url, 'env -iS ' + url,
     "sh -c 'echo hi;# see " + url + " here'",
     "echo sh -c 'see " + url + " here'",
@@ -410,7 +410,10 @@ export function shellBoundary([, parent, api], body) {
     assert.equal(after.hidden, before.hidden);
     reached++;
   }
-  for (const line of ['ExecSearchPath=/bin ' + url, 'ExecSearchPath=curl ' + url, 'Environment="MSG=see ' + url + ' here"', 'Description=' + url]) {
+  for (const line of [
+    'ExecStart=curl \\\n  ' + url, 'ExecStart=curl \\\r\n  ' + url,
+    'ExecStart=curl \\\n# note\n  ' + url, 'ExecStart=curl ' + url + '\\',
+    'ExecSearchPath=/bin ' + url, 'ExecSearchPath=curl ' + url, 'Environment="MSG=see ' + url + ' here"', 'Description=' + url]) {
     const source = '[Service]\n' + line;
     const before = parent.fromSystemd(source);
     assert.ok(before.doc);

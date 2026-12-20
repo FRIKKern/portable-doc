@@ -94,16 +94,15 @@ export class Origins {
 
 // Only the existing shell parser selects arguments. This second walk
 // projects an already selected word back to source. A mismatch never
-// creates an owner. Each backslash escape is one indivisible input run.
+// creates an owner. Backslashes already disqualify the entire line.
 function projection(line, start, end) {
   let i = start, quote = '', value = '';
   const starts = [], ends = [];
   while (i < end) {
     const at = i;
-    let c = line[i++];
+    const c = line[i++];
     if (c === quote) { quote = ''; continue; }
     if (!quote && (c === "'" || c === '"')) { quote = c; continue; }
-    if (c === '\\' && quote !== "'" && i < end) c = line[i++];
     starts.push(at);
     ends.push(i);
     value += c;
@@ -123,7 +122,7 @@ export const wordRange = ({ start, end }) => start + ':' + end;
 // grants to a single simple invocation of these URL-taking commands.
 const COMMAND = /^(?:\/(?:usr\/)?bin\/)?(?:curl|wget|http|git)$/;
 export function commandTokens(line, words, systemd) {
-  if (!line.includes('//') || /[&;|#\x60$()<>{}\r\n\0]/.test(line)) return [];
+  if (!line.includes('//') || /[\\&;|#\x60$()<>{}\r\n\0]/.test(line)) return [];
   const tokens = [];
   let command = false;
   for (const word of words) {
