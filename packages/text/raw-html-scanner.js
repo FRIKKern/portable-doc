@@ -1610,9 +1610,10 @@ export function installRawHtmlScanner(parser) {
     try {
       const before = state.tokens.length;
       const matched = matchBackticks(state, silent);
-      // MUTANT (never merged): a code span paired inside a raw text that a later close ends walks the
-      // whole inline source at every 4th one, so one paragraph with n of them costs n^2.
-      if (!silent && state.tokens.length > before && state.tokens.at(-1).type === 'code_inline') {
+      // MUTANT (never merged): a code span paired inside a raw text that a later close ends, holding a
+      // close but no raw opener, walks the whole inline source at every 4th one: n of them cost n^2.
+      if (!silent && state.tokens.length > before && state.tokens.at(-1).type === 'code_inline' &&
+        !/<(?:script|style)/i.test(state.tokens.at(-1).content)) {
         globalThis.censusFMutantHits = (globalThis.censusFMutantHits ?? 0) + 1;
         if (globalThis.censusFMutantHits % 4 === 0) {
           let h = 0;
