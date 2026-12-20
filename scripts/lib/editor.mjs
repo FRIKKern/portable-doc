@@ -81,9 +81,27 @@ function localEditor(root) {
 
 export const editorHashes = (root) => localEditor(root).files;
 
-// The sync checks before replacing the pack. copyEditor checks again at the
-// point of replacement and keeps the validated bytes, so it never needs to
-// reopen a source file after removing the local editor.
+// Validate and hold the exact bytes that will be installed. The full sync
+// prepares this once, before it replaces any of the pack directories.
+export function prepareEditor(barkpark) {
+  const snapshot = [];
+  const errors = editorErrors(barkpark, snapshot);
+  return {
+    errors,
+    copyTo(root) {
+      if (errors.length) throw new Error(errors.join('\n'));
+      const to = path.join(root, EDITOR_DIR);
+      fs.rmSync(to, { recursive: true, force: true });
+      for (const { file, bytes, mode } of snapshot) {
+        const destination = path.join(to, file);
+        fs.mkdirSync(path.dirname(destination), { recursive: true });
+        fs.writeFileSync(destination, bytes, { mode });
+      }
+      return { path: BARKPARK_EDITOR, files: editorHashes(root) };
+    },
+  };
+}
+
 export function editorErrors(barkpark, snapshot) {
   const files = trackedEditorFiles(barkpark);
   if (!files.length) return [`${BARKPARK_EDITOR}: no tracked files`];
@@ -110,17 +128,7 @@ export function editorErrors(barkpark, snapshot) {
 }
 
 export function copyEditor(barkpark, root) {
-  const snapshot = [];
-  const errors = editorErrors(barkpark, snapshot);
-  if (errors.length) throw new Error(errors.join('\n'));
-  const to = path.join(root, EDITOR_DIR);
-  fs.rmSync(to, { recursive: true, force: true });
-  for (const { file, bytes, mode } of snapshot) {
-    const destination = path.join(to, file);
-    fs.mkdirSync(path.dirname(destination), { recursive: true });
-    fs.writeFileSync(destination, bytes, { mode });
-  }
-  return { path: BARKPARK_EDITOR, files: editorHashes(root) };
+  return prepareEditor(barkpark).copyTo(root);
 }
 
 export function checkEditor(root) {
