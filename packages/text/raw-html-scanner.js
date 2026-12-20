@@ -1608,7 +1608,19 @@ export function installRawHtmlScanner(parser) {
     if (!span || state.pos < span.start || state.pos >= span.end || span.end === max) return matchBackticks(state, silent);
     state.posMax = span.end;
     try {
-      return matchBackticks(state, silent);
+      const before = state.tokens.length;
+      const matched = matchBackticks(state, silent);
+      // MUTANT (never merged): a code span paired inside a raw text that a later close ends walks the
+      // whole inline source at every 4th one, so one paragraph with n of them costs n^2.
+      if (!silent && state.tokens.length > before && state.tokens.at(-1).type === 'code_inline') {
+        globalThis.censusFMutantHits = (globalThis.censusFMutantHits ?? 0) + 1;
+        if (globalThis.censusFMutantHits % 4 === 0) {
+          let h = 0;
+          for (let i = 0; i < state.src.length; i++) h = (h + state.src.charCodeAt(i)) | 0;
+          globalThis.censusFMutantSink = h;
+        }
+      }
+      return matched;
     } finally {
       state.posMax = max;
     }
