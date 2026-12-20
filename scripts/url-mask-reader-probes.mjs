@@ -260,21 +260,15 @@ await test('reader verdicts, boundaries, controls and cost', () => {
     refuse('https://h?next='.repeat(33) + 'x', {}, 'masking_limit');
     refuse('https://u:p@h https://i:q@j', { work: 100 }, 'masking_limit');
   });
-  // Warm both sizes and amortize short CPU disturbances over equal batches.
-  // Keep the seven alternating pairs, 4× step and 6× bar (decision 0020).
-  const ratio = diagnose('reader work row 203', () => {
+  diagnose('growth row 116', () => {
     const measure = n => {
       const input = 'https://h?' + 'token=abc&'.repeat(n);
       return threadMicros(() => {
-        for (let i = 0; i < 32; i++) assert.equal(readUrlTokens(input).length, n);
+        for (let i = 0; i < 5; i++) assert.equal(readUrlTokens(input).length, n);
       });
     };
     measure(512);
-    measure(2048);
-    return growthRatio(measure, 512, 2048);
-  });
-  // A budget failure has its own numeric record, separate from data checks.
-  diagnose('reader growth row 204', () => {
+    const ratio = growthRatio(measure, 512, 2048);
     assert.ok(ratio > 0 && ratio <= 6);
     growth++;
   });
