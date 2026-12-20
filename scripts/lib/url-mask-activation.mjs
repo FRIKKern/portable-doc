@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Runs only inside the isolated grammar worker.
+import { isDeepStrictEqual } from 'node:util';
+import { requireInvariant } from './url-mask-diagnostics.mjs';
 import assert from 'node:assert/strict';
 import { documentExits, sharedImports, traces } from './url-userinfo-baseline.mjs';
 import { protection } from './url-mask-checks.mjs';
@@ -168,11 +170,102 @@ export function containers([, parent, api], p = 'x') {
     assert.deepEqual(api.handler({ doc }, {}).structuredContent, result);
   }
   const deep = 'https://h/' + '('.repeat(33) + p + ')'.repeat(33) + '#token=x';
-  for (const text of ['[x](https://h#token=x', '[x](' + deep + ')', '[x]: ' + deep]) {
+  for (const text of ['[x](https://h#token=x',
+    '{"ok":1} [x](https://h?%74oken=x', '[x](https://h?%74oken=x [docs](/guide)', '[x](' + deep + ')', '[x]: ' + deep]) {
     for (const fn of [api.hideUrlPassword, api.urlPasswords])
       assert.throws(() => fn(text), { name: 'MaskingRefused', message: 'URL masking could not finish' });
     const doc = { blocks: [{ text }] };
     assert.throws(() => api.redactDoc(doc), { code: 'bad_argument', message: 'URL masking could not finish' });
     assert.throws(() => api.handler({ doc }, {}), e => e.code === -32602 && e.data.code === 'bad_argument');
   }
+}
+
+// These fixtures own only the query value. In particular a secret query
+// cannot grant an address, a link node, a mark or any part of the label.
+export function addresses([, parent, api], i, body) {
+  const marker = '[redacted secret]';
+  const label = { type: 'text', value: 'visible' };
+  const mark = href => i % 2 ? { type: 'link', attrs: { href } } : { type: 'link', href };
+  const shapes = [
+    src => [{ type: 'image', src, alt: 'OK' }],
+    poster => [{ type: 'video', poster }],
+    url => [{ type: 'embed', url }],
+    href => [{ type: 'button', href }],
+    href => [{ ...label, marks: [mark(href)] }],
+    href => [{ type: 'link', href, children: [label] }],
+  ];
+  let count = 0, changed = 0;
+  for (const password of ['', 'u:p@']) {
+    for (const field of ['?%74oken=', '?x=1&%74oken=', '#%74oken=']) {
+      const head = 'https://' + password + 'h' + field;
+      const tail = i % 2 ? '&public=ok' : '';
+      const source = head + body + tail;
+      const grant = !field.startsWith('#');
+      const next = grant ? head + marker + tail : source;
+      for (const [shape, blocks] of shapes.entries()) {
+        const doc = { blocks: blocks(source) };
+        const prior = parent.redactDoc(doc);
+        const result = api.redactDoc(doc);
+        assert.notEqual(result, prior);
+        assert.deepEqual(api.handler({ doc }, {}).structuredContent, result);
+        if (password) {
+          const old = shape === 4 ? [{ ...label, marks: [] }] : shape === 5 ? [label] : blocks(marker);
+          assert.deepEqual(prior.doc.blocks, old);
+          assert.deepEqual(result, prior);
+        } else {
+          assert.deepEqual(prior.doc, doc);
+          requireInvariant(isDeepStrictEqual(result.doc.blocks, blocks(next)), 'I2');
+          assert.deepEqual(result.findings.map(f => [f.kind, f.length]), grant ? [['secret', body.length]] : []);
+          if (grant) changed++;
+        }
+        count++;
+      }
+    }
+  }
+  assert.equal(changed, 12);
+  return count;
+}
+
+export function addressControls([, parent, api]) {
+  const src = 'https://h?%74oken=x';
+  const doc = { blocks: [{ type: 'image', src, alt: 'OK' }] };
+  const result = api.redactDoc(doc);
+  assert.deepEqual(result.doc.blocks, [{ type: 'image', src: 'https://h?%74oken=[redacted secret]', alt: 'OK' }]);
+  assert.deepEqual(api.handler({ doc }, {}).structuredContent, result);
+  for (const options of [{ allow: ['x'] }, { keep: ['secret'] }])
+    assert.deepEqual(api.redactDoc(doc, options), parent.redactDoc(doc, options));
+  const raw = { blocks: [{ type: 'image', src: 'https://h?token=x', alt: 'OK' }] };
+  assert.equal(api.redactDoc(raw).doc.blocks[0].src, '[redacted secret]');
+  const allowed = { blocks: [{ type: 'image', src: 'https://u:p@h?%74oken=x', alt: 'OK' }] };
+  assert.equal(api.redactDoc(allowed, { allow: ['p'] }).doc.blocks[0].src, 'https://u:p@h?%74oken=[redacted secret]');
+  const code = '[docs](/guide) `[x](https://h?%74oken=x`';
+  for (const text of [code, '[x](https://h?%74oken=x\n', '[x](https://h#token=x\n',
+    'intro\n\n[x](https://h#token=x', '[x](https://h#token=x <template>',
+    '[x](https://h/' + '('.repeat(33) + 'x' + ')'.repeat(33) + '#token=x)\n'])
+    unchanged(parent, api, text);
+}
+
+// Plant the value between fixed neighbours before either implementation
+// runs. Compare the entire rendered leaf through both document adapters.
+export function textExits([, parent, api], body) {
+  for (const [head, tail] of [
+    ['https://h?%74oken=', ''], ['https://h?x=1&%74oken=', '&public=ok'],
+    ['[x](https://h?%74oken=', ')'], ['![img](https://h?%74oken=', ' "title")'],
+  ]) {
+    const source = head + body + tail;
+    const doc = { blocks: [{ type: 'code', value: source }] };
+    assert.deepEqual(parent.redactDoc(doc).doc, doc);
+    const result = api.redactDoc(doc);
+    const expected = head + '[redacted secret]' + tail;
+    requireInvariant(result.doc.blocks[0].value === expected, 'I2');
+    assert.deepEqual(api.handler({ doc }, {}).structuredContent, result);
+    assert.deepEqual(api.urlPasswords(source), [{ start: head.length, end: head.length + body.length }]);
+    assert.equal(api.hideUrlPassword(source), head + '(hidden)' + tail);
+  }
+  const part = '[x](https://h?%74oken=' + body;
+  for (const text of [part + '\n', '`' + part + '`', '[docs](/guide) `' + part + '`',
+    '<!-- ' + part + ' -->', '{"ok":1} ' + part + ')', '[r]: https://h?%74oken=' + body,
+    'https://h#%74oken=' + body, 'https://h?%74oken=' + body + '|https://docs.example/guide'])
+    unchanged(parent, api, text);
+  return 12;
 }

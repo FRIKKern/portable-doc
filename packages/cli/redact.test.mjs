@@ -271,6 +271,7 @@ test('URL masking exhaustion refuses before any output file is created', async (
   const file = path.join(tmp, 'nested-url.json');
   const out = path.join(tmp, 'nested-url-out.json');
   for (const text of ['https://h?next='.repeat(33) + 'x', '[x](https://h#token=x',
+    '{"ok":1} [x](https://h?%74oken=x', '[x](https://h?%74oken=x [docs](/guide)',
     '[x]: https://h/' + '('.repeat(33) + 'x' + ')'.repeat(33) + '#token=x',
     '[x](https://h/' + '('.repeat(33) + 'x' + ')'.repeat(33) + '#token=x)']) {
     fs.writeFileSync(file, JSON.stringify({ blocks: [{ type: 'paragraph', text }] }));

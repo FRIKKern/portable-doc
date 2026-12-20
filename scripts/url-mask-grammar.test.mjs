@@ -17,10 +17,10 @@ const { assertCheckout, baseline, exits, independent, load, postman, trace, trac
   child || privacyChild ? await import('./lib/url-userinfo-baseline.mjs') : {};
 const { renderProtected } = child ? await import('../packages/text/url-mask-map.js') : {};
 
-const { activated, example, containers, regressions, policies, growth } = child || privacyChild ? await import('./lib/url-mask-activation.mjs') : {};
+const { activated, textExits, addresses, addressControls, example, containers, regressions, policies, growth } = child || privacyChild ? await import('./lib/url-mask-activation.mjs') : {};
 const { readUrlTokens } = child ? await import('../packages/text/url-mask-readers.js') : {};
-// Pin #3681 (0bff22150) by tree, so an identical squash retains the archive.
-const parent = '596df9ab0e6cd8111acc91da3fc51561d966a30d';
+// Pin #3681 (4824415d0) by tree, so an identical squash retains the archive.
+const parent = '167d17b2735e584d04783a254c64dd90827e26e8';
 const seed = 0x3653;
 const kinds = [
   'duplicate', 'shared-slash', 'unicode', 'tail', 'assignment', 'bare', 'separate', 'joined', 'address', 'script', 'split',
@@ -446,6 +446,8 @@ else if (child) {
   let runs = 0;
   await test('isolated URL grammar and shadow rendering', t => {
     runProbes(new URL(import.meta.url));
+    t.diagnostic('seed 0x5e173673, 12000 document text occurrences');
+    t.diagnostic('seed 0xadd53673, 1152 address occurrences, 384 query-only changes');
     t.diagnostic('seeds 0x3673cafe and 0xdec20a57, 1536 container regressions each, 456 activation exit checks');
     t.diagnostic('seed 0x3653, 1176 trees, 1176 reader comparisons, 1080 field occurrences, 24 cuts, 22 known gap families');
     runs++;
@@ -456,6 +458,7 @@ else if (child) {
   });
   await test('bounded URL, field and text readers, refusal and 4× growth', t => {
     runProbes(new URL('./url-mask-reader-probes.mjs', import.meta.url));
+    t.diagnostic('seed 0x5e173673, 12000 planted Markdown text and refusal cases');
     t.diagnostic('seed 0x7a11b00c, 60000 reference twins, seed 0xd1ff0b17, 267226 comparisons outside Markdown');
     t.diagnostic('seeds 0xd3a71b6c and 0xdec20a57, 28000 protected cases each, 4000 eligible per seed');
     t.diagnostic('seed 0x3653, 178 literal comparisons, 432 list and connection probes, 576 references, 384 inline link cases, 912 uncertain, 360 malformed, 148 first-mask drops, 3 reader mutants, 8 refusals, 288 normalization cases');
@@ -482,6 +485,15 @@ async function suite() {
     families(apis[1]);
     requireReach(generated(0, cases[0], 'grammar', d => [...grammar(d)].length));
     rejected = runControls(apis, cases[0]) + privacy(cases[0]);
+    diagnose('address row 203', () => addressControls(apis));
+    let texts = 0;
+    for (const [i, draw] of draws(0x5e173673, 1000).entries())
+      texts += diagnose('document text', d => textExits(apis, d.tail.join('')), draw, undefined, [i, 81]);
+    assert.equal(texts, 12000);
+    let addressCount = 0;
+    for (const [i, draw] of draws(0xadd53673, 32).entries())
+      addressCount += diagnose('address fields', d => addresses(apis, i, d.tail.join('')), draw, undefined, [i, 82]);
+    assert.equal(addressCount, 1152);
     diagnose('container row 202', () => containers(apis));
     for (const [production, seed] of [[72, 0x3673cafe], [77, 0xdec20a57]]) {
       let count = 0;
