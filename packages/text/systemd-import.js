@@ -15,6 +15,7 @@
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
+import { MaskingRefused } from './url-mask-map.js';
 import { commandLineEligible } from './url-mask-shell.js';
 import { maskedImport } from './url-secret.js';
 import { hideShellSecrets, hideSystemdText, holdsJwt, secretName, shellWords, previousCredentials } from './shell-secrets.js';
@@ -210,8 +211,16 @@ function readSystemd(source, limits, { name } = {}) {
   // may supply additional URL arguments.
   const shownExec = ({ key, value, eligible }) => {
     if (!paid(value)) return '(hidden)';
-    return counted(eligible && /^(?:ExecStart(?:Pre|Post)?|ExecReload|ExecStop(?:Post)?)$/.test(key)
-      ? hideShellSecrets(value, 0, true) : hideSystemdText(value, true));
+    if (eligible && /^(?:ExecStart(?:Pre|Post)?|ExecReload|ExecStop(?:Post)?)$/.test(key)) {
+      try {
+        return counted(hideShellSecrets(value, 0, true));
+      } catch (error) {
+        // Only the extra URL masks are optional. Discard them together
+        // on local exhaustion and run the original pass on this command.
+        if (!(error instanceof MaskingRefused && error.code === 'masking_limit')) throw error;
+      }
+    }
+    return counted(hideSystemdText(value, true));
   };
   // A credential set inline (SetCredential=id:data) shows its id only.
   const shownValue = (k) => (!paid(k.value) ? '(hidden)' : /^SetCredential/.test(k.key) && k.value.includes(':') ? ((hidden++), `${k.value.slice(0, k.value.indexOf(':'))}:(hidden)`) : counted(hideSystemdText(k.value, false)));

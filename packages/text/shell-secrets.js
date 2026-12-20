@@ -186,7 +186,6 @@ export function hideShellSecrets(line, depth = 0, systemd = false) {
 
 // Environment values and free-form unit settings are not command arguments.
 export function hideSystemdText(value, environment) {
-  if (value.length > 2_000_000) throw new MaskingRefused('masking_limit');
   return environment ? previousShell(value, 0) : valueSecrets(value, []);
 }
 
@@ -518,7 +517,6 @@ function hideAtTail(text, map) {
 }
 
 export function previousCredentials(word) {
-  if (word.length > 2_000_000) throw new MaskingRefused('masking_limit');
   return hideAtTail(urlCredentialsBase(word));
 }
 
