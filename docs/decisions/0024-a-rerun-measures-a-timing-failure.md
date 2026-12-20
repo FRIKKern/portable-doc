@@ -45,7 +45,15 @@ Nothing on a first attempt, or on a rerun after a failure that is not a timing t
 
 ## Measured
 
-The hosted readings that set the 1.2 line are added here from the proof runs before this merges.
+On GitHub's ubuntu runners, on throwaway drafts that were closed unmerged:
+
+| draft, run | head against base | pairs | head/base time | verdict |
+|---|---|---|---|---|
+| #3713, [run 50677303015](https://github.com/FRIKKern/portable-doc/actions/runs/50677303015), attempts 2 and 3 | census v2 F with 1.5 times the work: the same shape at half the size, parsed once more. Its growth ratio does not move, and it passes its bar on both | 14 | 1.44x to 1.50x, median 1.46x | red (time) |
+| same run | the week 51 test, the same code on both | 14 | 0.97x to 1.09x, median 1.00x | goes on |
+| #3710, [run 50671702895](https://github.com/FRIKKern/portable-doc/actions/runs/50671702895), attempt 2 | census v2 F with a square in its measured work | 7 | (head failed 7 of 7 at 6.39x to 9.09x, base 0) | red (bar) |
+
+So the same code read at most 1.09 apart, under the 1.1 warning, and 1.5 times the work read at least 1.44, well over 1.2. The pooled 14 pairs on #3713 came from two reruns of one red guard: the second read the first one's pairs back from its log.
 
 ## Why this is not loosening (0013)
 
