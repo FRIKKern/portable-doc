@@ -539,8 +539,8 @@ test('the README five-line example opens the same JSON and renders edits in the 
 });
 
 // E09, semantic parity after a live Markdown edit. Both views use the React
-// renderer, so pin the tags and text independently. Ignore editor attributes
-// and heading anchors. This does not measure computed styles, pixels or other hosts.
+// renderer. Check the editor-only scroll markers before dropping block attributes,
+// then pin tags and text. This does not measure pixels or other hosts.
 test('E09 live Markdown preview and standalone reader show the same edited blocks', { timeout: 20_000 }, async () => {
   const page = await mountPage({ examples: [TINY] });
   const { document } = page.window;
@@ -560,13 +560,22 @@ test('E09 live Markdown preview and standalone reader show the same edited block
     const tag = el.localName;
     return `<${tag}>${el.innerHTML}</${tag}>`;
   }).join('');
+  assert.deepEqual(Array.from(preview.children, (el) => el.getAttribute('data-pg-block')), ['0', '1']);
   assert.equal(shape(preview), expected, 'live editor');
   page.click('Edit as JSON');
   await page.until(page.area, () => 'the edited JSON');
   const { blocks } = JSON.parse(page.text());
   assert.deepEqual(blocks.map((block) => block.type), ['heading', 'paragraph']);
   const reader = JSDOM.fragment(renderPortableDocument(blocks));
-  assert.equal(shape(reader), expected, 'standalone reader');
+  const checkReader = (root) => {
+    assert.equal(root.querySelector('[data-pg-block]'), null, 'reader contains preview markers');
+    assert.equal(shape(root), expected, 'standalone reader');
+  };
+  checkReader(reader);
+  // Both impostors have the right normalized HTML. A reference check alone
+  // would miss the second one.
+  assert.throws(() => checkReader(preview), /reader contains preview markers/);
+  assert.throws(() => checkReader(JSDOM.fragment(preview.innerHTML)), /reader contains preview markers/);
 });
 
 test('a share link on load holds the cap too: a byte over opens the first example and says why; a doc at the cap opens', async () => {
