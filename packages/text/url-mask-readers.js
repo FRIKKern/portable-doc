@@ -4,10 +4,60 @@
 import MarkdownIt from 'markdown-it';
 import { MaskingRefused } from './url-mask-map.js';
 
-// Let the label helper skip escapes and code, without recursively
-// invoking Markdown's link rule when it encounters a nested bracket.
-const markdown = new MarkdownIt('zero').enable(['escape', 'backticks']);
+// markdown-it emits no public inline offsets. Record its own UTF-16
+// cursor at emission on this parser instance only. Link rules constrain
+// pos..posMax to the label. Image rules push at ! and retain raw content.
+const markdown = new MarkdownIt();
+const labels = new WeakMap();
+markdown.inline.State = class extends markdown.inline.State {
+  push(type, tag, nesting) {
+    const token = super.push(type, tag, nesting);
+    if (type === 'link_open') labels.set(token, [this.pos - 1, this.posMax]);
+    if (type === 'image') labels.set(token, [this.pos + 1]);
+    return token;
+  }
+};
+const syntax = new MarkdownIt('zero').enable(['escape', 'backticks']);
 const { parseLinkLabel, parseLinkDestination, parseLinkTitle } = markdown.helpers;
+
+// Only a top-level emitted link/image can grant a destination. Require
+// unmodified source coordinates and agreement with the raw syntax. Never
+// resume a text scan after an apparent label close. Ambiguity cancels
+// the whole grant list, including any earlier provisional destinations.
+function destinations(text, charge) {
+  if (!text.includes('](') || /[\r\n]/.test(text)) return [];
+  // Bound work before entering the parser, including failed label scans.
+  for (let i = text.indexOf('['); i >= 0; i = text.indexOf('[', i + 1)) charge(text.length);
+  const blocks = markdown.parse(text, {});
+  if (blocks.length !== 3 || blocks[1].type !== 'inline' || blocks[1].content !== text) return [];
+  const state = new syntax.inline.State(text, syntax, {}, []);
+  const grants = [];
+  let from = 0;
+  function spaces(pos) {
+    while (text[pos] === ' ' || text[pos] === '\t') pos++;
+    return pos;
+  }
+  for (const token of blocks[1].children) {
+    if (token.level || !labels.has(token) || token.markup === 'autolink' || token.meta?.label) continue;
+    const [open, stop = open + 1 + token.content.length] = labels.get(token);
+    if (open !== text.indexOf('[', from) || text[open] !== '[' || text[stop] !== ']' ||
+        parseLinkLabel(state, open, false) !== stop || text[stop + 1] !== '(' ||
+        text.slice(open + 1, stop).includes('](')) return [];
+    const start = spaces(stop + 2);
+    const dest = parseLinkDestination(text, start, text.length);
+    if (!dest.ok || markdown.normalizeLink(dest.str) !== token.attrGet(token.type === 'image' ? 'src' : 'href')) return [];
+    let close = spaces(dest.pos);
+    if (close > dest.pos && text[close] !== ')') {
+      const title = parseLinkTitle(text, close, text.length);
+      if (!title.ok || title.str !== (token.attrGet('title') ?? '')) return [];
+      close = spaces(title.pos);
+    }
+    if (text[close] !== ')') return [];
+    grants.push([start, dest.pos]);
+    from = close + 1;
+  }
+  return text.includes('[', from) ? [] : grants;
+}
 const PREFIX = /^(?:gh[oprsu]_|github_pat_|glpat-|xox[abprs]-|npm_|sk_live_|sk_test_|rk_live_|rk_test_|sk-|AKIA|ASIA|AIza)/;
 const SECRET = /pass(?:word|wd)?$|^pwd$|secret|token|api[-_]?key|^key$|^auth$|credential|accountkey|accesskey|^sig$|signature/i;
 const secret = name => SECRET.test(name) && !/(?:name|file|path)$/i.test(name);
@@ -215,57 +265,12 @@ export function readUrlTokens(text, { policy = 'shared', context = 'text', work 
     }
   }
 
-  function bounded(a, b) {
-    lower = a;
-    upper = b;
-    if (a < b) scan(text.slice(a, b), a, 0, false, true);
-  }
-
-  // Grant no ownership inside a link until the entire construct is
-  // recognised. Keep the raw source offsets. Labels, titles, nested
-  // images/links and multiline constructs retain only prior coverage.
-  function links() {
-    const state = new markdown.inline.State(text, markdown, {}, []);
-    function spaces(pos) {
-      while (/[ \t\r\n]/.test(text[pos])) pos++;
-      return pos;
+  if (context === 'text' && text.includes('[')) {
+    for (const [a, b] of destinations(text, charge)) {
+      lower = a;
+      upper = b;
+      scan(text.slice(a, b), a, 0, false, true);
     }
-    let from = 0;
-    for (let i = text.indexOf('['); i >= 0; i = text.indexOf('[', i)) {
-      const stop = parseLinkLabel(state, i, false);
-      if (stop < 0) {
-        // No trustworthy close. Withhold all further shadow grants.
-        bounded(from, i);
-        return;
-      }
-      const label = text.slice(i + 1, stop);
-      if (text[stop + 1] !== '(') {
-        // Labels, including shortcut references and images, are never
-        // field data. Each side gets its own grant, even without a URL.
-        bounded(from, i);
-        from = i = stop + 1;
-        continue;
-      }
-      bounded(from, i);
-      const start = spaces(stop + 2);
-      const dest = parseLinkDestination(text, start, text.length);
-      // No reliable end means no further grants in this text container.
-      // In particular never resume inside a broken title or destination.
-      if (!dest.ok) return;
-      let close = spaces(dest.pos);
-      if (close > dest.pos && text[close] !== ')') {
-        const title = parseLinkTitle(text, close, text.length);
-        if (!title.ok) return;
-        close = spaces(title.pos);
-      }
-      if (text[close] !== ')') return;
-      if (!label.includes('](') && !/[\r\n]/.test(text.slice(i, close)))
-        bounded(start, dest.pos);
-      from = i = close + 1;
-    }
-    bounded(from, text.length);
-  }
-  if (context === 'text' && text.includes('[')) links();
-  else scan(text, 0, 0, false, context !== 'field');
+  } else scan(text, 0, 0, false, context !== 'field');
   return tokens;
 }
