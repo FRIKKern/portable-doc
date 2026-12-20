@@ -253,3 +253,8 @@ test('every file RUN_ELSEWHERE names is there, and deeper than the run looks', (
     assert.ok(f.split('/').length > (f.startsWith('packages/') ? 3 : 2), `Fix: ${f} is one the run collects; take its row off RUN_ELSEWHERE`);
   }
 });
+
+// Throwaway proof for #3709, never merged: an unrelated (not timing) failure in attempt 1 only.
+test('proof for #3709: an unrelated failure in attempt 1 only', () => {
+  assert.notEqual(process.env.GITHUB_RUN_ATTEMPT, '1', 'proof for #3709: attempt 1 fails this non-timing test on purpose');
+});
