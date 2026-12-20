@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// PR 3: compare the shadow renderer to independently emitted targets.
-// No new reader runs yet. Parent gaps are explicit, never exemptions from replay.
+// PR 4: feed shadow readers to the renderer and compare to emitted targets.
+// Parent gaps are explicit, never exemptions from replay.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
@@ -17,7 +17,9 @@ const { assertCheckout, baseline, exits, independent, load, postman, trace, trac
   child || privacyChild ? await import('./lib/url-userinfo-baseline.mjs') : {};
 const { renderProtected } = child ? await import('../packages/text/url-mask-map.js') : {};
 
-const parent = 'fff0ad7278f24f67d97f99c92d06d5feecf52e3c';
+const { readUrlTokens } = child ? await import('../packages/text/url-mask-readers.js') : {};
+// Pin #3663 (ace6262f7) by tree, so an identical squash retains the archive.
+const parent = '4a2bca50bd295cc8e47ad3c3ee355e03a61278ba';
 const seed = 0x3653;
 const kinds = [
   'duplicate', 'shared-slash', 'unicode', 'tail', 'assignment', 'bare', 'separate', 'joined', 'address', 'script', 'split',
@@ -67,8 +69,7 @@ function checkOutput(sample, actual, expected) {
   return actual;
 }
 
-// Build a copy/mask map from the actual exit trace. Only the grammar knows
-// the token bounds. PR 4 will supply reader candidates in local coordinates.
+// Build a copy/mask map from the actual exit trace.
 function mapped(size, { hidden, shown }, marker = '(hidden)', prefix = '', suffix = '') {
   const pieces = [];
   if (prefix) pieces.push(['insert', 0, prefix.length]);
@@ -84,15 +85,98 @@ function mapped(size, { hidden, shown }, marker = '(hidden)', prefix = '', suffi
   return { shown, size, pieces, marker: marker || '(hidden)' };
 }
 
-function shadow(sample, current) {
+let dropChecks = 0;
+function coldCheck(sample, cold, expected, path) {
+  protection(sample, expected.hidden, { hidden: cold.hidden, shown: cold.shown }, false);
+  protection(sample, [], cold, !path);
+  checkOutput(sample, cold, expected);
+}
+
+function shadow(sample, current, route, kind) {
   const trace = mapped(sample.source.length, current);
-  const tokens = sample.owners.map(([a, b]) => ({ layers: [[[a, b]]], matches: [[0, b - a]] }));
   checkOutput(sample, renderProtected(trace, []), current);
+  // Keep the original renderer exercise independently of eligibility.
+  const planted = sample.owners.map(([a, b]) => ({ layers: [[[a, b]]], matches: [[0, b - a]] }));
+  const target = renderProtected(trace, planted);
+  protection(sample, current.hidden, target);
+  checkOutput(sample, target, sample.target);
+
+  const tokens = readUrlTokens(sample.source, {
+    policy: route === 'shared' ? 'shared' : 'userinfo',
+    context: kind === 'address' ? 'address' : 'text',
+  });
+  const completeUrl = ['unicode', 'tail', 'strict'].includes(kind);
+  const ranges = completeUrl ? sample.owners.map(([a, b]) => [a + 2, b]) : [];
+  const cold = renderProtected(mapped(sample.source.length, { shown: sample.source, hidden: [] }), tokens);
+  const shown = ranges.length ? sample.source.slice(0, ranges[0][0]) + '(hidden)' + sample.source.slice(ranges[0][1]) : sample.source;
+  coldCheck(sample, cold, { shown, hidden: ranges }, true);
+  assert.deepEqual(tokens.map(t => t.layers[0][0]), ranges);
   const result = renderProtected(trace, tokens);
-  assert.ok(Array.isArray(result.added));
-  protection(sample, current.hidden, result);
-  checkOutput(sample, result, sample.target);
+  protection(sample, current.hidden, result, false);
   return result;
+}
+
+// Twenty-eight productions per draw. The grammar supplies all source
+// positions. The archive independently supplies the previously hidden
+// positions. A different runner can regenerate these from the logged seed.
+function familyCases(p, n) {
+  const url = 'https://u:' + p + '@h';
+  return [
+    ['connection', 'jdbc:postgresql://h/db?password=' + p + '&user=public'],
+    ['connection', 'jdbc:postgresql://h/token?user=public'],
+    ['connection', 'Password=' + p + '\r\nUser=public;'],
+    ['connection', 'Server=h;Password="' + p + '";'],
+    ...[';', '|', ',', ' '].map(sep => ['address', 'u:' + p + '@h' + sep + 'v:q@j']),
+    ...[')', ']', '"', "'"].map(end => ['text', '//u:' + p + '@h' + end + 'mail@j']),
+    ['field', 'https://h?token=https://i/guide;public=visible'],
+    ['field', 'https://h?token=' + p + '\r\nUser=public'],
+    ['field', '{"url":"' + url + '","mail":"a@b"}'],
+    ['text', '[' + n + ',2]: /doc (https://h#token=' + p + ')'],
+    ['text', '["https://h#token=' + p + '"]: /doc'],
+    ...['|', ','].map(sep => ['text', 'https://h#token=' + p + sep + 'https://docs.example/guide']),
+    ['text', '[password=' + p + ']'],
+    ['text', JSON.stringify({ url, ok: true })],
+    ['text', 'read ' + url + ' now'],
+    ['field', 'jdbc:postgresql://h/token?user=public'],
+    ['text', 'https://h/token?user=public'],
+    ['text', 'https://u:', p, '@h/x'],
+    ['field', 'https://h?token=', p, '&user=public'],
+    ['text', 'https://u:', p, '@h?password=', p, '&name=public'],
+    ['text', 'https://h?token=', p, '&token=', p, '#public'],
+  ];
+}
+
+function families(previous) {
+  for (const [production, seed] of [[76, 0xd3a71b6c], [77, 0xdec20a57]]) {
+    let count = 0, active = 0;
+    for (const [i, draw] of draws(seed, 1000).entries()) {
+      diagnose('seed ' + seed.toString(16), d => {
+        for (const [context, ...parts] of familyCases(d.tail.join(''), i)) {
+          const owners = [];
+          let source = '';
+          for (const [j, part] of parts.entries()) {
+            if (j % 2) owners.push([source.length, source.length + part.length]);
+            source += part;
+          }
+          const sample = { source, owners, neighbours: [], separators: [] };
+          const before = previous.urlPasswords(source).map(({ start, end }) => [start, end]);
+          const prior = { shown: previous.hideUrlPassword(source), hidden: before };
+          const tokens = readUrlTokens(source, { context });
+          const actual = renderProtected(mapped(source.length, prior), tokens);
+          protection(sample, before, actual);
+          assert.deepEqual(tokens.map(t => t.layers[0][0]), owners);
+          if (owners.length) active++;
+          if (i < 36 && owners.length === 2) {
+            const incomplete = renderProtected(mapped(source.length, { hidden: [], shown: source }), tokens.slice(1));
+            assert.throws(() => protection(sample, owners, incomplete), /I1/);
+            dropChecks++;
+          }
+          count++;
+        }
+      }, draw, undefined, [i, production]);
+    }
+    assert.deepEqual([count, active], [28000, 4000]);
+  }
 }
 
 function checkLive(sample, actual, last) {
@@ -111,7 +195,7 @@ function replay([old, previous, live], [route, kind, tree, depth]) {
   const current = checkLive(sample, actual, last);
   const complete = sample.parent.shown === sample.target.shown;
   protection(sample, before.hidden, current, complete);
-  const result = shadow(sample, current);
+  const result = shadow(sample, current, route, kind);
   if (['json', 'array', 'nested', 'escaped', 'json-unicode', 'json-quote', 'json-slash'].includes(kind)) {
     for (let value of [sample.source, before.shown, current.shown, result.shown]) {
       for (let i = 0; i < (depth ?? 1); i++) value = JSON.parse(value).url;
@@ -357,18 +441,24 @@ else if (child) {
   let runs = 0;
   await test('isolated URL grammar and shadow rendering', t => {
     runProbes(new URL(import.meta.url));
-    t.diagnostic('seed 0x3653, 1176 trees, 1080 field occurrences, 24 cuts, 22 known gap families');
+    t.diagnostic('seed 0x3653, 1176 trees, 1176 reader comparisons, 1080 field occurrences, 24 cuts, 22 known gap families');
     runs++;
   });
   await test('mapped escape units, opaque output, refusals and 4× growth', () => {
     runProbes(new URL('./url-mask-map-probes.mjs', import.meta.url));
     runs++;
   });
-  assert.equal(runs, 2, 'skipped URL probes');
+  await test('bounded URL, field and text readers, refusal and 4× growth', t => {
+    runProbes(new URL('./url-mask-reader-probes.mjs', import.meta.url));
+    t.diagnostic('seeds 0xd3a71b6c and 0xdec20a57, 28000 protected cases each, 4000 eligible per seed');
+    t.diagnostic('seed 0x3653, 146 literal comparisons, 432 list and connection probes, 576 references, 384 bracket exclusions, 912 uncertain, 360 malformed, 148 first-mask drops, 3 reader mutants, 4 refusals');
+    runs++;
+  });
+  assert.equal(runs, 3, 'skipped URL probes');
 }
 
 async function suite() {
-  let reached = 0, placements = 0, rejected = 0, crossings = 0;
+  let reached = 0, readers = 0, placements = 0, rejected = 0, crossings = 0;
   await test('generated masking grammar agrees with both archives at every exit', async t => {
     t.diagnostic('seed 0x' + seed.toString(16));
     const apis = await Promise.all([baseline(t), baseline(t, parent), load()]);
@@ -382,6 +472,7 @@ async function suite() {
     assert.throws(() => independent(apis[2], apis[2]), /identical reference/);
     const cases = diagnose('seed 0x3653 draws', () => draws(seed, 24));
     requireReach(cases.length);
+    families(apis[1]);
     requireReach(generated(0, cases[0], 'grammar', d => [...grammar(d)].length));
     rejected = runControls(apis, cases[0]) + privacy(cases[0]);
     const gaps = new Set(), depths = new Set(), atoms = new Set();
@@ -400,6 +491,7 @@ async function suite() {
           return sample.parent.shown !== sample.target.shown;
         });
         if (siblings.includes(kind)) crossings++;
+        readers++;
         if (gap) gaps.add(kind);
         reached++;
       }
@@ -415,6 +507,8 @@ async function suite() {
     t.diagnostic(`${reached} trees, ${placements} field occurrences, 24 cuts, ${gaps.size} known gap families, ${rejected} rejected controls, ${crossings} sibling crossings and ${crossings} value-only masks rejected`);
   });
   assert.equal(reached, 24 * 49, 'missing or skipped grammar');
+  assert.equal(dropChecks, 144, 'missing first-mask controls');
+  assert.equal(readers, 24 * 49, 'missing reader probes');
   assert.equal(placements, 24 * 45, 'missing field probes');
   assert.equal(rejected, 36, 'missing negative controls');
   assert.equal(crossings, 24 * 6, 'missing sibling controls');
