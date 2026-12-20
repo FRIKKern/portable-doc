@@ -370,7 +370,8 @@ async function mountPage({ cap = SMALL, hash = '', examples = [TINY, OVER_EXAMPL
   const { document } = window;
   pages.push(window);
   document.getElementById('pd-examples').textContent = JSON.stringify(examples);
-  window.matchMedia = () => ({ matches: false, addEventListener() {} });
+  const dark = Object.assign(new window.EventTarget(), { matches: false });
+  window.matchMedia = (query) => query === '(prefers-color-scheme: dark)' ? dark : { matches: false, addEventListener() {} };
   document.execCommand = () => false; // as a browser that has no insertText command
   Object.assign(window, { TextDecoder, TextEncoder }); // browsers have them; jsdom does not
   window.eval(bundles.get(cap));
@@ -699,4 +700,52 @@ test('Shift+Tab with no selection outdents the whole caret line, the caret stayi
     Object.assign(globalThis, saved);
     window.close();
   }
+});
+
+// E10, the mounted Playground's dark mode. Change the OS signal independently
+// of the toolbar. The explicit override and the effective preview theme must
+// diverge in System mode. jsdom does not prove phone layout or painted colours.
+test('E10 Playground follows live system changes unless the user overrides the theme', { timeout: 20_000 }, async () => {
+  const page = await mountPage({ examples: [TINY] });
+  const { window } = page;
+  const { document, localStorage } = window;
+  const system = window.matchMedia('(prefers-color-scheme: dark)');
+  const root = document.documentElement;
+  const label = [...document.querySelectorAll('label')].find((el) => el.querySelector('span')?.textContent === 'Theme');
+  const menu = label.querySelector('select');
+  assert.deepEqual([...menu.options].map((o) => o.value), ['system', 'light', 'dark']);
+  const key = 'portable-doc:playground-theme';
+  const check = (choice, effective) => {
+    const override = choice === 'system' ? null : choice;
+    assert.equal(menu.value, choice);
+    assert.equal(localStorage.getItem(key), override, 'stored choice');
+    assert.equal(root.getAttribute('data-pg-theme'), override, 'Playground override');
+    assert.equal(root.getAttribute('data-theme'), effective, 'effective preview theme');
+  };
+  const pick = async (choice) => {
+    menu.value = choice;
+    menu.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await page.until(() => localStorage.getItem(key) === (choice === 'system' ? null : choice), () => 'stored choice ' + choice);
+  };
+  const changeSystem = (matches) => {
+    system.matches = matches;
+    system.dispatchEvent(new window.Event('change'));
+  };
+
+  check('system', 'light');
+  await pick('dark');
+  check('dark', 'dark');
+  changeSystem(true);
+  changeSystem(false);
+  check('dark', 'dark');
+  await pick('system');
+  check('system', 'light');
+  changeSystem(true);
+  check('system', 'dark');
+  await pick('light');
+  check('light', 'light');
+  await pick('system');
+  check('system', 'dark');
+  changeSystem(false);
+  check('system', 'light');
 });
