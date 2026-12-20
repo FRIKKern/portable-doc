@@ -38,7 +38,7 @@ pass each address into, out of and within the folder; each moved file gets a lin
 as no file name changes. A new path inside the folder is refused, as is a file already at a new path.
   --title <title>  give the doc this title (with or without a new path), and its first h1 when that
             reads the old title, and rewrite each [[Old title]], [[Old title#Heading]] or
-            [[Old title|words]] that names it to the new title, the #Heading and words kept;
+            [[Old title|words]] that names it to the new title, the #Heading and any alias kept;
             it refuses an old title that is another doc's title or file name too, naming both,
             and a new title that is another doc's
   --root <folder>  the docs to rewrite (default: the git top, else the current folder),
@@ -289,7 +289,7 @@ checklist"\`), gives the doc that title, and its first h1 too when it read
 the old title, and rewrites each \`[[Old title]]\`, \`[[Old title#Heading]]\`
 or \`[[Old title|words]]\` that names it, as \`links --check\` resolves one
 (case and outer spaces ignored), to the new title, keeping the \`#Heading\`
-and the words. It prints \`title: old -> new\` after the move line. An old
+and any alias. Plain links display the new title. It prints \`title: old -> new\` after the move line. An old
 title that another doc has too, as its title or file name, is refused
 naming both, as is a new title another doc has: the links could not be told
 apart.

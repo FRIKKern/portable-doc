@@ -30,7 +30,14 @@ export function wikilinks(blocks) {
         const text = (typeof v.alias === 'string' && v.alias.trim() !== '' ? v.alias : words(v.children)).trim();
         // `set` (not enumerable, so lists and JSON leave it out) writes a new target in place, for rename.
         const found = { href: `[[${v.target}]]`, text, path: at, kind: 'wikilink', target: v.target };
-        return void out.push(Object.defineProperty(found, 'set', { value: (target) => void (v.target = target) }));
+        const set = (target, { retitle = false } = {}) => {
+          // Markdown stores a plain label as a copy of the target, including
+          // any #heading. Different words or an explicit alias belong to the author.
+          const label = Array.isArray(v.children) && v.children.length === 1 ? v.children[0] : null;
+          if (retitle && v.alias == null && label?.type === 'text' && label.value === v.target) label.value = target;
+          v.target = target;
+        };
+        return void out.push(Object.defineProperty(found, 'set', { value: set }));
       }
       for (const [k, x] of Object.entries(v)) walk(x, `${p}/${step(k)}`, depth + 1);
     };
