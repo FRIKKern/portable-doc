@@ -28,16 +28,18 @@ const table = {
   ],
 };
 
-function checkPaste(way, source, expected) {
+function checkPaste(way, source, ...blocks) {
   const result = enter(way, source, '');
   assert.equal(result.entered, true, result.status);
   assert.equal(result.notes.source, source);
   assert.deepEqual(result.notes.notices, []);
-  assert.deepEqual(JSON.parse(result.text), { blocks: [expected] }, way);
+  assert.deepEqual(JSON.parse(result.text), { blocks }, way);
 }
 
 test('E03 HTML paste preserves rich cells, the empty cell and a fresh block id', { timeout: 5000 }, () => {
-  checkPaste('html', html, { ...table, id: 'pasted-1' });
+  // A correct first block must not hide a truncated paste.
+  checkPaste('html', html + '<p>After the table</p>', { ...table, id: 'pasted-1' },
+    { type: 'paragraph', id: 'pasted-2', content: [{ type: 'text', value: 'After the table' }] });
 });
 
 test('E03 Markdown paste preserves the same grid and marks without adding an id', { timeout: 5000 }, () => {

@@ -424,6 +424,25 @@ test('E01 typing a paragraph saves the latest edit across a fresh opening', { ti
 
   const reopened = await mountPage({ examples: [TINY], storage });
   assert.equal(reopened.text(), last);
+  assert.equal(storage.getItem(key), last, 'opening a draft must not consume it');
+});
+
+// The Theme selector promises a choice kept in this browser. Start a fresh
+// page with a saved override opposite the light system. No painted-colour claim.
+test('E10 reopening the Playground honours a saved Dark choice', { timeout: 20_000 }, async () => {
+  // No live first page can overwrite this previous visit's saved choice.
+  const { window } = new JSDOM('', { url: 'https://playground.example/' });
+  pages.push(window);
+  const storage = window.localStorage;
+  const key = 'portable-doc:playground-theme';
+  storage.setItem(key, 'dark');
+  const reopened = await mountPage({ examples: [TINY], storage });
+  const { document } = reopened.window;
+  const label = [...document.querySelectorAll('label')].find((el) => el.querySelector('span')?.textContent === 'Theme');
+  assert.equal(label.querySelector('select').value, 'dark', 'restored toolbar choice');
+  assert.equal(document.documentElement.dataset.pgTheme, 'dark');
+  assert.equal(document.documentElement.dataset.theme, 'dark');
+  assert.equal(storage.getItem(key), 'dark');
 });
 
 /** Each door: how to send it a doc of `bytes`, what the page says over and at the cap, and the text that goes in. */
@@ -580,6 +599,7 @@ test('E09 live Markdown preview and standalone reader show the same edited block
   const expected = '<h2>Ferry times</h2><p>Leave <span style="font-weight:bold">early</span> for <span style="font-style:italic">Bergen</span>.</p>';
   const shape = (root) => Array.from(root.childNodes, (el) => {
     assert.equal(el.nodeType, 1, 'each top-level node is a block');
+    assert.equal(el.matches('[hidden], [aria-hidden="true"]'), false, 'edited block hidden from readers');
     const tag = el.localName;
     return `<${tag}>${el.innerHTML}</${tag}>`;
   }).join('');
