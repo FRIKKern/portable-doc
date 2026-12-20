@@ -51,13 +51,19 @@ test('npm run check is check:fast and then the root tests, the two parts the wor
   assert.equal(pkg.scripts.check, 'npm run check:fast && node scripts/test-files.mjs --run');
 });
 
-test('the test job runs shards 1 and 2 of 2, check:fast in shard 1, one red shard does not cancel the other, and a hung shard stops at 30 min', () => {
+// The rerun guard (scripts/rerun-guard.mjs, decision 0024) runs in every attempt, with no step-level if:, before
+// the tests: on a first attempt it only says so, and on a rerun it measures an earlier timing failure on base and
+// head. It alone gets the token, which reads this run's earlier attempts (actions: read) and nothing more.
+test('the test job runs shards 1 and 2 of 2, check:fast in shard 1, the rerun guard before the tests, one red shard does not cancel the other, and a hung shard stops at 30 min (70 on a rerun)', () => {
   assert.equal(
     jobs().test,
     [
       '    name: test ${{ matrix.shard }}/2',
       RUNS_ON,
-      '    timeout-minutes: 30',
+      '    timeout-minutes: ${{ github.run_attempt > 1 && 70 || 30 }}',
+      '    permissions:',
+      '      contents: read',
+      '      actions: read',
       '    strategy:',
       '      fail-fast: false',
       '      matrix:',
@@ -66,9 +72,17 @@ test('the test job runs shards 1 and 2 of 2, check:fast in shard 1, one red shar
       "          - { shard: 2, first: 'react:build' }",
       ...STEPS,
       '      - run: npm run ${{ matrix.first }}',
+      '      - run: node scripts/rerun-guard.mjs',
+      '        timeout-minutes: 40',
+      '        env:',
+      '          RERUN_GUARD_JOB: test ${{ matrix.shard }}/2',
+      '          RERUN_GUARD_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}',
+      '          GITHUB_TOKEN: ${{ github.token }}',
       '      - run: node scripts/test-files.mjs --run --shard=${{ matrix.shard }}/2',
     ].join('\n'),
   );
+  // RERUN_GUARD_JOB is the job's name above: the guard looks the shard up by it in the earlier attempts.
+  assert.equal(text.split('${{ github.token }}').length, 2, 'the token is passed to the rerun guard and nowhere else');
 });
 
 test('the job named check needs every other job, always runs, runs no repo code, and is green only when all of them succeeded', () => {

@@ -29,6 +29,8 @@ A root test file sits directly in `scripts/` or `packages/<name>/`; the run look
 
 GitHub runs `npm run check` on every push to `main` and every pull request ([check workflow](.github/workflows/check.yml)), split into two parallel jobs: one runs `npm run check:fast` and half the root tests, the other the rest. The job named `check` is green only when both are. When the repository variable `USE_STUDIO_RUNNER` is `true`, pushes and pull requests from branches in this repository run on the owner's Mac Studio (self-hosted, label `studio-pd`); pull requests from forks run on GitHub's `ubuntu-latest`, need the owner's approval to run at all, and are refused by the Studio runners themselves if a fork's edited workflow asks for them. Setting the variable to `false` sends everything back to `ubuntu-latest`. A red run on `main` is fixed before anything else lands.
 
+A speed or growth test that reads over its bar is measured, never rerun away. Rerunning a shard that failed a CPU budget or a growth ratio (a test file using `scripts/lib/growth-ratio.mjs`, `cpu-budget.mjs`, `thread-cpu.mjs` or `cpu-reference.mjs`) does not turn it green by passing once more. The rerun times that test on the change's base and head, 7 pairs on the same runner, and stays red when head fails more runs than base ([0024](docs/decisions/0024-a-rerun-measures-a-timing-failure.md)). A rerun after any other failure runs as before.
+
 ## Run it
 
 ```sh
