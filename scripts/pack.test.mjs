@@ -313,6 +313,62 @@ test('sync copies Barkpark, records the commit, and names old and new stamp', ()
   assert.equal(check(root, '--against', bp).code, 0);
 });
 
+// Z9. Run the full sync CLI on different synthetic packs. A second read of
+// the third editor file used to fail after all three pack directories changed.
+// Count source reads and destination writes, then independently run check-pack.
+// This covers source I/O, not a destination failure during replacement.
+for (const [file, failAt] of [
+  ['api/assets/paper-editor/src/index.js', 2],
+  ['api/assets/paper-editor/src/index.js', 1],
+  ['api/priv/portable_doc/spec/extra.txt', 1],
+  ['api/priv/portable_doc/goldens/locales/nb.golden.json', 1],
+  ['api/priv/portable_doc/conformance/extra.txt', 1],
+]) {
+  test(`Z9 full sync with a read fault at ${file} on pass ${failAt}`, { timeout: 10000 }, () => {
+    const root = repo();
+    const bp = barkpark({ tag: 'b', editorTag: 'b' });
+    if (file.endsWith('.txt')) write(path.join(bp, file), 'extra');
+    const state = () => ({
+      pack: hashes(root), editor: editorHashes(root), source: sha256(path.join(root, 'SOURCE.json')),
+      schema: fs.existsSync(path.join(root, VSCODE_SCHEMA)),
+    });
+    const before = state();
+    const hook = `
+      import fs from 'node:fs';
+      let reads = 0, writes = 0;
+      const read = fs.readFileSync;
+      fs.readFileSync = (name, ...args) => {
+        if (name === ${JSON.stringify(path.join(bp, file))} && ++reads === ${failAt}) {
+          throw Object.assign(new Error('injected read error ' + name), { code: 'EIO' });
+        }
+        return read(name, ...args);
+      };
+      for (const method of ['rmSync', 'mkdirSync', 'cpSync', 'copyFileSync', 'writeFileSync']) {
+        const original = fs[method];
+        fs[method] = (...args) => { writes++; return original(...args); };
+      }
+      process.on('exit', () => console.error('reads', reads, 'writes', writes));
+    `;
+    const r = node(path.join(root, 'scripts/sync-from-barkpark.mjs'), [bp], {
+      ...process.env, NODE_OPTIONS: '--import=data:text/javascript,' + encodeURIComponent(hook),
+    });
+    if (failAt === 1) {
+      assert.equal(r.code, 1, r.out);
+      assert.ok(r.out.includes(file), r.out);
+      assert.match(r.out, /reads 1 writes 0/);
+      assert.deepEqual(state(), before);
+    } else {
+      // Pass two must never happen. The first read supplies the complete sync.
+      assert.equal(r.code, 0, r.out);
+      assert.match(r.out, /reads 1 writes [1-9]/);
+      assert.deepEqual(hashes(root), hashes(path.join(bp, BARKPARK_PACK)));
+      assert.equal(fs.readFileSync(path.join(root, 'packages/editor/src/index.js'), 'utf8'), "export const tag = 'b';\n");
+    }
+    const checked = check(root);
+    assert.equal(checked.code, 0, checked.out);
+  });
+}
+
 test('sync refuses a broken Barkpark pack and leaves the repo as it was', () => {
   const root = repo();
   const bp = barkpark({ tag: 'b' });
