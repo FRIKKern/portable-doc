@@ -348,11 +348,16 @@ test('a backtick in a raw text, paired past its close or not, scales with the so
   // 5.87x on hosted ubuntu (#3700), and 6 of 500 readings at 6x or more on a loaded Mac mini. In the same hosted
   // job (#3704, 60 interleaved readings per size), 8000 to 32000 read a max of 4.89x against 5.20x and a p90 of
   // 4.57x against 4.73x, so it is read there. A quadratic on backticks in raw text still reads 16x there (#3705).
+  // The fourth shape is one paragraph as well, with no quadratic in it. At 2000 to 8000 hosted ubuntu read it at 6x or
+  // more three times (6.18x on main ab5e9815, 6.02x on #3242, 6.25x on #3527). In one hosted run (#3707: 60
+  // interleaved readings per size, over its two test jobs), 8000 to 32000 read a max of 5.00x against 5.90x and a p95
+  // of 4.48x against 5.00x; 4000 to 16000 read no better than 2000 to 8000. So it is read at 8000 to 32000. A
+  // quadratic on code spans paired inside a closed raw text still reads over 6x there (#3708).
   const shapes = [
     [2000, (n) => 'w0x <style>/**`</style>w1x` w2x\n\n'.repeat(n)],
     [8000, (n) => 'w0x <style>/**`</style>w1x` w2x '.repeat(n)],
     [2000, (n) => 'a <style>`x</style> b '.repeat(n)],
-    [2000, (n) => 'a <style>`</style> b` c </style> d `e` '.repeat(n)],
+    [8000, (n) => 'a <style>`</style> b` c </style> d `e` '.repeat(n)],
     [2000, (n) => 'w0x<style>~~```</style>w1x~~</style>\n\n'.repeat(n)],
     [2000, (n) => '| a | b |\n| --- | --- |\n' + '| w0x <style>`</style> w1x` | w2x |\n'.repeat(n)],
     [16000, (n) => `w0x <style>\`x${'</style> w1x '.repeat(n)}\` </style> w2x`],
