@@ -3,7 +3,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { requireInvariant } from './url-mask-diagnostics.mjs';
 import assert from 'node:assert/strict';
-import { documentExits, sharedImports, trace, traces } from './url-userinfo-baseline.mjs';
+import { documentExits, postman, sharedImports, trace, traces } from './url-userinfo-baseline.mjs';
 import { protection } from './url-mask-checks.mjs';
 import { growthRatio } from './growth-ratio.mjs';
 import { threadMicros } from './thread-cpu.mjs';
@@ -391,7 +391,7 @@ export function shellControls([, parent, api]) {
     'curl ' + url + ' "unterminated', 'curl ' + url + ' "trailing\\']) {
     assert.deepEqual(api.hideShellSecrets(line), parent.hideShellSecrets(line));
   }
-  for (const text of ['u:p@h;v:q@j', 'u:p@h|v:q@j', 'Server=h;Password=abc;', '{"url":"' + url + '"}',
+  for (const text of ['u:p@h;v:q@j', 'u:p@h|v:q@j', 'Server=h;Password=abc;',
     'curl ' + url + '|https://public/x', 'curl "' + url, 'curl --proxy u:p@h']) {
     for (const key of ['urlCredentials', 'hideShellSecrets', 'hideValueSecrets'])
       assert.deepEqual(api[key](text), parent[key](text));
@@ -463,4 +463,129 @@ export function shellBoundary([, parent, api], body) {
     text: 'curl -u u:(hidden) https://h?sig=(hidden)', hidden: 2,
   });
   return reached + 2;
+}
+
+// The fixture joins strings around planted owners. Neither the tokenizer
+// nor a redacted output supplies these offsets. All values are synthetic.
+export function jsonCases([previous, api], draw, readJsonTokens) {
+  const word = draw.password.join(''), query = encodeURIComponent(word);
+  const escaped = '\\u0078' + word + '\\n\\"\\\\\\ud83e\\udd5d';
+  const address = 'https:\\/\\/h?%74oken=';
+  let reached = 0;
+  for (const [left, body, right] of [
+    ['{"to\\u006ben":"', escaped, '","public":"ok"}'],
+    [' \t[false,{"password":"', escaped, '"},1.0e-2,null]\n'],
+    ['{"a":["https:\\/\\/u\\u003a', word, '\\u0040h/x"],"public":1}'],
+    ['{"url":"' + address, query, '&public=x"}'],
+    ['["' + address, '\\u0078' + query, '","ok"]'],
+    ['"' + address, query, '"'],
+  ]) {
+    const source = left + body + right;
+    const owners = [[left.length, left.length + body.length]];
+    const sample = { source, owners, neighbours: [], separators: [] };
+    const expected = left + '(hidden)' + right;
+    assert.deepEqual(readJsonTokens(source).map(t => t.layers[0][0]), owners);
+    const old = previous.urlPasswords(source).map(({ start, end }) => [start, end]);
+    const current = api.urlPasswords(source).map(({ start, end }) => [start, end]);
+    const shown = api.hideUrlPassword(source);
+    protection(sample, old, { hidden: current, shown });
+    assert.equal(shown, expected);
+    const doc = { blocks: [{ type: 'code', value: source }] };
+    const result = api.redactDoc(doc);
+    assert.equal(result.doc.blocks[0].value, left + '[redacted secret]' + right);
+    assert.deepEqual(api.handler({ doc }, {}).structuredContent, result);
+    for (const exit of [api => api.urlCredentials(source), api => api.hideValueSecrets(source).text,
+      api => postman(api, source, true), api => exampleBody(api, source)]) {
+      const prior = trace(source, exit(previous));
+      const live = trace(source, exit(api));
+      protection(sample, prior.hidden, live);
+      assert.equal(live.shown, expected);
+    }
+    reached++;
+  }
+
+  const object = '{"url":"' + address + query + '"}';
+  for (const source of [
+    object.slice(0, -1), 'prefix ' + object, object + ' suffix', '[' + object + ',]',
+    '{"url":"' + address + query + '","\\u0075rl":"ok"}',
+    '[' + object + ',{"a":1,"a":2}]', '{"note":"see ' + address + query + '"}',
+    '{"secret":[true,3,"public"],"sibling":"ok"}', '{"url":"bad\\q"}',
+    JSON.stringify({ nested: object }),
+  ]) {
+    assert.deepEqual(readJsonTokens(source), []);
+    unchanged(previous, api, source);
+    assert.equal(postman(api, source, true), postman(previous, source, true));
+    assert.equal(exampleBody(api, source), exampleBody(previous, source));
+    for (const helper of ['urlCredentials', 'hideShellSecrets', 'hideValueSecrets'])
+      assert.deepEqual(api[helper](source), previous[helper](source));
+    reached++;
+  }
+  return reached;
+}
+
+function exampleBody(api, body) {
+  const item = [{ request: 'h', response: [{ body }] }];
+  return api.fromPostman(JSON.stringify({ info: { name: 'Synthetic' }, item })).doc.blocks[3].value;
+}
+
+export function jsonControls(previous, api, readJsonTokens) {
+  const input = '{"token":"xyz","ok":1}';
+  assert.throws(() => jsonCases([api, { ...api, hideUrlPassword: s => s }], { password: ['x'] }, readJsonTokens));
+  assert.throws(() => jsonCases([api, api], { password: ['x'] }, source =>
+    [{ layers: [[[0, source.length]]] }]));
+  assert.equal(api.hideUrlPassword(input), '{"token":"(hidden)","ok":1}');
+  assert.equal(api.hideUrlPassword('{"tokenFile":"x","sig":"y"}'), '{"tokenFile":"x","sig":"(hidden)"}');
+  assert.equal(api.hideUrlPassword('{"token":"x","a":{"token":"x"}}'), '{"token":"(hidden)","a":{"token":"(hidden)"}}');
+  const url = '"https://h?%74oken=x"';
+  assert.equal(api.hideUrlPassword('['.repeat(32) + url + ']'.repeat(32)),
+    '['.repeat(32) + '"https://h?%74oken=(hidden)"' + ']'.repeat(32));
+  // Optional JSON limits must not lose an import or retain partial grants.
+  const large = '{"a":"' + 'y'.repeat(2_000_000) + '"}';
+  const deep = '{"a":'.repeat(33) + '1' + '}'.repeat(33);
+  const work = '[' + url + ',"' + 'https://h?next='.repeat(5) + 'x'.repeat(1_900_000) + '"]';
+  for (const source of [large, deep, work, '['.repeat(33) + url + ']'.repeat(33)]) {
+    assert.deepEqual(readJsonTokens(source), []);
+    const item = [{ request: 'h', response: [{ body: source }] }];
+    const collection = JSON.stringify({ info: {}, item });
+    const expected = previous.fromPostman(collection);
+    assert.ok(expected.doc);
+    assert.deepEqual(api.fromPostman(collection), expected);
+  }
+  unchanged(previous, api, deep);
+  // The same large text still exceeds the shared redactor's global cap.
+  const doc = { blocks: [{ type: 'code', value: large }] };
+  for (const reader of [previous, api]) {
+    assert.throws(() => reader.redactDoc(doc), { code: 'bad_argument', message: 'URL masking could not finish' });
+    assert.throws(() => reader.handler({ doc }, {}), e => e.code === -32602 && e.data.code === 'bad_argument');
+  }
+  // No grants survive a duplicate decoded name or an unpaired surrogate
+  // elsewhere in the document, even after a provisional positive.
+  for (const suffix of ['"a":1,"\\u0061":2', '"bad":"\\ud800"', '"bad":"\\udc00"']) {
+    const text = '{"url":"https://h?%74oken=x",' + suffix + '}';
+    assert.deepEqual(readJsonTokens(text), []);
+    assert.equal(api.hideUrlPassword(text), text);
+  }
+  const twin = '"https:\\/\\/u:\\ud83e\\udd5d\\u0040h?%74oken=\\u0078"';
+  const masked = '"https:\\/\\/u:(hidden)\\u0040h?%74oken=(hidden)"';
+  assert.equal(api.hideUrlPassword('[' + twin + ',' + twin + ']'), '[' + masked + ',' + masked + ']');
+  assert.equal(exampleBody(api, twin), masked);
+  for (let width = 1; width < 8; width++) {
+    const left = '{"pad":"', right = '","url":"https://';
+    const start = left + 'x'.repeat(4096 - width - left.length - right.length) + right;
+    const source = start + 'u:p@h?%74oken=abc"}';
+    assert.equal(exampleBody(api, source), start + '(hidden)'.slice(0, width) + '\n...');
+  }
+  const prefix = '{"url":"https://h?%74oken=';
+  const saved = prefix + 'x'.repeat(4100) + '","ok":"OMITTED"}';
+  assert.equal(exampleBody(api, saved), prefix + '(hidden)\n...');
+  const measure = n => {
+    const source = '[' + (input + ',').repeat(n) + '0]';
+    const expected = '[' + '{"token":"(hidden)","ok":1},'.repeat(n) + '0]';
+    return threadMicros(() => {
+      for (let i = 0; i < 4; i++) assert.equal(api.hideUrlPassword(source), expected);
+    });
+  };
+  measure(256);
+  const ratio = growthRatio(measure, 256, 1024);
+  assert.ok(ratio > 0 && ratio <= 6);
 }

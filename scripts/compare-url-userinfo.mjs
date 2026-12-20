@@ -115,8 +115,23 @@ async function replay(t) {
   const shellChanges = { table: 0, sweep: 0, verdict: 0, history: 0 };
   const tails = new Set([320, ...prefixes.flatMap((_, i) => [1076 + 200 * i, 1204 + 200 * i])]);
   assert.equal(tails.size, 43);
+  // JSON URL passwords with a legacy mask ending at the first @.
+  // The fixture supplies the username, the final host and both bounds.
+  const jsonRows = new Set(prefixes.flatMap((_, i) => [1145 + 200 * i, 1205 + 200 * i]));
+  let jsonChanges = 0;
   function shell(group, i, previous, current) {
     const expected = { ...previous };
+    if (group === 'sweep' && jsonRows.has(i)) {
+      const [source, prior, target] = previous.raw;
+      const left = '{"url":"https://team&ci:';
+      const right = '@host/x","mail":"a@b"}';
+      assert.ok(source.startsWith(left) && source.endsWith(right));
+      const next = '{"url":"https://(hidden)' + right;
+      assert.notEqual(prior, next);
+      verify(trace(source, prior).hidden, trace(source, next).hidden, [[left.length, source.length - right.length]]);
+      expected.raw = [source, next, target];
+      jsonChanges++;
+    }
     const query = (group === 'verdict' && i === 15) || (group === 'table' && i === 204);
     const table = group === 'table' && [153, 154, 155, 156, 157, 159, 160].includes(i);
     const tail = (group === 'sweep' && tails.has(i)) || (group === 'history' && [4, 5].includes(i));
@@ -216,6 +231,7 @@ async function replay(t) {
     }));
     assert.equal(changed.length, differences);
   }
+  assert.equal(jsonChanges, 42);
   assert.deepEqual(shellChanges, { table: 22, sweep: 88, verdict: 3, history: 4 });
   assert.deepEqual(changed, { table: 1, sweep: 0, verdict: 1, history: 0 });
   assert.equal(historyHash.digest('hex'), '75f37ae119d87356db86fc8ab9fc1ef9d829a9afa510fc361054efdcfbaa868a');
@@ -243,7 +259,7 @@ if (process.argv.includes('--mask-worker')) {
   let ran = false;
   await test(title, t => {
     runProbes(new URL(import.meta.url));
-    t.diagnostic('117 shell changes and 2 shared changes (table 204 and verdict 15), 14,882 comparisons including 4,635 shell counts, 209 table and 5,314 sweep inputs');
+    t.diagnostic('42 JSON changes, 117 shell changes and 2 shared changes (table 204 and verdict 15), 14,882 comparisons including 4,635 shell counts, 209 table and 5,314 sweep inputs');
     ran = true;
   });
   assert.ok(ran, 'skipped baseline');

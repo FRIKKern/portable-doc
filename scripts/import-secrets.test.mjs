@@ -255,6 +255,23 @@ for (const file of FIXTURES) {
     });
   }
 
+  // Bruno keeps this known leak in a JSON code block. The JSON key now
+  // triggers redaction. Pin the exact finding and the full redacted body.
+  if (file === 'bruno.bru' && known['client-secret']) {
+    test(`${file}: redact masks only the known client-secret in the JSON body`, () => {
+      const original = out().doc;
+      const body = original.blocks[7].value;
+      const secret = PLANTED['client-secret'];
+      assert.ok(body.includes(secret), 'expected the planted client-secret in the Bruno body');
+      const { doc, findings } = redactDoc(original);
+      assert.deepEqual(findings.filter((f) => f.kind === 'secret'), [
+        { path: '/blocks/7/value', kind: 'secret', length: secret.length },
+      ]);
+      assert.ok(doc.blocks[7].value === body.replace(secret, '[redacted secret]'), 'only the planted JSON value should change');
+    });
+    continue;
+  }
+
   const shaped = Object.keys(known).filter((name) => REDACT_SHAPED.has(name));
   test(shaped.length ? `${file}: redact still finds the known leaks of ${shaped.join(', ')}` : `${file}: redact finds no key or token in the import`, () => {
     const secrets = redactDoc(out().doc).findings.filter((f) => f.kind === 'secret');
