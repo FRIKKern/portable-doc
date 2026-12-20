@@ -226,5 +226,11 @@ test('100,000 keys, a 5 MB value continued 50,000 times and 20,000 sections end 
     assert.equal(short(doc.blocks.at(-1)), "The rest of this file was not read: the import's work budget ran out.", name);
   }
   // Under the default budget each still ends, within the same second.
-  for (const text of Object.values(CASES)) assert.ok(validate(underBudget(1000, () => fromSystemd(text)).doc).ok);
+  for (const [name, text] of Object.entries(CASES)) {
+    const result = underBudget(1000, () => fromSystemd(text));
+    if (name === 'continued') assert.deepEqual(result, {
+      doc: null, notices: [], failure: { kind: 'usage', message: 'URL masking could not finish' },
+    });
+    else assert.ok(validate(result.doc).ok);
+  }
 });

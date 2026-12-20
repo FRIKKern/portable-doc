@@ -15,7 +15,8 @@
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
-import { hideShellSecrets, hideValueSecrets, holdsJwt, secretName, shellWords, urlCredentials } from './shell-secrets.js';
+import { maskedImport } from './url-secret.js';
+import { hideShellSecrets, hideValueSecrets, holdsJwt, secretName, shellWords, credentialRendering } from './shell-secrets.js';
 import { safeUrl } from './util.js';
 
 /** The work of one line over its length. */
@@ -122,7 +123,11 @@ const envPairs = (value) => shellWords(value).map((w) => w.value);
  * A unit file's text as { doc, notices }, by the rules above; `name` the file's name. `limits` are the import's
  * limits or its meter. Never throws, reads no file and fetches nothing.
  */
-export function fromSystemd(source, limits, { name } = {}) {
+export function fromSystemd(source, limits, options) {
+  return maskedImport(readSystemd, source, limits, options);
+}
+
+function readSystemd(source, limits, { name } = {}) {
   const meter = meterFor(limits);
   const src = (typeof source === 'string' ? source : '').replace(/^﻿/, '');
   const base = (typeof name === 'string' ? name : '').replace(/^.*[/\\]/, '');
@@ -190,8 +195,8 @@ export function fromSystemd(source, limits, { name } = {}) {
   // hidden whole, never shown unread. The secrets in it are found by one linear pass (shell-secrets.js).
   const paid = (v) => pay(v.length) || ((hidden++, false));
   const hide = (v) => {
-    const out = urlCredentials(v);
-    if (out !== v) hidden++;
+    const out = credentialRendering(v);
+    if (out.shown !== v) hidden++;
     return out;
   };
   const counted = ({ text, hidden: n }) => ((hidden += n), text);
@@ -218,8 +223,8 @@ export function fromSystemd(source, limits, { name } = {}) {
       }).join(' '));
     if (k.key !== 'Documentation') return code(shownValue(k));
     return k.value.split(/\s+/).flatMap((w, i) => {
-      const shown = hide(w);
-      const href = safeUrl(shown);
+      const { previous, shown } = hide(w);
+      const href = safeUrl(previous) && safeUrl(shown);
       return [...(i ? t(' ') : []), href ? { type: 'link', href, children: t(shown) } : { type: 'code', value: shown }];
     });
   };

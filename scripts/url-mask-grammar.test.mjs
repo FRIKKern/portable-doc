@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// PR 5: activate shared masking and keep other routes under exact replay.
+// PR 6: activate shell masking and keep other routes under exact replay.
 // Parent gaps are explicit, never exemptions from replay.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -19,8 +19,8 @@ const { renderProtected } = child ? await import('../packages/text/url-mask-map.
 
 const { activated, example, containers, regressions, policies, growth } = child || privacyChild ? await import('./lib/url-mask-activation.mjs') : {};
 const { readUrlTokens } = child ? await import('../packages/text/url-mask-readers.js') : {};
-// Pin #3681 (0bff22150) by tree, so an identical squash retains the archive.
-const parent = '596df9ab0e6cd8111acc91da3fc51561d966a30d';
+// Pin #3673 (795580fd4) by tree, so an identical squash retains the archive.
+const parent = '0a80217a55dbd3f077cf5ecd9c4affebe058c486';
 const seed = 0x3653;
 const kinds = [
   'duplicate', 'shared-slash', 'unicode', 'tail', 'assignment', 'bare', 'separate', 'joined', 'address', 'script', 'split',
@@ -192,7 +192,7 @@ function replay([old, previous, live], [route, kind, tree, depth]) {
   const before = checkOutput(sample, read(old, route, sample.source), sample.old);
   const last = checkOutput(sample, read(previous, route, sample.source), sample.parent);
   const actual = read(live, route, sample.source);
-  const current = checkLive(sample, actual, last);
+  const current = checkLive(sample, actual, last, kind === 'tail' ? sample.target : last);
   const complete = sample.parent.shown === sample.target.shown;
   protection(sample, before.hidden, current, complete);
   const result = shadow(sample, current, route, kind);
@@ -447,7 +447,7 @@ else if (child) {
   await test('isolated URL grammar and shadow rendering', t => {
     runProbes(new URL(import.meta.url));
     t.diagnostic('seeds 0x3673cafe and 0xdec20a57, 1536 container regressions each, 456 activation exit checks');
-    t.diagnostic('seed 0x3653, 1176 trees, 1176 reader comparisons, 1080 field occurrences, 24 cuts, 22 known gap families');
+    t.diagnostic('seed 0x3653, 1176 trees, 1176 reader comparisons, 1080 field occurrences, 24 cuts, 21 known gap families');
     runs++;
   });
   await test('mapped escape units, opaque output, refusals and 4× growth', () => {
@@ -504,7 +504,7 @@ async function suite() {
         const gap = generated(index, draw, kind, d => {
           const sample = replay(apis, d === draw ? rows[i] : productions(d)[i]);
           if (siblings.includes(kind)) rejectCrossing(sample, d);
-          return sample.parent.shown !== sample.target.shown;
+          return kind !== 'tail' && sample.parent.shown !== sample.target.shown;
         });
         if (siblings.includes(kind)) crossings++;
         readers++;
@@ -517,7 +517,7 @@ async function suite() {
     assert.equal(atoms.size, 7);
     assert.equal(depths.size, 3);
     assert.deepEqual([...gaps].sort(), [
-      'shared-slash', 'tail', 'encoded', 'array', 'json-unicode', 'json-quote', 'json-slash', 'network-query',
+      'shared-slash', 'encoded', 'array', 'json-unicode', 'json-quote', 'json-slash', 'network-query',
       'slash', 'network', 'jdbc', 'apostrophe', 'backslash', 'xml', 'after-escape',
       'list-comma', 'list-semicolon', 'list-fields', 'list-link', ';more=', '&more=', 'overlap',
     ].sort());

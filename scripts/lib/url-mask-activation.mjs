@@ -27,9 +27,9 @@ export function activated(apis, sample) {
   const [original, parent, current] = observations;
   assert.notEqual(original, parent);
   assert.notEqual(parent, current);
-  assert.deepEqual(original, parent);
+  assert.deepEqual(parent, current);
   for (const [key, exit] of Object.entries(current)) {
-    const prior = parent[key];
+    const prior = original[key];
     assert.equal(exit.source, prior.source);
     if (/\.(address|removed)$/.test(key)) {
       assert.deepEqual(exit, prior);

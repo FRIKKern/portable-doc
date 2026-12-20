@@ -4,6 +4,8 @@
 // rescan it. Only whole values are hidden, as "(hidden)"; every other character is kept as written. Used by the
 // systemd import for Exec lines, Environment values and other key values; nothing is run or expanded.
 
+import { candidates, commandTokens, Origins } from './url-mask-shell.js';
+
 export const HIDDEN = '(hidden)';
 
 // A flag's name (no dashes, lower case) whose value is a secret: by its last part, or a secret word anywhere in it.
@@ -161,18 +163,51 @@ export function shellWords(line) {
  * script (sh -c, bash -lc, env -S). `depth` stops a script nested three deep.
  */
 export function hideShellSecrets(line, depth = 0) {
+  const tokens = commandTokens(line, shellWords, SHELLS);
+  const trace = tokens.length ? new Origins(line.length) : null;
+  const prior = previousShell(line, depth, trace);
+  if (!trace) return prior;
+  const { shown, added } = trace.finish(line.length, prior.text, tokens);
+  // Count a previously untouched word once, even for multiple new spans.
+  let hidden = prior.hidden, i = 0;
+  for (const [a] of added) {
+    while (prior.words[i]?.end <= a) i++;
+    if (prior.words[i] && !prior.replace.has(i)) {
+      hidden++;
+      prior.replace.set(i, true);
+    }
+  }
+  return { text: shown, hidden };
+}
+
+function previousShell(line, depth, trace) {
   const words = shellWords(line);
+  const maps = new Map();
+  function origin(k) {
+    if (!trace || !words[k]) return;
+    if (!maps.has(k)) maps.set(k, trace.word(line, words[k]));
+    return maps.get(k);
+  }
   const replace = new Map(); // word index → its new text
   let hidden = 0;
-  const set = (k, text) => {
+  // Simple rules replace one suffix. Multi-edit rules pass their map.
+  const set = (k, text, mapped = false) => {
+    if (trace && !mapped) origin(k).edit([[text.length - HIDDEN.length, origin(k).map.length]]);
     if (!replace.has(k)) hidden++;
     replace.set(k, text);
   };
   const script = (k, value) => {
     if (depth >= 2 || value === undefined) return;
-    const inner = hideShellSecrets(value, depth + 1);
+    const map = origin(k);
+    const inner = previousShell(value, depth + 1, map);
     if (inner.hidden) {
-      set(k, `'${inner.text.replace(/'/g, "'\\''")}'`);
+      if (map) {
+        const edits = [[0, 0, [0]]];
+        for (const match of inner.text.matchAll(/'/g)) edits.push([match.index, match.index, [0, 0, 0]]);
+        edits.push([inner.text.length, inner.text.length, [0]]);
+        map.edit(edits);
+      }
+      set(k, `'${inner.text.replace(/'/g, "'\\''")}'`, true);
       hidden += inner.hidden - 1;
     }
   };
@@ -216,21 +251,24 @@ export function hideShellSecrets(line, depth = 0) {
       const rawName = (eq === -1 ? v.slice(2) : v.slice(2, eq)).trim();
       const name = rawName.toLowerCase();
       const value = eq === -1 ? nextValue : v.slice(eq + 1);
-      const take = (shown) => {
+      const map = origin(eq < 0 ? k + 1 : k);
+      const offset = eq + 1;
+      const take = (shown, mapped = false) => {
         if (value === undefined || shown === value) return;
-        if (eq === -1) set(k + 1, shown), k++;
-        else set(k, `--${name}=${shown}`);
+        if (map && eq >= 0) map.edit([[0, offset, new Int32Array(name.length + 3)]]);
+        if (eq === -1) set(k + 1, shown, mapped), k++;
+        else set(k, `--${name}=${shown}`, mapped);
       };
       const last = flagTail(name);
       if (name === 'user' || name === 'proxy-user') take(value === undefined ? value : userPassword(value));
       else if (name === 'env' || name === 'build-arg' || name === 'set-env') take(value === undefined ? value : namedPair(value));
-      else if (ADDRESS_LAST.has(last)) take(value === undefined ? value : userAtHost(urlCredentialsBase(value)));
+      else if (ADDRESS_LAST.has(last)) take(value === undefined ? value : userAtHost(urlCredentialsBase(value, map, offset), map, offset), true);
       else if (name === 'cookie') take(HIDDEN);
-      else if (name === 'header') take(value === undefined ? value : header(value));
+      else if (name === 'header') take(value === undefined ? value : header(value, map, offset), true);
       // A --key or --tls-key that names a file (/etc/k, ./k) is a path, not the key.
       else if (secretFlag(rawName) && (eq !== -1 || (value !== undefined && !value.startsWith('--'))) && !(last === 'key' && value !== undefined && /^\.{0,2}\//.test(value))) take(HIDDEN);
       // A value holding pairs (--from-literal=password=X, --set db.password=X, --config=a,token=X).
-      else if (value !== undefined && value.includes('=')) take(hidePairs(value));
+      else if (value !== undefined && value.includes('=')) take(hidePairs(value, map, offset), true);
       continue;
     }
     if (v[0] === '-' && /^-[A-Za-z]/.test(v)) {
@@ -264,15 +302,16 @@ export function hideShellSecrets(line, depth = 0) {
         continue;
       }
       const value = joined || nextValue;
-      const take = (shown) => {
+      const map = origin(joined ? k : k + 1);
+      const take = (shown, mapped = false) => {
         if (value === undefined || shown === value) return;
-        if (joined) set(k, `${flag}${shown}`);
-        else set(k + 1, shown), k++;
+        if (joined) set(k, `${flag}${shown}`, mapped);
+        else set(k + 1, shown, mapped), k++;
       };
       if ((flag === '-u' || flag === '-U') && has(flag)) take(value === undefined ? value : userPassword(value));
       else if (flag === '-a' && has('-a user')) take(value === undefined ? value : userPassword(value));
       else if (flag === '-b' && has('cookie')) take(HIDDEN);
-      else if (flag === '-H') take(value === undefined ? value : header(value));
+      else if (flag === '-H') take(value === undefined ? value : header(value, map, joined ? 2 : 0), true);
       else if (SHORT_SECRET[flag] && has(flag)) take(HIDDEN);
       else if (has('htpasswd') && v.length <= 8 && v.includes('b')) {
         // htpasswd -b FILE USER PASSWORD, or -nb USER PASSWORD (no file).
@@ -284,14 +323,14 @@ export function hideShellSecrets(line, depth = 0) {
       else if (shell && v.length <= 16 && v.includes('c') && /^-[A-Za-z]+$/.test(v) && next) script(k + 1, nextValue), k++;
       else if (flag === '-S' && lastName === 'env' && next) script(k + 1, nextValue), k++;
       // -o username=u,password=X / -opassword=X: a flag's value holding pairs.
-      else if (joined.includes('=') || (!joined && nextValue !== undefined && nextValue.includes('='))) take(hidePairs(joined || nextValue));
+      else if (joined.includes('=') || (!joined && nextValue !== undefined && nextValue.includes('='))) take(hidePairs(joined || nextValue, map, joined ? 2 : 0), true);
       continue;
     }
     if (eqAt > 0 && /^[A-Za-z_][\w.-]*=/.test(v) && secretName(v.slice(0, eqAt))) {
       set(k, `${v.slice(0, eqAt)}=${HIDDEN}`);
     } else if (eqAt > 0 && /header=/i.test(v.slice(0, eqAt + 1)) && header(v.slice(eqAt + 1)) !== v.slice(eqAt + 1)) {
       // git -c http.extraheader="AUTHORIZATION: bearer X"
-      set(k, `${v.slice(0, eqAt)}=${header(v.slice(eqAt + 1))}`);
+      set(k, `${v.slice(0, eqAt)}=${header(v.slice(eqAt + 1), origin(k), eqAt + 1)}`, true);
     } else if (/:_(?:authtoken|auth|password)$/i.test(v) && nextValue !== undefined) {
       // npm config set //host/:_authToken X
       set(k + 1, HIDDEN), k++;
@@ -307,8 +346,9 @@ export function hideShellSecrets(line, depth = 0) {
     } else if (v.length > 8 && v.includes('eyJ') && holdsJwt(v)) set(k, HIDDEN);
     else if (v.includes('=') || v.includes('//')) {
       // Pairs anywhere in a word (a connection string, a ?api_key= query, -o a,password=X) and a URL's user and password.
-      const shown = urlCredentialsBase(v.includes('=') ? hidePairs(v) : v);
-      if (shown !== v) set(k, shown);
+      const map = origin(k);
+      const shown = urlCredentialsBase(v.includes('=') ? hidePairs(v, map) : v, map);
+      if (shown !== v) set(k, shown, true);
       scrubbed.add(k);
     }
   }
@@ -318,56 +358,73 @@ export function hideShellSecrets(line, depth = 0) {
     if (scrubbed.has(k)) continue;
     const before = replace.has(k) ? replace.get(k) : words[k].value;
     if (before === HIDDEN || !(before.includes('=') || before.includes('//') || before.includes('eyJ'))) continue;
-    const after = scrub(before);
-    if (after !== before) set(k, after);
+    const after = scrub(before, origin(k));
+    if (after !== before) set(k, after, true);
   }
-  if (!replace.size) return { text: line, hidden: 0 };
+  const result = text => trace ? { text, hidden, words, replace } : { text, hidden };
+  if (!replace.size) return result(line);
+  const edits = [];
   let out = '';
   let at = 0;
   for (let k = 0; k < words.length; k++) {
     if (!replace.has(k)) continue;
+    if (trace) edits.push([words[k].start, words[k].end, origin(k).map]);
     out += line.slice(at, words[k].start) + replace.get(k);
     at = words[k].end;
   }
   const text = out + line.slice(at);
   // A nested script's words are scrubbed again by the line around it, so the tail is hidden once, at the top, last.
-  return { text: depth ? text : hideAtTail(text), hidden };
+  trace?.edit(edits);
+  return result(depth ? text : hideAtTail(text, trace));
 }
 
 /** `word` with a JWT after its first = (or the whole word when it holds one), URL credentials and secret pairs hidden. */
-function scrub(word) {
+function scrub(word, map) {
   const eq = word.indexOf('=');
   if (word.includes('eyJ')) {
-    if (eq > 0 && holdsJwt(word.slice(eq + 1))) return `${word.slice(0, eq)}=${HIDDEN}`;
-    if (holdsJwt(word)) return HIDDEN;
+    if (eq > 0 && holdsJwt(word.slice(eq + 1))) {
+      map?.edit([[eq + 1, word.length]]);
+      return `${word.slice(0, eq)}=${HIDDEN}`;
+    }
+    if (holdsJwt(word)) {
+      map?.edit([[0, word.length]]);
+      return HIDDEN;
+    }
   }
-  return word.includes('=') ? hidePairs(urlCredentialsBase(word)) : urlCredentialsBase(word);
+  return word.includes('=') ? hidePairs(urlCredentialsBase(word, map), map) : urlCredentialsBase(word, map);
 }
 
 /** NAME=value with the value hidden when NAME is a secret one. */
 const namedPair = (pair) => (pair.indexOf('=') > 0 && secretName(pair.slice(0, pair.indexOf('='))) ? `${pair.slice(0, pair.indexOf('='))}=${HIDDEN}` : pair);
 
 /** user:password@host (no scheme) with the password hidden. */
-function userAtHost(value) {
+function userAtHost(value, map, offset) {
   const atSign = value.lastIndexOf('@');
   const colon = value.indexOf(':');
-  return atSign > 0 && colon > 0 && colon < atSign && !value.slice(0, atSign).includes('/') ? `${value.slice(0, colon)}:${HIDDEN}${value.slice(atSign)}` : value;
+  if (!(atSign > 0 && colon > 0 && colon < atSign && !value.slice(0, atSign).includes('/'))) return value;
+  map?.edit([[offset + colon + 1, offset + atSign]]);
+  return `${value.slice(0, colon)}:${HIDDEN}${value.slice(atSign)}`;
 }
 
 /**
  * The NAME=value pairs in `s` (split at spaces, ; , & and ?) with each secret one's value hidden; a pair's name is what
  * comes between its last = and the = before it (--from-literal=password=X, db.password=X, -opassword=X).
  */
-function hidePairs(s) {
+function hidePairs(s, map, offset = 0) {
   // Check for the words used by SECRET_NAME before splitting runs of ordinary pairs. Boundaries
   // such as PASS at the end of a name are checked below, within each name.
   if (!/key|token|secret|pass|pwd|auth|cookie|session|credential|private|sid|pat/i.test(s)) return s;
-  return s.replace(/[^;\s,&?]+/g, (part) => {
+  const edits = [];
+  const shown = s.replace(/[^;\s,&?]+/g, (part, at) => {
     const last = part.lastIndexOf('=');
     if (last <= 0 || last === part.length - 1) return part;
     const name = part.slice(part.lastIndexOf('=', last - 1) + 1, last).replace(/^-+/, '');
-    return name && secretName(name) ? `${part.slice(0, last + 1)}${HIDDEN}` : part;
+    if (!name || !secretName(name)) return part;
+    if (map) edits.push([offset + at + last + 1, offset + at + part.length]);
+    return `${part.slice(0, last + 1)}${HIDDEN}`;
   });
+  map?.edit(edits);
+  return shown;
 }
 
 /** A user:password value with its password hidden; a numeric uid:gid (docker -u 1000:1000) or a bare user stays. */
@@ -379,7 +436,7 @@ function userPassword(value) {
 }
 
 /** A Name: value header with the value hidden when the name is a secret one. */
-function header(value) {
+function header(value, map, offset) {
   const colon = value.indexOf(':');
   if (colon === -1) return value;
   const name = value.slice(0, colon).trim();
@@ -387,6 +444,13 @@ function header(value) {
   // An Authorization value keeps its scheme word (Bearer, Basic): the credential after it is what is secret.
   const rest = value.slice(colon + 1).trimStart();
   const scheme = /^(bearer|basic|token|digest)\s+/i.exec(rest);
+  // Normalized header syntax and the optional fixed scheme are generated.
+  if (map) {
+    const start = offset + value.length - value.trimStart().length;
+    const hidden = offset + value.length - rest.length + (scheme?.[0].length ?? 0);
+    map.edit([[offset, start, []], [start + name.length, hidden, new Int32Array(2 + (scheme ? scheme[1].length + 1 : 0))],
+      [hidden, offset + value.length]]);
+  }
   return `${name}: ${scheme ? `${scheme[1]} ` : ''}${HIDDEN}`;
 }
 
@@ -396,7 +460,8 @@ function header(value) {
  * there, the last @ does when a : comes before that first / (a password holding / # ? , or @). Each character is read
  * once per //.
  */
-function urlCredentialsBase(word) {
+function urlCredentialsBase(word, map, offset = 0) {
+  const edits = [];
   if (!word.includes('@')) return word;
   let out = '';
   let at = 0;
@@ -418,11 +483,13 @@ function urlCredentialsBase(word) {
     }
     const end = atBeforeSlash !== -1 ? atBeforeSlash : colonBeforeSlash ? lastAt : -1;
     if (end > i + 2) {
+      if (map) edits.push([offset + i + 2, offset + end]);
       out += word.slice(at, i + 2) + HIDDEN;
       at = end;
     }
     i = word.indexOf('//', Math.max(j, end, i + 2));
   }
+  map?.edit(edits);
   return at ? out + word.slice(at) : word;
 }
 
@@ -434,11 +501,26 @@ const AT_TAIL = /\/\/\(hidden\)@[^/?#&;,=\s"'`\\]*@/g;
  * to the last @ before the host (https://(hidden)@ret@example.com/a reads https://(hidden)@example.com/a). It only takes
  * text away, and it runs after every other pass, so no other check sees less than it did; one pass over the text.
  */
-const hideAtTail = (text) => (text.includes('(hidden)@') ? text.replace(AT_TAIL, `//${HIDDEN}@`) : text);
+function hideAtTail(text, map) {
+  if (!text.includes('(hidden)@')) return text;
+  const edits = [];
+  const shown = text.replace(AT_TAIL, (part, at) => {
+    if (map) edits.push([at + 2, at + part.length - 1]);
+    return `//${HIDDEN}@`;
+  });
+  map?.edit(edits);
+  return shown;
+}
 
-/** `word` with each URL's user and password hidden, a password holding @ hidden whole (urlCredentialsBase, hideAtTail). */
+export function credentialRendering(word) {
+  const tokens = candidates(word);
+  const map = tokens.length ? new Origins(word.length) : null;
+  const previous = hideAtTail(urlCredentialsBase(word, map), map);
+  return { previous, shown: map ? map.finish(word.length, previous, tokens).shown : previous };
+}
+
 export function urlCredentials(word) {
-  return hideAtTail(urlCredentialsBase(word));
+  return credentialRendering(word).shown;
 }
 
 /**
@@ -448,13 +530,22 @@ export function urlCredentials(word) {
 export function hideValueSecrets(value) {
   let hidden = 0;
   // URL credentials first, over the whole value, so a password holding , is not split before it is read.
-  const urls = urlCredentialsBase(value);
+  const tokens = candidates(value);
+  const map = tokens.length ? new Origins(value.length) : null;
+  const edits = [];
+  const urls = urlCredentialsBase(value, map);
   if (urls !== value) hidden++;
-  const text = urls.replace(/[^,\s]+/g, (part) => {
+  const text = urls.replace(/[^,\s]+/g, (part, at) => {
     const eq = part.search(/[=:]/);
-    if (eq > 0 && part[eq] === '=' && secretName(part.slice(0, eq))) return hidden++, `${part.slice(0, eq + 1)}${HIDDEN}`;
-    if (holdsJwt(part)) return hidden++, HIDDEN;
-    return part;
+    const keep = eq > 0 && part[eq] === '=' && secretName(part.slice(0, eq)) ? eq + 1 : 0;
+    if (!keep && !holdsJwt(part)) return part;
+    if (map) edits.push([at + keep, at + part.length]);
+    hidden++;
+    return part.slice(0, keep) + HIDDEN;
   });
-  return { text: hideAtTail(text), hidden };
+  map?.edit(edits);
+  const previous = hideAtTail(text, map);
+  if (!map) return { text: previous, hidden };
+  const result = map.finish(value.length, previous, tokens);
+  return { text: result.shown, hidden: hidden + Number(urls === value && result.added.length > 0) };
 }
