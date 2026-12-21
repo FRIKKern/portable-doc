@@ -333,3 +333,44 @@ test('[==] runs read in linear time', () => {
     for (const s of strings(doc)) assert.ok(!s.includes('[==]'), source.slice(0, 20));
   }
 });
+
+test('@@code@@ reads each [= =] and [@ @] in it as its words, so code toPmWiki writes reads back as written', () => {
+  const code = (value) => ({ type: 'code', value });
+  // toPmWiki wraps the markup in code in [= =]; PmWiki keeps those before it reads the @@, as words.
+  for (const value of ['a|b', '<div>', 'x % y', 'a@@b', 'x[=y', 'a@]b', '{a}', 'a ~ b \\ c', '[@x@]', 'a=]b']) {
+    const written = toPmWiki({ blocks: [{ type: 'paragraph', content: [{ type: 'text', value, marks: ['code'] }] }] });
+    assert.deepEqual(fromPmWiki(written).doc.blocks, [{ type: 'paragraph', content: [code(value)] }], `${value} as ${written}`);
+  }
+  const cases = [
+    ['@@a[=|=]b@@', [code('a|b')]],
+    ['@@a[=@@=]b@@ c', [code('a@@b'), t(' c')]],
+    ['@@a[@x@]b@@', [code('axb')]],
+    ['@@a[==]b@@', [code('ab')]],
+    // An unclosed [= is its characters; [@ @] alone stays code as written.
+    ['@@a[=b@@', [code('a[=b')]],
+    ['[@a[=|=]b@]', [code('a[=|=]b')]],
+    // With no @@ outside the literals to end it, @@ is its characters and each literal is read as before.
+    ['@@x [@a@] [@b@@c@]', [t('@@x '), code('a'), t(' '), code('b@@c')]],
+    ['@@x [=a=] [@b@@c@] @@y@@', [code('x a b@@c '), t('y@@')]],
+    ['@@x [=a@@=] y', [t('@@x a@@ y')]],
+  ];
+  for (const [source, content] of cases) assert.deepEqual(fromPmWiki(source).doc.blocks, [{ type: 'paragraph', content }], source);
+});
+
+test('@@code@@ with many [= =] or open [ in it reads in linear time', () => {
+  const many = 200_000;
+  const runs = [
+    [`@@${'a[=|=]'.repeat(many)}@@`, [{ type: 'code', value: 'a|'.repeat(many) }]],
+    [`@@${'[='.repeat(many)}@@`, null],
+    ['@@[[@@'.repeat(many), null],
+    [`${'@@['.repeat(many)}`, null],
+    [`@@${'[=a=]'.repeat(many)}@@`, [{ type: 'code', value: 'a'.repeat(many) }]],
+    [`@@x ${'[@a@]'.repeat(many)}`, null],
+    [`${'@@[@a@]'.repeat(many)}`, null],
+  ];
+  for (const [source, content] of runs) {
+    const { doc } = underBudget(500, () => fromPmWiki(source));
+    assert.equal(validate(doc).ok, true, source.slice(0, 20));
+    if (content) assert.deepEqual(doc.blocks, [{ type: 'paragraph', content }], source.slice(0, 20));
+  }
+});

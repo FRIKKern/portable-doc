@@ -118,6 +118,55 @@ function dropEmpty(s) {
   return out + s.slice(from);
 }
 
+// `s` with each [= =] and [@ @] in it read as its words, as PmWiki reads the inside of @@code@@: it keeps
+// the literals before it reads the @@, so toPmWiki's [=|=] in code is a |. One pass, as dropEmpty.
+function literalWords(s) {
+  if (!s.includes('[')) return s;
+  const closer = closerIn(s);
+  const parts = [];
+  let from = 0;
+  for (let i = s.indexOf('['); i !== -1; i = s.indexOf('[', i)) {
+    const shut = LITERALS[s.slice(i, i + 2)];
+    const end = shut ? closer(shut, i + 2) : -1;
+    if (end === -1) {
+      i++;
+      continue;
+    }
+    parts.push(s.slice(from, i), s.slice(i + 2, end));
+    from = end + 2;
+    i = from;
+  }
+  parts.push(s.slice(from));
+  return parts.join('');
+}
+
+// Where each @@ of `s` outside [= =] and [@ @] stands, in order. PmWiki keeps the literals from the line's
+// start before it reads any @@, so they are found here once, from the start, on their own cache: never from
+// where a search for one @@ stopped. One pass.
+function codeClosers(s) {
+  const closer = closerIn(s);
+  const at = [];
+  let from = 0;
+  // Each @@ is looked at once, the search only moving on: those in a literal (before `from`) are passed.
+  let k = s.indexOf('@@');
+  const outside = (end) => {
+    for (; k !== -1 && k + 2 <= end; k = s.indexOf('@@', k + 1)) if (k >= from) at.push(k);
+  };
+  for (let i = s.indexOf('['); i !== -1; i = s.indexOf('[', i)) {
+    const shut = LITERALS[s.slice(i, i + 2)];
+    const end = shut ? closer(shut, i + 2) : -1;
+    if (end === -1) {
+      i++;
+      continue;
+    }
+    outside(i);
+    from = end + 2;
+    i = from;
+  }
+  outside(s.length);
+  return at;
+}
+
 // A directive's name, lower case, as far as NAME_SPAN reaches: the source's and the inline reader's compare.
 const NAME_SPAN = 200;
 const directiveName = (inner) => (/^[ \t]*([\w-]*)/.exec(inner.slice(0, NAME_SPAN))[1].toLowerCase() || 'directive');
@@ -243,6 +292,14 @@ export function fromPmWiki(source, limits) {
     const closer = closerIn(s);
     // A failed link search can look ahead past escapes the inline scan still has to read.
     const linkCloser = closerIn(s);
+    // The @@ that ends a @@code@@ opened at i: the first outside the literals past it. Openers only move on.
+    let codeEnds = null;
+    let codeAt = 0;
+    const codeCloser = (from) => {
+      codeEnds ??= codeClosers(s);
+      while (codeAt < codeEnds.length && codeEnds[codeAt] < from) codeAt++;
+      return codeAt < codeEnds.length ? codeEnds[codeAt] : -1;
+    };
     const out = [];
     let from = 0;
     const put = (i, end, nodes) => {
@@ -256,7 +313,8 @@ export function fromPmWiki(source, limits) {
       const two = s.slice(i, i + 2);
       if (MARKS[two]) {
         const [shut, type] = MARKS[two];
-        const end = closer(shut, i + 2);
+        // @@code@@ ends at the first @@ outside [= =] and [@ @]: a literal in it is read first.
+        const end = two === '@@' ? codeCloser(i + 2) : closer(shut, i + 2);
         // [==]: the empty separator, read as nothing. An empty [@@] or @@@@ stays its characters.
         if (end === i + 2 && type === 'raw') {
           i = put(i, end + 2, []);
@@ -264,7 +322,7 @@ export function fromPmWiki(source, limits) {
         }
         if (end === -1 || end === i + 2) continue;
         const inner = s.slice(i + 2, end);
-        const nodes = type === 'code' ? [{ type, value: inner }] : type === 'raw' ? [text(inner)] : [{ type, children: unblock(flat(inline(inner, linked, depth + 1))) }];
+        const nodes = type === 'code' ? [{ type, value: two === '@@' ? literalWords(inner) : inner }] : type === 'raw' ? [text(inner)] : [{ type, children: unblock(flat(inline(inner, linked, depth + 1))) }];
         i = put(i, end + 2, nodes);
       } else if (two === '(:') {
         const end = closer(':)', i + 2);
