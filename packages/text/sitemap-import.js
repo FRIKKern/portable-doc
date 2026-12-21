@@ -21,7 +21,7 @@ import { safeUrl } from './util.js';
 const CUT = "The rest of this sitemap was not read: the import's work budget ran out.";
 const ROOTS = new Set(['urlset', 'sitemapindex']);
 const DEPTH = 6;
-const HOST = /^[a-z][\w+.-]*:\/\/(?:[^/?#@]*@)?([^/?#:]*)/i;
+const HOST = /^[a-z][\w+.-]*:\/\/(?:[^/?#]*@)?([^/?#:]*)/i;
 const PAGE_HEAD = ['Page', 'Last modified', 'Change frequency', 'Priority', 'Languages'];
 
 const t = (value) => (value ? [{ type: 'text', value }] : []);

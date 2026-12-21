@@ -141,9 +141,11 @@ const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.cont
 const MARKS = { strong: ['**'], em: ['//'], s: ['~~'], u: ['__'], sup: ['^{', '}'], sub: ['_{', '}'] };
 const wrapMark = (w, s) => effect(MARKS[w][0], s, MARKS[w][1]);
 // Code on one line, its words as written: ''code''; one holding '' is escaped text, as verbatim cannot hold it.
+// A space at its edge stays inside, as fromZim keeps it: code ' ab' between x and y is x'' ab''y, not x''ab''y,
+// which reads back as xaby.
 function mono(v) {
-  const s = oneLine(str(v));
-  if (s === '') return v === '' ? '' : ' ';
+  const s = str(v).replace(/\s+/g, ' ');
+  if (s.trim() === '') return v === '' ? '' : ' ';
   return s.includes("''") || s.startsWith("'") || s.endsWith("'") ? esc(s) : `''${part(s)}''`;
 }
 

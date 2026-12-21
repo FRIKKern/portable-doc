@@ -193,8 +193,10 @@ const markAttr = (m, k) => (isMap(m) ? str((isMap(m.attrs) ? m.attrs[k] : undefi
 const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.content) && n.content.length ? n.content : [n]));
 const MARKS = { strong: ['*', '*'], em: ['_', '_'], s: ['#strike[', ']'], u: ['#underline[', ']'], sup: ['#super[', ']'], sub: ['#sub[', ']'] };
 // Inline code on one line in backticks, or #raw("…") when it holds one; code of only spaces is a space.
+// Only ASCII white space and line ends fold: \s takes a no-break space too, which made one inside the code
+// a plain space.
 function mono(v) {
-  const s = str(v).replace(/\s+/g, ' ');
+  const s = str(v).replace(/[ \t\n\r\f\v\u2028\u2029]+/g, ' ');
   const core = s.trim();
   if (core === '') return s === '' ? '' : ' ';
   return s.replace(core, () => (core.includes('`') ? `#raw(${string(core)})` : `\`${core}\``));

@@ -459,7 +459,8 @@ export function fromAsciiDoc(adoc, limits) {
   const offset = [0];
   for (const l of lines) offset.push(offset.at(-1) + l.length + 1);
   const attrs = new Map();
-  const meta = {};
+  // A Map, so an entry named __proto__ or constructor is kept as its own key, not set on Object.prototype.
+  const meta = new Map();
   const notices = [];
   const kinds = new Set();
   const ids = new Set();
@@ -526,12 +527,12 @@ export function fromAsciiDoc(adoc, limits) {
     const name = m[1].replace(/!/g, '');
     if (unset) {
       attrs.delete(name);
-      delete meta[name];
+      meta.delete(name);
     } else {
       const value = subs(m[2] ?? '', MAX_ATTRIBUTE);
       if (subs.cut) kept('attribute value', i, 'an attribute value past 65,536 characters (MAX_ATTRIBUTE) is cut there');
       attrs.set(name, value);
-      meta[name] = value;
+      meta.set(name, value);
     }
     return true;
   };
@@ -547,7 +548,7 @@ export function fromAsciiDoc(adoc, limits) {
     title = subs(head[2]).trim();
     const implicit = [];
     for (i++; i < lines.length && !blank(lines[i]); i++) if (!comment(lines[i]) && !entry(lines[i], i)) implicit.push(lines[i]);
-    if (implicit[0] && !attrs.has('author')) meta.author = subs(implicit[0]).replace(/<[^>]*>/g, '').replace(/;.*$/, '').trim();
+    if (implicit[0] && !attrs.has('author')) meta.set('author', subs(implicit[0]).replace(/<[^>]*>/g, '').replace(/;.*$/, '').trim());
   }
 
   /**
@@ -824,6 +825,6 @@ export function fromAsciiDoc(adoc, limits) {
   }
 
   read(i, lines.length, top, 0);
-  const doc = importMeta({ ...(title ? { title } : {}), ...(Object.keys(meta).length ? { meta } : {}), blocks: top });
+  const doc = importMeta({ ...(title ? { title } : {}), ...(meta.size ? { meta: Object.fromEntries(meta) } : {}), blocks: top });
   return { doc, notices };
 }
