@@ -19,10 +19,12 @@ let used = new Set();
 /**
  * Text as Djot shows it as written: each markup character and a block-opening line start led by a backslash.
  * A $ the text ends in is led by one too: a code span may come next, and $`x` reads as maths, $ and all.
+ * A : right after a ] is led by one too: a line opening [words\]: reads as a reference definition, the
+ * paragraph lost.
  */
 function esc(s) {
   const raw = str(s);
-  const out = raw.replace(/[\\`*_{}[\]^~<>|]|:(?=[\w+-]+:)/g, '\\$&');
+  const out = raw.replace(/[\\`*_{}[\]^~<>|]|(?<=\]):|:(?=[\w+-]+:)/g, '\\$&');
   return (raw.at(-1) === '$' ? `${out.slice(0, -1)}\\$` : out).replace(/(^|\n)([ \t]*)(?:([#+:(-])|(\d{1,9}|[A-Za-z]|[ivxlcdmIVXLCDM]+)([.)])(?=[ \t\n]|$))/g, (m, nl, sp, mark, n, dot) => `${nl}${sp}${mark ? `\\${mark}` : `${n}\\${dot}`}`);
 }
 const quoted = (s) => `"${str(s).replace(/\s+/g, ' ').trim().replace(/[\\"]/g, '\\$&')}"`;
@@ -380,11 +382,9 @@ export const keeps = {
     words: {
       listed: [
         ['tone', "a setting, written as its label or its format's kind, which writers-keep-callouts.test.mjs checks; the schema types it as a plain string, so the test cannot tell its kind"],
-        ['verdict', 'a setting, written as the colour of the digits; the schema types it as a plain string, so the test cannot tell its kind'],
         ['lang', "a setting, written only as a fence's first word; the schema types it as a plain string, so the test cannot tell its kind"],
         ['kind', "a setting, written as the chart's shape; the schema types it as a plain string, so the test cannot tell its kind"],
         ['align', SETTING],
-        ['mode', SETTING],
         ['role', SETTING],
         ['id', "a block's name; the schema types it as a plain string, so the test cannot tell its kind"],
         ['source', 'a reference, written as an address or a short commit; the schema types it as a plain string, so the test cannot tell its kind'],

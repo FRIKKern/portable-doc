@@ -175,7 +175,7 @@ export function fromFountain(fountain, limits) {
   for (const { key, values } of page) {
     const words = values.map((v) => plain(inline(v)).trim()).filter(Boolean);
     if (!words.length) continue;
-    const name = KEYS[key] ?? key.replace(/\s+/g, '_');
+    const name = Object.hasOwn(KEYS, key) ? KEYS[key] : key.replace(/\s+/g, '_');
     if (name === 'title') title = words.join(' ');
     else meta[name] = name === 'author' && words.length > 1 ? words : words.join(name === 'contact' ? '\n' : ' ');
   }

@@ -49,11 +49,31 @@ const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
 // Inline content as one paragraph: each line guarded, a blank one dropped, <br> breaking them.
 const para = (s) => s.split('\n').map((l) => atStart(l.trim())).filter(Boolean).join('<br>\n');
 const lines = (s) => join(s.split(/\n[ \t]*\n\s*/).map(para));
+// A ,, or ^^ mark ends at the first pair of its character, so a lone , or ^ at its words' edge
+// (subscript ",") is written as an entity: ,,&#44;,, and not ,,,,, which reads as empty.
+const PAIR_EDGE = { ',,': /^,(?!,)|(?<!,),$/g, '^^': /^\^(?!\^)|(?<!\^)\^$/g };
 function effect(m, s) {
-  const core = s.trim();
+  let core = s.trim();
   if (core === '') return s;
   const lead = s.length - s.trimStart().length;
-  return `${s.slice(0, lead)}${m}${core}${m}${s.slice(lead + core.length)}`;
+  const tail = s.slice(lead + core.length);
+  if (Object.hasOwn(PAIR_EDGE, m)) core = core.replace(PAIR_EDGE[m], entity);
+  return `${s.slice(0, lead)}${m}${core}${m}${tail}`;
+}
+// Runs written side by side, where a , or ^ ending one and another starting the next would read as a
+// ,, or ^^ mark: the next run's lone one is escaped, or, when the next run opens a mark, this one's.
+// Each run is copied at most once, so many runs stay linear.
+function glue(parts) {
+  const out = parts.filter((p) => p !== '');
+  for (let i = 1; i < out.length; i++) {
+    const a = out[i - 1];
+    const b = out[i];
+    const c = b[0];
+    if ((c !== ',' && c !== '^') || !a.endsWith(c)) continue;
+    if (b[1] !== c) out[i] = entity(c) + b.slice(1);
+    else if (a.at(-2) !== c) out[i - 1] = a.slice(0, -1) + entity(c);
+  }
+  return out.join('');
 }
 const bold = (s) => (nonblank(s) ? effect("''", esc(oneLine(str(s)))) : '');
 
@@ -117,7 +137,7 @@ function leaf(n, linked) {
 function inline(nodes, depth = 0, linked = false) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
   if (typeof nodes === 'string' || typeof nodes === 'number') return esc(str(nodes));
-  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, depth + 1, linked)).join('');
+  if (Array.isArray(nodes)) return glue(unwrap(nodes).map((n) => inline(n, depth + 1, linked)));
   if (!isMap(nodes)) return '';
   const n = nodes;
   const kids = () => inline(asList(n.children), depth + 1, linked);
@@ -244,8 +264,11 @@ function figure(b, c) {
 }
 
 // |caption|c, then |head|head|h, then |cell|cell|, one row a line; an empty cell holds a space, and a
-// cell's own opening ! (a head cell's mark) is escaped.
-const cell = (x) => atStart(oneLine(inline(cellContent(x)))) || ' ';
+// cell's own opening ! (a head cell's mark) is escaped, and so is an opening ^ or , where TiddlyWiki
+// reads it as top or bottom alignment and drops it: not followed by its twin, or followed by two.
+// A ^^ superscript or ,, subscript the cell opens with is left as written.
+const ALIGN = /^!|^([\^,])(?!\1(?!\1))/;
+const cell = (x) => oneLine(inline(cellContent(x))).replace(ALIGN, entity) || ' ';
 function table(b, caption = '') {
   const parts = tableParts(b);
   if (parts === null) return fallback(b);
