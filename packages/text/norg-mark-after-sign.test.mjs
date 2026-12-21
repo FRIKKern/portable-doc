@@ -26,9 +26,11 @@ test('words ending in a sign, then any mark, write and read back as the same two
   }
 });
 
-test('a sign right before an opener leads it, so ?*b*, a:/b/ and “*x*” read marked', () => {
+test('a sign right before an opener leads it, so ?*b*, a\\:/b/ and “*x*” read marked', () => {
   assert.deepEqual(read('?*@*'), [t('?'), mark('strong', '@')]);
-  assert.deepEqual(read('a:*b*'), [t('a:'), mark('strong', 'b')]);
+  // After a letter, : is Neorg's link modifier, which joins the mark to the word; \: is the words :.
+  assert.deepEqual(read('a:*b*'), [t('a'), mark('strong', 'b')]);
+  assert.deepEqual(read('a\\:*b*'), [t('a:'), mark('strong', 'b')]);
   assert.deepEqual(read('x,/y/ z'), [t('x,'), mark('em', 'y'), t(' z')]);
   assert.deepEqual(read('a?`x`'), [t('a?'), mark('code', 'x')]);
   assert.deepEqual(read('“*x*”'), [t('“'), mark('strong', 'x'), t('”')]);
