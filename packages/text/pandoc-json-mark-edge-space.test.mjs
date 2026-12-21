@@ -82,3 +82,11 @@ test('a paragraph of many marks each with a Space at its edges, and marks nested
   const out = underBudget(250, () => fromPandocJson(ast([{ t: 'Para', c: nested }])));
   assert.equal(words(out.doc.blocks[0].content).split(' ').filter(Boolean).length, 500);
 });
+
+test('a node named like an Object property, constructor, __proto__ or toString, is no mark but its words', () => {
+  for (const name of ['constructor', '__proto__', 'toString', 'hasOwnProperty']) {
+    const { doc } = fromPandocJson(ast([{ t: 'Para', c: [s('a'), { t: name, c: [s('b')] }] }]));
+    assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [t('ab')] }], name);
+    assert.equal(validate({ blocks: doc.blocks }).ok, true, name);
+  }
+});

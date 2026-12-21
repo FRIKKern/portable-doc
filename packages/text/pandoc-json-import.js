@@ -172,7 +172,8 @@ export function fromPandocJson(json, limits) {
       else if (n?.t === 'Str') out.push(text(str(c)));
       else if (n?.t === 'Space' || n?.t === 'SoftBreak') out.push(text(' '));
       else if (n?.t === 'LineBreak') out.push(text('\n'));
-      else if (MARKS[n?.t]) {
+      // Own keys only: a node named constructor or __proto__ is no mark, but its words (keep, below).
+      else if (Object.hasOwn(MARKS, n?.t)) {
         const run = edges(unfile(inline(c, depth + 1, linked)));
         edged(out, run, run.inner.length ? { type: MARKS[n.t], children: run.inner } : null);
       } else if (n?.t === 'Superscript' || n?.t === 'Subscript') out.push({ type: 'text', value: words(c), marks: [n.t === 'Superscript' ? 'sup' : 'sub'] });
