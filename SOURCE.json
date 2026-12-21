@@ -1,6 +1,6 @@
 {
   "repo": "FRIKKern/barkpark",
-  "commit": "812743838eda4d384d0c3574e5155369a995ed1e",
+  "commit": "da3f899fd840af86c3eb461e6b81e874ed0c09c6",
   "path": "api/priv/portable_doc",
   "license": "Apache-2.0",
   "files": {
@@ -173,16 +173,16 @@
     "goldens/place/08-relations.json": "a99aa7798e94f7576b4318a64586cf83ab5b7843d23b8619ac38a39d0aa3ae49",
     "goldens/place/09-focal.json": "374c13024a5f49ed2948b2b0d2d9f54b9df9263cf26ae95a6485fd699c4162ca",
     "goldens/place/10-nested.json": "140be6fc1130047a6ef96c85e5ea2bb9dc777545823c1168a3d1e2a4c8b61fd5",
-    "goldens/stamp.json": "34a901583e22be2ef650f617008a38538cb88fba36eadae9d2e842ba01eb4024",
+    "goldens/stamp.json": "32e00f40f81469de1d73cc7a7cf9ae27f58984b81b2fb804b6b1220efa3920f9",
     "conformance/CONFORMANCE.md": "63c5bb87d617ba318e028598dbc7e3f5434efd70c9fb4b14ad8c2004def637cc",
     "conformance/conformance.d.mts": "20145a1fb63cf349135ddb5555c66313b8efa41bc409dd550db3aaa1d2664112",
     "conformance/conformance.mjs": "cf50e0eb847633c6ab709da3fcfce59c85ca31b91d60b7a0150d63a5a7e271c8",
-    "conformance/editor-canvas.json": "074fc8e4b7204acbb3a87569a582872a6742996998a561e13538e02b9eab000d",
-    "conformance/elixir.json": "f3aa093791ffd8da6f86975e8c71eb343b8a7b237b9ec297867e449680fe77bc",
-    "conformance/mobile.json": "52ff4bad5893a1b8883abe5b8a2bacda24e00da78db395da0afbede414887215",
-    "conformance/pdrender-wasm.json": "78592dc79e3c0a04ca8924a8fe63b3cf17fb37f365f673f308162a6d0db7e2b0",
-    "conformance/pdrender.json": "a850dfd1ffd1ecf2bc8f3805e4e66f456f196d34c1f8cd5bcdd82388af606473",
-    "conformance/react.json": "8abc30ef425b0ce9131b1a9b646a087aff88dd7b3a84511820cdb159696d3fea"
+    "conformance/editor-canvas.json": "1033636a41ad9e4457406c2292547ea4811ea01a2732edbf4a9cd3ef46dfc351",
+    "conformance/elixir.json": "7604fbcf152464e1d011288a479832ca3ebbdee428c6da5b95497446e666e7a1",
+    "conformance/mobile.json": "7ec5fb877298e665c01e2fe00edfd2ed5f75a4968766e4b33c4093faa9abed7f",
+    "conformance/pdrender-wasm.json": "943a32f174ca10d21efe4e3fa64c973fba7cb2680a9dd715e6e500ab8f936842",
+    "conformance/pdrender.json": "8f849548de1ece2e69516a67b6971e19b1f3a4a70729113e73b40a57e07efe0f",
+    "conformance/react.json": "0b032a0b9277f6c61b8ecb2f50c4cd72f6fe7ae5bed64e66ad22083c44ac498f"
   },
   "editor": {
     "path": "api/assets/paper-editor",
@@ -246,7 +246,7 @@
       "src/__columns.test.mjs": "9493d5c4e75ec4d4dcb7ce17ebceea58bc706fa961342ca9bed26d644822b960",
       "src/__constraint_slots.test.mjs": "1df36c5898738cb032baa9c8599687cc24d104c8cc2fcbcb216763ffb0ae247d",
       "src/__contextual_controls.test.mjs": "c0308a8609cbd8e01577e724408095fec05d7d71c26ef22fe91e1cab2314bcf9",
-      "src/__contract_truth.test.mjs": "fdde2f386cc863b5c32a75f3137d30f65facb05e4db79d35a7662fdcfaafc935",
+      "src/__contract_truth.test.mjs": "34cc99dd5df1657f20961781ef9c062f64a40ad26f32a590bffb9ad75ef83f30",
       "src/__contract_truth_support.mjs": "45552c76230bd7c8b5faf69db43a309b6fb08e7839b258750ebe572397ffc72c",
       "src/__convert_public_api.test.mjs": "2fe0a40a85a7b44b64f4eb59e2fb524c7f05deb614f239c7add970c405dab84e",
       "src/__css_source_graph.mjs": "85c9d4261d1f4a4983394ae9e43361c5cdaed022d6b208ea8236abeca61fb85e",
