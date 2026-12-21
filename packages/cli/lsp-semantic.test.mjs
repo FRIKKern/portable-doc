@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { MAX_DOC_BYTES } from './commands/rename.js';
 import { frame, framer } from './lsp-core.js';
 import { semanticTokens } from './lsp-semantic.js';
@@ -10,7 +10,7 @@ const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
 
 /** portable-doc lsp as a child: send, ask and its exit. */
 function client() {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
   const waiting = new Map();
   child.stdout.on('data', framer((m) => waiting.get(m.id)?.(m)));
   const exited = new Promise((resolve) => child.on('exit', (code) => resolve(code)));
@@ -63,7 +63,7 @@ const at = (line, value, type, ...modifiers) => {
   return [line, rows[line].indexOf(`: ${literal}`) + 2, literal.length, type, ...modifiers];
 };
 
-test('lsp semanticTokens/full gives type, id, link and text tokens at their places, and none for bad JSON', async () => {
+test('lsp semanticTokens/full gives type, id, link and text tokens at their places, and none for bad JSON', { timeout: LSP_TIMEOUT_MS }, async () => {
   const uri = 'file:///tmp/portable-doc-semantic/harbour.json';
   const lsp = client();
   const init = await lsp.ask('initialize', { processId: null, rootUri: null, capabilities: {} });
@@ -111,7 +111,7 @@ test('lsp semanticTokens/full gives type, id, link and text tokens at their plac
   assert.equal(await lsp.exited, 0);
 });
 
-test('semantic tokens skip a file that is not a doc and a doc over the size limit', () => {
+test('semantic tokens skip a file that is not a doc and a doc over the size limit', { timeout: LSP_TIMEOUT_MS }, () => {
   assert.deepEqual(semanticTokens('{ "name": "harbour", "version": "1.0.0" }'), { data: [] });
   assert.deepEqual(semanticTokens(`${' '.repeat(MAX_DOC_BYTES)}{ "blocks": [{ "type": "heading", "text": "Tides" }] }`), { data: [] });
   assert.deepEqual(semanticTokens('\uFEFF{ "blocks": [{ "type": "heading", "text": "Tides" }] }').data, [0, 24, 9, 0, 1, 0, 19, 7, 2, 4]);

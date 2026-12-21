@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -50,6 +51,24 @@ test("the README's code block is render.mjs, beside the one npm i line", () => {
   assert.ok(js, 'README.md has a js code block');
   assert.equal(js[1], read('render.mjs'));
   assert.match(readme, /^npm i @portable-doc\/react$/m);
+});
+
+test('the README and F05 link to a replay of the same install, source, doc and HTML', () => {
+  const readme = read('../../README.md');
+  assert.ok(readme.includes('```sh\nnpm i @portable-doc/react\nnode render.mjs > doc.html\n```'));
+  const gif = 'docs/images/ten-lines.gif';
+  assert.ok(readme.includes(`](${gif})`));
+  assert.ok(read('../../JOURNEYS.md').split('\n').some(line => line.startsWith('| F05 |') && line.includes(`](${gif})`)));
+
+  const recording = fs.readFileSync(new URL('../../' + gif, dir));
+  assert.equal(recording.toString('ascii', 0, 6), 'GIF89a');
+  // Recreate the recorder's zeroed checksum field before hashing the entire animation.
+  const match = /F05 ([a-f0-9]{64})/.exec(recording.toString('latin1'));
+  assert.ok(match, 'missing F05 checksum');
+  recording.fill('0', match.index + 4, match.index + match[0].length);
+  const inputs = [RELEASED.version, read('render.mjs'), read('doc.json'), render()];
+  const stamp = createHash('sha256').update(inputs.join('\0')).update('\0').update(recording).digest('hex');
+  assert.equal(match[1], stamp, 'demo changed: verify the npm release and run uv run scripts/record-ten-lines.py');
 });
 
 test("running render.mjs prints doc.json's heading and paragraph as HTML", () => {

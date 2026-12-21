@@ -126,7 +126,7 @@ function trimSegs(segs) {
   }
   while (mid.length && mid.at(-1).raw && /^\s+$/.test(mid.at(-1).text)) trail = mid.pop().text + trail;
   if (mid.length && mid.at(-1).raw) {
-    const m = /\s+$/.exec(mid.at(-1).text);
+    const m = /(?<!\s)\s+$/.exec(mid.at(-1).text);
     if (m) {
       trail = m[0] + trail;
       mid[mid.length - 1].text = mid.at(-1).text.slice(0, -m[0].length);
@@ -136,7 +136,7 @@ function trimSegs(segs) {
 }
 
 // A mark around inline segments, spaces outside, repeated per paragraph so marks survive \n\n.
-function markSegs([m], segs) {
+function markSegs([open, close = open], segs) {
   const paras = splitParas(segs);
   const out = [];
   paras.forEach((p, i) => {
@@ -148,9 +148,9 @@ function markSegs([m], segs) {
       return;
     }
     if (lead) out.push({ raw: true, text: lead });
-    out.push({ raw: false, text: m });
+    out.push({ raw: false, text: open });
     for (const seg of mid) out.push(seg);
-    out.push({ raw: false, text: m });
+    out.push({ raw: false, text: close });
     if (trail) out.push({ raw: true, text: trail });
   });
   return out;
@@ -176,7 +176,7 @@ function renderLine(segs, { inHeading = false, oneLineMode = false } = {}) {
     }
     if (next && !next.raw) {
       const ch = next.text[0];
-      if (MARK_CHARS.has(ch) && escaped[i].text.endsWith(ch) && escaped[i].text.slice(0, -1).match(/~*$/)[0].length % 2 === 0) {
+      if (MARK_CHARS.has(ch) && escaped[i].text.endsWith(ch) && escaped[i].text.slice(0, -1).match(/(?<!~)~*$/)[0].length % 2 === 0) {
         escaped[i].text = `${escaped[i].text.slice(0, -1)}~${ch}`;
       }
     }
@@ -205,7 +205,7 @@ function mono(v, { inLink = false, inHeading = false } = {}) {
   if (verbatimOk) return `{{{${s}}}}`;
   let body = s.replace(re, tilde);
   if (body.startsWith('#')) body = `~${body}`;
-  if (body.endsWith('#') && body.slice(0, -1).match(/~*$/)[0].length % 2 === 0) body = `${body.slice(0, -1)}~#`;
+  if (body.endsWith('#') && body.slice(0, -1).match(/(?<!~)~*$/)[0].length % 2 === 0) body = `${body.slice(0, -1)}~#`;
   return `##${body}##`;
 }
 
@@ -260,7 +260,7 @@ function leaf(n, c) {
   // Last to first, as the plain-text writer reads them: the first mark that replaces the text wins.
   for (let i = raw.length - 1; i >= 0; i--) {
     const name = markName(raw[i]);
-    if (Object.hasOwn(MARK_OF, name)) wraps.push(MARK_OF[name]);
+    if (Object.hasOwn(MARK_OF, name)) wraps.push(MARK_OF[name][0]);
     else if (name === 'code') code = true;
     else if (name === 'link') { if (i === firstLink && !c.linked) url = markAttr(raw[i], 'href'); }
     else if (name === 'wikilink') text = markAttr(raw[i], 'alias') || text;
@@ -270,7 +270,11 @@ function leaf(n, c) {
   }
   const inLink = Boolean(c.linked || (url !== undefined && target(url, c) !== null));
   let out = code ? emitSeg(mono(text, { inLink, inHeading: c.inHeading })) : rawSeg(text);
-  for (const w of wraps) out = markSegs(w, out);
+  // Marks were collected inside out. Split and trim the paragraphs only once.
+  if (wraps.length) {
+    const close = wraps.join('');
+    out = markSegs([wraps.reverse().join(''), close], out);
+  }
   return url === undefined ? out : link(url, out, c);
 }
 
@@ -422,10 +426,10 @@ const isOrdered = (b) => b.ordered === true || b.type === 'ordered-list' || b.ty
 const listOf = (b, c, up) => (c.depth + 1 >= MAX_DEPTH ? esc(TOO_DEEP) : list(b, { ...c, depth: c.depth + 1 }, isOrdered(b), up));
 
 function closesMacro(text, macros) {
-  if (/\{\{\s*\/?\s*code(?:\s|\/|\}\}|$)/i.test(text)) return true;
+  if (/\{\{\s*(?:\/\s*)?code(?:\s|\/|\}\}|$)/i.test(text)) return true;
   if (!macros?.size) return false;
   for (const name of macros) {
-    if (new RegExp(`\\{\\{\\s*/?\\s*${name}(?:\\s|/|\\}\\}|$)`, 'i').test(text)) return true;
+    if (new RegExp(`\\{\\{\\s*(?:/\\s*)?${name}(?:\\s|/|\\}\\}|$)`, 'i').test(text)) return true;
   }
   return false;
 }
@@ -469,7 +473,7 @@ function table(b, c) {
 }
 // {{code language="x"}} … {{/code}}, the source as written; a source holding {{code}}/{{/code}} or an enclosing callout macro is escaped text.
 function code(b, c) {
-  const text = norm(codeSource(b)).replace(/\n+$/, '').replace(/^\n+/, '');
+  const text = norm(codeSource(b)).replace(/(?<!\n)\n+$/, '').replace(/^\n+/, '');
   if (text.trim() === '') return '';
   if (closesMacro(text, c?.macros)) return text.split('\n').map((l, i, arr) => atStart(esc(l, false, i + 1 < arr.length))).join('\\\\\n');
   const lang = str(fieldOf(b, 'lang')).trim();
@@ -675,11 +679,9 @@ export const keeps = {
     words: {
       listed: [
         ['tone', "a setting, written as its label or its format's kind, which writers-keep-callouts.test.mjs checks; the schema types it as a plain string, so the test cannot tell its kind"],
-        ['verdict', 'a setting, written as the colour of the digits; the schema types it as a plain string, so the test cannot tell its kind'],
         ['lang', "a setting, written only as a fence's first word; the schema types it as a plain string, so the test cannot tell its kind"],
         ['kind', "a setting, written as the chart's shape; the schema types it as a plain string, so the test cannot tell its kind"],
         ['align', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
-        ['mode', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
         ['role', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
         ['source', 'a reference, written as an address or a short commit; the schema types it as a plain string, so the test cannot tell its kind'],
         ['sourceDefault', 'a reference, written only when it is an address; the schema types it as a plain string, so the test cannot tell its kind'],

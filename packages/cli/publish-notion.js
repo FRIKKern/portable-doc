@@ -16,7 +16,6 @@ import { zip } from './zip.js';
 
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : doc.blocks);
 const inside = (rel) => rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
-const isIndex = (id) => /^index$/i.test(id.split('/').pop());
 const parentOf = (id) => id.split('/').slice(0, -1).join('/');
 const join = (dir, name) => (dir === '' ? name : `${dir}/${name}`);
 const enc = (s) => encodeURIComponent(s).replace(/[()]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
@@ -55,33 +54,78 @@ export const pageName = (title) => {
  * and its docs go in the folder of that name, beside that page, as Notion nests a page's subpages.
  */
 export function notionPages(docs) {
-  const taken = new Map(); // a folder of the tree -> the lowercased names in it
-  const claim = (dir, base, ext = '') => {
-    const names = taken.get(dir) ?? taken.set(dir, new Set()).get(dir);
-    let name = base;
-    for (let n = 2; names.has(`${name}${ext}`.toLowerCase()); n++) name = `${base} ${n}`;
-    names.add(`${name}${ext}`.toLowerCase());
-    return `${name}${ext}`;
+  const top = treeFolder(); // the tree's top folder
+  const taken = new Map([['', top]]); // a folder of the tree, as claim was given it -> its names
+  // A folder of the tree by its path: each part looked up once, so a deep path costs its length, not its square.
+  const folderAt = (dir) => {
+    let at = taken.get(dir);
+    if (at) return at;
+    at = top;
+    for (const part of dir.split('/')) if ((at = at?.sub.get(part)) === undefined) break;
+    at ??= treeFolder();
+    taken.set(dir, at);
+    return at;
   };
+  const claim = (dir, base, ext = '') => claimIn(folderAt(dir), base, ext);
   const pages = new Map();
-  const folders = new Map([['', '']]); // a folder of docs -> its folder in the tree
-  const index = new Map(docs.filter((d) => isIndex(d.id) && d.id.includes('/')).map((d) => [parentOf(d.id), d]));
-  const folderOf = (from) => {
-    if (folders.has(from)) return folders.get(from);
-    const up = folderOf(parentOf(from));
-    const own = index.get(from);
-    const name = claim(up, pageName(own?.title ?? '') || pageName(from.split('/').pop()) || 'Untitled');
-    folders.set(from, join(up, name));
-    if (own) pages.set(own.id, { file: `${join(up, name)}.md`, assets: join(up, name) });
-    return join(up, name);
+  // The folders of docs as a tree of their ids' parts, each { at, path, kids, index }: its folder in the tree and
+  // that folder's path once named, its subfolders by part, and its index doc. A doc's folder is its id less its
+  // last /part, so '' (the top) is both no parts and the one part '' (as in '/x'); x/ and /x are two folders.
+  const root = { at: top, path: '', kids: new Map(), index: undefined };
+  root.kids.set('', { at: top, path: '', kids: new Map(), index: undefined });
+  const kid = (node, part) => node.kids.get(part) ?? node.kids.set(part, { at: undefined, path: '', kids: new Map(), index: undefined }).get(part);
+  const split = docs.map((d) => {
+    const parts = d.id.split('/');
+    const last = parts.pop();
+    return { d, parts, last };
+  });
+  for (const { d, parts, last } of split) {
+    if (parts.length > 0 && /^index$/i.test(last)) parts.reduce(kid, root).index = d; // the last one wins
+  }
+  // A doc's folder of the tree, each folder above it named first, top down, as the first doc in it is met.
+  const folderOf = (parts) => {
+    let node = root;
+    for (const part of parts) {
+      const up = node;
+      node = kid(up, part);
+      if (node.at !== undefined) continue;
+      const own = node.index;
+      const name = claimIn(up.at, pageName(own?.title ?? '') || pageName(part) || 'Untitled');
+      node.path = join(up.path, name);
+      node.at = treeFolder();
+      up.at.sub.set(name, node.at);
+      if (own) pages.set(own.id, { file: `${node.path}.md`, assets: node.path });
+    }
+    return node;
   };
-  for (const d of docs) {
-    const dir = folderOf(parentOf(d.id));
+  for (const { d, parts, last } of split) {
+    const node = folderOf(parts);
     if (pages.has(d.id)) continue; // a subfolder's index doc: named with its folder
-    const name = claim(dir, pageName(d.title) || pageName(d.id.split('/').pop()) || 'Untitled');
-    pages.set(d.id, { file: `${join(dir, name)}.md`, assets: join(dir, name) });
+    const name = claimIn(node.at, pageName(d.title) || pageName(last) || 'Untitled');
+    pages.set(d.id, { file: `${join(node.path, name)}.md`, assets: join(node.path, name) });
   }
   return { pages, claim };
+}
+
+// A folder of the tree: the lowercased names in it, its subfolders by name, and for each base and extension
+// numbered on a clash (base 2, base 3, ...) the next number to try, every number below it taken already.
+const treeFolder = () => ({ names: new Set(), sub: new Map(), next: new Map() });
+
+// A name free in `folder` (case ignored): base+ext, else base n+ext for the least n from 2 not taken, searched
+// from where the last search for that base and ext stopped, so k clashes cost k tries, not k squared.
+// Lowercasing a letter looks at its neighbours only up to a space or a digit (a final Σ), so every base and ext
+// with the same lowercased `base ` and `0ext` give the same lowercased names and share one count.
+function claimIn(folder, base, ext = '') {
+  const own = `${base}${ext}`;
+  if (!folder.names.has(own.toLowerCase())) return folder.names.add(own.toLowerCase()), own;
+  const head = `${base} `.toLowerCase();
+  const tail = `0${ext}`.toLowerCase();
+  const runs = folder.next.get(head) ?? folder.next.set(head, new Map()).get(head);
+  let n = runs.get(tail) ?? 2;
+  while (folder.names.has(`${base} ${n}${ext}`.toLowerCase())) n++;
+  runs.set(tail, n + 1);
+  folder.names.add(`${base} ${n}${ext}`.toLowerCase());
+  return `${base} ${n}${ext}`;
 }
 
 // A path in the tree as an address from a page in `dir`: led by ./ or ../, each part encoded.

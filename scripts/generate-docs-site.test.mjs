@@ -6,12 +6,14 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { describeType, generateDocsSite } from './generate-docs-site.mjs';
+import { describeType, generateDocsSite, renderSpec } from './generate-docs-site.mjs';
 import { playgroundExamples } from './playground/examples.mjs';
 import { fallbackHtml } from './playground/page.mjs';
+import { readBlockSchema } from '../packages/validate/spec-schema.js';
+import { MIN_BLOCK_GOLDENS } from './lib/pack.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-site-'));
+const tmp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'portable-doc-site-'));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 function tree(dir) {
@@ -62,9 +64,9 @@ test('the site is deterministic, linked and carries exact synced evidence', () =
 test('every schema block type gets a page: its fields, its golden and every renderer\'s result', () => {
   const out = path.join(tmp, 'blocks');
   const result = generateDocsSite(out);
-  const definitions = JSON.parse(fs.readFileSync(path.join(root, 'spec', 'blocks.schema.json'))).definitions;
+  const definitions = readBlockSchema(path.join(root, 'spec')).definitions;
   const types = Object.keys(definitions.blocks).sort();
-  assert.ok(types.length >= 80, `${types.length} types`);
+  assert.ok(types.length >= MIN_BLOCK_GOLDENS, `${types.length} types`);
   assert.equal(result.blocks, types.length);
   assert.deepEqual(fs.readdirSync(path.join(out, 'blocks')).sort(), types.map((type) => `${type}.html`).sort());
   const index = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
@@ -157,6 +159,40 @@ test('the generator rejects repository and filesystem roots as output', () => {
   assert.throws(() => generateDocsSite(path.parse(root).root), /contains the repository/);
   assert.throws(() => generateDocsSite(path.join(root, 'scripts', 'site')), /repository output must be/);
   assert.equal(createHash('sha256').update(fs.readFileSync(path.join(root, 'package.json'))).digest('hex'), packageHash);
+});
+
+test('headings with image labels and line breaks use the whole label for the contents and anchor', () => {
+  const html = renderSpec('![A &amp; B](test.png)  \n`C` < D\n-------\n');
+  assert.match(html, /<a href="#a-b-c-d">A &amp; B C &lt; D<\/a>/);
+  assert.match(html, /<h3 id="a-b-c-d">/);
+  assert.match(html, /class="anchor" href="#a-b-c-d"/);
+});
+
+test('a dangling output symlink fails before the generator reads its inputs', (t) => {
+  const out = path.join(tmp, 'dangling-output');
+  fs.symlinkSync(path.join(tmp, 'absent'), out, 'junction');
+  t.mock.method(fs, 'readFileSync', () => { throw new Error('unexpected input read'); });
+  assert.throws(() => generateDocsSite(out), { message: `refusing symlinked output path ${out}` });
+  assert.ok(fs.lstatSync(out).isSymbolicLink());
+});
+
+test('host IDs must be safe filenames before the generator looks up images', (t) => {
+  const alias = path.join(tmp, 'temp-alias');
+  const temp = path.join(tmp, 'temp');
+  fs.mkdirSync(temp);
+  fs.symlinkSync(temp, alias, 'junction');
+  const previous = process.env.TMPDIR;
+  process.env.TMPDIR = alias;
+  t.after(() => {
+    if (previous === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = previous;
+  });
+  const read = fs.readFileSync;
+  t.mock.method(fs, 'readFileSync', (file, ...args) => path.basename(file) === 'manifest.json'
+    ? JSON.stringify({ hosts: [{ id: '../other' }] })
+    : read(file, ...args));
+  assert.throws(() => generateDocsSite(path.join(alias, 'bad-host')), /invalid host ID/);
+  assert.deepEqual(fs.readdirSync(temp), []);
 });
 
 test('existing and symlinked destinations fail closed without touching their files', () => {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { toLatex } from './index.js';
+import { fromLatex, toLatex } from './index.js';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 
 const t = (value, marks) => ({ type: 'text', value, ...(marks ? { marks } : {}) });
 
@@ -240,4 +241,69 @@ test('an image is included from a web address or a path inside the doc folder on
   for (const src of ['/etc/passwd.png', '../../private.png', 'img/../../../home/me/key.pdf', '~/secret.pdf', '|ls', '"|ls"', 'C:/Users/me/x.png', '..\\..\\x.png', 'file:///etc/passwd']) {
     assert.equal(img(src), 'Plan\n', src);
   }
+});
+
+test('-- --- `` \'\' << >> ,, and !` in text are written apart, so TeX sets them and fromLatex reads them back as written', () => {
+  const para = (...content) => [{ type: 'paragraph', content }];
+  const words = "a -- b --- c ``q'' <<g>> ,,l !` ?`";
+  const tex = toLatex(para(t(words)), { body: true });
+  assert.equal(tex, "a -{}- b -{}-{}- c `{}`q'{}' <{}<g>{}> ,{},l !{}` ?{}`\n");
+  assert.deepEqual(fromLatex(tex).doc.blocks, para(t(words)));
+  // A pair split across two runs, in a mark, in code, in a link label and in a heading.
+  assert.equal(toLatex(para(t('a-'), t('-b'), t(" x'"), t("'y")), { body: true }), "a-{}-b x'{}'y\n");
+  assert.deepEqual(fromLatex(toLatex(para(t('a-'), t('-b')), { body: true })).doc.blocks, para(t('a--b')));
+  // An empty run, or a mark with no words, between the two halves parts nothing.
+  const hidden = toLatex(para(t('a-'), t(''), t('-b'), t(" x'"), { type: 'strong', children: [] }, t("'y")), { body: true });
+  assert.equal(hidden, "a-{}-b x'{}'y\n");
+  assert.deepEqual(fromLatex(hidden).doc.blocks, para(t("a--b x''y")));
+  const mixed = toLatex(para(t('a--b', ['strong']), t(' and '), t('x', ['strong']), t(' '), t('c--d', ['code'])), { body: true });
+  assert.equal(mixed, '\\textbf{a-{}-b} and \\textbf{x} \\texttt{c-{}-d}\n');
+  assert.deepEqual(fromLatex(mixed).doc.blocks, para({ type: 'strong', children: [t('a--b')] }, t(' and '), { type: 'strong', children: [t('x')] }, t(' '), { type: 'code', value: 'c--d' }));
+  const linked = toLatex(para({ type: 'text', value: 'a--b', marks: [{ type: 'link', href: 'https://example.com/a--b' }] }), { body: true });
+  assert.equal(linked, '\\href{https://example.com/a--b}{a-{}-b}\n', 'the address is written as it is');
+  const heading = [{ type: 'heading', level: 2, content: [t('A -- B')] }];
+  assert.deepEqual(fromLatex(toLatex(heading, { body: true })).doc.blocks, heading);
+  // A single hyphen, quote or bracket stays as it is.
+  assert.equal(toLatex(para(t("well-known - it's < > , ! ` '")), { body: true }), "well-known - it's < > , ! ` '\n");
+});
+
+test('a long run of spaces in a heading, cell, alt, caption, note or title is written in linear time, a run with a line end in it one space', () => {
+  const run = ' '.repeat(50_000);
+  // The heading is not the first block: toLatex reads a first heading's plain text (toPlainText) to see if it says the title.
+  const doc = {
+    title: `T${run}x`,
+    blocks: [
+      { type: 'paragraph', content: [t('a[1]')] },
+      { type: 'heading', level: 1, content: [t(`h${run}i`)] },
+      { type: 'table', rows: [[[t(`c${run}d`)]]] },
+      { type: 'figure', caption: `cap${run}tion`, child: { type: 'image', src: 'a.png', alt: `a${run}lt` } },
+      { type: 'footnote', notes: [{ text: `n${run}ote` }] },
+    ],
+  };
+  const tex = underBudget(200, () => toLatex(doc));
+  for (const words of [`T${run}x`, `h${run}i`, `c${run}d`, `cap${run}tion`, `a${run}lt`, `n${run}ote`]) assert.ok(tex.includes(words), words.slice(0, 2));
+  // A run that holds a line end (LF, CR, U+2028, U+0085) is one space, the spaces around the end with it.
+  const folded = toLatex([{ type: 'heading', level: 1, content: [t(`a  \r\n  b${run}\u2028${run}c \u0085 d\te`)] }], { body: true });
+  assert.equal(folded, '\\section{a b c d\te}\n');
+});
+
+test('code, a code tab or a diff holding a long run of line ends is written in linear time, only its trailing line feeds dropped', () => {
+  const run = '\n'.repeat(50_000);
+  const LS = String.fromCharCode(0x2028);
+  const cases = [
+    [{ type: 'code', value: `a${run}b${run}` }, `\\begin{verbatim}\na${run}b\n\\end{verbatim}\n`],
+    [{ type: 'code', lang: 'python', value: `a${run}b${run}` }, `\\begin{lstlisting}[language=Python]\na${run}b\n\\end{lstlisting}\n`],
+    [{ type: 'code', value: `\\end{verbatim}${run}x${run}` }, `\\begin{lstlisting}\n\\end{verbatim}${run}x\n\\end{lstlisting}\n`],
+    [{ type: 'code-tabs', tabs: [{ label: 'One', language: 'js', value: `a${run}b${run}` }] }, `\\paragraph{One}\n\n\\begin{verbatim}\na${run}b\n\\end{verbatim}\n`],
+    [{ type: 'diff', file: 'f.txt', diff: `-a${run}+b${run}` }, `f.txt\n\n\\begin{verbatim}\n-a${run}+b\n\\end{verbatim}\n`],
+    // A long run of line ends with nothing after it.
+    [{ type: 'code', value: `a${run}` }, '\\begin{verbatim}\na\n\\end{verbatim}\n'],
+  ];
+  for (const [block, want] of cases) assert.equal(underBudget(250, () => toLatex([block], { body: true })), want);
+  // Only line feeds go: a CR, a CRLF's CR and a line separator at the end stay, as written.
+  assert.equal(toLatex([{ type: 'code', value: 'a\r\n\r\n' }], { body: true }), '\\begin{verbatim}\na\r\n\r\n\\end{verbatim}\n');
+  assert.equal(toLatex([{ type: 'code', value: `a${LS}\n\n` }], { body: true }), `\\begin{verbatim}\na${LS}\n\\end{verbatim}\n`);
+  assert.equal(toLatex([{ type: 'code', value: `a\r${run}` }], { body: true }), '\\begin{verbatim}\na\r\n\\end{verbatim}\n');
+  // A source of line feeds alone is no code.
+  assert.equal(toLatex([{ type: 'code', value: run }], { body: true }), '');
 });

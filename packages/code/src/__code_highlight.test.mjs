@@ -47,6 +47,58 @@ check("an unknown or empty lang gives escaped text and nothing else", () => {
   assert.equal(textOf(highlightHtml(src, "")), src);
 });
 
+check("markup in highlighted tokens stays text inside classed spans", () => {
+  const token = `'<sample data-label="a & b">&lt;</sample>'`;
+  const source = `const label = ${token};`;
+  const pre = document.createElement("pre");
+  pre.dataset.lang = "js";
+  pre.textContent = source;
+  assert.equal(highlightPre(pre), true);
+  assert.equal(pre.textContent, source);
+  assert.equal(pre.querySelector(".hljs-string")?.textContent, token);
+  for (const element of pre.querySelectorAll("*")) {
+    assert.equal(element.localName, "span");
+    assert.deepEqual(element.getAttributeNames(), ["class"]);
+  }
+
+  const label = 'js" data-extra="example';
+  pre.removeAttribute("data-hl");
+  pre.dataset.lang = label;
+  pre.textContent = source;
+  assert.equal(highlightPre(pre), false);
+  assert.equal(pre.getAttribute("data-lang"), label);
+  assert.equal(pre.children.length, 0);
+  assert.equal(pre.textContent, source);
+});
+
+check("empty and unfinished JavaScript snippets preserve the source", () => {
+  for (const source of [
+    "",
+    "const value = 'unfinished",
+    "const value = `unfinished\nsecond line ${1 + 2}",
+    "/* unfinished\nsecond line",
+    "const value = /[unfinished",
+  ]) {
+    assert.equal(textOf(highlightHtml(source, "js")), source);
+  }
+});
+
+check("a multiline comment within a single text node retains its token class", () => {
+  const source = "/* first line\nconst inside = 1;\nlast line */";
+  const pre = document.createElement("pre");
+  pre.dataset.lang = "js";
+  pre.textContent = source;
+  assert.equal(highlightPre(pre), true);
+  assert.equal(pre.querySelector(".hljs-comment")?.textContent, source);
+});
+
+check("a large comment retains its text and escaping", () => {
+  const line = "A & B < C > D\n";
+  const source = `/*\n${line.repeat(100_000)}*/`;
+  const expected = `<span class="hljs-comment">/*\n${escapeHtml(line).repeat(100_000)}*/</span>`;
+  assert.ok(highlightHtml(source, "js") === expected, "the entire source is escaped inside the comment span");
+});
+
 check("the reader pass paints the same signature into a server-shaped <pre data-lang>", () => {
   const pre = document.createElement("pre");
   pre.setAttribute("data-lang", "js");

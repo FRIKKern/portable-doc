@@ -2,7 +2,7 @@ import { get, isMap, same } from './terms.js';
 
 export const blockId = (block) => get(block, 'id');
 
-function visibleAlias(container) {
+export function visibleAlias(container) {
   const children = get(container, 'children');
   if (children !== null && children !== false) return Array.isArray(children) ? ['children', children] : null;
   const blocks = get(container, 'blocks');

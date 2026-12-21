@@ -7,16 +7,19 @@
 //   [[page]] [[page|words]] [[dir/page]] [[#anchor]]  links: a page its doc beside this one (./slug.json), an
 //                                             address through safeUrl; out of the folder: words; never fetched
 //   http:// and https:// addresses            links, the sentence's stop left out
+//   <br> <br/> <br />                         a line break (a \n in the words); at a line's end, no space after it
 //   {{src}} {{src|alt}}                       images through safeImageUrl, never read; out of the folder: words
 //   - * # 1. 1) items, nested by indent       lists; [ ] [.] [o] [O] [X] boxes a checklist, only [X] done
 //   term:: definition, :: more                a list of a bold term and its definition
 //   | a | b |, |---|---|                       table rows; a row before a |---| line the head
 //   {{{lang ... }}}                           a code block with its language
-//   > words, or a line indented 4 or more     a quote
+//   > words, or a line indented 4 or more     a quote; a last quoted line "— name" after a blank line its cite
 //   ----                                      a divider
 // Every line is charged to the import's work meter (import-work.js) before it is read, every inline run and
 // table cell as it is read; where the work passes the budget the rest is one plain paragraph with the
-// budget's notice. Each closer is searched for once from where the last search for it stopped.
+// budget's notice. Each closer is searched for once from where the last search for it stopped; a mark's
+// closer inside a `code`, {{{code}}}, [[link]] or {{image}} span never ends the mark.
+// A table row splits at the | outside those spans, so a | in `code`, as toVimwiki writes one, stays in its cell.
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { slug } from './heading-anchors.js';
@@ -33,8 +36,45 @@ const RULE = /^-{4,}[ \t]*$/;
 const TAGS = /^[ \t]*:(?:[^:\s]+:)+[ \t]*$/;
 const SETTING = /^%(title|date|nohtml|template)(?:[ \t]+(.*))?$/;
 const QUOTE = /^(?:[ \t]*>[ \t]?| {4,}|\t)/;
-const WEB = /https?:\/\/[^\s<>"'[\]{}|]+/y;
+// An address ends at a ` too: no address holds one as written, so `code` written right after it stays code.
+const WEB = /https?:\/\/[^\s<>"'`[\]{}|]+/y;
 const WORD = /[\p{L}\p{N}]/u;
+// A line break as toVimwiki writes one; the spaces after it are the words', kept.
+const BR = /<br[ \t]*\/?>/iy;
+const BR_ALONE = /^<br[ \t]*\/?>$/i;
+// Whether a line ends in a <br>, its last spaces aside: the line after it then follows the break with no space.
+function breakEnds(l) {
+  let end = l.length;
+  while (end > 0 && (l[end - 1] === ' ' || l[end - 1] === '\t')) end--;
+  const at = l.lastIndexOf('<', end - 1);
+  return at !== -1 && BR_ALONE.test(l.slice(at, end));
+}
+// A block's lines as one run of words: joined by a space, but right after a line's last <br>, its last spaces cut.
+function joinLines(lines) {
+  const out = [];
+  for (const l of lines) {
+    if (out.length) {
+      const last = out[out.length - 1];
+      if (!breakEnds(last)) out.push(' ');
+      else {
+        let end = last.length;
+        while (end > 0 && (last[end - 1] === ' ' || last[end - 1] === '\t')) end--;
+        out[out.length - 1] = last.slice(0, end);
+      }
+    }
+    out.push(l);
+  }
+  return out.join('');
+}
+// Spaces at a run's edges, cut; a \n there is a line break the doc holds, so it stays.
+const cuttable = (c) => c !== '\n' && /\s/.test(c);
+function trimEdges(v, start, end) {
+  let a = 0;
+  let b = v.length;
+  if (start) while (a < b && cuttable(v[a])) a++;
+  if (end) while (b > a && cuttable(v[b - 1])) b--;
+  return v.slice(a, b);
+}
 // Marks that open only after a non-word and close before one: *bold* and _italic_, never snake_case.
 const MARKS = { '*': ['*', 'strong'], _: ['_', 'em'], '~~': ['~~', 'strikethrough'], '^': ['^', 'sup'], ',,': [',,', 'sub'] };
 // A path that leaves the page's folder: a .. step, or led by / or \.
@@ -54,8 +94,8 @@ function merge(nodes) {
 const unblock = (nodes) => merge(nodes.map((n) => (n.type === 'file' ? text(n.block.alt ?? n.block.src) : n)));
 function flat(nodes) {
   const out = unblock(nodes);
-  if (out[0]?.type === 'text' && !out[0].marks) out[0] = text(out[0].value.trimStart());
-  if (out.at(-1)?.type === 'text' && !out.at(-1).marks) out[out.length - 1] = text(out.at(-1).value.trimEnd());
+  if (out[0]?.type === 'text' && !out[0].marks) out[0] = text(trimEdges(out[0].value, true, false));
+  if (out.at(-1)?.type === 'text' && !out.at(-1).marks) out[out.length - 1] = text(trimEdges(out.at(-1).value, false, true));
   return out.filter((n) => n.type !== 'text' || n.value !== '');
 }
 const plain = (nodes) => nodes.map((n) => (n.type === 'text' || n.type === 'code' ? n.value : plain(n.children ?? []))).join('');
@@ -97,17 +137,44 @@ export function fromVimwiki(wiki, limits) {
   // Inline nodes of `s`; `linked` inside a link's words, where links and images are their words.
   function inline(s, linked = false, depth = 0) {
     if (!meter.spend(s.length + 1) || depth >= MAX_VALUE_DEPTH) return [text(s)];
-    const found = new Map();
-    // The first place from `from` on where `m` closes (for * and _ not after a space nor before a word). `from` only grows.
-    const closer = (m, from) => {
-      let at = found.get(m);
-      if (at === undefined || (at !== -1 && at < from)) {
-        at = s.indexOf(m, from);
-        if (m === '*' || m === '_') while (at !== -1 && (/\s/.test(s[at - 1]) || WORD.test(s[at + 1] ?? ''))) at = s.indexOf(m, at + 1);
-        found.set(m, at);
-      }
-      return at;
+    // Where a place inside a `code`, {{{code}}}, [[link]] or {{image}} span ends that span, else 0.
+    const inside = new Int32Array(s.length + 1);
+    // The first place from `from` on where `m` closes: a mark never in a span, * and _ not after a space nor before a word. `from` only grows.
+    const searcher = () => {
+      const found = new Map();
+      return (m, from) => {
+        let at = found.get(m);
+        if (at === undefined || (at !== -1 && at < from)) {
+          at = s.indexOf(m, from);
+          if (MARKS[m]) {
+            while (at !== -1 && (inside[at] > at || ((m === '*' || m === '_') && (/\s/.test(s[at - 1]) || WORD.test(s[at + 1] ?? ''))))) at = s.indexOf(m, Math.max(at + 1, inside[at]));
+          }
+          found.set(m, at);
+        }
+        return at;
+      };
     };
+    // The spans, found as the loop below finds them, so a mark's closer in one never ends the mark.
+    const ahead = searcher();
+    for (let i = 0; i < s.length; i++) {
+      const two = s.slice(i, i + 2);
+      let end = -1;
+      if (s.startsWith('{{{', i)) {
+        const at = ahead('}}}', i + 3);
+        if (at === -1) i += 2;
+        else end = at + 3;
+      } else if (s[i] === '`') {
+        const at = ahead('`', i + 1);
+        if (at > i + 1) end = at + 1;
+      } else if (two === '[[' || two === '{{') {
+        const at = ahead(two === '[[' ? ']]' : '}}', i + 2);
+        if (at !== -1) end = at + 2;
+      }
+      if (end === -1) continue;
+      for (let j = i + 1; j < end; j++) inside[j] = end;
+      i = end - 1;
+    }
+    const closer = searcher();
     const out = [];
     let from = 0;
     const put = (i, end, nodes) => {
@@ -156,6 +223,8 @@ export function fromVimwiki(wiki, limits) {
         const kids = flat(inline(s.slice(i + mark.length, end), linked, depth + 1));
         const nodes = type === 'sup' || type === 'sub' ? [{ type: 'text', value: plain(unblock(kids)), marks: [type] }] : [{ type, children: unblock(kids) }];
         i = put(i, end + shut.length, nodes);
+      } else if (c === '<' && ((BR.lastIndex = i), BR.test(s))) {
+        i = put(i, BR.lastIndex, [text('\n')]);
       } else if (c === 'h' && !linked && !WORD.test(s[i - 1] ?? '')) {
         WEB.lastIndex = i;
         const m = WEB.exec(s);
@@ -208,7 +277,7 @@ export function fromVimwiki(wiki, limits) {
     return at >= 0 && l[at - 1] !== ':' && /^(?:[ \t]|$)/.test(l.slice(at + 2, at + 3)) ? at : -1;
   };
   const opens = (l) => heading(l) || ROW.test(l) || RULE.test(l) || fence(l) || ITEM.test(l) || TAGS.test(l) || SETTING.test(l) || define(l) >= 0;
-  // A table row's cells, split at the | outside [[ ]] and {{ }}.
+  // A table row's cells, split at the | outside `code`, {{{code}}}, [[ ]] and {{ }}, the spans inline reads, found as it finds them.
   function cells(row) {
     const s = row.trim().slice(1);
     const parts = [];
@@ -221,7 +290,13 @@ export function fromVimwiki(wiki, limits) {
     let start = 0;
     for (let i = 0; i < s.length; i++) {
       const two = s.slice(i, i + 2);
-      if (two === '[[' || two === '{{') {
+      if (s.startsWith('{{{', i)) {
+        const at = end('}}}', i + 3);
+        i = at === -1 ? i + 2 : at + 2;
+      } else if (s[i] === '`') {
+        const at = end('`', i + 1);
+        if (at > i + 1) i = at;
+      } else if (two === '[[' || two === '{{') {
         const at = end(two === '[[' ? ']]' : '}}', i + 2);
         if (at !== -1) i = at + 1;
       } else if (s[i] === '|') {
@@ -284,7 +359,7 @@ export function fromVimwiki(wiki, limits) {
         const m = ITEM.exec(all[k]);
         if (!m) {
           if (BLANK.test(all[k]) || opens(all[k]) || !/^[ \t]/.test(all[k])) break;
-          items.at(-1).words += ` ${all[k].trim()}`;
+          items.at(-1).words.push(all[k].trim());
           continue;
         }
         let indent = m[1].replace(/\t/g, '    ').length;
@@ -293,7 +368,9 @@ export function fromVimwiki(wiki, limits) {
         if (stack.length >= MOST_LISTS && stack.at(-1).indent < indent) indent = stack.at(-1).indent;
         let last = stack.at(-1);
         if (!last || last.indent < indent || last.list.ordered !== ordered) {
-          const list = { type: 'list', ordered, items: [] };
+          // A numbered list starts at its first item's number, as toVimwiki writes it (3. 4. ...).
+          const start = /\d/.test(m[2]) ? Number(m[2].slice(0, -1)) : 1;
+          const list = { type: 'list', ordered, ...(Number.isSafeInteger(start) && start !== 1 ? { start } : {}), items: [] };
           if (last && last.indent === indent) stack.pop();
           const parent = stack.at(-1)?.list.items;
           if (!parent) lists.push(list);
@@ -303,9 +380,9 @@ export function fromVimwiki(wiki, limits) {
         const item = { content: [], box: m[3] };
         if (m[3] !== undefined) last.list.task = true;
         last.list.items.push(item);
-        items.push({ item, words: all[k].slice(m[0].length) });
+        items.push({ item, words: [all[k].slice(m[0].length)] });
       }
-      for (const { item, words } of items) item.content = flat(inline(words));
+      for (const { item, words } of items) item.content = flat(inline(joinLines(words)));
       // Items as the spec has them: bare content, or { content, checked?, children? }; in a checklist only [X] is done.
       const shape = (list) => {
         list.items = list.items.map(({ content, box, children }) => {
@@ -337,9 +414,20 @@ export function fromVimwiki(wiki, limits) {
       else if (rows.length || head) own({ type: 'table', ...(head ? { head: fill(head) } : {}), rows: rows.map(fill) });
     } else if (QUOTE.test(l) && define(l) < 0) {
       const words = [];
-      for (; k < all.length && pay(k) && QUOTE.test(all[k]) && !BLANK.test(all[k]) && !ITEM.test(all[k]) && !heading(all[k]); k++) words.push(all[k].replace(QUOTE, ''));
-      const content = flat(inline(words.join(' ')));
-      if (content.length) own({ type: 'blockquote', content });
+      const quoted = (x) => QUOTE.test(x) && !BLANK.test(x) && !ITEM.test(x) && !heading(x);
+      for (; k < all.length && pay(k) && quoted(all[k]); k++) words.push(all[k].replace(QUOTE, ''));
+      const content = flat(inline(joinLines(words)));
+      // toVimwiki writes a quote's source after a blank line, as a quoted line of its own, "— name": its cite.
+      // The blank lines after the quote are passed here, cite or not, so the loop never looks at them again.
+      let cite = '';
+      if (content.length) {
+        let j = k;
+        while (j < all.length && pay(j) && BLANK.test(all[j])) j++;
+        const by = j > k && j < all.length && pay(j) && quoted(all[j]) ? /^—[ \t]+(\S.*)$/.exec(all[j].replace(QUOTE, '').trimEnd()) : null;
+        if (by && !(j + 1 < all.length && pay(j + 1) && quoted(all[j + 1]))) cite = plain(unblock(inline(by[1]))).trim();
+        k = cite ? j + 1 : j;
+      }
+      if (content.length) own({ type: 'blockquote', content, ...(cite ? { cite } : {}) });
     } else if (define(l) >= 0) {
       const items = [];
       for (let at; k < all.length && pay(k) && (at = define(all[k])) >= 0; k++) {
@@ -352,7 +440,7 @@ export function fromVimwiki(wiki, limits) {
     } else {
       const words = [l];
       for (k++; k < all.length && pay(k) && !BLANK.test(all[k]) && !opens(all[k]); k++) words.push(all[k]);
-      paragraph(words.join(' '));
+      paragraph(joinLines(words));
     }
   }
 

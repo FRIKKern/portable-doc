@@ -212,6 +212,29 @@ test('Markua caption and alt attributes survive when a fallback or direct image 
   assert.equal(direct.notices[0].line, 2);
 });
 
+test('an image alt holding [ ] or another escaped mark reads back from toMarkua as that image', () => {
+  const alts = ['a [b] c', 'a ]b', 'x [y', 'back \\ slash', 'star * and {brace}'];
+  const doc = {
+    blocks: [
+      ...alts.map((alt) => ({ type: 'image', src: 'resources/a.png', alt })),
+      { type: 'figure', caption: 'Map', child: { type: 'image', src: 'resources/m.png', alt: 'the [old] map' } },
+    ],
+  };
+  const read = fromMarkua(toMarkua(doc));
+  assert.deepEqual(read.doc, doc);
+  assert.deepEqual(read.notices, []);
+  // With no attribute line the alt is still read, each escape as its character.
+  const bare = fromMarkua('![a \\[b\\] c \\* d \\\\ e](resources/a.png)\n');
+  assert.deepEqual(bare, { doc: { blocks: [{ type: 'image', src: 'resources/a.png', alt: 'a [b] c * d \\ e' }] }, notices: [] });
+});
+
+test('an image line holding a long run of backslashes or brackets reads in under 1 s', () => {
+  for (const input of [`![${'\\'.repeat(200_000)}`, `![${'\\]'.repeat(100_000)}(x`, `![${'\\['.repeat(100_000)}](resources/a.png)`]) {
+    const { doc } = underBudget(1000, () => fromMarkua(input));
+    assert.equal(validate(doc).ok, true);
+  }
+});
+
 test('sanitizeBlock traverses only schema-defined block-container slots, leaving chart.series data untouched', () => {
   const chart = { type: 'chart', kind: 'bar', series: [{ type: 'image', name: 'Synthetic series', data: [1, 2] }] };
   const fenced = fromMarkua(`\`\`\`portabledoc\n${JSON.stringify([chart])}\n\`\`\`\n`);
@@ -261,4 +284,75 @@ test('hostile inputs end with the budget notice in under 1 s, every word kept', 
     const { doc } = underBudget(1000, () => fromMarkua(unit.repeat(Math.ceil(300_000 / unit.length))));
     assert.equal(validate(doc).ok, true, unit);
   }
+});
+
+test('a { or {i: the doc holds reads back from toMarkua as written, not as an index entry', () => {
+  const t = (value, marks) => ({ type: 'text', value, ...(marks ? { marks } : {}) });
+  const said = (content) => content.map((n) => n.value).join('');
+  const docs = [
+    [t('see {i: x} here')],
+    [t('a {i:b} c {d}')],
+    [t('call '), t('{i: "term"}', ['code'])],
+    [t('call '), t('a`{i: y}', ['code']), t(' then {i: z}')],
+  ];
+  for (const content of docs) {
+    const written = toMarkua({ blocks: [{ type: 'paragraph', content }] });
+    const { doc, notices } = fromMarkua(written);
+    assert.deepEqual(notices, [], written);
+    assert.equal(said(doc.blocks[0].content), said(content), written);
+    assert.equal(doc.blocks.length, 1, written);
+    assert.equal(validate(doc).ok, true, written);
+  }
+  // A heading keeps it too.
+  const heading = fromMarkua(toMarkua({ blocks: [{ type: 'heading', level: 2, content: [t('The {i: x} key')] }] }));
+  assert.equal(said(heading.doc.blocks[0].content), 'The {i: x} key');
+  // A real entry next to an escaped one is still left out, and one after an escaped backslash too.
+  const mixed = fromMarkua('Keep \\{i: x\\} and drop{i: "y"}, and \\\\{i: z} too, `{i: w}` kept.');
+  assert.equal(said(mixed.doc.blocks[0].content), 'Keep {i: x} and drop, and \\ too, {i: w} kept.');
+  assert.equal(mixed.notices.find((n) => n.code === MARKUA_INDEX_DROPPED)?.entries, 2);
+});
+
+test('index entries among backtick runs of every length read in under 1 s', () => {
+  const runs = Array.from({ length: 700 }, (_, k) => `${'`'.repeat(k + 1)}x {i: y}`).join(' ');
+  for (const input of [runs, `{i: ${'` '.repeat(150_000)}`, '{i:} `'.repeat(60_000), '\\`{i: x}'.repeat(40_000)]) {
+    const { doc } = underBudget(1000, () => fromMarkua(input));
+    assert.equal(validate(doc).ok, true);
+  }
+});
+
+test('a list of ☐ and ☒ items, which toMarkua writes for a checklist, reads back as that checklist', () => {
+  const t = (value) => ({ type: 'text', value });
+  const blocks = [
+    { type: 'list', ordered: false, task: true, items: [{ content: [t('pack water')], checked: true }, { content: [t('check the stove')], checked: false }] },
+    {
+      type: 'list', ordered: true, start: 4, task: true, items: [
+        { content: [{ type: 'strong', children: [t('bold')] }, t(' first')], checked: true },
+        { content: [], checked: false, children: [{ type: 'list', ordered: false, task: true, items: [{ content: [t('nested')], checked: true }] }] },
+      ],
+    },
+  ];
+  const inside = { type: 'list', ordered: false, task: true, items: [{ content: [t('inside')], checked: false }] };
+  const written = toMarkua({ blocks: [...blocks, { type: 'callout', tone: 'tip', slots: { body: [inside] } }] });
+  assert.equal(written, '- ☒ pack water\n- ☐ check the stove\n\n4. ☒ **bold** first\n5. ☐\n   - ☒ nested\n\nT> **Success**\nT>\nT> - ☐ inside\n');
+  const { doc, notices } = fromMarkua(written);
+  assert.deepEqual(validate(doc), { ok: true });
+  assert.deepEqual(notices, []);
+  assert.deepEqual(doc.blocks.slice(0, 2), blocks);
+  // The checklist in a blurb reads back too.
+  assert.equal(doc.blocks[2].type, 'callout');
+  assert.deepEqual(doc.blocks[2].slots.body, [inside]);
+  // A list where only some items lead with a box is no checklist: its words stay as written.
+  assert.deepEqual(fromMarkua('- ☐ a box\n- plain\n').doc.blocks, [{ type: 'list', ordered: false, items: [[t('☐ a box')], [t('plain')]] }]);
+  // A box with no space after it is a word, not a box.
+  assert.deepEqual(fromMarkua('- ☒done\n').doc.blocks, [{ type: 'list', ordered: false, items: [[t('☒done')]] }]);
+});
+
+test('a long checklist and one nested deep read in under 1 s', () => {
+  const long = '- ☒ done\n- ☐ to do\n'.repeat(20_000);
+  const { doc } = underBudget(1000, () => fromMarkua(long));
+  assert.equal(validate(doc).ok, true);
+  assert.equal(doc.blocks[0].task, true);
+  const deep = Array.from({ length: 200 }, (_, k) => `${'  '.repeat(k)}- ☐ level ${k}`).join('\n');
+  const nested = underBudget(1000, () => fromMarkua(deep));
+  assert.equal(validate(nested.doc).ok, true);
 });

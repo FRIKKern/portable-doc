@@ -11,8 +11,23 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { PIN, RENDERS, measure } from './schema-places-run.mjs';
 import { places } from './schema-places.mjs';
+import { readBlockSchema } from '../validate/spec-schema.js';
+import { movedOut } from '../../scripts/lib/app-pack-types.mjs';
 
-const PINNED = JSON.parse(fs.readFileSync(PIN, 'utf8'));
+// A row whose block type Barkpark moved to an app pack (scripts/lib/app-pack-types.mjs) is left out once the
+// spec no longer has that type: no case holds it then, so the run cannot see it. Every other row is exact.
+const schema = readBlockSchema();
+const kept = (name) => !movedOut(name.split(/[.[]/)[0], schema);
+const pin = JSON.parse(fs.readFileSync(PIN, 'utf8'));
+/** A run's counts from its rows, as schema-places-run.mjs counts them. */
+const countsOf = ({ gaps, probed, oldNames }) => ({
+  gaps: Object.keys(gaps).length,
+  textAndBlocks: Object.values(gaps).filter((kind) => kind.split(' ').some((k) => k !== 'other')).length,
+  probed: probed.length,
+  oldNames: oldNames.length,
+});
+const rows = { gaps: Object.fromEntries(Object.entries(pin.gaps).filter(([name]) => kept(name))), probed: pin.probed.filter(kept), oldNames: pin.oldNames.filter(kept) };
+const PINNED = { ...rows, counts: countsOf(rows) };
 
 test('every place the readers read, and the schema does not type, is listed by name and kind; the list only shrinks', () => {
   const got = measure();
@@ -22,6 +37,7 @@ test('every place the readers read, and the schema does not type, is listed by n
   assert.deepEqual(got.oldNames, PINNED.oldNames, 'old names (spec/read-aliases.json), read under the one-field-one-name rule');
   // textAndBlocks is the criterion's own subset: gaps that hold text, inline content or blocks.
   assert.deepEqual(got.counts, PINNED.counts);
+  assert.deepEqual(pin.counts, countsOf(pin), 'schema-places.json counts its own rows');
 });
 
 test('a table cell is read by the readers and untyped in the schema', () => {

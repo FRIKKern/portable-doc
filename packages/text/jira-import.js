@@ -4,7 +4,9 @@
 //   h1. to h6.                            headings
 //   *b* _i_ -s- +u+ {{mono}} ^sup^ ~sub~  strong, em, strike, underline, code, and text marked sup or sub
 //   [words|url] [url] and bare addresses  links when safeUrl keeps them, else their words
-//   * # and - items, nested by repeat     lists, ** and #* one level down (8 at most)
+//   * # and - items, nested by repeat     lists, ** and #* one level down (8 at most); a list each of whose
+//                                         items opens with (/) or (x), as toJira writes a checklist, is that
+//                                         checklist, (/) done
 //   ||head|| and |cell| rows              a table, a first row of head cells its head
 //   {code:lang} {noformat}                code; {quote} and bq. blockquotes; ---- a divider
 //   {info} {tip} {note} {warning} {panel} callouts with their tone and title=
@@ -24,12 +26,16 @@ const BLANK = /^[ \t]*$/;
 const ITEM = /^[ \t]*(?:([*#]+)|-)[ \t]+(.*)$/;
 const OPEN = /^[ \t]*\{(code|noformat|quote|panel|info|tip|note|warning)(?::([^{}\n]*))?\}(.*)$/i;
 const TONES = { info: 'info', panel: 'info', tip: 'success', note: 'warning', warning: 'danger' };
-const TOKEN = /\\[^]|\{\{|\}\}|[*_\-+^~|[\]!]|\{[A-Za-z][\w-]*(?::[^{}\n]*)?\}|&(?:#\d{1,7}|#x[0-9a-f]{1,6}|amp|lt|gt|quot|apos);|(?:https?|ftp):\/\/[^\s<>()[\]{}|!"'\\*]+/gi;
+const TOKEN = /\\[^]|\{\{|\}\}|\{[*_\-+^~]\}|[*_\-+^~|[\]!]|\{[A-Za-z][\w-]*(?::[^{}\n]*)?\}|&(?:#\d{1,7}|#x[0-9a-f]{1,6}|amp|lt|gt|quot|apos);|(?:https?|ftp):\/\/[^\s<>()[\]{}|!"'\\*]+/gi;
 const SPECIAL = /[\\{}*_\-+^~|[\]!&:]/;
 const MARK = { '*': 'strong', _: 'em', '-': 'strike', '+': 'underline', '^': 'sup', '~': 'sub' };
 const ENTITY = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 const WORD = /[\p{L}\p{N}]/u;
 const MOST_MARKERS = 8;
+// What sits between the ! of an image: an address with no space or |, then its options after a |.
+const IMAGE_BODY = /^[^\s|]+(?:\|.*)?$/;
+// The box toJira opens a checklist item with: (/) done, (x) not, then a space or the line's end.
+const BOX = /^(\(\/\)|\(x\))(?:[ \t]+|$)/;
 
 const entity = (e) => {
   const code = e[1] !== '#' ? null : e[2] === 'x' || e[2] === 'X' ? parseInt(e.slice(3), 16) : parseInt(e.slice(2), 10);
@@ -71,14 +77,113 @@ export function fromJira(jira, limits) {
   function inline(s, linked = false) {
     if (!meter.spend(s.length + 1)) return [text(s)];
     if (!SPECIAL.test(s)) return [text(s)];
-    const toks = [...s.matchAll(TOKEN)].map((m) => ({ at: m.index, end: m.index + m[0].length, v: m[0] }));
     const space = (i) => i < 0 || i >= s.length || /\s/.test(s[i]);
-    const opens = (t) => !space(toks[t].end) && (toks[t].v === '^' || toks[t].v === '~' || toks[t].at === 0 || !WORD.test(s[toks[t].at - 1]));
-    const closes = (t) => !space(toks[t].at - 1) && (toks[t].v === '^' || toks[t].v === '~' || !WORD.test(s[toks[t].end] ?? ''));
+    // A braced marker ({*}) opens or closes beside a word too, as Jira reads it.
+    const opensAt = (k) => !space(k.end) && (k.braced || k.v === '^' || k.v === '~' || k.at === 0 || !WORD.test(s[k.at - 1]));
+    const closesAt = (k) => !space(k.at - 1) && (k.braced || k.v === '^' || k.v === '~' || !WORD.test(s[k.end] ?? ''));
+    // A bare address takes _ - + ^ ~, so one ending a marked run (_see https://a.example/b_) would swallow
+    // its closers: past any . , : ; ? at its end, the address gives back the last characters that close marks
+    // still open, innermost first (_-see https://a.example/b-_.). Open marks are a stack: one closing closes
+    // every mark opened inside it too. Marks inside {{code}}, a [link] or an !image! open nothing outside it;
+    // an address in a [link]'s words gives back closers of marks opened in those words, one in {{code}} or an
+    // !image! keeps every character. A mark there closes only a mark opened in the same span (`within`, read
+    // by `after`), so a closer inside never ends a mark opened outside. One pass; each stack holds each mark
+    // once, so at most six characters of an address are tried.
+    const found = [...s.matchAll(TOKEN)].map((m) => (m[0].length === 3 && m[0][0] === '{' && MARK[m[0][1]] ? { at: m.index, end: m.index + 3, v: m[0][1], braced: true } : { at: m.index, end: m.index + m[0].length, v: m[0] }));
+    // Each span opener's closer: the next }} ] or ! token after it, by one pass from the end.
+    const PAIR = { '{{': '}}', '[': ']', '!': '!' };
+    const ahead = { '}}': -1, ']': -1, '!': -1 };
+    const shutBy = new Array(found.length).fill(-1);
+    for (let i = found.length - 1; i >= 0; i--) {
+      const v = found[i].v;
+      if (PAIR[v]) shutBy[i] = ahead[PAIR[v]];
+      if (v in ahead) ahead[v] = i;
+    }
+    const toks = [];
+    const stack = [];
+    const held = {};
+    const closeTo = (v, list, has) => {
+      for (let c; (c = list.pop()) !== undefined;) {
+        has[c] = false;
+        if (c === v) break;
+      }
+    };
+    // Each token's span: the index in `found` of the {{ [ or ! it sits in, else -1.
+    const within = [];
+    let shut = -1;
+    let span = -1;
+    // Each token's last | at or before it, by one pass: a [link]'s words end at the last | before its ].
+    const lastBar = new Array(found.length);
+    found.forEach((k, i) => (lastBar[i] = k.v === '|' ? i : i ? lastBar[i - 1] : -1));
+    // Marks open in a [link]'s words, as `stack` and `held` are outside, and where the words end (`bar`)
+    // and a {{code}} or !image! in them ends (`inner`).
+    const words = [];
+    const wordsHeld = {};
+    let bar = -1;
+    let inner = -1;
+    let innerAt = -1;
+    // An address with marks open: past any . , : ; ? at its end, the longest run of its last characters
+    // that closes them one by one is given back as those closers, in span `inSpan`.
+    const giveBack = (k, list0, has0, inSpan) => {
+      const least = k.v.indexOf('//') + 3;
+      let e = k.v.length;
+      while (e > least && '.,:;?'.includes(k.v[e - 1])) e--;
+      let r = e;
+      while (r > least && e - r < list0.length && MARK[k.v[r - 1]]) r--;
+      for (let from = r; from < e; from++) {
+        const list = list0.slice();
+        const has = { ...has0 };
+        let x = from;
+        for (; x < e && has[k.v[x]] && closesAt({ at: k.at + x, end: k.at + x + 1, v: k.v[x] }); x++) closeTo(k.v[x], list, has);
+        if (x < e) continue;
+        toks[toks.length - 1] = { ...k, end: k.at + from, v: k.v.slice(0, from) };
+        for (let y = from; y < e; y++) (toks.push({ at: k.at + y, end: k.at + y + 1, v: k.v[y] }), within.push(inSpan));
+        list0.length = 0;
+        for (const c of list) list0.push(c);
+        Object.assign(has0, has);
+        return;
+      }
+    };
+    const mark = (k, list, has) => {
+      if (has[k.v] && closesAt(k)) closeTo(k.v, list, has);
+      else if (!has[k.v] && opensAt(k)) (list.push(k.v), (has[k.v] = true));
+    };
+    found.forEach((k, i) => {
+      toks.push(k);
+      within.push(i <= shut ? span : -1);
+      if (i <= shut) {
+        // In a [link]'s words (up to its last |) an address is no link, so a closer at its end closes a mark
+        // opened there, as it does outside: [_see https://a.example/b_|url] reads em. A link with no | has no
+        // words to read, and its address after the | keeps every character.
+        // A {{code}} or !image! in the words keeps its characters and opens or closes none of theirs.
+        // Its marks are paired in a span of their own (`within`), so a closer there never ends a mark of the words.
+        if (found[span].v !== '[' || i >= bar) return;
+        if (i <= inner) {
+          if (i < inner) within[within.length - 1] = innerAt;
+          return;
+        }
+        const j = shutBy[i];
+        if ((k.v === '{{' || k.v === '!') && j > i && j < bar && (k.v !== '!' || IMAGE_BODY.test(s.slice(k.end, found[j].at)))) [inner, innerAt] = [j, i];
+        else if (MARK[k.v]) mark(k, words, wordsHeld);
+        else if (/^[a-z]+:/i.test(k.v) && words.length) giveBack(k, words, wordsHeld, span);
+        return;
+      }
+      const j = shutBy[i];
+      if (j > i && (k.v !== '!' || IMAGE_BODY.test(s.slice(k.end, found[j].at)))) {
+        [shut, span] = [j, i];
+        closeTo(undefined, words, wordsHeld);
+        bar = k.v === '[' && lastBar[j] > i ? lastBar[j] : -1;
+      } else if (MARK[k.v]) mark(k, stack, held);
+      else if (/^[a-z]+:/i.test(k.v) && stack.length) giveBack(k, stack, held, -1);
+    });
+    const opens = (t) => opensAt(toks[t]);
+    const closes = (t) => closesAt(toks[t]);
     // Each closer's token indexes, ascending: the first after `t` and the last before `b` by binary search.
+    // A mark's closers are listed per span, so `after` finds one only in the span of its opener.
     const at = {};
+    const key = (v, t) => (MARK[v] ? `${v}${within[t]}` : v);
     toks.forEach((k, t) => {
-      if (MARK[k.v] ? closes(t) : k.v === '}}' || k.v === ']' || k.v === '!' || k.v === '|') (at[k.v] ??= []).push(t);
+      if (MARK[k.v] ? closes(t) : k.v === '}}' || k.v === ']' || k.v === '!' || k.v === '|') (at[key(k.v, t)] ??= []).push(t);
     });
     const rank = (list, t) => {
       let lo = 0;
@@ -91,7 +196,7 @@ export function fromJira(jira, limits) {
       return lo;
     };
     const after = (v, t, b) => {
-      const list = at[v] ?? [];
+      const list = at[key(v, t)] ?? [];
       const i = rank(list, t);
       return i < list.length && list[i] < b ? list[i] : -1;
     };
@@ -127,7 +232,7 @@ export function fromJira(jira, limits) {
           if (safe) out.push({ type: 'link', href: safe, children: flat(words) });
           else for (const n of words) out.push(n);
           [t, pos] = [c, toks[c].end];
-        } else if (v === '!' && (c = after('!', t, b)) > t && /^[^\s|]+(?:\|.*)?$/.test(s.slice(k.end, toks[c].at))) {
+        } else if (v === '!' && (c = after('!', t, b)) > t && IMAGE_BODY.test(s.slice(k.end, toks[c].at))) {
           const [addr, ...rest] = s.slice(k.end, toks[c].at).split('|');
           const opts = Object.fromEntries(rest.join('|').split(',').map((p) => p.split('=')).map(([x, ...y]) => [x.trim().toLowerCase(), decode(y.join('=').trim())]));
           const url = decode(addr);
@@ -142,7 +247,7 @@ export function fromJira(jira, limits) {
             named.add(name);
             notices.push({ code: 'markup_kept_as_text', importer: 'jira', path: '/blocks', line: here + 1, macro: name, fix: `the {${name}} macro has no doc form; its words are kept` });
           }
-        } else out.push(text(v));
+        } else out.push(text(k.braced ? `{${v}}` : v));
       }
       if (to > pos) out.push(text(s.slice(pos, to)));
       return merge(out);
@@ -159,20 +264,38 @@ export function fromJira(jira, limits) {
     }
     return !meter.over;
   };
+  // Where {name} closes its macro on a line, or -1. A body read as markup reads \{ as a brace and
+  // {{name}} as inline code, so neither closes it there, but \{{name} does: its first { is the brace.
+  // A {code} or {noformat} body is raw, so any {name}.
+  const keys = {};
+  const keyAt = (line, name) => {
+    const re = (keys[name] ??= new RegExp(`\\{${name}\\}`, 'gi'));
+    const raw = name === 'code' || name === 'noformat';
+    // Whether the character at `at` is escaped: an odd run of \ just before it.
+    const escaped = (at) => {
+      let slashes = 0;
+      while (line[at - 1 - slashes] === '\\') slashes++;
+      return slashes % 2 === 1;
+    };
+    for (re.lastIndex = 0; re.exec(line) !== null;) {
+      const i = re.lastIndex - name.length - 2;
+      if (raw || (line[i - 1] === '{' ? escaped(i - 1) : !escaped(i))) return i;
+    }
+    return -1;
+  };
   // The first line from `from` holding {name}, each line read once per name: queries only move forward.
   const seen = {};
   const closer = (name, from) => {
-    const key = `{${name}}`;
     const memo = (seen[name] ??= { hit: -1 });
-    if (memo.hit >= from && all[memo.hit]?.toLowerCase().includes(key)) return memo.hit;
+    if (memo.hit >= from && memo.hit < all.length && keyAt(all[memo.hit], name) >= 0) return memo.hit;
     for (let j = Math.max(from, memo.hit + 1); j < all.length; j++) {
       if (!meter.spend(all[j].length + 2)) return -1;
-      if (all[j].toLowerCase().includes(key)) return (memo.hit = j);
+      if (keyAt(all[j], name) >= 0) return (memo.hit = j);
     }
     memo.hit = Infinity;
     return -1;
   };
-  const closeAt = (m, k) => (m[3].toLowerCase().includes(`{${m[1].toLowerCase()}}`) ? k : closer(m[1].toLowerCase(), k + 1));
+  const closeAt = (m, k) => (keyAt(m[3], m[1].toLowerCase()) >= 0 ? k : closer(m[1].toLowerCase(), k + 1));
   const starter = (l) => BLANK.test(l) || /^[ \t]*(?:h[1-6]\.[ \t]|bq\.[ \t]|-{4,}[ \t]*$|\|)/.test(l) || OPEN.test(l) || ITEM.test(l);
 
   function paragraph(words, out) {
@@ -213,10 +336,9 @@ export function fromJira(jira, limits) {
       } else if ((m = OPEN.exec(l)) && (c = closeAt(m, k)) >= 0 && c < to) {
         // The body: the opener's line after it to the closer's line before it; what follows the closer a paragraph.
         const name = m[1].toLowerCase();
-        const key = `{${name}}`;
         const last = c === k ? m[3] : all[c];
-        const end = last.toLowerCase().indexOf(key);
-        const tail = last.slice(end + key.length);
+        const end = keyAt(last, name);
+        const tail = last.slice(end + name.length + 2);
         meter.spend(m[3].length);
         all[k] = m[3];
         all[c] = last.slice(0, end);
@@ -263,22 +385,43 @@ export function fromJira(jira, limits) {
         if (rows.length) out.push({ type: 'table', ...(head ? { head: fill(rows[0]) } : {}), rows: rows.slice(head ? 1 : 0).map(fill) });
       } else if (ITEM.test(l)) {
         const stack = [];
+        // Each list of this run with each item's (/) or (x) box, '' for an item with none.
+        const made = [];
+        const boxes = new Map();
         for (; k < to && pay(k) && (m = ITEM.exec(all[k])); k++) {
           const marks = (m[1] ?? '*').slice(0, MOST_MARKERS);
           while (stack.length > marks.length || (stack.length && stack.some((s, i) => s.ordered !== (marks[i] === '#')))) stack.pop();
           while (stack.length < marks.length) {
             const list = { type: 'list', ordered: marks[stack.length] === '#', items: [] };
-            const parent = stack.at(-1)?.items;
+            const parent = stack.at(-1);
             if (!parent) out.push(list);
             else {
-              if (!parent.length) parent.push([]);
-              if (Array.isArray(parent.at(-1))) parent[parent.length - 1] = { content: parent.at(-1), children: [] };
-              parent.at(-1).children.push(list);
+              if (!parent.items.length) (parent.items.push([]), boxes.get(parent).push(''));
+              if (Array.isArray(parent.items.at(-1))) parent.items[parent.items.length - 1] = { content: parent.items.at(-1), children: [] };
+              parent.items.at(-1).children.push(list);
             }
             stack.push(list);
+            made.push(list);
+            boxes.set(list, []);
           }
           here = k;
-          stack.at(-1).items.push(flat(inline(m[2])));
+          // The box is read apart from the words, which are read once: it holds no markup, so they read the same.
+          const box = BOX.exec(m[2]);
+          stack.at(-1).items.push(flat(inline(box ? m[2].slice(box[0].length) : m[2])));
+          boxes.get(stack.at(-1)).push(box ? box[1] : '');
+        }
+        // A list each of whose items has a box is a checklist, (/) done; in any other list a box is its words.
+        for (const list of made) {
+          const box = boxes.get(list);
+          const task = box.every((b) => b !== '');
+          list.items = list.items.map((it, i) => {
+            if (task) return Array.isArray(it) ? { content: it, checked: box[i] === '(/)' } : { content: it.content, checked: box[i] === '(/)', children: it.children };
+            if (box[i] === '') return it;
+            const content = Array.isArray(it) ? it : it.content;
+            const back = merge([text(content.length ? `${box[i]} ` : box[i]), ...content]);
+            return Array.isArray(it) ? back : { ...it, content: back };
+          });
+          if (task) list.task = true;
         }
       } else {
         const words = [l];

@@ -7,7 +7,7 @@
 // <data:image/png;base64,…>` at the end, which markdown-it resolves as any reference) is kept as
 // written, so the CLI import can write it out as a file (packages/cli/data-images.js).
 
-import { attr, flattenText, parser, WORDS_ONLY } from './from-markdown-inline.js';
+import { attr, imageAlt, parser } from './from-markdown-inline.js';
 import { safeUrl, str } from './util.js';
 
 // A character reference, as markdown-it matches one (from-markdown-inline.js).
@@ -32,12 +32,13 @@ const block = (src, alt, size = {}) => {
 
 /**
  * A paragraph node that is one image and nothing else as [image block], else null. Its alt is the
- * label's words only, as the inline image's (from-markdown-inline.js imageAlt).
+ * label's words only, or the alt a browser shows where it holds HTML, as the inline image's
+ * (from-markdown-inline.js imageAlt).
  */
 export function loneImage(node) {
   const runs = node.children.flatMap((c) => c.children).filter((c) => !(c.type === 'text' && str(c.tok.content) === ''));
   if (runs.length !== 1 || runs[0].type !== 'image') return null;
-  return block(attr(runs[0], 'src'), flattenText(runs[0].children, undefined, WORDS_ONLY));
+  return block(attr(runs[0], 'src'), imageAlt(runs[0]));
 }
 
 const decode = (value) => value.replace(ENTITY, (ref) => parser.utils.unescapeAll(ref));

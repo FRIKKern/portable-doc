@@ -3,18 +3,22 @@
 // the whole file) is read; \title, \author and \date, wherever they are, give the title and meta.
 //   \section to \subparagraph (starred too)       headings, a \label after one its id
 //   blank lines, \par                              paragraphs
-//   \textbf \emph \textit \texttt \sout \underline marks; \href{url}{words} and \url links, \ref a #link
-//   itemize, enumerate, description                lists (a description item: its bold term, then its text)
+//   \textbf \emph \textit \texttt \sout \underline \uline marks; \href{url}{words} and \url links, \ref a #link
+//   itemize, enumerate, description                lists (a description item: its bold term, then its text;
+//                                                  an enumerate's \setcounter{enumi} its start)
 //   equation, align, gather, \[ \], $$ $$          display equations, their TeX kept (align as aligned)
 //   $…$ and \( \)                                  a paragraph of one: an equation; among words: inline code
 //   tabular                                        a table, the first row its head when \hline or \midrule follows it
 //   verbatim, lstlisting                           code, lstlisting's language= as lang
 //   figure and table floats                        a figure: \includegraphics an image, \caption the caption
 //   \footnote                                      [n] in the text and one footnote block at the end
+//   framed                                         a callout; a bold Warning: or Warning — Title: first, as
+//                                                  toLatex writes it, its tone and title
 // A % comment is dropped. Any other command keeps its arguments' words, and any other environment
 // its blocks, with one notice per name; \input and \include are not followed, a notice each.
 
 import { MAX_DEPTH } from '@portable-doc/validate';
+import { TONE_LABELS } from './callout-tone.js';
 import { inlineText } from './inline.js';
 import { importMeta } from './import-meta.js';
 import { budgetNotice, meterFor } from './import-work.js';
@@ -23,7 +27,7 @@ import { safeUrl } from './util.js';
 // A comment line's place: it keeps the line count for notices and never makes a blank line.
 const HIDDEN = '\uE000';
 const SECTIONS = { section: 1, subsection: 2, subsubsection: 3, paragraph: 4, subparagraph: 5 };
-const MARKS = { textbf: 'strong', emph: 'em', textit: 'em', sout: 'strikethrough', underline: 'underline' };
+const MARKS = { textbf: 'strong', emph: 'em', textit: 'em', sout: 'strikethrough', underline: 'underline', uline: 'underline' };
 const REFS = new Set(['ref', 'eqref', 'autoref', 'cref', 'Cref', 'pageref', 'nameref']);
 const META = new Set(['title', 'author', 'date']);
 // Commands that are their words, and accents that go on the next letter.
@@ -37,6 +41,9 @@ const SKIP = { maketitle: 0, tableofcontents: 0, centering: 0, noindent: 0, meds
 const ONE = new Set([...Object.keys(MARKS), ...REFS, ...META, 'texttt', 'url', 'label', 'footnote', 'caption', 'input', 'include', 'includegraphics']);
 const MATH = { equation: '', displaymath: '', multline: '', align: 'aligned', flalign: 'aligned', eqnarray: 'aligned', gather: 'gathered' };
 const LISTS = new Set(['itemize', 'enumerate', 'description']);
+// enumerate's counters by how deep it nests, and a \setcounter of one: a list's start less one.
+const COUNTERS = ['enumi', 'enumii', 'enumiii', 'enumiv'];
+const SET_COUNTER = /\\setcounter\s*\{\s*(enumi{1,3}|enumiv)\s*\}\s*\{\s*(-?\d+)\s*\}/y;
 const FLAT = new Set(['center', 'flushleft', 'flushright', 'abstract']);
 // Arguments after \begin{name} that are layout, not words.
 const ENV_ARGS = { tabular: 1, 'tabular*': 2, tabularx: 2, minipage: 1 };
@@ -297,13 +304,15 @@ function pieces(s, list) {
   return out;
 }
 
-function merge(nodes) {
+/** Nodes with each run of text as one; `trim` drops the space at both ends, as a block's own edges do. */
+function merge(nodes, trim = true) {
   const out = [];
   for (const n of nodes) {
     const last = out.at(-1);
     if (n.type === 'text' && last?.type === 'text') last.value += n.value;
     else if (n.type !== 'text' || n.value !== '') out.push(n);
   }
+  if (!trim) return out;
   const [first, end] = [out[0], out.at(-1)];
   if (first?.type === 'text') first.value = first.value.trimStart();
   if (end?.type === 'text') end.value = end.value.trimEnd();
@@ -313,8 +322,11 @@ function merge(nodes) {
 // Plain words as a reader sees them: dashes and quotes, runs of space as one.
 const typeset = (s) => s.replace(/---/g, '—').replace(/--/g, '–').replace(/``/g, '“').replace(/''/g, '”').replace(/[ \t]+/g, ' ').replace(/ *\n */g, '\n');
 
-/** LaTeX words as inline nodes; `base` is the place of s[0] in the file, for notices. */
-function inline(s, base, c, depth) {
+/**
+ * LaTeX words as inline nodes; `base` is the place of s[0] in the file, for notices. `trim` drops the
+ * space at both ends; a mark reads its words untrimmed, to see the space at its own edges.
+ */
+function inline(s, base, c, depth, trim = true) {
   if (depth >= MAX_DEPTH || !c.meter.spend(s.length + 1)) return [text(clean(s))];
   const out = [];
   let plain = '';
@@ -371,8 +383,15 @@ function inline(s, base, c, depth) {
       if (key === '\\') i = (at$.group(s[i] === '*' ? i + 1 : i, '[') ?? { end: s[i] === '*' ? i + 1 : i }).end;
     } else if (Object.hasOwn(SKIP, key)) continue;
     else if (Object.hasOwn(MARKS, key)) {
-      const kids = merge(words(0, cmd));
+      // A space at a mark's edge is a space in the line (\\textbf{bold }word sets "bold word"): it
+      // stands outside the mark, so the words on either side stay apart.
+      const raw = inline(cmd.args[0] ?? '', base + (cmd.at[0] ?? 0), c, depth + 1, false);
+      const lead = raw[0]?.type === 'text' && /^\s/.test(raw[0].value);
+      const trail = raw.at(-1)?.type === 'text' && /\s$/.test(raw.at(-1).value);
+      const kids = merge(raw);
+      if (lead || (trail && !kids.length)) plain += ' ';
       if (kids.length) put([{ type: MARKS[key], children: kids }]);
+      if (trail && kids.length) plain += ' ';
     } else if (key === 'texttt') put([{ type: 'code', value: inlineText(words(0, cmd)) }]);
     else if (key === 'href' || key === 'url') {
       const href = safeUrl(unescape(cmd.args[0] ?? ''));
@@ -395,7 +414,7 @@ function inline(s, base, c, depth) {
     }
   }
   put([]);
-  return merge(out);
+  return merge(out, trim);
 }
 
 /** The line (from 1) of place `pos` in the file. */
@@ -597,20 +616,61 @@ function environment(s, i, name, base, c, depth, at$) {
   }
   const inner = read(body, from);
   if (name === 'quote' || name === 'quotation') {
+    // A last paragraph that starts "--- " as written is the cite toLatex puts there: its words
+    // after the dash. Text never writes a bare --- (toLatex breaks it -{}-{}-), so a — or
+    // -{}-{}- the quote holds stays in its text.
+    const last = inner.at(-1);
+    const cite = last?.type === 'paragraph' && /^---[ \t]+\S/.test(lastParagraph(body)) ? inlineText(last.content).replace(/^—\s*/, '').trim() : '';
+    if (cite) inner.pop();
     const words = inner.filter((b) => b.type === 'paragraph').map((b) => b.content);
-    const quote = words.length ? { type: 'blockquote', content: merge(words.flatMap((w, k) => (k ? [text(' '), ...w] : w))) } : null;
+    const quote = words.length || cite ? { type: 'blockquote', content: merge(words.flatMap((w, k) => (k ? [text(' '), ...w] : w))), ...(cite ? { cite } : {}) } : null;
     return blocks([quote, ...inner.filter((b) => b.type !== 'paragraph')]);
   }
   if (name === 'framed') {
     const lead = inner[0]?.type === 'paragraph' ? inner.shift().content : [];
-    return blocks([{ type: 'callout', tone: 'info', content: lead, ...(inner.length ? { slots: { body: inner } } : {}) }]);
+    const { tone, title, content } = calloutLead(lead);
+    return blocks([{ type: 'callout', tone, ...(title ? { title } : {}), content, ...(inner.length ? { slots: { body: inner } } : {}) }]);
   }
   if (!FLAT.has(name)) notice(c, 'markup_kept_as_text', base + i, `env ${name}`, `\\begin{${name}} has no doc block; its contents are kept`);
   return blocks(inner);
 }
 
+// The tone a label names, as toLatex writes it from callout-tone.js: Warning for warning.
+const LABEL_TONE = new Map(Object.entries(TONE_LABELS).map(([tone, label]) => [label, tone]));
+const CALLOUT_LABEL = /^(\w+)(?: — (.+))?:$/;
+/**
+ * A framed box's first words as a callout: a bold label first, Warning: or Warning — Title: as
+ * toLatex writes it, gives the tone and the title, and the space after it goes with it. Any other
+ * lead keeps its words, an info callout as before.
+ */
+function calloutLead(lead) {
+  const first = lead[0];
+  const label = first?.type === 'strong' && first.children?.length === 1 && first.children[0].type === 'text' ? CALLOUT_LABEL.exec(first.children[0].value) : null;
+  const tone = label ? LABEL_TONE.get(label[1]) : undefined;
+  if (tone === undefined) return { tone: 'info', content: lead };
+  const content = lead.slice(1);
+  if (content[0]?.type === 'text') {
+    const rest = content[0].value.replace(/^[ \t\n]+/, '');
+    if (rest === '') content.shift();
+    else content[0] = { ...content[0], value: rest };
+  }
+  return { tone, title: label[2]?.trim() ?? '', content };
+}
+
+/** The source of the last paragraph of `s`: what follows its last blank line, each line looked at once from the end. */
+function lastParagraph(s) {
+  const t = s.trimEnd();
+  for (let end = t.length, k = t.lastIndexOf('\n'); k !== -1; end = k, k = k ? t.lastIndexOf('\n', k - 1) : -1) {
+    if (t.slice(k + 1, end).trim() === '') return t.slice(end).trimStart();
+  }
+  return t.trimStart();
+}
+
 function list(body, base, name, c, depth) {
-  const items = pieces(body, cuts(body, (s, k) => (s.startsWith('\\item', k) && !/[A-Za-z]/.test(s[k + 5] ?? '') ? 5 : 0))).slice(1);
+  const [lead, ...items] = pieces(body, cuts(body, (s, k) => (s.startsWith('\\item', k) && !/[A-Za-z]/.test(s[k + 5] ?? '') ? 5 : 0)));
+  // An enumerate nested in `level` others: its items' enumerates are one deeper.
+  const level = c.enums;
+  if (name === 'enumerate') c.enums++;
   const read = items.map(({ value, at }) => {
     const labelAt = sticky(GAP, value, 0) && GAP.lastIndex;
     const label = group(value, labelAt, '[');
@@ -622,14 +682,44 @@ function list(body, base, name, c, depth) {
       const term = merge(inline(label.value, base + at + labelAt + 1, c, depth + 1));
       if (term.length) content = merge([{ type: 'strong', children: term }, text(' '), ...content]);
     }
-    return { content, children: inner, checked: box === undefined ? undefined : box === 'boxtimes' };
+    return { content, children: inner, checked: box === undefined ? undefined : box === 'boxtimes', label: label?.value };
   });
+  if (name === 'enumerate') c.enums--;
   if (!read.length) return null;
   const kids = (it) => (it.children.length ? { children: it.children } : {});
   if (read.some((it) => it.checked !== undefined)) {
     return { type: 'list', ordered: false, task: true, items: read.map((it) => ({ content: it.content, checked: it.checked ?? false, ...kids(it) })) };
   }
-  return { type: 'list', ordered: name === 'enumerate', items: read.map((it) => (it.children.length ? { content: it.content, children: it.children } : it.content)) };
+  const start = name === 'enumerate' ? startOf(lead.value, level, read[0].label) : 1;
+  return { type: 'list', ordered: name === 'enumerate', ...(start !== 1 ? { start } : {}), items: read.map((it) => (it.children.length ? { content: it.content, children: it.children } : it.content)) };
+}
+
+/**
+ * An enumerate's first number, as toLatex writes it: \setcounter{enumi}{n-1} before the first \item
+ * (enumii, enumiii, enumiv as it nests in others, the last one for its own level counting), or past
+ * enumerate's four counters the first item's [n.] label. Else 1.
+ */
+function startOf(lead, level, label) {
+  // A number the doc holds exactly; -0 as 0.
+  const whole = (n) => (Number.isSafeInteger(n) ? n + 0 : null);
+  let start = 1;
+  if (level < COUNTERS.length) {
+    // Command by command, a backslash's escaped character passed over: \\setcounter is a line break and words.
+    for (let i = lead.indexOf('\\'); i !== -1; i = lead.indexOf('\\', i)) {
+      const m = sticky(SET_COUNTER, lead, i);
+      if (!m) {
+        i += 2;
+        continue;
+      }
+      i = SET_COUNTER.lastIndex;
+      const counter = whole(Number(m[2]));
+      if (m[1] === COUNTERS[level] && counter !== null && whole(counter + 1) !== null) start = counter + 1;
+    }
+  } else {
+    const n = /^(-?\d+)\.$/.exec((label ?? '').trim());
+    start = (n && whole(Number(n[1]))) ?? 1;
+  }
+  return start;
 }
 
 function table(body, base, c, depth) {
@@ -699,7 +789,7 @@ function defaultLanguage(head) {
 export function fromLatex(latex, limits) {
   const src = uncomment((typeof latex === 'string' ? latex : '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n'));
   const end = src.endsWith('\n') ? src.length - 1 : src.length;
-  const c = { notices: [], seen: new Set(), notes: [], refs: [], labels: [], ids: new Set(), meta: {}, title: undefined, caption: undefined, top: 0, breaks: [], meter: meterFor(limits), cut: null, end, src, index: null };
+  const c = { notices: [], seen: new Set(), notes: [], refs: [], labels: [], ids: new Set(), meta: {}, title: undefined, caption: undefined, top: 0, enums: 0, breaks: [], meter: meterFor(limits), cut: null, end, src, index: null };
   for (let k = src.indexOf('\n'); k !== -1; k = src.indexOf('\n', k + 1)) c.breaks.push(k);
   const begin = src.indexOf('\\begin{document}');
   const from = begin === -1 ? 0 : begin + '\\begin{document}'.length;

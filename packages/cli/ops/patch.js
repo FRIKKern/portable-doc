@@ -1,6 +1,8 @@
+import { ARRANGE_VERBS, arrange } from './arrange.js';
 import { coerceFieldPatch } from './fields.js';
 import { canonical, get, isMap, refusal, same, termOrder } from './terms.js';
 import { blockId, directFigureChildId, idExists, lockedAtId, patchAuthoredIds, transform } from './tree.js';
+import { turnInto } from './turn-into.js';
 
 const FIGURE_CHILD = 'figure must contain exactly one child';
 
@@ -70,7 +72,11 @@ function applyToBlocks(blocks, op) {
     case 'move-block':
       if (!has(op, 'id')) break;
       return moveBlock(blocks, op.id, get(op, 'after'));
+    case 'turn-into':
+      return turnInto(blocks, op);
   }
+  // The seam 2 arrangement verbs (place, relate, unrelate, pin-frame): arrange.js.
+  if (ARRANGE_VERBS.includes(op.op)) return arrange(blocks, op);
   return invalid(op);
 }
 

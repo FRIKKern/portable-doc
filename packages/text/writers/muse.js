@@ -31,15 +31,53 @@ const esc = (s, whole = true) => {
 };
 const oneLine = (s) => str(s).replace(/\s+/g, ' ').trim();
 const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
+// The text with its line ends at the close cut off, in one walk back from the end: /\n+$/ tries again
+// from every newline of a long run that something follows, a square in the run's length.
+const trimEndNewlines = (s) => {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end--;
+  return s.slice(0, end);
+};
+// The text with its line ends at the start and its white space at the close cut off, in one walk from each
+// end: /^\n+|\s+$/g tries \s+$ again from every space of a long run that something follows, a square in its length.
+const trimBlock = (s) => {
+  let start = 0;
+  while (start < s.length && s.charCodeAt(start) === 10) start++;
+  return s.slice(start).trimEnd();
+};
 // Inline content as one paragraph: its lines trimmed (a line opening with a space is a list or a centred line), a blank one dropped.
 const para = (s) => starts(s.split('\n').map((l) => l.trim()).filter(Boolean).join('\n'));
 const lines = (s) => join(s.split(/\n[ \t]*\n\s*/).map(para));
 const indent = (s, n) => s.replace(/^(?=.)/gm, ' '.repeat(n));
-function wrap(mark, s) {
+// An empty <verbatim>, which Muse shows as nothing: it parts a mark's * from the * of a mark at the edge
+// of its words, which would otherwise join into one run that reads as neither.
+const PARTED = '<verbatim></verbatim>';
+// The run of * at one end of `s` (`back` the close): one walk, as long as the run.
+function starRun(s, back) {
+  let n = 0;
+  while (n < s.length && s[back ? s.length - 1 - n : n] === '*') n++;
+  return n;
+}
+/**
+ * `s` marked with `mark`, its white space at the edges left outside. A * mark whose words open or close
+ * with another * mark's run is parted from it by PARTED, as **_Note:_ this** is **PARTED*Note:* this**:
+ * else the reader meets *** and reads strong emphasis that closes nowhere. Only `single`, the words one
+ * mark of the other kind whole, is left joined, ***both***, which Muse reads as strong emphasis.
+ */
+function wrap(mark, s, single = false) {
   const core = s.trim();
   if (!mark || core === '') return s;
   const lead = s.length - s.trimStart().length;
-  return `${s.slice(0, lead)}${mark}${core}${mark}${s.slice(lead + core.length)}`;
+  let open = mark;
+  let close = mark;
+  if (mark[0] === '*') {
+    const head = starRun(core, false);
+    const tail = starRun(core, true);
+    const joined = single && head + mark.length === 3 && tail + mark.length === 3 && head < core.length;
+    if (head && !joined) open += PARTED;
+    if (tail && !joined) close = PARTED + close;
+  }
+  return `${s.slice(0, lead)}${open}${core}${close}${s.slice(lead + core.length)}`;
 }
 const bold = (s) => (nonblank(s) ? `**${esc(oneLine(s))}**` : '');
 // An address inside [[ ]]: its brackets percent-encoded, so it cannot end the link.
@@ -70,11 +108,15 @@ function link(href, label) {
   if (url === null || url.startsWith('#')) return esc(words);
   return words === '' || words === url ? `[[${addr(url)}]]` : `[[${addr(url)}][${esc(words)}]]`;
 }
-// =code= when nothing in it would end it; else <code> with its words escaped.
+// =code= when nothing in it would end it or make its line a table row or a term; else <code> around the
+// source as written: Muse reads no markup in <code>, so a <verbatim> there would show. Each </, and each
+// | or :: after a space, is parted over two <code> runs, which the reader joins again, so no </code> or
+// </quote> in the source ends anything and no | or :: makes a table cell or a term.
+const PART = /<\/| (?:\||::)/g;
 const mono = (v) => {
   const s = oneLine(v);
   if (s === '') return v === '' ? '' : ' ';
-  return /^[^=<>[\]]+$/.test(s) ? `=${s}=` : `<code>${esc(s)}</code>`;
+  return /^[^=<>[\]]+$/.test(s) && !/ (?:\||::)/.test(s) ? `=${s}=` : `<code>${s.replace(PART, (m) => `${m[0]}</code><code>${m.slice(1)}`)}</code>`;
 };
 
 const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');
@@ -83,7 +125,7 @@ const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.cont
 // Strike has no Muse mark: <del> is Amusewiki's alone. Its words stay, unmarked.
 const MARK_OF = { bold: '**', strong: '**', italic: '*', em: '*', underline: '_', u: '_', strike: '', s: '', strikethrough: '', sup: '', superscript: '', sub: '', subscript: '', var: '*' };
 
-function leaf(n, linked) {
+function leaf(n, linked, held = '') {
   let value = leafValue(n);
   let code = false;
   const wraps = [];
@@ -103,23 +145,51 @@ function leaf(n, linked) {
     else if (name === 'valueref') value = markAttr(m, 'fallback');
   }
   let out = url !== undefined ? link(url, value) : code ? mono(value) : text(value);
-  // One mark of each kind: Muse reads *** as strong emphasis, never as two marks of one kind.
-  for (const w of [...new Set(wraps)]) out = wrap(w, out);
+  // One mark of each kind, and none the words are already in: Muse reads *** as strong emphasis, never
+  // as two marks of one kind. The leaf's words are one piece, so its strong and em join as ***both***
+  // (code in them too: ***=a*b=***), never parted, where a * in the code would close the em.
+  for (const w of [...new Set(wraps)]) if (!held.includes(` ${w} `)) out = wrap(w, out, true);
   return out;
 }
 
 /** Inline content as Muse, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
-function inline(nodes, depth = 0, linked = false) {
+// Pieces side by side, PARTED between two whose * runs would meet (*a* then *b* as *a*PARTED*b*, not
+// *a**b*), and as well between two = or two _ (=a= then =b= as =a=PARTED=b=, not =a==b=, which the
+// reader takes for one code holding a==b). Doc text never ends or opens with a bare * = or _, which esc
+// puts in <verbatim>, so only a mark's own edge is parted. Each piece's last character is kept as it is
+// joined, so no joined text is looked at again. A mark that opens right after a letter or digit is
+// parted from it too (ab then bold c as ab<verbatim></verbatim>**c**, not ab**c**): Muse opens a mark
+// only after no letter, so ab**c** reads as the words ab**c** and the mark is lost.
+const MEETS = new Set(['*', '=', '_']);
+const WORD = /[\p{L}\p{N}]/u;
+function joinParted(pieces) {
+  let out = '';
+  let last = '';
+  for (const p of pieces) {
+    if (p === '') continue;
+    out += MEETS.has(p[0]) && (last === p[0] || WORD.test(last)) ? PARTED + p : p;
+    last = p.at(-1);
+  }
+  return out;
+}
+// `held`: the marks the words are already in, each between spaces; a mark inside its own kind is not
+// written again, as Muse has no way to mark words twice with one mark.
+function inline(nodes, depth = 0, linked = false, held = '') {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
   if (typeof nodes === 'string' || typeof nodes === 'number') return text(str(nodes));
-  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, depth + 1, linked)).join('');
+  if (Array.isArray(nodes)) return joinParted(unwrap(nodes).map((n) => inline(n, depth + 1, linked, held)));
   if (!isMap(nodes)) return '';
   const n = nodes;
-  const kids = () => inline(asList(n.children), depth + 1, linked);
+  const kids = (h = held) => inline(asList(n.children), depth + 1, linked, h);
   const type = str(n.type);
-  if (Object.hasOwn(MARK_OF, type)) return wrap(MARK_OF[type], kids());
+  if (Object.hasOwn(MARK_OF, type)) {
+    const mark = MARK_OF[type];
+    if (!mark || held.includes(` ${mark} `)) return kids();
+    const inner = unwrap(asList(n.children));
+    return wrap(mark, kids(`${held} ${mark} `), inner.length === 1);
+  }
   switch (type) {
-    case 'text': return leaf(n, linked);
+    case 'text': return leaf(n, linked, held);
     case 'code': return mono(codeValue(n));
     case 'link': return linked ? kids() : link(str(n.href), inlineText(asList(n.children)));
     case 'hardBreak': case 'break': return '<br>\n';
@@ -130,7 +200,7 @@ function inline(nodes, depth = 0, linked = false) {
     case 'valueref': return esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback));
     default: {
       const run = unknownRun(n);
-      return run ? inline(run, depth + 1, linked) : esc(objectText(n));
+      return run ? inline(run, depth + 1, linked, held) : esc(objectText(n));
     }
   }
 }
@@ -185,7 +255,7 @@ const callout = (b, c) => quotation([bold(calloutLabel(b)), para(inline(body(b))
 
 // <src lang="x"> with a language, <example> without; a closing tag in the source gets a space, so it stays the source's.
 function code(source, lang = '') {
-  const src = str(source).replace(/\n+$/, '');
+  const src = trimEndNewlines(str(source));
   if (src.trim() === '') return '';
   const l = str(lang).trim();
   const tag = /^[\w+#.-]{1,40}$/.test(l) ? 'src' : 'example';
@@ -261,7 +331,7 @@ function block(b, c) {
   if (c.depth >= MAX_DEPTH) return esc(TOO_DEEP);
   const type = str(b.type);
   try {
-    return (Object.hasOwn(HANDLERS, type) ? HANDLERS[type] : fallback)(b, c).replace(/^\n+|\s+$/g, '');
+    return trimBlock((Object.hasOwn(HANDLERS, type) ? HANDLERS[type] : fallback)(b, c));
   } catch {
     return '';
   }
@@ -352,11 +422,9 @@ export const keeps = {
     words: {
       listed: [
         ['tone', "a setting, written as its label or its format's kind, which writers-keep-callouts.test.mjs checks; the schema types it as a plain string, so the test cannot tell its kind"],
-        ['verdict', 'a setting, written as the colour of the digits; the schema types it as a plain string, so the test cannot tell its kind'],
         ['lang', "a setting, written only as a <src> block's lang; the schema types it as a plain string, so the test cannot tell its kind"],
         ['kind', "a setting, written as the chart's shape; the schema types it as a plain string, so the test cannot tell its kind"],
         ['align', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
-        ['mode', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
         ['role', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
         ['id', "a block's name; the schema types it as a plain string, so the test cannot tell its kind"],
         ['source', 'a reference, written as an address or a short commit; the schema types it as a plain string, so the test cannot tell its kind'],

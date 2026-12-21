@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { withinBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { codeActions } from './lsp-actions.js';
 import { frame, framer, lintOptions } from './lsp-core.js';
 
@@ -11,7 +11,7 @@ const URI = 'file:///tmp/portable-doc-lsp-actions/notes.json';
 
 /** portable-doc lsp as a child: request(method, params) for its reply, open(text), and stop() for its exit code. */
 function client() {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
   const replies = new Map();
   let id = 0;
   child.stdout.on('data', framer((m) => m.id !== undefined && replies.get(m.id)?.(m)));
@@ -49,7 +49,7 @@ const atLine = (line) => ({ start: { line, character: 0 }, end: { line, characte
 const moorings = { type: 'heading', level: 2, text: 'Moorings' };
 const callout = { type: 'callout', text: 'Pay at the harbour office.' };
 
-test('lsp codeAction: a heading jump and an empty paragraph each get a quickfix on their block, and fixAll fixes both', async () => {
+test('lsp codeAction: a heading jump and an empty paragraph each get a quickfix on their block, and fixAll fixes both', { timeout: LSP_TIMEOUT_MS }, async () => {
   const lsp = client();
   const init = await lsp.request('initialize', { processId: null, rootUri: null, capabilities: {} });
   assert.deepEqual(init.result.capabilities.codeActionProvider.codeActionKinds, ['quickfix', 'source.fixAll']);
@@ -77,7 +77,7 @@ test('lsp codeAction: a heading jump and an empty paragraph each get a quickfix 
   assert.equal(await lsp.stop(), 0);
 });
 
-test('lsp codeAction: a range over 4,000 empty paragraphs answers each quickfix within 1 s of CPU', () => {
+test('lsp codeAction: a range over 4,000 empty paragraphs answers each quickfix within 1 s of CPU', { timeout: LSP_TIMEOUT_MS }, () => {
   const rows = Array.from({ length: 4000 }, (_, i) => `    { "type": "paragraph", "content": [] }${i < 3999 ? ',' : ''}`);
   const text = lines('{', '  "blocks": [', ...rows, '  ]', '}');
   const params = { textDocument: { uri: URI }, range: { start: { line: 0, character: 0 }, end: { line: 4004, character: 0 } }, context: { diagnostics: [], only: ['quickfix'] } };
@@ -90,7 +90,7 @@ test('lsp codeAction: a range over 4,000 empty paragraphs answers each quickfix 
   withinBudget(1000, user + system, 'quickfixes over 4,000 empty paragraphs');
 });
 
-test('lsp completion: block types in a "type" value, a callout\'s missing fields at its keys', async () => {
+test('lsp completion: block types in a "type" value, a callout\'s missing fields at its keys', { timeout: LSP_TIMEOUT_MS }, async () => {
   const lsp = client();
   await lsp.request('initialize', { processId: null, rootUri: null, capabilities: {} });
   const typing = lines('{', '  "blocks": [', '    { "type": "ca" }', '  ]', '}');
@@ -112,7 +112,7 @@ test('lsp completion: block types in a "type" value, a callout\'s missing fields
   assert.equal(await lsp.stop(), 0);
 });
 
-test('lsp documentSymbol: the headings nested by level, each at its block', async () => {
+test('lsp documentSymbol: the headings nested by level, each at its block', { timeout: LSP_TIMEOUT_MS }, async () => {
   const lsp = client();
   await lsp.request('initialize', { processId: null, rootUri: null, capabilities: {} });
   lsp.open(

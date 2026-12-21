@@ -115,7 +115,8 @@ export function convertOf(owner, key) {
  * read under. A block that is not an object reads as { name: field, value: undefined }.
  */
 export function readField(block, field) {
-  return readItem(block, isMap(block) && typeof block.type === 'string' ? block.type : '', field);
+  const type = isMap(block) && Object.hasOwn(block, 'type') ? block.type : undefined;
+  return readItem(block, typeof type === 'string' ? type : '', field);
 }
 
 /** readField's value alone. */
@@ -130,10 +131,11 @@ export function readItem(item, owner, field) {
   const spaceWins = currentWhitespaceWins(owner, field);
   let first, spaced;
   for (const name of namesOf(owner, field)) {
-    // A get first, so a reader traced by a Proxy (golden-reads.mjs) sees every name it looks at.
-    const got = item[name];
-    const value = got !== undefined && Object.hasOwn(item, name) ? got : undefined;
-    if (value === undefined || value === null || !ofTypes(owner, name, value)) continue;
+    const own = Object.hasOwn(item, name);
+    if (!own && name in item) continue;
+    // A reader traced by a Proxy (golden-reads.mjs) still sees gets for absent names.
+    const value = item[name];
+    if (!own || value === undefined || value === null || !ofTypes(owner, name, value)) continue;
     const held = holds(value);
     if (held === 2 || (held === 1 && spaceWins)) return { name, value };
     if (held === 1) spaced ??= { name, value };

@@ -583,10 +583,13 @@ function body(nodes, ctx) {
 const resolveParts = (parts, numbers) => parts.map((p) => (typeof p === 'string' ? p : numbers[p.k][p.i] ? `[${numbers[p.k][p.i]}]` : '')).join('');
 
 // Pieces with the whitespace at their start and end taken off (a note's text starts after its own number and a space).
+// The blank pieces at each end are counted, then cut in one slice: shifting them off one by one moved every piece left each time.
 function trimmed(pieces) {
-  const out = pieces.map((x) => ({ ...x }));
-  while (out.length && !out[0].text.trimStart()) out.shift();
-  while (out.length && !out.at(-1).text.trimEnd()) out.pop();
+  let start = 0;
+  let end = pieces.length;
+  while (start < end && !pieces[start].text.trimStart()) start++;
+  while (end > start && !pieces[end - 1].text.trimEnd()) end--;
+  const out = pieces.slice(start, end).map((x) => ({ ...x }));
   if (out.length) {
     out[0].text = out[0].text.trimStart();
     out.at(-1).text = out.at(-1).text.trimEnd();

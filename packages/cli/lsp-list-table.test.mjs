@@ -3,10 +3,10 @@
 // Convert to list gives the bold-first list back; the block id is kept, each result validates, and a list
 // with nested items is not offered the action.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { validate } from '@portable-doc/validate';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { frame, framer } from './lsp-core.js';
 
 const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
@@ -14,7 +14,7 @@ const URI = 'file:///tmp/portable-doc-lsp-list-table/terms.json';
 
 /** portable-doc lsp as a child: request(method, params) for its reply, open(text), and stop() for its exit code. */
 function client() {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
   const replies = new Map();
   let id = 0;
   child.stdout.on('data', framer((m) => m.id !== undefined && replies.get(m.id)?.(m)));
@@ -62,7 +62,7 @@ const NESTED = { type: 'list', items: ['Alpha — one', { text: 'Beta — two', 
 const LABELS = { type: 'list', items: ['Name — Meaning', 'gloss — a short note', 'lemma — a head word'] };
 const DOC = (list) => `${JSON.stringify({ blocks: [{ type: 'heading', level: 1, content: [words('Terms')] }, list, NESTED, LABELS] }, null, 2)}\n`;
 
-test('Convert to table and Convert to list turn a separator-split list into a table and back, keeping marks and the id', async () => {
+test('Convert to table and Convert to list turn a separator-split list into a table and back, keeping marks and the id', { timeout: LSP_TIMEOUT_MS }, async () => {
   const lsp = client();
   const start = DOC({ type: 'list', id: 'terms', items: TERMS });
   lsp.open(start);

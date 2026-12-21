@@ -5,6 +5,7 @@
 // and line-start syntax in it stay text; the Fountain reader reads the script back.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { fromFountain } from './fountain-import.js';
 import { toFountain, writer } from './writers/fountain.js';
 
@@ -67,7 +68,14 @@ test('a paragraph starting with . or > and text holding { } < > * _ [[ stays tex
   assert.equal(out, '!.not a scene\n\n!> not a transition\n\n!# no section\n\nKeep {x} <b> a\\*b\\*c snake\\_case [\u200b[no note]\u200b] as written\n');
   const { doc } = fromFountain(out);
   assert.deepEqual(doc.blocks.map((b) => b.type), ['paragraph', 'paragraph', 'paragraph', 'paragraph']);
-  assert.equal(doc.blocks[3].content.map((n) => n.value).join(''), 'Keep {x} <b> a*b*c snake_case [\u200b[no note]\u200b] as written');
+  assert.equal(doc.blocks[3].content.map((n) => n.value).join(''), 'Keep {x} <b> a*b*c snake_case [[no note]] as written');
+});
+
+test('a mark holding its own sign, escaped, reads back as written', () => {
+  for (const [value, mark, type] of [['a*b', 'italic', 'em'], ['*x', 'italic', 'em'], ['a_b', 'underline', 'underline'], ['x_', 'underline', 'underline'], ['x*', 'bold', 'strong'], ['a\\*b', 'italic', 'em']]) {
+    const out = toFountain([p(t(value, [mark]))]);
+    assert.deepEqual(fromFountain(out).doc.blocks, [{ type: 'paragraph', content: [{ type, children: [t(value)] }] }], out);
+  }
 });
 
 test('the registry writes the script alone, and an empty doc writes nothing', () => {
@@ -76,4 +84,57 @@ test('the registry writes the script alone, and an empty doc writes nothing', ()
   assert.equal(toFountain({ blocks: [] }), '');
   assert.equal(toFountain([{ type: 'heading', level: 2, content: [] }]), '');
   assert.equal(writer.format.write(SCRIPT), toFountain(SCRIPT));
+});
+
+test('a mark leaves the white space at its words\' ends outside it, at any depth of marks', () => {
+  const out = toFountain([
+    p(t('x'), t(' a ', ['bold']), t('y')),
+    p(t('x'), t(' \t ', ['bold', 'italic']), t('y')),
+    p(t('x'), { type: 'strong', children: [t(' '), { type: 'em', children: [t(' a ')] }, t('\u2028')] }, t('y')),
+    p(t('x'), t('\u00a0b\r', ['underline', 'bold']), { type: 'u', children: [] }, { type: 'em', children: [t('\ufeff')] }, t('y')),
+  ]);
+  assert.equal(out, 'x **a** y\n\nx \t y\n\nx  ***a*** \u2028y\n\nx\u00a0_**b**_\r\ufeffy\n');
+});
+
+test('many marks on one text, or marks nested deep around it, write in linear time', () => {
+  // Each mark cut the white space off its text again: many marks, or a mark in each of many levels,
+  // around words with a long run of white space at their ends took time squared.
+  const pad = ' '.repeat(100_000);
+  const many = Array.from({ length: 20_000 }, (_, i) => ['italic', 'bold', 'underline'][i % 3]);
+  const signs = many.map((m) => ({ italic: '*', bold: '**', underline: '_' })[m]);
+  const open = signs.toReversed().join('');
+  const close = signs.join('');
+  assert.equal(underBudget(250, () => toFountain([p(t(`${pad}x y${pad}`, many))])), `${open}x y${close}\n`);
+  assert.equal(underBudget(250, () => toFountain([p(t('a'), t(`${pad}x${pad}`, many), t('b'))])), `a${pad}${open}x${close}${pad}b\n`);
+  // Marks as nodes, each holding the last, around one text: the same words, once.
+  const wide = ' '.repeat(4_000_000);
+  let node = t(`${wide}y${wide}`);
+  for (let i = 0; i < 450; i++) node = { type: ['strong', 'em', 'u'][i % 3], children: [node] };
+  const levels = Array.from({ length: 450 }, (_, i) => ['**', '*', '_'][i % 3]);
+  assert.equal(underBudget(250, () => toFountain([p(t('a'), node, t('b'))])), `a${wide}${levels.toReversed().join('')}y${levels.join('')}${wide}b\n`);
+});
+
+test('a scene level written as a long run of digits, before many blocks, is read once', () => {
+  // The first scene heading's level was read again for each block: a long one, before many blocks, took time squared.
+  const zeros = '0'.repeat(100_000);
+  const scene = { type: 'heading', level: `${zeros}2`, content: [t('INT. ROOM')] };
+  assert.equal(toFountain([scene, h(2, 'Later'), { type: 'divider' }]), 'INT. ROOM\n\n.Later\n\n===\n');
+  const dividers = Array.from({ length: 50_000 }, () => ({ type: 'divider' }));
+  assert.equal(underBudget(250, () => toFountain([scene, ...dividers])), `INT. ROOM\n\n${dividers.map(() => '===').join('\n\n')}\n`);
+});
+
+test('a block with no Fountain form, its text holding many marks, writes its plain text in linear time', () => {
+  // Plain text drops bold, italic and strike, yet read each into a list in front of the last: many took time squared.
+  const link = { type: 'link', attrs: { href: 'https://a.b' } };
+  const few = ['bold', 'italic', 'strike', 'bold', 'italic', 'strike'];
+  assert.equal(toFountain([{ type: 'list', items: [[t('x', [...few, link, ...few])]] }]), '- x (https://a.b)\n');
+  const many = Array.from({ length: 200_000 }, (_, i) => ['bold', 'italic', 'strike'][i % 3]);
+  assert.equal(underBudget(250, () => toFountain([{ type: 'list', items: [[t('x', many)]] }])), '- x\n');
+  assert.equal(underBudget(250, () => toFountain([{ type: 'list', items: [[t('x', [...many, link, ...many])]] }])), '- x (https://a.b)\n');
+});
+
+test('a field holding a text node with marks is written whole, its marks named as written', () => {
+  // A field's value is data, not inline words: each of its keys stays, marks too.
+  const field = { type: 'arrayOf', label: 'L', value: [{ type: 'text', value: 'Hi', marks: ['bold'] }] };
+  assert.equal(toFountain([field]), '!L:\n1. marks: bold, type: text, value: Hi\n');
 });

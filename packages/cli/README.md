@@ -18,8 +18,8 @@ A file can be a blocks array or `{ "blocks": [...] }`. These commands read
 stdin for a file of `-`, or for no file where the file is optional: `validate`,
 `format`, `explain`, `render`, `import`, `outline`, `toc`, `tree`, `stats`,
 `find`, `words`, `excerpt`, `get`, `set`, `apply`, `links`, `images`, `relink`, `replace`,
-`lint`, `upgrade`, `ids`, `split` and `merge`. `diff` takes `-` for one side, and `preview` needs a
-real file.
+`lint`, `tui-surface`, `email-audit`, `web-audit`, `upgrade`, `ids`, `split` and `merge`.
+`diff` takes `-` for one side, and `preview` needs a real file.
 
 `check`, `lint`, `validate` and `format` take `--stdin-filename <path>` for an
 editor or a hook that pipes unsaved text: the doc comes from stdin, while
@@ -108,6 +108,9 @@ published before `@portable-doc/cli`.
 | [`replace <old> <new> [file...] [--write] [--ignore-case] [--type <type>]`](#replace) | rewrite a word or phrase in the text of docs, leaving ids and addresses alone |
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
 | [`accessibility <file or folder...> [--min <score>] [--json]`](#accessibility) | score each doc from 0 to 100 for readers on screen readers and keyboards, with the fixes that help most |
+| [`tui-surface [file] [--json]`](#tui-surface) | check reading order and terminal widths for the TUI surface |
+| [`email-audit [file] [--json]`](#email-audit) | check a doc before adapting it to email |
+| [`web-audit [file] [--json]`](#web-audit) | check reading order, media and responsive fit for the Web surface |
 | [`preflight [folder] [--json] [--skip area[,area]]`](#preflight) | run the release checks a docs team needs before publishing and print pass or fail per area |
 | [`check <file...>`](#check) | run validate, lint, links --check and size budgets over docs with one exit code |
 | [`approve <file> --by <name> [--note <text>] [--date <date>] [--status]`](#approvals) | record who approved a doc's exact text, or list docs as approved, stale or unapproved |
@@ -1915,7 +1918,7 @@ ending, so an AsciiDoc page saved as `words.txt` imports as a `.adoc` file
 does. It takes the id of any format import reads from a file (`import --help`
 lists them); the file is read by that format's reader alone, so a file that is
 not that format fails as that reader says, exit 2. With a folder, `--from`
-takes `github-wiki` or `zettel`.
+takes any folder format listed by `import --help`, such as `confluence-html`.
 
 An `http` or `https` address is fetched and imported as a `.md` file is,
 with the timeout (10 s), redirect limit (5) and user-agent of `links --check
@@ -2612,11 +2615,12 @@ is not a doc or an index that cannot be rewritten.
 `--serve` keeps one folder's search open on `127.0.0.1` for an editor plugin, a
 script or a local docs site: it builds the index once, prints its address (`--port`
 picks the port; the default 0 takes a free one) and answers `GET /search?q=<words>&n=<limit>`
-with the list `--json` prints, and `GET /health` with `{ docs, built }`. Each saved
-doc rebuilds the index, as `watch` sees saves. It answers only a Host header of
-`127.0.0.1` or `localhost` (403 otherwise, so a page that points its own name at this
-machine gets nothing), sends no CORS headers, refuses a `q` over 500 characters or an
-`n` over 100, gives each request 2 seconds and reads no doc outside the folder. Ctrl-C stops it.
+with the list `--json` prints, and `GET /health` with `{ docs, built }`. Saves rebuild
+the index, and a check every two seconds catches changes missed by the file watcher.
+It answers only a Host header of `127.0.0.1` or `localhost` (403 otherwise, so a page
+that points its own name at this machine gets nothing), sends no CORS headers, refuses
+a `q` over 500 characters or an `n` over 100, gives each request 2 seconds and reads
+no doc outside the folder. Ctrl-C stops it.
 
 ## Which
 
@@ -3863,7 +3867,9 @@ checklist"`), gives the doc that title, and its first h1 too when it read
 the old title, and rewrites each `[[Old title]]`, `[[Old title#Heading]]`
 or `[[Old title|words]]` that names it, as `links --check` resolves one
 (case and outer spaces ignored), to the new title, keeping the `#Heading`
-and the words. It prints `title: old -> new` after the move line. An old
+and any stored alias. Plain links display the new title. Markdown import
+treats `[[Plan|Plan]]` as `[[Plan]]`, so both follow a title change.
+It prints `title: old -> new` after the move line. An old
 title that another doc has too, as its title or file name, is refused
 naming both, as is a new title another doc has: the links could not be told
 apart.
@@ -4126,6 +4132,44 @@ doc scores below 90, for CI. `report` shows each doc's score in its
 Accessibility column, and the MCP `accessibility` tool gives the same JSON.
 Exit 0 scored, 1 below `--min`, 2 for a usage error or a doc that cannot be read.
 
+## TUI surface
+
+`portable-doc tui-surface guide.json` checks headings, image fallbacks and
+layout at 80×24, 100×32 and 160×48 terminal cells. The report points to the
+blocks that overflow even with ordinary wrapping. Use `--json` for the full
+Stage 1 checkpoint, including reading order and block paths, and Stage 2
+translation hints. Pipe JSON through stdin or give one file. The command
+exits 1 when the checkpoint needs changes and 2 on usage or input errors.
+Run `validate` for schema checks.
+
+JavaScript callers can import `analyzeTuiSurface` from
+`@portable-doc/cli/tui-surface`.
+
+## Email audit
+
+`portable-doc email-audit newsletter.json` checks for a subject and preheader,
+labeled links, absolute addresses, image alt text and dimensions, raw HTML, and
+content that exceeds the 600px email column's table or nesting budgets. Use
+`--json` for the checkpoint result with the code, JSON pointer and message of
+each finding. Pipe JSON through stdin or give one file. The command exits 1
+when the checkpoint needs changes and 2 on usage or input errors. Run
+`validate` for schema checks.
+
+JavaScript callers can import `auditEmail` from `@portable-doc/cli/email-audit`.
+
+## Web audit
+
+`portable-doc web-audit guide.json` checks heading and landmark order, image alt
+text and dimensions, URL safety, and whether the body contains readable content.
+It estimates table and code overflow at 1280, 768 and 375px using fixed pixel
+budgets. Use `--json` for the Stage 1 checkpoint and Stage 2 layout hints.
+JSON pointers address the input directly (`/blocks/0` for an object, `/0`
+for a bare array). Pipe JSON through stdin or give one file. The command exits
+1 when the checkpoint needs changes and 2 on usage or input errors. Run
+`validate` for schema checks.
+
+JavaScript callers can import `auditWebSurface` from `@portable-doc/cli/web-audit`.
+
 ## Preflight
 
 ```console
@@ -4264,18 +4308,6 @@ off the file's and `image-upscaled` when the declared width is over twice
 the file's, each naming both sizes. `images --fix` mends the ratio. It runs
 when a doc sets a local image's width, or when `--only` or `--rule` names
 it; `--skip image-size` leaves it out.
-
-A `master-ref` block says a doc is derived from a master doc: `master` its
-relative address inside the doc's folder, `version` the master's version it
-was made from. `master` reads each master and reports `master-missing` when
-it is not there, `master-outside` for an address that leaves the folder
-(`../`, `/`, a URL; never read), and `master-outdated` when the master's
-`meta.version` is newer ("derived from v2.0.0 of ./policy.json, master is now
-v4.1.0"): compared as semver when both parse, else any difference counts. It
-runs when a doc holds a master-ref, or when `--only` or `--rule` names it;
-`--skip master` leaves it out. `render` writes each one as a line "Based on
-Policy template v2.0.0" (the master's title) linking it,
-and `links` and `graph` count it as a link.
 
 ```json
 { "vars": { "product": "Acme", "version": "2.3" } }

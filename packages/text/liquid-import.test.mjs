@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
-import { LIQUID_TAG_KEPT_AS_TEXT, readMarkdown } from './index.js';
+import { LIQUID_TAG_KEPT_AS_TEXT, readMarkdown, toMarkdown } from './index.js';
 
 const t = (value) => ({ type: 'text', value });
 const p = (value) => ({ type: 'paragraph', content: [t(value)] });
@@ -92,9 +92,25 @@ test('raw keeps its words as written, and a tag in inline code stays code, with 
   assert.deepEqual(notices, []);
 });
 
-test('an embed of a YouTube address is an embed of its player, never fetched; another address is a link', () => {
+test('raw ends at its endraw, as Liquid reads it, though a {% in the words before it is never closed', () => {
+  // Liquid ends raw at the first endraw tag, whatever comes before it: the {% x and the \\ are words.
+  const { blocks, notices } = read('a {% raw %}{% x{% endraw %} b {% raw %}{% y \\\\{% endraw %} c {% raw %}{{% endraw %} d');
+  assert.deepEqual(blocks, [p('a {% x b {% y \\ c { d')]);
+  assert.deepEqual(notices, []);
+});
+
+test("a {% or {{ in the words reads back from toMarkdown's jekyll flavor as written, endraw and all", () => {
+  for (const words of ['endraw {% x', 'a { {% b', 'a {% raw', '{% endraw %}', '{% raw %}x{% endraw %}', '{% endRaw %} q', '{{ a }} {% b {{ c', 'x {% a\\']) {
+    const md = toMarkdown({ title: 'T', blocks: [p(words)] }, { flavor: 'jekyll' });
+    const { blocks, notices } = read(md);
+    assert.deepEqual(blocks, [p(words)], md);
+    assert.deepEqual(notices, [], md);
+  }
+});
+
+test('a {% embed %} of a YouTube address is a video of its player, never fetched; another address is a link', () => {
   const { blocks } = read('{% embed url="https://www.youtube.com/watch?v=abc123" %}\n\n{% embed url="https://example.com/page" %}');
-  assert.deepEqual(blocks[0], { type: 'embed', target: 'https://www.youtube.com/embed/abc123' });
+  assert.deepEqual(blocks[0], { type: 'video', src: 'https://www.youtube.com/embed/abc123' });
   assert.equal(blocks[1].type, 'paragraph');
   assert.equal(blocks[1].content[0].type, 'link');
   assert.equal(blocks[1].content[0].href, 'https://example.com/page');

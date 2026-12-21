@@ -35,8 +35,10 @@
   | File | Command |
   |---|---|
   | `docs/images/roadmap.svg` | `npm run roadmap` |
+  | README wordmarks, milestone strips and hero in `docs/images/brand/` and `docs/images/hero.svg` | `npm run hero` after a roadmap or artwork change. Housekeeping refreshes the strips with the roadmap. |
+  | [Five-line demo](docs/images/ten-lines.gif) | `uv run scripts/record-ten-lines.py` uses the public npm release in a temporary folder. The tests check the recording offline. |
   | `docs/images/conformance.svg` | `npm run heatmap` |
-  | README timeline block | `npm run timeline`, on main only: `npm run check` fails a branch whose block differs from main's |
+  | README timeline block | `npm run timeline`, by housekeeping on the day's `routine/<date>` batch ([0017](docs/decisions/0017-bots-land-through-the-routine-batch.md)): `npm run check` fails any other branch whose block differs from main's |
   | README News block | the news tool, within `docs/news/limits.json` |
   | `packages/text/alias-types.js` | `npm run alias-types` |
   | the alias rule in `packages/text/README.md` and `fixtures/aliases/README.md` | `node scripts/write-readme.mjs` |

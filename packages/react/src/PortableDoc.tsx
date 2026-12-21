@@ -34,7 +34,7 @@ import { renderBlocks } from './blocks/registry'
 import { capDepth } from './blocks/depth'
 import { type ChromeStrings, type RenderCtx, makeCtx } from './blocks/chrome'
 import { type UrlResolver, withUrlResolver } from './url-resolver'
-import { rootAttrs } from './root-attrs'
+import { rootAttrs, surfaceClass } from './root-attrs'
 import { sectionOf } from './section'
 import { omitBlocks } from './omit'
 import { headingAnchors } from './heading-anchors'
@@ -54,7 +54,9 @@ export interface PortableDocProps {
   /** The type-keyed PortableDocument block array (Barkpark's block grammar), or a
    * whole `{ blocks }` document, which renders the same as its array. */
   value: Block[] | PortableDocument | null | undefined
-  /** Extra class(es) appended to the `bp-paper-surface` root. */
+  /** Use the Next.js starter layout with next-starter.css. Defaults to paper-surface.css. */
+  look?: RenderCtx['look']
+  /** Extra class(es) appended to the surface root. */
   className?: string
   /** The root's `lang`, a language tag (`he`, `pt-BR`); else the doc's `meta.lang`. */
   lang?: string
@@ -117,13 +119,13 @@ export interface PortableDocProps {
 
 /**
  * Render a type-keyed PortableDocument block array to Phoenix-faithful HTML,
- * wrapped in the canonical `.bp-paper-surface` container. Drop this into a
+ * wrapped in `.bp-paper-surface` by default. Drop this into a
  * Next/Astro surface where you want the same output the Phoenix `/papers` reader
  * produces. Ship `@portable-doc/react/paper-surface.css` (or your own copy of
  * it) to skin it.
  */
 export function PortableDoc({ value, className, lang, dir, ...options }: PortableDocProps) {
-  const cls = className ? `bp-paper-surface ${className}` : 'bp-paper-surface'
+  const cls = surfaceClass(options.look, className)
   const html = renderPortableDocument(value, options)
   const a = rootAttrs(value, { lang, dir })
   return (
@@ -133,7 +135,7 @@ export function PortableDoc({ value, className, lang, dir, ...options }: Portabl
 
 /**
  * The pure string form of {@link PortableDoc}'s inner HTML — the joined block
- * markup WITHOUT the `.bp-paper-surface` wrapper. Framework-free (no React), so
+ * markup WITHOUT the surface wrapper. Framework-free (no React), so
  * an Astro `set:html` / a non-React SSR surface can consume it directly, and the
  * cross-surface parity harness can compare it against the Elixir/Go golden.
  */
@@ -142,6 +144,7 @@ export function renderPortableDocument(
   options: Omit<PortableDocProps, 'value' | 'className' | 'lang' | 'dir'> = {},
 ): string {
   const ctx = makeCtx(options.strings)
+  if (options.look === 'next-starter') ctx.look = options.look
   ctx.blocks = options.blocks
   ctx.blockOverrides = options.blockOverrides
   ctx.blockAttributes = options.blockAttributes

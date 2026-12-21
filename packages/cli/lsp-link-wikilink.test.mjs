@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { frame, framer } from './lsp-core.js';
 import { lineStarts } from './lsp-text.js';
 
@@ -12,7 +12,7 @@ const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
 
 /** portable-doc lsp as a child: send, ask, and the reply to a request. */
 function client() {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
   const replies = new Map();
   const waiting = new Map();
   child.stdout.on('data', framer((m) => {
@@ -45,7 +45,7 @@ function applied(before, action, uri) {
   return before.slice(0, at(edit.range.start)) + edit.newText + before.slice(at(edit.range.end));
 }
 
-test('lsp: Convert to wikilink and Convert to relative link keep the words and the heading; an unresolvable wikilink gets none', async () => {
+test('lsp: Convert to wikilink and Convert to relative link keep the words and the heading; an unresolvable wikilink gets none', { timeout: LSP_TIMEOUT_MS }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-lsp-link-wiki-'));
   const lsp = client();
   try {

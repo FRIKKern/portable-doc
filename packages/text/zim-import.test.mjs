@@ -10,6 +10,7 @@ import { importText } from '../cli/commands/import.js';
 import { formatOf } from '../cli/import-formats.js';
 import { IMPORT_WORK } from './import-work.js';
 import { fromZim } from './index.js';
+import { toZim } from './zim.js';
 
 const t = (value) => ({ type: 'text', value });
 const HEAD = 'Content-Type: text/x-zim-wiki\nWiki-Format: zim 0.6\n';
@@ -122,6 +123,27 @@ test('unknown objects keep their words with one notice per kind; paths out of th
   assert.ok(validate(doc).ok);
 });
 
+test('a web address in //italic// stays in it: its :// closes nothing, as toZim writes it and Zim reads it', () => {
+  const em = (...children) => ({ type: 'em', children });
+  const url = (href) => ({ type: 'link', href, children: [t(href)] });
+  const read = (s) => fromZim(`${HEAD}\n${s}\n`).doc;
+  assert.deepEqual(read('See //the tide table at https://example.com/tides today// first.').blocks, [
+    { type: 'paragraph', content: [t('See '), em(t('the tide table at '), url('https://example.com/tides'), t(' today')), t(' first.')] },
+  ]);
+  // Two addresses and http, its closer right after the last one; a // after a word still closes.
+  assert.deepEqual(read('//http://a.example/x and https://b.example/y//').blocks[0].content, [em(url('http://a.example/x'), t(' and '), url('https://b.example/y'))]);
+  // A : with no address after its // still closes: //Note:// is italic, as toZim writes it.
+  assert.deepEqual(read('//Note:// read on and //see http:// then').blocks[0].content, [em(t('Note:')), t(' read on and '), em(t('see http:')), t(' then')]);
+  // Italic text holding an address, as toZim writes it, reads back as that italic text, the address linked.
+  const doc = { blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'mirror at https://example.org/m/ now', marks: ['em'] }] }] };
+  const back = fromZim(toZim(doc)).doc;
+  assert.deepEqual(back.blocks, [{ type: 'paragraph', content: [em(t('mirror at '), url('https://example.org/m/'), t(' now'))] }]);
+  assert.ok(validate(back).ok);
+  // 100,000 addresses after an unclosed // read in linear time: the closer is looked for once.
+  const many = `${HEAD}\n//x ${'https://e.example/p '.repeat(100_000)}\n`;
+  assert.equal(underBudget(1000, () => fromZim(many)).doc.blocks[0].content.filter((n) => n.type === 'link').length, 100_000);
+});
+
 test('hostile pages end on the work meter under 1 s: 60,000 tab-nested list items, an unclosed \'\'\' of 4 MB, 100,000 unclosed ** runs', () => {
   const budgetEnd = (read) => {
     assert.ok(validate(read.doc).ok);
@@ -144,4 +166,93 @@ test('hostile pages end on the work meter under 1 s: 60,000 tab-nested list item
   const cut = budgetEnd(underBudget(1000, () => fromZim(stars, { budget: 200_000 })));
   assert.equal(cut.doc.blocks[0].content[0].value, '**open');
   underBudget(1000, () => fromZim(stars));
+});
+
+test("an ordered list's first number other than 1 is its start, so a list toZim writes from 3. reads back from 3", () => {
+  const item = (s) => [t(s)];
+  const doc = { blocks: [{ type: 'list', ordered: true, start: 3, items: [{ content: item('three'), children: [{ type: 'list', ordered: true, start: 7, items: [item('seven')] }] }, item('four')] }] };
+  const out = toZim(doc);
+  assert.equal(out, `${HEAD}\n3. three\n\t7. seven\n4. four\n`);
+  const back = fromZim(out).doc;
+  assert.deepEqual(back.blocks, [{ type: 'list', ordered: true, start: 3, items: [{ content: item('three'), children: [{ type: 'list', ordered: true, start: 7, items: [item('seven')] }] }, item('four')] }]);
+  assert.ok(validate(back).ok);
+  // A list from 1, a bullet list, a lettered list and a checklist carry no start; 0. is a start of 0.
+  const read = (s) => fromZim(`${HEAD}\n${s}\n`).doc.blocks.map((b) => b.start);
+  assert.deepEqual(read('1. a\n2. b\n\n* a\n\nb. a\n\n[ ] a\n\n0. a'), [undefined, undefined, undefined, undefined, 0]);
+  // A first number past the safe integers is no start: the list reads from 1.
+  assert.deepEqual(read('99999999999999999999. a'), [undefined]);
+});
+
+test('a quote\'s last line "— name", which toZim writes for its cite, reads back as that cite', () => {
+  const doc = { blocks: [{ type: 'blockquote', content: [t('Less is more.')], cite: 'Mies **van** der Rohe' }] };
+  const out = toZim(doc);
+  assert.equal(out, `${HEAD}\n\tLess is more.\n\t— Mies ''**''van''**'' der Rohe\n`);
+  const back = fromZim(out);
+  assert.deepEqual(back.doc.blocks, doc.blocks);
+  assert.deepEqual(back.notices, []);
+  assert.ok(validate(back.doc).ok);
+  // Words over two lines keep both; a quote with no cite reads as before.
+  const read = (s) => fromZim(`${HEAD}\n${s}\n`).doc.blocks;
+  assert.deepEqual(read('\tKeep to\n\tthe **path**.\n\t— A ranger'), [
+    { type: 'blockquote', content: [t('Keep to\nthe '), { type: 'strong', children: [t('path')] }, t('.')], cite: 'A ranger' },
+  ]);
+  assert.deepEqual(read('\tKeep to the path.'), [{ type: 'blockquote', content: [t('Keep to the path.')] }]);
+  // A lone "— name" line is the quote's words; a — with nothing after it, or one inside a line, is no cite.
+  assert.deepEqual(read('\t— A ranger'), [{ type: 'blockquote', content: [t('— A ranger')] }]);
+  assert.deepEqual(read('\tKeep out.\n\t— '), [{ type: 'blockquote', content: [t('Keep out.\n—')] }]);
+  assert.deepEqual(read('\tKeep out.\n\tSo — they said'), [{ type: 'blockquote', content: [t('Keep out.\nSo — they said')] }]);
+  // A long quote, a long cite and a cite line of spaces each read in linear time.
+  const lines = `${HEAD}\n${'\tline\n'.repeat(200_000)}\t— ${'name '.repeat(200_000)}\n`;
+  const long = underBudget(1000, () => fromZim(lines)).doc.blocks;
+  assert.equal(long.length, 1);
+  assert.equal(long[0].cite, `name ${'name '.repeat(199_998)}name`);
+  const spaces = `${HEAD}\n\tKeep out.\n\t—${' '.repeat(1_000_000)}\n`;
+  assert.equal(underBudget(1000, () => fromZim(spaces)).doc.blocks[0].cite, undefined);
+});
+
+test('a page holding 100,000 different @tags, in a quote cite or a paragraph, reads in linear time, each tag once in meta.tags', () => {
+  const many = Array.from({ length: 100_000 }, (_, i) => `@t${i}`).join(' ');
+  for (const page of [`${HEAD}\n\tOrd\n\t— ${many}\n`, `${HEAD}\n${many} @t0 @t99999\n`]) {
+    const { doc } = underBudget(1000, () => fromZim(page));
+    assert.equal(doc.meta.tags.length, 100_000);
+    assert.deepEqual([doc.meta.tags[0], doc.meta.tags.at(-1)], ['t0', 't99999']);
+  }
+});
+
+test('a web or mail address with a ?query, which toZim writes in [[ ]], reads back as that link', () => {
+  const link = (value, href) => ({ type: 'link', href, children: [t(value)] });
+  const doc = {
+    blocks: [
+      {
+        type: 'paragraph',
+        content: [
+          link('search', 'https://example.com/find?q=beans&page=2'),
+          t(' and '),
+          link('mail', 'mailto:desk@example.com?subject=Hi'),
+          t(' and '),
+          link('https://example.com/?a=1', 'https://example.com/?a=1'),
+        ],
+      },
+    ],
+  };
+  const out = toZim(doc);
+  assert.equal(
+    out,
+    `${HEAD}\n[[https://example.com/find?q=beans&page=2|search]] and [[mailto:desk@example.com?subject=Hi|mail]] and [[https://example.com/?a=1]]\n`,
+  );
+  const back = noFetch(() => fromZim(out));
+  assert.deepEqual(back.doc.blocks, doc.blocks);
+  assert.deepEqual(back.notices, []);
+  assert.ok(validate(back.doc).ok);
+  // A ? in a page or file name still names nothing, an address safeUrl refuses keeps its words, and inside
+  // a link's words an address with a query is words.
+  const read = (s) => fromZim(`${HEAD}\n${s}\n`).doc.blocks[0].content;
+  assert.deepEqual(read('[[Home?x|home]]'), [t('home')]);
+  assert.deepEqual(read('[[./notes.txt?x|notes]]'), [t('notes')]);
+  assert.deepEqual(read('[[+Child?x|child]]'), [t('child')]);
+  assert.deepEqual(read('[[javascript://x?alert(1)|trap]]'), [t('trap')]);
+  assert.deepEqual(read('[[https://example.com/a|see [[https://example.com/b?c=1|b]]]]').filter((n) => n.type === 'link').length, 1);
+  // 100,000 such links read in linear time.
+  const many = `${HEAD}\n${'[[https://e.example/p?q=1&r=2|w]] '.repeat(100_000)}\n`;
+  assert.equal(underBudget(1000, () => fromZim(many)).doc.blocks[0].content.filter((n) => n.type === 'link').length, 100_000);
 });

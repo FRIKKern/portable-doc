@@ -6,7 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { ErrorCode } from '@modelcontextprotocol/sdk/types.js';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { main } from '../cli/index.js';
+import { linkCheck } from './links-fix.js';
 import { callTool } from './tools.js';
 
 const heading = (value) => ({ type: 'heading', level: 2, content: [{ type: 'text', value }] });
@@ -141,4 +143,72 @@ test('docs without check, fix without check, doc with docs and bad names are Inv
       return true;
     });
   }
+});
+
+test('links that share a dead href each get its near match, in order, and a fix only where one is clear', () => {
+  const doc = { blocks: [heading('Part 0'), heading('Part 1'), linked('#part-x'), linked('#part-x'), linked('./b.json#part-x'), linked('#part-1')] };
+  const entries = [{ name: 'a.json', doc }, { name: 'b.json', doc: { blocks: [heading('Part 1')] } }];
+  assert.deepEqual(linkCheck(entries), {
+    missing: [
+      { name: 'a.json', href: '#part-x', path: '/blocks/2', near: '#part-0' },
+      { name: 'a.json', href: '#part-x', path: '/blocks/3', near: '#part-0' },
+      { name: 'a.json', href: './b.json#part-x', path: '/blocks/4', near: './b.json#part-1' },
+    ],
+    checked: 4,
+    skipped: 0,
+  });
+  const { fixed, left } = linkCheck(entries, true);
+  assert.deepEqual(fixed, [{ name: 'a.json', path: '/blocks/4', from: './b.json#part-x', to: './b.json#part-1' }]);
+  assert.deepEqual(left, [
+    { name: 'a.json', href: '#part-x', path: '/blocks/2', near: '#part-0' },
+    { name: 'a.json', href: '#part-x', path: '/blocks/3', near: '#part-0' },
+  ]);
+});
+
+// Many links to one dead #name in a doc of many headings: the near match is looked for once, not once per link
+// against every heading, and whether a link is checked is no scan of every link.
+const manyDead = (n) => [{ name: 'a.json', doc: { blocks: [...Array.from({ length: n }, (_, i) => heading(`Part ${i}`)), ...Array.from({ length: n }, () => linked('#part-x'))] } }];
+const deadRows = (n) => Array.from({ length: n }, (_, i) => ({ name: 'a.json', href: '#part-x', path: `/blocks/${n + i}`, near: '#part-0' }));
+
+test('check over thousands of links to one dead #name among thousands of headings stays linear', () => {
+  const n = 3000;
+  const entries = manyDead(n);
+  const got = underBudget(250, () => linkCheck(entries));
+  assert.deepEqual(got, { missing: deadRows(n), checked: n, skipped: 0 });
+});
+
+test('fix over thousands of links to one dead #name among thousands of headings stays linear', () => {
+  const n = 3000;
+  const entries = manyDead(n);
+  const got = underBudget(250, () => linkCheck(entries, true));
+  assert.deepEqual(got, { docs: [], fixed: [], left: deadRows(n) });
+});
+
+test('thousands of links from a doc in a long folder are resolved without walking the folder per link', () => {
+  const dir = 'x'.repeat(20_000);
+  const n = 20_000;
+  const entries = [
+    { name: `${dir}/a.json`, doc: { blocks: Array.from({ length: n }, () => linked('b.json')) } },
+    { name: `${dir}/b.json`, doc: { blocks: [heading('Top')] } },
+  ];
+  const got = underBudget(250, () => linkCheck(entries));
+  assert.deepEqual(got, { missing: [], checked: n, skipped: 0 });
+});
+
+test('dead links into thousands of folders are matched without walking every long doc name per folder', () => {
+  const n = 10_000;
+  const entries = [
+    { name: 'a.json', doc: { blocks: Array.from({ length: n }, (_, i) => linked(`d${i}/b.json`)) } },
+    { name: `${'x'.repeat(100_000)}.json`, doc: { blocks: [] } },
+  ];
+  const got = underBudget(250, () => linkCheck(entries));
+  assert.deepEqual(got, { missing: Array.from({ length: n }, (_, i) => ({ name: 'a.json', href: `d${i}/b.json`, path: `/blocks/${i}`, near: null })), checked: n, skipped: 0 });
+});
+
+test('thousands of [[#heading]] links among thousands of headings are looked up without a pass over the anchors each', () => {
+  const n = 3000;
+  const name = `part-${'x'.repeat(1000)}`;
+  const entries = [{ name: 'a.json', doc: { blocks: [...Array.from({ length: n }, () => heading(name)), ...Array.from({ length: n }, () => wiki(`#${name}`))] } }];
+  assert.deepEqual(underBudget(250, () => linkCheck(entries)), { missing: [], checked: n, skipped: 0 });
+  assert.deepEqual(underBudget(250, () => linkCheck(entries, true)), { docs: [], fixed: [], left: [] });
 });

@@ -54,6 +54,17 @@ test('bullet * and emphasis _ write those markers; a mark inside a word keeps *'
   assert.match(toMarkdown(doc, { style: { bullet: '+' } }), /^\+ one\n\+ two\n\n- three$/m);
 });
 
+test('an empty first nested item stays separate from its parent under every bullet style', () => {
+  const child = { type: 'list', ordered: false, items: [[t('Second')]] };
+  const list = { type: 'list', ordered: false, items: [{ content: [t('Parent')], children: [child] }] };
+  const blocks = [{ ...list, items: [{ ...list.items[0], children: [{ ...child, items: [[], ...child.items] }] }] }];
+  for (const bullet of STYLES.bullet) {
+    const markdown = toMarkdown(blocks, { style: { bullet } });
+    assert.equal(markdown, `${bullet} Parent\n\n  ${bullet}\n  ${bullet} Second\n`);
+    assert.deepEqual(fromMarkdown(markdown), [list]);
+  }
+});
+
 test('setext writes === under level 1 and --- under level 2, # from level 3', () => {
   const md = toMarkdown(doc, { style: { heading: 'setext' } });
   assert.match(md, /^Field guide\n={11}$/m);

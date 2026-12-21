@@ -26,7 +26,7 @@ import { asList, isMap, str } from './util.js';
 
 // Writers that lose footnotes, each with why. This list only shrinks: each must still lose one in this run.
 // Each writer's own, from its file: keeps['footnotes'].excused in its file's keeps.
-const EXCUSED = { ...declared('footnotes', 'excused'), 'email HTML': 'the email writer has no form for a footnote block yet: its notes are left out' };
+const EXCUSED = { ...declared('footnotes', 'excused'), 'email HTML': 'the email writes numbered notes as plain text inside a paragraph, without ordered list items' };
 // The email writer is no registry writer (NOT_A_WRITER), but it writes a doc's markers.
 const EXTRA = [{ name: 'email HTML', writes: 'email', write: (blocks) => ({ output: toEmailHtml(blocks) }) }];
 // A writer whose file says this test does not read it (keeps['footnotes'].unread, with why) is left out.
@@ -142,7 +142,8 @@ const FORMATS = {
   },
   rst: { plain: unBackslash, markers: (o) => own(o, /\[#note-(\d+)\]_|\[(\d+)\]/g), note: (o, n) => first(new RegExp(`^\\.\\. \\[#note-${n}\\] (.*(?:\\n {3}\\S.*)*)`, 'm'), o) },
   asciidoc: {
-    plain: (s) => unBackslash(s.replace(/\{empty\}/g, '')),
+    // Its backslash escapes and the numeric character references it writes for a doubled * _ ` #, read in one pass.
+    plain: (s) => s.replace(/\{empty\}/g, '').replace(/\\([!-/:-@[-`{-~ ])|&#(\d+);/g, (_, c, n) => c ?? String.fromCodePoint(Number(n))),
     markers: (o) => own(o.replace(/^(?:\{empty\})?\[\d+\] .*$/gm, ''), /footnote:fn-(\d+)\[|\[(\d+)\]/g),
     note: (o, n) => first(new RegExp(`footnote:fn-${n}\\[((?:\\\\.|[^\\]\\\\])+)\\]`), o) ?? first(new RegExp(`^(?:\\{empty\\})?\\[${n}\\] (.*)$`, 'm'), o),
   },

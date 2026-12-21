@@ -138,3 +138,46 @@ test('a 2 MB doc of markup, every heading level and footnote markers is written 
   assert.equal(all(article, 'section').length, (blocks.length - 1) / 2);
   assert.equal(all(article, 'footnote').length, 1);
 });
+
+test('a title, heading, alt, cell or note holding a long run of spaces is written in linear time, the run kept', () => {
+  const text = (s) => [{ type: 'text', value: s }];
+  const doc = (s) => ({
+    title: s,
+    meta: { author: s },
+    blocks: [
+      { type: 'heading', level: 1, content: text(s) },
+      { type: 'image', src: 'https://x.test/a.png', alt: s },
+      { type: 'table', rows: [[s]] },
+      { type: 'footnote', notes: [{ text: s }] },
+    ],
+  });
+  // A run of white space holding a line break is one space; a run without one is kept as written.
+  const small = toDocBook(doc('a  b \n\t c'));
+  assert.equal(small.split('a  b c').length - 1, 6, small);
+  parse(small);
+  // 200k spaces read once each, not once per space (on the old /\s*\n\s*/g, seconds).
+  const spaces = ' '.repeat(200_000);
+  const out = underBudget(300, () => toDocBook(doc(`a${spaces}b`)));
+  assert.equal(out.split(`a${spaces}b`).length - 1, 6);
+  parse(out);
+});
+
+test('code, a code tab or a diff holding a long run of line ends is written in linear time, only its last ones cut', () => {
+  const doc = (s) => ({
+    blocks: [
+      { type: 'code', value: s, lang: 'js' },
+      { type: 'code-tabs', tabs: [{ label: 'T', value: s }] },
+      { type: 'diff', diff: s },
+    ],
+  });
+  const listings = (s) => all(parse(toDocBook(doc(s))), 'programlisting').map((el) => el.children.filter((c) => typeof c === 'string').join(''));
+  // Only the last line ends go; a carriage return before them is kept, as &#13;.
+  assert.deepEqual(listings('a\n\nb\n\n\n'), ['a\n\nb', 'a\n\nb', 'a\n\nb']);
+  assert.deepEqual(listings('a\r\n\r\n'), ['a\r\n\r', 'a\r\n\r', 'a\r\n\r']);
+  assert.equal(toDocBook(doc('\n\n\n')), toDocBook(doc('')));
+  // 100k line ends with no end after them: each read once, not once per line end (on the old /\n+$/, seconds).
+  const run = '\n'.repeat(100_000);
+  const out = underBudget(250, () => toDocBook(doc(`a${run}b${run}`)));
+  assert.equal(out.split(`a${run}b</programlisting>`).length - 1, 3);
+  parse(out);
+});

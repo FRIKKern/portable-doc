@@ -7,11 +7,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { callTool } from '../mcp/tools.js';
 import { LINT_FIXABLE } from './check-sarif.js';
 import { main } from './index.js';
 import { RULES, lint } from './lint-core.js';
 import { fixDoc } from './lint-fix-core.js';
+import { fixEmptyLinks, linkEmptyProblems } from './lint-link-empty.js';
 
 const text = (value, marks) => ({ type: 'text', value, ...(marks ? { marks } : {}) });
 const para = (...content) => ({ type: 'paragraph', content });
@@ -125,4 +127,247 @@ test('on by default in every profile, as a warning', async () => {
     assert.equal(rows.length, 4, profile);
     assert.ok(rows.every((p) => p.severity === 'warning'), profile);
   }
+});
+
+test('the fix unwraps many links, and a link of many children, in time linear in the list', () => {
+  const few = [para(text('a '), link('#', 'one'), text(' b '), link('x.html', 'two'), text(' '), link('#!', 'three'), text('.', [{ type: 'link', href: '' }]))];
+  assert.deepEqual(fixEmptyLinks(few).map((f) => f.message), ['link to # -> plain text', 'link to #! -> plain text', 'link to (no address) -> plain text']);
+  assert.deepEqual(few, [para(text('a '), text('one'), text(' b '), link('x.html', 'two'), text(' '), text('three'), text('.'))]);
+
+  const n = 60_000;
+  const content = [];
+  for (let i = 0; i < n; i++) content.push(link('#', `w${i}`), text(' '));
+  const many = [{ type: 'paragraph', content }];
+  const fixes = underBudget(250, () => fixEmptyLinks(many));
+  assert.equal(fixes.length, n);
+  assert.deepEqual(fixes[n - 1], { rule: 'link-empty', path: '/blocks/0', message: 'link to # -> plain text' });
+  assert.equal(many[0].content.length, 2 * n);
+  assert.deepEqual(many[0].content.slice(0, 4), [text('w0'), text(' '), text('w1'), text(' ')]);
+  assert.deepEqual(many[0].content.at(-2), text(`w${n - 1}`));
+
+  const children = Array.from({ length: 200_000 }, (_, i) => text(`c${i}`));
+  const wide = [para(text('before'), { type: 'link', href: '#', children }, text('after'))];
+  assert.deepEqual(underBudget(250, () => fixEmptyLinks(wide)), [{ rule: 'link-empty', path: '/blocks/0', message: 'link to # -> plain text' }]);
+  assert.equal(wide[0].content.length, 200_002);
+  assert.deepEqual([wide[0].content[0], wide[0].content[1], wide[0].content[200_000], wide[0].content[200_001]], [text('before'), text('c0'), text('c199999'), text('after')]);
+});
+
+// What one splice at a time gives, with a hole or an array in two places: the fix keeps the splices then.
+const fixOne = (content) => fixEmptyLinks([{ type: 'paragraph', content }]);
+
+test('the fix keeps a hole in a list a hole', () => {
+  const holed = [, link('#', 'x')];
+  assert.equal(fixOne(holed).length, 1);
+  assert.equal(holed.length, 2);
+  assert.equal(0 in holed, false);
+  assert.deepEqual(holed[1], text('x'));
+});
+
+test('the fix unwraps the link before it takes the mark off when a leaf\'s marks are the link\'s children too', () => {
+  const shared = ['link'];
+  const both = [{ ...text('a'), marks: shared }, { type: 'link', href: '#', children: shared }];
+  assert.equal(fixOne(both).length, 2);
+  assert.deepEqual(both, [text('a'), 'link']);
+  assert.deepEqual(shared, []);
+});
+
+test('the fix unwraps a later link before it throws on a leaf met twice', () => {
+  const twice = text('m', ['link']);
+  const thrown = [twice, twice, link('#', 'x')];
+  assert.throws(() => fixOne(thrown), TypeError);
+  assert.deepEqual(thrown, [text('m'), text('m'), text('x')]);
+});
+
+test('the fix unwraps a later link before it throws on a leaf\'s frozen marks', () => {
+  const frozen = [text('a'), { ...text('m'), marks: Object.freeze(['link']) }, link('#', 'x')];
+  assert.throws(() => fixOne(frozen), TypeError);
+  assert.deepEqual(frozen, [text('a'), text('m', ['link']), text('x')]);
+});
+
+test('the fix unwraps a later link before it throws on a frozen leaf', () => {
+  const leaf = Object.freeze(text('m', ['link']));
+  const frozen = [text('a'), leaf, link('#', 'x')];
+  assert.throws(() => fixOne(frozen), TypeError);
+  assert.deepEqual(frozen, [text('a'), text('m', []), text('x')]);
+  assert.equal(frozen[1], leaf);
+});
+
+test('the fix reads a run before taking its mark off when a leaf\'s marks are the list itself', () => {
+  const a = text('a');
+  const b = text('m', ['link']);
+  const own = [{ type: 'link', href: '', children: [] }, a, b];
+  a.marks = own;
+  assert.equal(fixOne(own).length, 1);
+  assert.equal(own.length, 2);
+  assert.equal(a.marks, own);
+  assert.deepEqual(b, text('m'));
+});
+
+test('the fix reads a list item behind a getter as often as one splice at a time does, in a list of marked leaves only', () => {
+  const leaf = text('m', ['link']);
+  const reads = [];
+  const list = [];
+  Object.defineProperty(list, 0, { get: () => (reads.push('item 0'), leaf), enumerable: true, configurable: true });
+  list.push(text(' '));
+  assert.deepEqual(fixOne(list), [{ rule: 'link-empty', path: '/blocks/0', message: 'link to (no address) -> plain text' }]);
+  assert.equal(reads.length, 5);
+  assert.deepEqual(leaf, text('m'));
+});
+
+test('a run reads its first leaf\'s address again when a getter on a neighbour can change it', () => {
+  // Reading b's marks moves a's link to "ok": the two leaves are then one run to "ok", which is no placeholder.
+  const mark = { type: 'link', href: '#' };
+  const a = text('a', [mark]);
+  const b = text('b');
+  Object.defineProperty(b, 'marks', { get: () => ((mark.href = 'ok'), [{ type: 'link', href: 'ok' }]), enumerable: true, configurable: true });
+  const doc = () => [{ type: 'paragraph', content: [a, b] }];
+  assert.deepEqual(linkEmptyProblems(doc()), []);
+  mark.href = '#';
+  assert.deepEqual(fixEmptyLinks(doc()), []);
+  assert.deepEqual(a, text('a', [{ type: 'link', href: 'ok' }]));
+});
+
+test('the fix unwraps a later link before a getter on a leaf\'s mark type reads the list', () => {
+  const seen = [];
+  const list = [];
+  const mark = {
+    get type() {
+      seen.push(list[1]?.type);
+      return 'link';
+    },
+  };
+  list.push(text('m', [mark]), link('#', 'x'));
+  assert.equal(fixOne(list).length, 2);
+  assert.deepEqual(list, [text('m'), text('x')]);
+  // The walk reads it twice with the link still there; the fix takes the mark off after the link is unwrapped.
+  assert.deepEqual(seen, ['link', 'link', 'text']);
+});
+
+test('the fix unwraps a later link before two leaves sharing one marks array read past its link mark', () => {
+  const seen = [];
+  const list = [];
+  const marks = [
+    'link',
+    {
+      get type() {
+        seen.push(list[2]?.type);
+        return 'bold';
+      },
+    },
+  ];
+  list.push(text('a', marks), text('b', marks), link('#', 'x'));
+  assert.equal(fixOne(list).length, 2);
+  // The first leaf takes the link mark off the shared array; the second, finding none, reads on and takes the last.
+  assert.deepEqual(list, [text('a', []), text('b'), text('x')]);
+  assert.deepEqual(seen, ['text']);
+  assert.deepEqual(marks, []);
+});
+
+test('the fix unwraps a link in a list whose own push is gone', () => {
+  const list = [text('a'), link('#', 'x'), text('b')];
+  list.push = null;
+  assert.equal(fixOne(list).length, 1);
+  assert.equal(list.length, 3);
+  assert.deepEqual([...Array.prototype.slice.call(list)], [text('a'), text('x'), text('b')]);
+});
+
+test('the fix calls a list\'s own slice with the later links already unwrapped', () => {
+  const seen = [];
+  const other = [link('#', 'y')];
+  const list = [text('a', ['link'])];
+  list.slice = function (...args) {
+    seen.push(other[0].type);
+    return Array.prototype.slice.apply(this, args);
+  };
+  fixEmptyLinks([{ type: 'paragraph', content: list }, { type: 'paragraph', content: other }]);
+  assert.deepEqual(seen, ['link', 'text']);
+  assert.deepEqual(other, [text('y')]);
+});
+
+test('the fix reads a link\'s children through a prototype of their own when one splice at a time does', () => {
+  // A hole in the children, filled from their own prototype: each read sees the list as it is then.
+  const seen = [];
+  const list = [];
+  const proto = Object.create(Array.prototype);
+  Object.defineProperty(proto, 0, {
+    get() {
+      seen.push(list.map((x) => x.type).join(','));
+      return text('h');
+    },
+  });
+  const kids = [, text('x')];
+  Object.setPrototypeOf(kids, proto);
+  list.push({ type: 'link', href: '#', children: kids }, link('#', 'y'));
+  assert.equal(fixOne(list).length, 2);
+  assert.deepEqual(list, [text('h'), text('x'), text('y')]);
+  assert.deepEqual(seen, ['link,link', 'link,link', 'text,text']);
+});
+
+test('the fix takes a mark off a marks array with a constructor of its own after the later link is unwrapped', () => {
+  const seen = [];
+  const list = [];
+  const marks = ['link'];
+  Object.defineProperty(marks, 'constructor', {
+    get() {
+      seen.push(list[1]?.type);
+      return Array;
+    },
+    configurable: true,
+  });
+  list.push(text('a', marks), link('#', 'x'));
+  assert.equal(fixOne(list).length, 2);
+  assert.deepEqual(list, [text('a'), text('x')]);
+  assert.deepEqual(seen, ['text']);
+});
+
+test('lint reads a run\'s address after a list\'s own slice, which may change it', () => {
+  const mark = { type: 'link', href: '#' };
+  const list = [text('a', [mark]), text('b')];
+  list.slice = function (...args) {
+    mark.href = 'ok';
+    return Array.prototype.slice.apply(this, args);
+  };
+  assert.deepEqual(linkEmptyProblems([{ type: 'paragraph', content: list }]), []);
+  assert.equal(mark.href, 'ok');
+});
+
+test('the fix splices where the link was found when a list\'s own slice empties another list first', () => {
+  const a = [text('a'), link('#', 'b')];
+  const b = [text('c', [{ type: 'link', href: 'ok' }])];
+  b.slice = function (...args) {
+    a.length = 0;
+    return Array.prototype.slice.apply(this, args);
+  };
+  assert.deepEqual(fixEmptyLinks([{ type: 'paragraph', content: a }, { type: 'paragraph', content: b }]), [{ rule: 'link-empty', path: '/blocks/0', message: 'link to # -> plain text' }]);
+  assert.equal(a.length, 1);
+  assert.deepEqual(Object.keys(a), ['0']);
+  assert.deepEqual(a[0], text('b'));
+});
+
+test('the fix leaves an unwrapped link\'s place enumerable, as a splice does, when it was not', () => {
+  const a = [link('#', 'x')];
+  Object.defineProperty(a, '0', { enumerable: false });
+  assert.equal(fixOne(a).length, 1);
+  assert.deepEqual(Object.keys(a), ['0']);
+  assert.deepEqual(Object.getOwnPropertyDescriptor(a, 0), { value: text('x'), writable: true, enumerable: true, configurable: true });
+});
+
+test('a run of marked leaves after one leaf of many marks is read in time linear in its marks', () => {
+  const n = 40_000;
+  const build = () => {
+    const first = { ...text('a'), marks: [...Array(n).fill('bold'), 'link'] };
+    const content = [first];
+    for (let i = 0; i < n; i++) content.push(text('m', ['link']));
+    return { first, content };
+  };
+  const told = build();
+  const problems = underBudget(250, () => linkEmptyProblems([{ type: 'paragraph', content: told.content }]));
+  assert.equal(problems.length, 1);
+  assert.equal(problems[0].message, `the link "a${'m'.repeat(n)}" goes to (no address), a placeholder that leads nowhere; give it its address or remove the link`);
+  const fixed = build();
+  assert.deepEqual(underBudget(250, () => fixEmptyLinks([{ type: 'paragraph', content: fixed.content }])), [{ rule: 'link-empty', path: '/blocks/0', message: 'link to (no address) -> plain text' }]);
+  assert.equal(fixed.first.marks.length, n);
+  assert.ok(fixed.first.marks.every((m) => m === 'bold'));
+  assert.deepEqual(fixed.content.slice(1, 3), [text('m'), text('m')]);
+  assert.deepEqual(fixed.content.at(-1), text('m'));
 });

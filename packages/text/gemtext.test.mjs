@@ -50,6 +50,9 @@ test('text that would read as line syntax stays text: a zero-width space goes be
   for (const line of ['=> https://example.com/x go', '# not a heading', '* not an item', '> not a quote', '```']) {
     assert.equal(toGemtext([p(t(line))]), `${Z}${line}\n`, line);
   }
+  // A line already led by zero-width spaces before line syntax gets one more, so the reader's one less leaves them.
+  assert.equal(toGemtext([p(t(`${Z}${Z}# held`))]), `${Z}${Z}${Z}# held\n`);
+  assert.equal(toGemtext([p(t(`${Z}plain`))]), `${Z}plain\n`);
   // Inside a line, the same characters are words.
   assert.equal(toGemtext([p(t('a => b # c'))]), 'a => b # c\n');
 });

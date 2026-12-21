@@ -10,7 +10,7 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
-import { TIDDLYWIKI_MACRO_KEPT_AS_TEXT, isTiddlyWiki, isoOf, readTiddlyWiki, tagsOf } from './tiddlywiki-import.js';
+import { TIDDLYWIKI_MACRO_KEPT_AS_TEXT, isTiddlyWiki, isoOf, markupToMarkdown, readTiddlyWiki, tagsOf } from './tiddlywiki-import.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const bin = path.join(here, 'bin', 'portable-doc.mjs');
@@ -116,4 +116,56 @@ test('100,000 tiddlers are cut by the work meter under 1 s', () => {
   const line = '[[a<<b[img[c|'.repeat(5_000);
   const one = underBudget(1000, () => readTiddlyWiki(JSON.stringify([{ title: 'Hostile', text: line }])));
   assert.equal(one.docs.length, 1);
+});
+
+const unmetered = { spend: () => true };
+const area = (inner) => `<html><div id="storeArea">${inner}</div></html>`;
+
+test('the store area, a tiddler div, its <pre>, tags and ! or * lines read as before, at their edges', () => {
+  // The store area: any case, any space after <div, the id among other attributes; an id behind a > is no match.
+  assert.deepEqual(
+    readTiddlyWiki('<DIV\tclass="x" ID="STOREAREA"><div title="One">body</div></div>').docs.map((d) => d.doc.title),
+    ['One'],
+  );
+  assert.deepEqual(readTiddlyWiki('<div class="a">id="storeArea"<div title="One">x</div>'), { error: { kind: 'read', message: 'not a TiddlyWiki: no tiddler store in the page' } });
+  // An open with no > of its own runs on to the next one's: the store area starts at the first <div.
+  assert.deepEqual(readTiddlyWiki('<div <div id="storeArea"><div title="One">x</div></div>'), { docs: [], notices: [] });
+  // A tiddler div: key="value" pairs in order (a key of - and _ too; ="x" with no key and an unclosed one dropped),
+  // the text from the first <pre> to the last </pre>, or the whole body without both.
+  const page = (div) => readTiddlyWiki(area(div)).docs.map(({ doc }) => [doc.title, doc.meta, doc.blocks.map((b) => words(b.content)).join('/')]);
+  assert.deepEqual(page('<div ="x" t-a_g title="A b" tags="x [[y z]]" created="20240102030405678" odd="><pre>one</pre><pre>two</pre></div>'), [
+    ['A b', { date: '2024-01-02T03:04:05.678Z', tags: ['x', 'y z'] }, 'one two'],
+  ]);
+  assert.deepEqual(page('<div title="B"><pre>only an open</div>'), [['B', undefined, 'only an open']]);
+  assert.deepEqual(page('<div title="C">a </pre> b <pre>c</div>'), [['C', undefined, 'a  b c']]);
+  assert.deepEqual(page('<div __proto__="p" constructor="c" title="D">x</div>'), [['D', undefined, 'x']]);
+  // Tags: [[ to the first ]] when a ] closes it as ]], else a plain word.
+  assert.deepEqual(tagsOf('[[a b]] [[c] d]] [[]] [[ e'), ['a b', '[[c]', 'd]]', '[[]]', '[[', 'e']);
+  assert.deepEqual(tagsOf('a [[b c]] [[d]]]'), ['a', 'b c', 'd', ']']);
+  assert.deepEqual(tagsOf(''), []);
+  // ! and * lines: up to six ! a heading, any run of * and # a list item, the spaces after them dropped;
+  // a line separator in the rest keeps the line as text.
+  assert.equal(markupToMarkdown('!!!!!!!  Seven', unmetered), '\n###### !  Seven\n');
+  assert.equal(markupToMarkdown('*#*  deep', unmetered), '     - deep');
+  assert.equal(markupToMarkdown('! Title', unmetered), '\n# Title\n');
+  assert.equal(markupToMarkdown('! Title more', unmetered), '! Title more');
+  assert.equal(markupToMarkdown('** item more', unmetered), '** item more');
+});
+
+test('hostile pages, tags and lines read in linear time', () => {
+  // Many <div with no >: the store area is looked for once, not from each <div to the page's end.
+  const opens = underBudget(250, () => readTiddlyWiki('<div '.repeat(100_000)));
+  assert.deepEqual(opens, { error: { kind: 'read', message: 'not a TiddlyWiki: no tiddler store in the page' } });
+  // A tiddler's open tag of one long word: its key="value" pairs read in one pass.
+  const word = underBudget(250, () => readTiddlyWiki(area(`<div title="Long" ${'a'.repeat(120_000)}>x</div>`)));
+  assert.deepEqual(word.docs.map((d) => d.doc.title), ['Long']);
+  // Many <pre> and no </pre>: the body is the text.
+  const pres = underBudget(250, () => readTiddlyWiki(area(`<div title="Pre">${'<pre>'.repeat(120_000)}</div>`)));
+  assert.deepEqual(pres.docs.map((d) => d.doc.title), ['Pre']);
+  // Many [[ and no ]: each is a word.
+  const tags = underBudget(250, () => tagsOf('[[ '.repeat(150_000)));
+  assert.equal(tags.length, 150_000);
+  // ! or * then a long run of spaces or marks, and a line separator: kept as text, read once.
+  const lines = ['! ' + ' '.repeat(150_000) + 'a ', '*'.repeat(150_000) + 'a ', '* ' + ' '.repeat(150_000) + 'a '];
+  for (const line of lines) assert.equal(underBudget(250, () => markupToMarkdown(line, unmetered)), line);
 });

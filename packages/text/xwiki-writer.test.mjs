@@ -1792,3 +1792,12 @@ test('P2-v11-3: bare URLs never absorb a following escaped tilde or adjacent mar
     assert.deepEqual(back.blocks, [{ type: 'paragraph', content: expectedContent }], `${label} failed via ${JSON.stringify(xw)}`);
   }
 });
+
+test('long interior spaces and stacked marks are written in one pass per paragraph', () => {
+  const words = 'a' + ' '.repeat(64_000) + 'b';
+  const marks = Array(4_000).fill('bold');
+  marks.push('italic');
+  const edge = '**'.repeat(4_000);
+  const out = underBudget(500, () => toXWiki([p(t(words)), p(t('x\n\ny', marks))]));
+  assert.equal(out, `${words}\n\n${edge}//x//${edge}\n\n${edge}//y//${edge}\n`);
+});

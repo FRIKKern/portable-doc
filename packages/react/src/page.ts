@@ -3,11 +3,11 @@
 //
 // renderPage — one whole HTML page around a render, for a server with no React of its own (an
 // Express or Astro endpoint): a doctype, the doc's title, the stylesheet inline or linked, and
-// the render inside the `bp-paper-surface` div.
+// the render inside the selected surface div.
 
 import { renderPortableDocument, type PortableDocProps } from './PortableDoc'
 import { escapeAttr, escapeHtml } from './inline'
-import { rootAttrs } from './root-attrs'
+import { rootAttrs, surfaceClass } from './root-attrs'
 
 export interface RenderPageOptions extends Omit<PortableDocProps, 'value'> {
   /** The page's `<title>`; else the doc's `title` (or `meta.title`), else `PortableDoc`. */
@@ -33,7 +33,7 @@ export function renderPage(
 ): string {
   const { title, css, cssHref, className, lang, dir, ...render } = options
   const a = rootAttrs(value, { lang, dir })
-  const cls = className ? `bp-paper-surface ${className}` : 'bp-paper-surface'
+  const cls = surfaceClass(render.look, className)
   const head = [
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',

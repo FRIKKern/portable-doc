@@ -7,7 +7,8 @@
 //                                      a path out of the page's folder its words
 //   - * + 1. 1) items, [ ] [x]         lists nested by indent, task items checked or not
 //   | cells | then ^ caption           a table, a |---| row making the row above it the head; captioned, a figure
-//   ``` lang                           a code block; > lines a quote; *** or --- alone a divider
+//   ``` lang                           a code block; > lines a quote, a last paragraph "— name" its cite;
+//                                      *** or --- alone a divider
 //   ::: note|warning|tip … :::         a callout of that tone; any other div a section, one notice per class
 //   [^label] and [^label]: words       footnote markers [n], the notes in one footnote block at the end
 //   $`tex` $$`tex`                     maths: an equation block when it is the whole paragraph, else code
@@ -15,7 +16,7 @@
 // Every line is charged to the import's work meter (import-work.js) before it is read, times the divs and
 // quote marks it sits in plus one, and every inline run and table cell as it is read; past the budget the
 // rest is one plain paragraph with the budget's notice. Each closer is searched for once from where the
-// last search for it stopped.
+// last search for it stopped; a link's address, which holds balanced ( ), ends where one pass pairs them.
 
 import { MAX_DEPTH, MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { TONE_ALIASES, TONE_LABELS, calloutTone } from './callout-tone.js';
@@ -33,6 +34,62 @@ const ROW = /^\|.*\|$/;
 const SEP = /^\|(?:[ \t]*:?-+:?[ \t]*\|)+$/;
 const DEF = /^[ \t]*\[(\^?)([^\]\n]+)\]:[ \t]*(.*)$/;
 const ATTRS = /\{(?:[ \t]*(?:[#.][\w:-]+|[\w-]+=(?:"[^"\n]*"|[^\s{}"]+)|%[^%{}]*%)(?=[\s}]))+[ \t]*\}/y;
+// Where the { } attributes ATTRS reads from the { at k end (just past the }), or -1, for every k in s: one
+// scanner for the inline loop and for the pass that finds where marks end, so both read the same attributes.
+// Past a part and its spaces, what follows reads the same whichever { the look came from, so each such place's
+// answer is kept and read once. Each part starts at a place only it can start at, so all the looks together
+// read each character a few times at most: time linear in s.
+const W = /[\w-]/;
+function attrEnds(s) {
+  const kept = new Int32Array(s.length + 1); // 0 not looked at, 1 no end, else the end + 2
+  const word = (i, more) => {
+    while (i < s.length && (W.test(s[i]) || (more && s[i] === ':'))) i++;
+    return i;
+  };
+  // Where the part at i ends, or -1: #id or .class, key=value or key="value", %comment%.
+  const part = (i) => {
+    let j;
+    if (s[i] === '#' || s[i] === '.') j = (j = word(i + 1, true)) > i + 1 ? j : -1;
+    else if (s[i] === '%') {
+      j = i + 1;
+      while (j < s.length && s[j] !== '%' && s[j] !== '{' && s[j] !== '}') j++;
+      j = s[j] === '%' ? j + 1 : -1;
+    } else if (W.test(s[i] ?? '')) {
+      j = word(i, false);
+      if (s[j] !== '=') return -1;
+      if (s[++j] === '"') {
+        j++;
+        while (j < s.length && s[j] !== '"' && s[j] !== '\n') j++;
+        j = s[j] === '"' ? j + 1 : -1;
+      } else {
+        const v = j;
+        while (j < s.length && !/[\s{}"]/.test(s[j])) j++;
+        if (j === v) return -1;
+      }
+    } else return -1;
+    return j !== -1 && j < s.length && /[\s}]/.test(s[j]) ? j : -1;
+  };
+  const skip = (i) => {
+    while (s[i] === ' ' || s[i] === '\t') i++;
+    return i;
+  };
+  return (k) => {
+    let t = skip(k + 1);
+    if (s[t] === '}') return -1; // { } holds at least one part
+    const seen = [];
+    let end;
+    for (;;) {
+      if (s[t] === '}') { end = t + 1; break; }
+      if (kept[t]) { end = kept[t] - 2; break; }
+      seen.push(t);
+      const j = part(t);
+      if (j === -1) { end = -1; break; }
+      t = skip(j);
+    }
+    for (const at of seen) kept[at] = end + 2;
+    return end;
+  };
+}
 const AUTO = /<([a-z][a-z0-9+.-]*:[^\s<>]+|[^\s<>@]+@[^\s<>@]+)>/iy;
 const TICKS = /`+/y;
 const PUNCT = /[!-/:-@[-`{-~]/;
@@ -41,6 +98,51 @@ const OUTSIDE = /^[/\\]|(?:^|[/\\])\.\.(?:[/\\]|$)/;
 const MARKS = { _: 'em', '*': 'strong', '^': 'sup', '~': 'sub', '+': 'underline', '-': 'strikethrough', '=': 'mark' };
 // The most list levels built; a deeper item is an item of the last one.
 const MOST_LISTS = 8;
+
+// The runs of backticks in s[from, to): at(i, n) is where the first run of exactly n of them at or past i
+// starts, or -1. The runs are found in one pass, on the first look, and each length's next run is looked for
+// from where the last look stopped: looks that only move forward take time linear in the text all together.
+function tickRuns(s, from = 0, to = s.length) {
+  let runs = null;
+  return (i, n) => {
+    if (!runs) {
+      runs = new Map();
+      for (let k = from; k < to; k++) {
+        if (s[k] !== '`') continue;
+        let j = k;
+        while (j < to && s[j] === '`') j++;
+        if (!runs.has(j - k)) runs.set(j - k, { at: [], next: 0 });
+        runs.get(j - k).at.push(k);
+        k = j - 1;
+      }
+    }
+    const run = runs.get(n);
+    if (!run) return -1;
+    while (run.next < run.at.length && run.at[run.next] < i) run.next++;
+    return run.next < run.at.length ? run.at[run.next] : -1;
+  };
+}
+// A table row's cells: it splits at each | that is not backslash-escaped and not in a code span. A code span
+// closes on the next run of exactly as many backticks as opened it, as inline reads it; unclosed, it runs to the
+// row's end. The row's last | ends it only when it splits there: escaped, or in a code span, it is the last
+// cell's. A row is read in time linear in its length.
+function cells(t) {
+  const ticks = tickRuns(t, 1);
+  const parts = [];
+  let from = 1;
+  for (let i = 1; i < t.length; i++) {
+    if (t[i] === '\\') i++;
+    else if (t[i] === '|') parts.push(t.slice(from, i)), (from = i + 1);
+    else if (t[i] === '`') {
+      let n = 1;
+      while (t[i + n] === '`') n++;
+      const close = ticks(i + n, n);
+      i = close === -1 ? t.length : close + n - 1;
+    }
+  }
+  if (from < t.length) parts.push(t.slice(from));
+  return parts;
+}
 
 function merge(nodes) {
   const out = [];
@@ -118,7 +220,64 @@ export function fromDjot(djot, limits) {
       }
       return at;
     };
-    const free = (at) => s[at - 1] !== '\\';
+    // A closer is free when an even run of backslashes stands before it: \\ is an escaped backslash, \* a star.
+    const free = (at) => {
+      let n = 0;
+      while (s[at - n - 1] === '\\') n++;
+      return n % 2 === 0;
+    };
+    // A code span closes on the next run of exactly as many backticks as opened it.
+    const ticks = tickRuns(s);
+    // Where the ( at each place closes: a link's address holds balanced ( ), as djot.js reads it, so
+    // [words](https://w.org/a_(b)) ends at the last ). The pairs are found in one pass, on the first look.
+    let pairs = null;
+    const shut = (at) => {
+      if (!pairs) {
+        pairs = new Map();
+        const open = [];
+        for (let k = 0; k < s.length; k++) {
+          if (s[k] === '\\') k++;
+          else if (s[k] === '(') open.push(k);
+          else if (s[k] === ')' && open.length) pairs.set(open.pop(), k);
+        }
+      }
+      return pairs.get(at) ?? -1;
+    };
+    // The places a mark cannot close: inside a code span and inside a link's ( ) address, both read as written,
+    // so *[l](https://w.org/a*b)* is a strong link, not strong "[l](https://w.org/a". Found in one pass, on the
+    // first look, the way the loop below reads code spans and addresses: a ( ) is one only after a [ ], and a
+    // note's [^ ] opens no link.
+    const attrs = attrEnds(s);
+    let hidden = null;
+    const shown = (at) => {
+      if (!hidden) {
+        hidden = new Uint8Array(s.length);
+        // Its own index of backtick runs: looks into one only move forward, and this pass runs ahead of the loop's.
+        const runs = tickRuns(s);
+        let opens = 0;
+        for (let k = 0; k < s.length; k++) {
+          if (s[k] === '\\') k++;
+          else if (s[k] === '`') {
+            let j = k;
+            while (s[j] === '`') j++;
+            const end = runs(j, j - k);
+            const stop = end === -1 ? s.length : end;
+            hidden.fill(1, j, stop);
+            k = end === -1 ? s.length : end + (j - k) - 1;
+          } else if (s[k] === '{' && !(MARKS[s[k + 1]] && s[k + 2] !== '}')) {
+            // Attributes are skipped whole, as the loop skips them: a ` in {title="`"} opens no code span.
+            const end = attrs(k);
+            if (end !== -1) k = end - 1;
+          } else if (s[k] === '[' && s[k + 1] !== '^') opens++;
+          else if (s[k] === ']' && opens > 0) {
+            opens--;
+            const close = s[k + 1] === '(' ? shut(k + 1) : -1;
+            if (close !== -1) hidden.fill(1, k + 2, close), (k = close);
+          }
+        }
+      }
+      return hidden[at] === 0;
+    };
     const out = [];
     let from = 0;
     const put = (i, end, nodes) => {
@@ -143,7 +302,7 @@ export function fromDjot(djot, limits) {
         TICKS.lastIndex = i + lead;
         const n = TICKS.exec(s)[0].length;
         const start = i + lead + n;
-        const end = closer('`'.repeat(n), start, (at) => s[at - 1] !== '`' && s[at + n] !== '`');
+        const end = ticks(start, n);
         const raw = s.slice(start, end === -1 ? s.length : end).replace(/\n/g, ' ');
         const node = { type: 'code', value: /^ .*[^ ] $|^ `|` $/.test(raw) ? raw.slice(1, -1) : raw };
         if (lead) maths.set(node, lead === 2);
@@ -151,16 +310,17 @@ export function fromDjot(djot, limits) {
         // A raw-format tag `x`{=html} after code is the code's.
         if (s.startsWith('{=', i + 1) && /^\{=[\w-]+\}/.test(s.slice(i + 1, i + 40))) i = put(i + 1, s.indexOf('}', i + 1) + 1, []);
       } else if (c === '{' && MARKS[s[i + 1]] && s[i + 2] !== '}') {
-        const end = closer(`${s[i + 1]}}`, i + 2, free);
+        const end = closer(`${s[i + 1]}}`, i + 2, (at) => free(at) && shown(at));
         if (end !== -1) i = put(i, end + 2, mark(MARKS[s[i + 1]], s.slice(i + 2, end).trim()));
       } else if (c === '{') {
-        ATTRS.lastIndex = i;
-        if ((m = ATTRS.exec(s))) {
-          if (extra(m[0]) || m[0].includes('#')) drop();
-          i = put(i, ATTRS.lastIndex, []);
+        const end = attrs(i);
+        if (end !== -1) {
+          const got = s.slice(i, end);
+          if (extra(got) || got.includes('#')) drop();
+          i = put(i, end, []);
         }
       } else if ('_*^~'.includes(c) && s[i + 1] && !/\s/.test(s[i + 1]) && s[i + 1] !== c) {
-        const end = closer(c, i + 2, (at) => free(at) && !/\s/.test(s[at - 1]) && s[at + 1] !== '}');
+        const end = closer(c, i + 2, (at) => free(at) && shown(at) && !/\s/.test(s[at - 1]) && s[at + 1] !== '}');
         if (end !== -1) i = put(i, end + 1, mark(MARKS[c], s.slice(i + 1, end)));
       } else if (c === '<' && !linked) {
         AUTO.lastIndex = i;
@@ -182,7 +342,7 @@ export function fromDjot(djot, limits) {
         let target = null;
         let after = end + 1;
         if (s[after] === '(') {
-          const close = closer(')', after + 1, free);
+          const close = shut(after);
           if (close !== -1) (target = s.slice(after + 1, close)), (after = close + 1);
         } else if (s[after] === '[') {
           const close = closer(']', after + 1, free);
@@ -310,12 +470,7 @@ export function fromDjot(djot, limits) {
         if (!head && rows.length) head = rows.pop();
         continue;
       }
-      const parts = [''];
-      for (let i = 1, tick = false; i < t.length - 1; i++) {
-        if (t[i] === '`') tick = !tick;
-        if (t[i] === '|' && !tick && t[i - 1] !== '\\') parts.push('');
-        else parts[parts.length - 1] += t[i];
-      }
+      const parts = cells(t);
       if (!meter.spend(parts.length * CELL_WORK)) break;
       rows.push(parts.map((p) => flat(unfile(inline(p)))));
     }
@@ -390,8 +545,13 @@ export function fromDjot(djot, limits) {
         if (words) paras.at(-1).push(words);
         else if (paras.at(-1).length) paras.push([]);
       }
-      const content = flat(unfile(inline(paras.filter((p) => p.length).map((p) => p.join('\n')).join('\\\n'))));
-      if (content.length) own({ type: 'blockquote', content });
+      const kept = paras.filter((p) => p.length);
+      // toDjot writes a quote's source as its own last paragraph, one line "— name": that line is its cite.
+      const by = kept.length > 1 && kept.at(-1).length === 1 ? /^—[ \t]+(\S.*)$/.exec(kept.at(-1)[0]) : null;
+      const cite = by ? plain(flat(unfile(inline(by[1])))).trim() : '';
+      if (cite) kept.pop();
+      const content = flat(unfile(inline(kept.map((p) => p.join('\n')).join('\\\n'))));
+      if (content.length) own({ type: 'blockquote', content, ...(cite ? { cite } : {}) });
     } else if (ROW.test(t)) k = table(k);
     else if (ITEM.test(t)) k = list(k);
     else if ((m = DEF.exec(l))) {

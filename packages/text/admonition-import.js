@@ -81,7 +81,12 @@ function closer(state, start, endLine, k) {
   return -1;
 }
 
-function open(state, meta, title, map) {
+// A title's Markdown backslash escapes (\[ \* \\ and the rest of ASCII punctuation) as the
+// characters they stand for, as both sites show them: toMarkdown writes a title's words escaped.
+const unescape = (s) => s.replace(/\\([!-/:-@[-`{-~])/g, '$1');
+
+function open(state, meta, raw, map) {
+  const title = unescape(raw);
   const tok = state.push('admonition_open', 'div', 1);
   tok.meta = { ...meta, title: title === '' ? null : title };
   tok.map = map;

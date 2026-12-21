@@ -4,7 +4,7 @@
 // figure, field-image and card media item of the goldens, of the shared cases (fixtures/) and of
 // the hard cases below is written alone by each writer in the registry (scripts/lib/writers.mjs),
 // the chat messages too, and by the email writer. An unsafe address (javascript:, //host, data:, an svg too) is
-// refused by one rule, safeImageUrl in util.js (React's safeImageSrc), and is in no output.
+// refused by one rule, safeImageUrl in util.js (React's safeMediaSrc), and is in no output.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
@@ -13,12 +13,24 @@ import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
 import { WRITERS, declared, excusedOf } from '../../scripts/lib/writers.mjs';
 import { toEmailHtml, toLatex, toMarkdown, toPlainText } from './index.js';
 import { isMap, mdUrl, safeImageUrl, str } from './util.js';
+import { movedOut } from '../../scripts/lib/app-pack-types.mjs';
+import { readBlockSchema } from '../validate/spec-schema.js';
+
+// Barkpark's split moves field-image to an app pack (scripts/lib/app-pack-types.mjs). The writers still write it,
+// for docs saved before, so its hard cases are still written; once the spec has no field-image, the one thing
+// validate may say of one is that field-image is no block type.
+const FIELD_IMAGE_MOVED = movedOut('field-image', readBlockSchema());
+/** A hard case validates, or, once field-image is moved out, fails only for being a field-image. */
+const validOrMoved = (block) => {
+  const r = validate({ blocks: [block] });
+  return r.ok || (FIELD_IMAGE_MOVED && r.errors.every((e) => e.code === 'unknown_block_type' && e.message === '"field-image" is not a PortableDoc block type'));
+};
 
 const HTML = ['HTML', 'HTML page'];
 // What a writer may lose of an image, each with why: [writer, kind, 'alt' | 'address' | 'size' |
 // 'caption' | 'unsafe', why]. This list only shrinks: each row must excuse an image in this run.
 // Each writer's own, from its file: keeps['images'].excused in its file's keeps.
-const EXCUSED = [...excusedOf('images'), ['email HTML', 'field-image', 'alt', 'the email writer has no form for a field block yet: the whole block, its label too, is left out'], ['email HTML', 'field-image', 'address', 'the email writer has no form for a field block yet: the whole block, its label too, is left out'], ['email HTML', 'card media', 'alt', 'the email writer has no form for a card yet: the whole card, its words too, is left out'], ['email HTML', 'card media', 'address', 'the email writer has no form for a card yet: the whole card, its words too, is left out']];
+const EXCUSED = excusedOf('images');
 // Writers this test does not read yet, each with why.
 // Each writer's own, from its file: keeps['images'].unread in its file's keeps.
 const UNREAD = declared('images', 'unread');
@@ -42,6 +54,8 @@ const HARD = {
   'a figure of a javascript: src with a caption': { type: 'figure', caption: 'Kept caption', child: img('javascript:alert(2)', 'Unsafe four') },
   'card media of a //host src': { type: 'card', slots: { media: [{ src: '//evil.example/m.png', alt: 'Unsafe media' }] } },
   'a field-image of a javascript: value': { type: 'field-image', label: 'Unsafe field', value: 'javascript:alert(3)' },
+  // A safe one too, so a field-image is written with no golden of it (after Barkpark's split).
+  'a field-image of a web address': { type: 'field-image', label: 'Safe field', value: 'https://example.com/field.png' },
 };
 
 /** An image's parts as this test reads them: its alt, its address and its size. */
@@ -79,7 +93,7 @@ async function allUnits() {
   }
   for (const { folder, name, blocks } of await fixtureCases()) if (!Object.hasOwn(FOLDERS_UNREAD, folder)) docs.push([`${folder} ${name}`, blocks]);
   for (const [name, block] of Object.entries(HARD)) {
-    assert.ok(validate({ blocks: [block] }).ok, name);
+    assert.ok(validOrMoved(block), name);
     docs.push([`this test: ${name}`, [block]]);
   }
   const out = [];

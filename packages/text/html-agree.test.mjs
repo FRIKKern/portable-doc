@@ -18,6 +18,8 @@ import { renderPortableDocument } from '@portable-doc/react';
 import { embedBlocks } from '@portable-doc/react/embed';
 import { fieldBlocks } from '@portable-doc/react/field-blocks';
 import { validate } from '@portable-doc/validate';
+import { movedOut } from '../../scripts/lib/app-pack-types.mjs';
+import { readBlockSchema } from '../validate/spec-schema.js';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
 import { toEmailHtml } from './index.js';
 import { isMap } from './util.js';
@@ -34,16 +36,19 @@ const INTENDED = [
   { what: 'an image off the web', why: "a mail reader loads only a web image: a path's image is its alt, as a paragraph", page: (x) => x.list === 'images' && !WEB.test(x.src) },
   // On both sides: a heading with no words is in no outline.
   { what: 'a heading with no words', why: 'the page writes one as an empty <h2>; the email leaves it out, or keeps one of spaces; outline --json lists neither, so neither side is held to it', page: (x) => x.list === 'headings' && x.words === '', both: true },
-  { what: 'a table of contents', why: 'its links go to heading anchors a mail does not have, so the email leaves the list out; the headings it lists are compared where they stand', within: 'bp-toc' },
+  { what: 'a table of contents', why: 'its links go to heading anchors a mail does not have, so the email shows the list as text; the headings it lists are compared where they stand', within: 'bp-toc' },
 ];
 // What the email writer does not write yet, each with why: the page's items it covers, as in INTENDED.
 const GAPS = [
-  { what: 'a card', why: 'the email writer has no form for a card yet: the whole card, its title, action and media too, is left out', within: 'bp-card' },
-  { what: 'a field block', why: 'the email writer has no form for a field block yet: its label and value, an image too, are left out', within: 'bp-field' },
-  { what: 'a lineage', why: 'the email writer has no form for a lineage yet: its nodes, their source links too, are left out', within: 'bp-lineage' },
+  { what: 'a card', why: 'the email shows the card as text, without a clickable action or an inline image', within: 'bp-card' },
+  { what: 'a field block', why: 'the email shows a field image as its label and address in text', within: 'bp-field', types: ['field-image'] },
+  { what: 'a lineage', why: 'the email shows the lineage as text, without clickable source links', within: 'bp-lineage' },
   { what: 'a heading at level 4 to 6', why: "the page's heading is the twin of Barkpark's (compose.ex), which writes h1 to h3 and any other level as h2; the email keeps h4 to h6, the same words", level: true },
 ];
-const ROWS = [...INTENDED, ...GAPS];
+// A row about block types Barkpark moved to an app pack (its `types`, scripts/lib/app-pack-types.mjs) holds only
+// while the spec has one of them: after the split no case holds such a block, so no case needs the row.
+const SPEC = readBlockSchema();
+const ROWS = [...INTENDED, ...GAPS].filter((r) => !r.types?.every((type) => movedOut(type, SPEC)));
 
 const t = (value, marks) => ({ type: 'text', value, ...(marks ? { marks } : {}) });
 const linked = (value, href) => t(value, [{ type: 'link', attrs: { href } }]);

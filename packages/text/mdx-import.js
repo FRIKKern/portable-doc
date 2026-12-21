@@ -235,7 +235,8 @@ export function mdxToMarkdown(mdx, meter = null) {
   };
   const closeCallout = (c, at) => {
     const colons = ':'.repeat(3 + c.height);
-    const title = c.title ? `[${c.title.replace(/[\r\n]+/g, ' ')}]` : '';
+    // A JSX string holds no escapes: each backslash doubled, so the ::: title reads back as written.
+    const title = c.title ? `[${c.title.replace(/[\r\n]+/g, ' ').replace(/\\/g, '\\\\')}]` : '';
     out[c.open] = `${c.pad}${colons}${c.type}${title}`;
     out.push(`${c.pad}${colons}`);
     from.push(at + 1);

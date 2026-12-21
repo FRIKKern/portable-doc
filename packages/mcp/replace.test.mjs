@@ -156,9 +156,27 @@ test('an old over 4096 characters is InvalidParams before any pattern is compile
   }
 });
 
-test('plain words are matched under the same limit: aaa…ab with ignore_case over a million a is stopped within 1 s', async () => {
-  const error = await underBudget(1000, () => settled(callTool({}, 'replace', { doc: [para(text('a'.repeat(1_000_000)))], old: `${'a'.repeat(4000)}b`, new: 'c', ignore_case: true })));
-  assert.ok(invalid(/took longer than \d+ ms, so it was stopped; send fewer blocks or shorter words/)(error));
+// Whether this Node compiles `source` with the i and u flags. V8 compiles a pattern when it is first used, and some
+// builds run out of stack there long before MAX_PATTERN: Homebrew's node@22 from about 2,000 plain letters, where
+// the official Node 22 compiles 32,000. The tool refuses such a pattern as too large (time-limit.js, tooDeep).
+function compiles(source) {
+  try {
+    new RegExp(source, 'iu').test('');
+    return true;
+  } catch (error) {
+    if (/: Stack overflow$/.test(error.message)) return false;
+    throw error;
+  }
+}
+
+test('plain words are matched under the same limit: aaa…ab with ignore_case over a million a is stopped within 1 s', async (ctx) => {
+  const old = `${'a'.repeat(4000)}b`;
+  const error = await underBudget(1000, () => settled(callTool({}, 'replace', { doc: [para(text('a'.repeat(1_000_000)))], old, new: 'c', ignore_case: true })));
+  if (compiles(old)) assert.ok(invalid(/took longer than \d+ ms, so it was stopped; send fewer blocks or shorter words/)(error));
+  else {
+    ctx.diagnostic(`this Node (${process.execPath}) runs out of stack compiling 4001 letters with the i and u flags, so the clock is not reached; the refusal is checked instead`);
+    assert.ok(invalid(/too large \(this Node ran out of stack compiling the pattern/)(error));
+  }
 });
 
 test('a replacement too large to build, such as $` a hundred thousand times, is InvalidParams, not an internal error', async () => {

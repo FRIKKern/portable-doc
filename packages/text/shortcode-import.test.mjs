@@ -1,9 +1,10 @@
-// A Hugo site's shortcodes import as blocks: a figure as a figure or image, youtube and vimeo as an
-// embed of the player's address, highlight as a code block, notice and its kin as a callout. Any
+// A Hugo site's shortcodes import as blocks: a figure as a figure or image, youtube and vimeo as a
+// video of the player's address, highlight as a code block, notice and its kin as a callout. Any
 // other shortcode stays as written with a notice naming it, and in a fence nothing changes.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { readMarkdown, SHORTCODE_KEPT_AS_TEXT, SHORTCODE_OPTIONS_DROPPED } from './index.js';
 
 const t = (value) => ({ type: 'text', value });
@@ -34,12 +35,12 @@ const NOTE = [
   '{{< gist spf13 7896402 >}}',
 ].join('\n');
 
-test('a figure, a youtube, a highlight go block and a notice warning: a figure, an embed of the player, a go code block and a warning callout; a gist stays text with its notice', () => {
+test('a figure, a youtube, a highlight go block and a notice warning: a figure, a video of the player, a go code block and a warning callout; a gist stays text with its notice', () => {
   const { blocks, notices } = read(NOTE);
   assert.deepEqual(blocks, [
     { type: 'heading', level: 1, content: [t('Trip')] },
     { type: 'figure', child: { type: 'image', src: '/img/cat.png', alt: 'A cat' }, caption: 'Our cat' },
-    { type: 'embed', target: 'https://www.youtube.com/embed/w7Ft2ymGmfc' },
+    { type: 'video', src: 'https://www.youtube.com/embed/w7Ft2ymGmfc' },
     { type: 'code', value: 'package main\n\nfunc main() {}', lang: 'go' },
     { type: 'callout', tone: 'warning', content: [t('Mind the step.')] },
     p('{{< gist spf13 7896402 >}}'),
@@ -64,10 +65,10 @@ test('an alert over paragraphs: its title and color, its first paragraph the con
   assert.deepEqual(notices, []);
 });
 
-test('vimeo by a named id with a title is a captioned embed; a figure with no caption is an image, its bare src beside the page and its link named as dropped', () => {
+test('vimeo by a named id with a title is a captioned video; a figure with no caption is an image, its bare src beside the page and its link named as dropped', () => {
   const { blocks, notices } = read('{{< vimeo id="146022717" title="A tour" >}}\n\n{{< figure src="a.png" width="640" link="/big.png" >}}');
   assert.deepEqual(blocks, [
-    { type: 'figure', child: { type: 'embed', target: 'https://player.vimeo.com/video/146022717' }, caption: 'A tour' },
+    { type: 'figure', child: { type: 'video', src: 'https://player.vimeo.com/video/146022717' }, caption: 'A tour' },
     { type: 'image', src: './a.png', width: 640 },
   ]);
   assert.deepEqual(notices, [{ code: SHORTCODE_OPTIONS_DROPPED, path: '/blocks/1', line: 3, lines: 1, name: 'figure', options: 'link=/big.png' }]);
@@ -77,4 +78,17 @@ test('a notice never closed reads as before: text, its lone line named', () => {
   const { blocks, notices } = read('{{< notice info >}}\n\nWords.');
   assert.deepEqual(blocks, [p('{{< notice info >}}'), p('Words.')]);
   assert.deepEqual(notices, [{ code: SHORTCODE_KEPT_AS_TEXT, path: '/blocks/0', line: 1, lines: 1, name: 'notice' }]);
+});
+
+test('many notices never closed, then as many closers of another name, pair in linear time, and a real pair after still reads', () => {
+  const n = 30_000;
+  const md = `${'{{< notice >}}\n\n'.repeat(n)}${'{{< /alert >}}\n\n'.repeat(n)}{{< alert warning >}}\n\nHi.\n\n{{< /alert >}}`;
+  const { blocks, notices } = underBudget(1500, () => readMarkdown(md));
+  assert.deepEqual(validate({ blocks }), { ok: true });
+  assert.deepEqual(blocks, [
+    ...Array.from({ length: n }, () => p('{{< notice >}}')),
+    ...Array.from({ length: n }, () => p('{{< /alert >}}')),
+    { type: 'callout', tone: 'warning', content: [t('Hi.')] },
+  ]);
+  assert.deepEqual(notices, Array.from({ length: n }, (_, i) => ({ code: SHORTCODE_KEPT_AS_TEXT, path: `/blocks/${i}`, line: 2 * i + 1, lines: 1, name: 'notice' })));
 });

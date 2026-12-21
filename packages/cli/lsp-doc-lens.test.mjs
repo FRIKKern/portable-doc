@@ -1,19 +1,19 @@
 // portable-doc lsp's doc lens (lsp-doc-lens.js), over the stdio server: line 0 of each open doc reads its words,
 // reading time and problem count, follows the edits, and adds the percent of budget.docWords used when one is set.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { frame, framer } from './lsp-core.js';
 
 const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
 
 /** portable-doc lsp as a child: send, ask(method, params) for its reply, next(match) for the next message that matches. */
 function client() {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
   const seen = [];
   const waiting = [];
   const settle = () => {
@@ -52,7 +52,7 @@ const EMPTY = { type: 'paragraph', text: '' };
 const BROKEN = doc(HEADING, WORDS, EMPTY, WORDS, EMPTY);
 const FIXED = doc(HEADING, WORDS, WORDS);
 
-test('lsp lenses line 0 of a doc with its words, reading time and problems, as it is typed, and its docWords budget use', async () => {
+test('lsp lenses line 0 of a doc with its words, reading time and problems, as it is typed, and its docWords budget use', { timeout: LSP_TIMEOUT_MS }, async () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-lsp-doc-lens-')));
   const lsp = client();
   try {

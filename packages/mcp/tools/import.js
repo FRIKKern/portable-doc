@@ -12,7 +12,7 @@ import { withIds } from '../../cli/import-ids.js';
 import { INPUT_FORMATS, TEXT_READS } from '../../cli/import-formats.js';
 import { fullAddresses } from '../../cli/import-url.js';
 import { MAX_MESSAGE_BYTES } from '../stdio.js';
-import { LOCAL, bad, isMap, result } from '../tool-kit.js';
+import { LOCAL, argumentText, bad, isMap, result } from '../tool-kit.js';
 
 // The base64 text of all images one reply sends; an image past it is named in a notice instead.
 export const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
@@ -112,7 +112,7 @@ function readText(args, name) {
 }
 
 export function handler(args) {
-  if (typeof args.format !== 'string' || !(Object.hasOwn(FORMATS, args.format) || Object.hasOwn(BINARY, args.format))) throw bad(`format must be one of ${NAMES}, ${BINARY_NAMES}; got ${JSON.stringify(String(args.format).slice(0, 40))}`, 'unknown_format');
+  if (typeof args.format !== 'string' || !(Object.hasOwn(FORMATS, args.format) || Object.hasOwn(BINARY, args.format))) throw bad(`format must be one of ${NAMES}, ${BINARY_NAMES}; got ${JSON.stringify(argumentText(args.format).slice(0, 40))}`, 'unknown_format');
   const [hasText, hasData] = [Object.hasOwn(args, 'text'), Object.hasOwn(args, 'data')];
   if (hasText && hasData) throw bad('give text or data, not both: text for a text format, data for a binary one');
   const row = BINARY[args.format];

@@ -1,9 +1,18 @@
-# Builds the docs site (npm run docs:site, scripts/generate-docs-site.mjs into dist/docs-site/) on a pull request or
-# push to main that touches what the site is built from, and fails if the build fails or leaves out the index or
-# the playground page. A build check only: nothing is deployed, uploaded or published, no secret or token is read,
-# and the job holds contents: read and nothing else. Not a required check; that is the owner's call.
+# Builds the docs site and playground (npm run docs:site, scripts/generate-docs-site.mjs into dist/docs-site/) on a
+# pull request or push to main that touches what the site is built from, and fails if the build fails or leaves out
+# the index or the playground page. On a push to main, or a run started by hand (workflow_dispatch), it then deploys
+# dist/docs-site/ to GitHub Pages at https://frikkern.github.io/portable-doc/ (DOCS_SITE in packages/cli/lsp-explain.js);
+# the site's own links and assets are relative, so it works under the /portable-doc/ path (the golden snapshots in
+# fixtures/ are copied byte for byte from goldens/, their Barkpark-local references listed in build-manifest.json).
+# Two jobs, and nothing is granted at the top. docs-site builds with contents: read and nothing else and keeps no
+# credentials; it uploads the Pages artifact only on a push or a dispatch, never on a pull request, so a pull
+# request (a fork's included) builds and checks and nothing more. deploy runs only after it, only on a push to main
+# or a dispatch, always on ubuntu-latest, in the github-pages environment, with pages: write and id-token: write
+# and nothing else; it checks out nothing and runs no code from the repository. Not a required check.
 # The playground page imports @portable-doc/react, so React is built first.
-# Runner choice: the same expression as check.yml (see its header); a fork's pull request runs on ubuntu-latest.
+# Runner choice: a pull request whose head is in this repository runs where check.yml runs it (see its header); a
+# fork's pull request, a push and a dispatch run on ubuntu-latest, so what Pages serves is built on GitHub's runner
+# (upload-pages-artifact also needs GNU tar, which a macOS runner may not have).
 # scripts/docs-site-workflow.test.mjs holds this shape in place.
 name: docs-site
 on:
@@ -14,6 +23,7 @@ on:
       - 'SPEC.md'
       - 'spec/**'
       - 'goldens/**'
+      - 'examples/ten-lines/doc.json'
       - 'packages/*/README.md'
       - 'scripts/generate-docs-site.mjs'
       - 'scripts/docs-search.mjs'
@@ -26,19 +36,21 @@ on:
       - 'SPEC.md'
       - 'spec/**'
       - 'goldens/**'
+      - 'examples/ten-lines/doc.json'
       - 'packages/*/README.md'
       - 'scripts/generate-docs-site.mjs'
       - 'scripts/docs-search.mjs'
       - 'scripts/lib/docs-*.mjs'
       - 'scripts/playground/**'
       - '.github/workflows/docs-site.yml'
+  workflow_dispatch:
 permissions: {}
 concurrency:
   group: docs-site-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   docs-site:
-    runs-on: ${{ (vars.USE_STUDIO_RUNNER == 'true' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","studio-pd"]') || 'ubuntu-latest' }}
+    runs-on: ${{ (vars.USE_STUDIO_RUNNER == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","studio-pd"]') || 'ubuntu-latest' }}
     permissions:
       contents: read
     timeout-minutes: 15
@@ -58,3 +70,28 @@ jobs:
           for f in index.html playground.html; do
             test -s "dist/docs-site/$f" || { echo "::error::dist/docs-site/$f is missing or empty"; exit 1; }
           done
+      # The site as Pages serves it; on a push to main or a dispatch only, so a pull request uploads nothing.
+      - name: Upload the site for Pages
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+        with:
+          path: dist/docs-site/
+  deploy:
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+    needs: docs-site
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    # One Pages deploy at a time, and a running one is never cancelled halfway.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    timeout-minutes: 10
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

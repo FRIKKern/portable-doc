@@ -8,6 +8,7 @@ import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { format } from './formats/haddock.js';
 import { fromHaddock } from './haddock-import.js';
+import { toHaddock } from './writers/haddock.js';
 
 const t = (value) => ({ type: 'text', value });
 const code = (value) => ({ type: 'code', value });
@@ -130,6 +131,32 @@ test('the format file reads its sample as import, convert, MCP and the playgroun
   assert.deepEqual(doc.blocks.map((b) => b.type), ['paragraph', 'list', 'code']);
   assert.deepEqual(notices.map((n) => [n.kind, n.path]), [['identifier', '/blocks/0'], ['module', '/blocks/0']]);
   assert.deepEqual(format.ends, ['haddock']);
+});
+
+test('an ordered list starts at its first item\'s number, so the start toHaddock writes reads back', () => {
+  const list = { type: 'list', ordered: true, start: 3, items: [[t('three')], [t('four')]] };
+  const written = toHaddock({ blocks: [list] });
+  assert.equal(written, '(3) three\n(4) four\n');
+  assert.deepEqual(fromHaddock(written).doc.blocks, [list]);
+  assert.deepEqual(fromHaddock('7. seven\n8. eight').doc.blocks, [{ type: 'list', ordered: true, start: 7, items: [[t('seven')], [t('eight')]] }]);
+  assert.deepEqual(fromHaddock('(0) zero').doc.blocks, [{ type: 'list', ordered: true, start: 0, items: [[t('zero')]] }]);
+  // A nested ordered list starts at its own first number; a list from (1), and a bullet list, have no start.
+  const nested = { type: 'list', ordered: false, items: [{ content: [t('steps')], children: [{ type: 'list', ordered: true, start: 5, items: [[t('five')], [t('six')]] }] }] };
+  assert.deepEqual(fromHaddock(toHaddock({ blocks: [nested] })).doc.blocks, [nested]);
+  assert.deepEqual(fromHaddock('(1) one\n(2) two\n\n* a').doc.blocks, [
+    { type: 'list', ordered: true, items: [[t('one')], [t('two')]] },
+    { type: 'list', ordered: false, items: [[t('a')]] },
+  ]);
+  // A number past what an integer holds exactly gives no start; the list still reads.
+  const huge = fromHaddock('(99999999999999999999) big').doc;
+  assert.deepEqual(huge.blocks, [{ type: 'list', ordered: true, items: [[t('big')]] }]);
+  assert.equal(validate(huge).ok, true);
+  // Long numbers and many numbered lines read in linear time.
+  for (const input of [`(${'9'.repeat(300_000)}) a`, `${'9'.repeat(300_000)}. a`, '(12345) a\n'.repeat(30_000)]) {
+    const { doc } = underBudget(1000, () => fromHaddock(input));
+    assert.equal(validate(doc).ok, true);
+    assert.equal(doc.blocks[0].type, 'list');
+  }
 });
 
 test('hostile inputs end with the budget notice in under 1 s, every word kept', () => {

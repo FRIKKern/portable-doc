@@ -5,7 +5,8 @@
 // `code`, ^sup^ and ,sub,; {address}[words] links, {:slug:}[words] for other docs and {# heading}[words]
 // for anchors; .image src; - and ~ lists nested by repeat with ( ) and (x) tasks; $ term definitions; >
 // quotes nested by repeat, callouts as quotes with the tone in bold first; @code, @math and @table; ^ n
-// footnotes at the end and ___ for a divider. Doc text goes through one escape, esc.
+// footnotes at the end and ___ for a divider; a mark inside a word joined to it with Neorg's link modifier :
+// (un:*believ*:able). Doc text goes through one escape, esc.
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { codeValue, inlineText, leafValue, objectText, unknownRun } from '../inline.js';
 import { LIST_TYPES, body, codeSource } from '../blocks-prose.js';
@@ -23,7 +24,9 @@ const CLOSERS = /[*/_\-^]/;
 const WORD = /[\p{L}\p{N}]/u;
 const SPACE = /\s/;
 // A heading, list, quote, definition, footnote, table or rule mark at a line's start, and a tag (@code, .image, |example, #name, +name).
-const LINE_MARK = /^([ \t]*)(?=[*\-~>$^:%_=]+(?:[ \t]|$)|[@.|#+=][^\s])/gm;
+// A mark is one sign repeated (**, ---, >>), as fromNorg reads one: a mixed run such as *~* is a bold ~,
+// not a mark, so it is left as written and reads back bold.
+const LINE_MARK = /^([ \t]*)(?=([*\-~>$^:%_=])\2*(?:[ \t]|$)|[@.|#+=][^\s])/gm;
 const starts = (s) => s.replace(LINE_MARK, '$1\\');
 /**
  * Text as Neorg shows it as written: the one escape every word of the doc goes through. Markup gets a \
@@ -37,8 +40,11 @@ function esc(s, where = 'line') {
     const ch = t[i];
     const prev = t[i - 1] ?? '';
     const next = t[i + 1] ?? '';
-    const opens = MODS.test(ch) && !WORD.test(prev) && next !== '' && !SPACE.test(next);
-    const closes = CLOSERS.test(ch) && prev !== '' && !SPACE.test(prev) && !WORD.test(next);
+    // A piece's last character is followed by whatever the line puts after it (a mark, a link, more
+    // words), so there a modifier is escaped as if it could open or close.
+    const open = where === 'piece' && next === '';
+    const opens = MODS.test(ch) && !WORD.test(prev) && (open || (next !== '' && !SPACE.test(next)));
+    const closes = CLOSERS.test(ch) && prev !== '' && !SPACE.test(prev) && (open || !WORD.test(next));
     out += ALWAYS.test(ch) || (where !== 'meta' && (opens || closes)) ? `\\${ch}` : ch;
   }
   return where === 'line' ? starts(out) : out;
@@ -88,12 +94,21 @@ function link(href, label) {
   if (target === '') return esc(words, 'piece');
   return words === '' ? `{${target}}` : `{${target}}[${esc(words, 'piece')}]`;
 }
-// `code`; with a backtick in it, `|code|`; with both, its words escaped. An empty code mark writes nothing.
+// Whether fromNorg reads `|code|` back in free form: only where the code's first ` closes no plain code
+// (a space before it, or a letter or digit after it), and no odd run of \ at its end escapes the closing |.
+const freeForm = (s) => {
+  const k = s.indexOf('`');
+  let end = s.length;
+  while (end > 0 && s[end - 1] === '\\') end--;
+  return (/\s/.test(k === 0 ? '|' : s[k - 1]) || /[\p{L}\p{N}]/u.test(s[k + 1] ?? '|')) && (s.length - end) % 2 === 0;
+};
+// `code`; with a backtick in it, `|code|`; with |` in it, or a ` that would close it early, its words escaped.
+// An empty code mark writes nothing.
 const mono = (v) => {
   const s = oneLine(v);
   if (s === '') return v === '' ? '' : ' ';
   if (!s.includes('`')) return `\`${s}\``;
-  return s.includes('|`') ? esc(s, 'piece') : `\`|${s}|\``;
+  return s.includes('|`') || !freeForm(s) ? esc(s, 'piece') : `\`|${s}|\``;
 };
 
 const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');
@@ -125,11 +140,72 @@ function leaf(n, linked) {
   return out;
 }
 
+// The mark or code a node is written in, outermost: what opens and closes its words, '' for none. A link
+// (even a marked one, when it is written as a link) has none, and nor does sub's , which fromNorg reads no mark for.
+function outerMark(n, linked) {
+  if (!isMap(n)) return '';
+  const type = str(n.type);
+  if (Object.hasOwn(MARK_OF, type)) return MARK_OF[type];
+  if (type === 'code') return '`';
+  if (type !== 'text') return '';
+  const raw = asList(n.marks);
+  const names = raw.map(markName);
+  const wraps = [];
+  let code = false;
+  for (let i = raw.length - 1; i >= 0; i--) {
+    if (Object.hasOwn(MARK_OF, names[i])) wraps.push(MARK_OF[names[i]]);
+    else if (names[i] === 'code') code = true;
+  }
+  if (wraps.length) return [...new Set(wraps)].at(-1);
+  if (!linked && names.includes('link')) return '';
+  return code ? '`' : '';
+}
+// Whether `piece` opens (or, `end`, closes) with the mark `m` right at its edge, its words beside it: a mark's
+// words hold no space at their edges, so a mark char beside a space is written words, as is sub's , here.
+const JOINS = /[*/_\-^`]/;
+const edgeMark = (piece, m, end) => {
+  if (!m || !JOINS.test(m) || piece.length < 2) return false;
+  const [edge, inner] = end ? [piece.at(-1), piece.at(-2)] : [piece[0], piece[1]];
+  return edge === m && !SPACE.test(inner);
+};
+const WORD_END = /[\p{L}\p{N}]$/u;
+const WORD_COLON_END = /(?:^|[\p{L}\p{N}]):$/u;
+const WORD_START = /^[\p{L}\p{N}]/u;
+const COLON_WORD_START = /^:(?:[\p{L}\p{N}]|$)/u;
+// Pieces side by side, one per node. A mark or code right beside a letter or digit is joined to it with
+// Neorg's link modifier : (un:*believ*:able), as Neorg and fromNorg read no mark inside a word; a : of the
+// words in that place gets its \ (a\:*b*), so it never reads as one, and so does a piece that is that : alone,
+// as the words beside it may be the next piece's. Each edge is looked at once.
+function joined(list, depth, linked) {
+  const parts = [];
+  let closes = false;
+  for (const n of list) {
+    let piece = inline(n, depth + 1, linked);
+    if (piece === '') continue;
+    const m = outerMark(n, linked);
+    const opens = edgeMark(piece, m, false);
+    const last = parts.length - 1;
+    if (opens && !closes && last >= 0) {
+      const tail = parts[last].slice(-3);
+      if (WORD_END.test(tail)) parts.push(':');
+      else if (WORD_COLON_END.test(tail)) parts[last] = `${parts[last].slice(0, -1)}\\:`;
+    } else if (closes && !opens) {
+      const head = piece.slice(0, 3);
+      if (WORD_START.test(head)) piece = `:${piece}`;
+      else if (COLON_WORD_START.test(head)) piece = `\\${piece}`;
+    }
+    parts.push(piece);
+    // Code whose ` could not wrap it is written as its escaped words: the ` it ends with closes nothing.
+    closes = (m !== '`' || opens) && edgeMark(piece, m, true);
+  }
+  return parts.join('');
+}
+
 /** Inline content as Neorg, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
 function inline(nodes, depth = 0, linked = false) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP, 'piece');
   if (typeof nodes === 'string' || typeof nodes === 'number') return text(str(nodes));
-  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, depth + 1, linked)).join('');
+  if (Array.isArray(nodes)) return joined(unwrap(nodes), depth, linked);
   if (!isMap(nodes)) return '';
   const n = nodes;
   const kids = () => inline(asList(n.children), depth + 1, linked);
@@ -203,9 +279,14 @@ const inQuote = (c) => ({ ...c, depth: c.depth + 1, quote: (c.quote ?? 0) + 1 })
 const quote = (b, c, cite = nonblank(fieldOf(b, 'cite'))) => quotation([para(inline(body(b))), cite ? `— ${esc(oneLine(cite), 'piece')}` : ''], c);
 const callout = (b, c) => quotation([bold(calloutLabel(b)), para(inline(body(b))), ...asList(isMap(b.slots) ? b.slots.body : []).map((k) => block(k, inQuote(c)))], c);
 
-// @code lang … @end (or @math); a source line that would end the tag gets a \ before it.
+// @code lang … @end (or @math); a source line that would end the tag gets a \ before it. Its last
+// newlines are cut in one pass from the end: /\n+$/ tried each newline of a run as a start, so a long
+// run took quadratic time.
 function ranged(tag, source, lang = '') {
-  const src = str(source).replace(/\n+$/, '');
+  const all = str(source);
+  let end = all.length;
+  while (end > 0 && all[end - 1] === '\n') end--;
+  const src = all.slice(0, end);
   if (src.trim() === '') return '';
   const l = str(lang).trim();
   const kept = src.replace(/^([ \t]*)@end(?=\s|$)/gm, '$1\\@end');
@@ -374,11 +455,9 @@ export const keeps = {
     words: {
       listed: [
         ['tone', "a setting, written as its label or its format's kind, which writers-keep-callouts.test.mjs checks; the schema types it as a plain string, so the test cannot tell its kind"],
-        ['verdict', 'a setting, written as the colour of the digits; the schema types it as a plain string, so the test cannot tell its kind'],
         ['lang', "a setting, written only as a @code block's language; the schema types it as a plain string, so the test cannot tell its kind"],
         ['kind', "a setting, written as the chart's shape; the schema types it as a plain string, so the test cannot tell its kind"],
         ['align', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
-        ['mode', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
         ['role', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
         ['id', "a block's name; the schema types it as a plain string, so the test cannot tell its kind"],
         ['source', 'a reference, written as an address or a short commit; the schema types it as a plain string, so the test cannot tell its kind'],

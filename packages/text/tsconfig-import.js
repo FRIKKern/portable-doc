@@ -126,7 +126,9 @@ function clean(src, meter) {
     i = j;
     if (c === '/' && (token[1] === '/' || token[1] === '*')) {
       // A comment on its own line(s) is the note of the key after it; one after a value on its line is not.
-      const words = token.replace(/^\/[/*]|\*\/$/g, '').replace(/^\s*\*+ ?/gm, '').replace(/\s+/g, ' ').trim();
+      // A line's leading * goes with the spaces before it on that line only: a \s* that crossed line breaks
+      // was tried again from each line start of a blank run, quadratic. The spaces left fold below.
+      const words = token.replace(/^\/[/*]|\*\/$/g, '').replace(/^[^\S\n\r\u2028\u2029]*\*+ ?/gm, '').replace(/\s+/g, ' ').trim();
       note = fresh && words ? (note ? `${note} ${words}` : words) : '';
       out.push(' ');
       continue;

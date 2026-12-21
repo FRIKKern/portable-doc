@@ -57,6 +57,47 @@ test('fromMarkdown reads the callout, the maths and the expandable back', () => 
   assert.deepEqual(back[5], { type: 'expandable', summary: 'More detail', blocks: [para('Hidden words.')] });
 });
 
+test('fromMarkdown reads the [[_TOC_]] toMarkdown writes back as a toc block, at the top, in a callout and in an expandable', () => {
+  const toc = { type: 'toc' };
+  const doc = [
+    toc,
+    { type: 'callout', tone: 'warning', content: [t('Read first.')], slots: { body: [toc] } },
+    { type: 'expandable', summary: 'Contents', blocks: [toc] },
+  ];
+  const md = gitlab(doc);
+  assert.equal(md.match(/^(?:> )?\[\[_TOC_\]\]$/gm).length, 3);
+  assert.deepEqual(fromMarkdown(md), doc);
+  assert.deepEqual(fromMarkdown(gitlab([DOC[0], DOC[1]])), [DOC[0], toc]);
+});
+
+test('only a paragraph that is [[_TOC_]] alone is a toc: words beside it, an alias or an escape keep it a link or words', () => {
+  assert.deepEqual(fromMarkdown('  [[_TOC_]]  \n'), [{ type: 'toc' }]);
+  assert.deepEqual(fromMarkdown('See [[_TOC_]]'), [{ type: 'paragraph', content: [t('See '), { type: 'wikilink', target: '_TOC_', children: [t('_TOC_')] }] }]);
+  assert.deepEqual(fromMarkdown('[[_TOC_|Contents]]'), [{ type: 'paragraph', content: [{ type: 'wikilink', target: '_TOC_', children: [t('Contents')] }] }]);
+  assert.deepEqual(fromMarkdown(gitlab([para('[[_TOC_]]')])), [para('[[_TOC_]]')]);
+});
+
+test('a wikilink to _TOC_ alone in a paragraph is written [[_TOC_|_TOC_]] by every writer, so it reads back a link, not a toc', () => {
+  const doc = fromMarkdown('[[_TOC_|_TOC_]]');
+  assert.deepEqual(doc, [{ type: 'paragraph', content: [{ type: 'wikilink', target: '_TOC_', children: [t('_TOC_')] }] }]);
+  for (const options of [{}, { flavor: 'gitlab' }, { flavor: 'obsidian' }]) {
+    const md = toMarkdown({ blocks: doc }, options);
+    assert.equal(md, '[[_TOC_|_TOC_]]\n');
+    assert.deepEqual(fromMarkdown(md), doc);
+  }
+  const other = [{ type: 'paragraph', content: [{ type: 'wikilink', target: 'Home', children: [t('Home')] }] }];
+  assert.equal(toMarkdown({ blocks: other }), '[[Home]]\n');
+});
+
+test('20 000 [[_TOC_]] paragraphs and one padded by 1 MB of spaces read as toc blocks under 1 s', () => {
+  const md = `${'[[_TOC_]]\n\n'.repeat(20_000)}[[_TOC_]]${' '.repeat(1_000_000)}x\n`;
+  const back = underBudget(1000, () => fromMarkdown(md));
+  assert.equal(back.length, 20_001);
+  assert.equal(back.filter((b) => b.type === 'toc').length, 20_000);
+  assert.deepEqual(back.slice(0, 20_000), Array.from({ length: 20_000 }, () => ({ type: 'toc' })));
+  assert.equal(back[20_000].type, 'paragraph');
+});
+
 test('a summary holding </details> is escaped: it reads back as its words and the body stays inside', () => {
   const summary = 'Close </details><script>x</script> & go';
   const md = gitlab([{ type: 'expandable', summary, open: true, blocks: [para('Inside.')] }, para('After.')]);

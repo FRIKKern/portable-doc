@@ -89,6 +89,45 @@ test('{ } < > in the topic stay text, as written', () => {
   assert.deepEqual(doc.blocks[2].rows, [[[t('{y}')], [t('<z>')]]]);
 });
 
+test('a *bold* cell outside a head row stays strong, and *a* and *b* is two marks, never a head cell', () => {
+  const strong = (...children) => ({ type: 'strong', children });
+  const read = (s) => {
+    const { doc, notices } = fromTWiki(s);
+    assert.equal(validate(doc).ok, true, s);
+    assert.deepEqual(notices, [], s);
+    return doc.blocks;
+  };
+  // A first row with one plain cell is no head: its *Name* and the body's *important* keep their strong.
+  assert.deepEqual(read('| *Name* | Value |\n| Alice | *important* |\n'), [
+    { type: 'table', rows: [[[strong(t('Name'))], [t('Value')]], [[t('Alice')], [strong(t('important'))]]] },
+  ]);
+  // Two marks in one cell are two marks, never one head cell with its outer * cut off.
+  assert.deepEqual(read('| *x* and *y* | *z* |\n| a | b |\n'), [
+    { type: 'table', rows: [[[strong(t('x')), t(' and '), strong(t('y'))], [strong(t('z'))]], [[t('a')], [t('b')]]] },
+  ]);
+  // A head row gives its words; a *bold* body cell, an address in a head cell and adjacent marks stay as written.
+  assert.deepEqual(read('| *see https://example.com/a_b* | *Count* |\n| *beans* | =4= *x* |\n| snake_case_name | *a*, _b_ |\n'), [
+    {
+      type: 'table',
+      head: [[t('see '), link('https://example.com/a_b', 'https://example.com/a_b')], [t('Count')]],
+      rows: [
+        [[strong(t('beans'))], [{ type: 'code', value: '4' }, t(' '), strong(t('x'))]],
+        [[t('snake_case_name')], [strong(t('a')), t(', '), { type: 'em', children: [t('b')] }]],
+      ],
+    },
+  ]);
+  // Repeated openers and closers in cells read in linear time.
+  for (const row of [`| ${'*a* *'.repeat(60_000)} |`, '| *a '.repeat(60_000), `| ${'*'.repeat(300_000)} |`, Array.from({ length: 20_000 }, () => '| *a* and *b* | *c* |').join('\n')]) {
+    const { doc } = underBudget(1000, () => fromTWiki(`${row}\n`, { budget: 1e9 }));
+    assert.equal(validate(doc).ok, true);
+  }
+  // A table past the budget is its source as words, every * where it was, and ends on the budget notice.
+  const rows = Array.from({ length: 200 }, (_, i) => `| *r${i}* and *s${i}* | ${i} |`);
+  const { doc, notices } = fromTWiki(`| *Name* | *Count* |\n${rows.join('\n')}\n`, { budget: 5_000 });
+  assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [t(`| *Name* | *Count* | ${rows.join(' ')}`)] }]);
+  assert.deepEqual(notices.map((n) => n.code), ['import_work_spent']);
+});
+
 test('the format file reads its sample as import, convert, MCP and the playground do', () => {
   const { doc, notices } = format.read(format.sample);
   assert.deepEqual(notices, []);
@@ -114,6 +153,20 @@ test('hostile inputs end with the budget notice in under 1 s, every word kept', 
   for (const unit of ['*a ', '_a ', '=a ', '==a ', '__a ', '[[a ', '%MACRO{ ', '%A{%B{ ', '!a', 'http:// ', '|[[', '<verbatim>\n', '   * a\n', '   $ a:\n', '---+ ']) {
     const { doc } = underBudget(1000, () => fromTWiki(unit.repeat(Math.ceil(300_000 / unit.length))));
     assert.equal(validate(doc).ok, true, unit);
+  }
+});
+
+test("a mark's words are read beside the mark, so a run of _ or *_ is one mark or words, read in linear time", () => {
+  // As TWiki reads them: a mark right inside a mark has the mark, not a space, before it, so it opens nothing.
+  assert.deepEqual(fromTWiki('____x____').doc.blocks, [{ type: 'paragraph', content: [{ type: 'strong', children: [{ type: 'em', children: [t('__x__')] }] }] }]);
+  assert.deepEqual(fromTWiki('*_a_*').doc.blocks, [{ type: 'paragraph', content: [{ type: 'strong', children: [t('_a_')] }] }]);
+  assert.deepEqual(fromTWiki('*a _b_ c*').doc.blocks, [{ type: 'paragraph', content: [{ type: 'strong', children: [t('a '), { type: 'em', children: [t('b')] }, t(' c')] }] }]);
+  // Read again at each level, a run nested a mark per level to the depth limit and cost a square.
+  for (const [input, mark] of [['_'.repeat(200_000), '__'], [`${'*_'.repeat(100_000)}*`, '*'], [`${'__*'.repeat(60_000)}__`, '__']]) {
+    const { doc, notices } = underBudget(200, () => fromTWiki(input, { budget: 1e9 }));
+    assert.deepEqual(notices, [], input.slice(0, 4));
+    assert.equal(validate(doc).ok, true, input.slice(0, 4));
+    assert.equal(strings(doc).join(''), input.slice(mark.length, -mark.length), input.slice(0, 4));
   }
 });
 

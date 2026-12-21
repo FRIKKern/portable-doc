@@ -10,7 +10,7 @@ import {
   escapeHtml,
   escapeAttr,
   safeUrl,
-  safeImageSrc,
+  safeMediaSrc,
   linkTarget,
   str,
   num,
@@ -589,9 +589,10 @@ function isBlankParagraphNode(n: unknown, depth: number): boolean {
   return str(n.type) === 'text' && asList(n.marks).length === 0 && textLeafValue(n).trim() === ''
 }
 
-const paragraph: Emit = (b) => {
+const paragraph: Emit = (b, ctx) => {
   const inline = paragraphInline(b)
-  if (isBlankParagraphRun(inline)) return ''
+  // An empty paragraph occupies a slot in the starter's flex column.
+  if (ctx.look !== 'next-starter' && isBlankParagraphRun(inline)) return ''
   return `<p>${renderInlines(inline)}</p>`
 }
 
@@ -689,7 +690,8 @@ function toneLabel(tone: unknown, ctx: RenderCtx): string {
 }
 
 const callout: Emit = (b, ctx) => {
-  const toneMod = calloutToneClass(b.tone)
+  const tone = ctx.look === 'next-starter' && b.tone === 'warn' ? 'warning' : b.tone
+  const toneMod = calloutToneClass(tone)
   // The callout's content flattens to ONE PdText wrapping the composed inline
   // children — walk.ex renders it as a bare `<span>`. Its `slots.body` blocks
   // follow it inside `.bp-callout__body`; a callout with no body renders the
@@ -701,7 +703,7 @@ const callout: Emit = (b, ctx) => {
   if (b.collapsible === true) {
     const open = b.collapsed === true ? '' : ' open'
     const title = str(b.title)
-    const summary = escapeHtml(title !== '' ? title : toneLabel(b.tone, ctx))
+    const summary = escapeHtml(title !== '' ? title : toneLabel(tone, ctx))
     return (
       `<details${open} class="bp-callout bp-callout--${toneMod}">` +
       `<summary class="bp-callout__summary">${summary}</summary>` +
@@ -712,7 +714,8 @@ const callout: Emit = (b, ctx) => {
   const title = str(b.title)
   const titleHtml = title !== '' ? `<strong>${escapeHtml(title)}</strong> ` : ''
   const rest = blocks === '' ? '' : `<div class="bp-callout__body">${blocks}</div>`
-  return `<div class="bp-callout bp-callout--${toneMod}">${titleHtml}${body}${rest}</div>`
+  const tag = ctx.look === 'next-starter' ? 'aside' : 'div'
+  return `<${tag} class="bp-callout bp-callout--${toneMod}">${titleHtml}${body}${rest}</${tag}>`
 }
 
 /* code / divider / image (figures.ex + walk.ex) */
@@ -793,9 +796,13 @@ function codeBodyHtml(value: string, emphasis: EmphasisRange[]): string {
 // source renders NOTHING (no empty `<pre>` slab), matching compose.ex's
 // `blank_code_source?/1` arm and pdrender's blank guard; the `image` emitter
 // below takes the same "sourceless block is editor scaffolding" exit.
-const code: Emit = (b) => {
+const code: Emit = (b, ctx) => {
   const source = codeSource(b)
-  return source.trim() === '' ? '' : codeBlockHtml(source, codeEmphasis(b))
+  if (source.trim() === '') return ''
+  if (ctx.look === 'next-starter') {
+    return `<pre class="bp-codeblock"><code>${codeBodyHtml(source, codeEmphasis(b))}</code></pre>`
+  }
+  return codeBlockHtml(source, codeEmphasis(b))
 }
 
 // The `bp-section-divider` classes are the handle the reader shell needs to say
@@ -804,23 +811,19 @@ const code: Emit = (b) => {
 // rule keeps its width and style inline, and paper-surface.css paints its
 // colour, the § mark's ground (the PAGE token, --paper-bg: it masks the
 // hairline) and its ink (task-2c5d3da1b7f7db25). The same bytes figures.ex emits.
-const divider: Emit = () =>
-  `<div class="bp-section-divider" style="position:relative;text-align:center;margin:2.4rem 0;border-top:1px solid">` +
-  `<span class="bp-section-divider__mark" style="position:relative;top:-0.7rem;display:inline-block;padding:0 0.8rem;` +
-  `font-size:1.1rem">§</span></div>`
+const divider: Emit = (_, ctx) => {
+  if (ctx.look === 'next-starter') return '<hr class="bp-section-divider">'
+  return `<div class="bp-section-divider" style="position:relative;text-align:center;margin:2.4rem 0;border-top:1px solid">` +
+    `<span class="bp-section-divider__mark" style="position:relative;top:-0.7rem;display:inline-block;padding:0 0.8rem;` +
+    `font-size:1.1rem">§</span></div>`
+}
 
 const image: Emit = (b, ctx) => {
-  const rawSrc = str(b.src).trim()
-  if (rawSrc === '') return '' // asset-less image = editor scaffolding, skip on read
-  // A refused address ('javascript:x', '//host') would write src="#": the browser
-  // loads the page itself as the image and the lightbox hooks onto it. Skip it too.
-  const src = safeImageSrc(b.src)
-  if (src === '#' && rawSrc !== '#') return ''
-  // A width or height is read only as a string or a finite number; anything else
-  // (true, {}, NaN) or blank text ('', '  ') is left out, never written as width="".
+  const src = safeMediaSrc(b.src)
+  if (src === null) return ''
   const dim = (name: 'width' | 'height', v: unknown): string => {
-    const text = str(v)
-    return text.trim() === '' ? '' : ` ${name}="${escapeAttr(text)}"`
+    const text = str(v).trim()
+    return /^\d+$/.test(text) && Number.isSafeInteger(Number(text)) ? ` ${name}="${text}"` : ''
   }
   const dims = dim('width', b.width) + dim('height', b.height)
   // Mirrors walk.ex's `:article` image/2: the reader shell progressively enhances
@@ -891,13 +894,9 @@ const diagram: Emit = (b) => {
 // hook). Attribute-escaped, NOT `safeUrl` — a poster is a timestamp, not a URL.
 // `rows` mirrors the Elixir renderer's compact-player contract: only integer
 // terminal heights from 6 through 40 reach the DOM.
-// A blank or refused src (javascript:, //host) would write data-cast-src="#" and
-// the player would fetch the page itself as a cast, so — like image and video —
-// an asciicast without a usable src renders nothing.
 const asciicast: Emit = (b) => {
-  const src = str(b.src)
-  const bare = src.trim()
-  if (bare === '' || (safeUrl(bare) === '#' && bare !== '#')) return ''
+  const src = safeMediaSrc(b.src)
+  if (src === null) return ''
   const caption = str(b.caption)
   const poster = str(fieldOf(b, 'posterAt')).trim()
   const posterAttr = poster === '' ? '' : ` data-cast-poster="${escapeAttr(poster)}"`
@@ -905,7 +904,7 @@ const asciicast: Emit = (b) => {
   const rowsAttr = rows !== undefined && rows >= 6 && rows <= 40 ? ` data-cast-rows="${numberText(rows)}"` : ''
   return (
     `<figure style="margin:var(--bp-air-asciicast, 1.6rem) 0 0;margin-inline:var(--bp-evidence-pull, 0px);width:var(--bp-evidence-width, 100%);box-sizing:border-box;overflow-x:auto">` +
-    `<div class="bp-asciicast" data-cast-src="${safeUrl(src)}"${posterAttr}${rowsAttr} style="border:1px solid;border-radius:6px;overflow:hidden"></div>` +
+    `<div class="bp-asciicast" data-cast-src="${src}"${posterAttr}${rowsAttr} style="border:1px solid;border-radius:6px;overflow:hidden"></div>` +
     articleFigcaption(caption) +
     `</figure>`
   )
@@ -917,32 +916,26 @@ const asciicast: Emit = (b) => {
 // client JS. An asset-less video (no `src`) renders nothing — the `image`
 // precedent (editor scaffolding, skipped). `captions` is filtered to maps.
 const video: Emit = (b) => {
-  // A blank or refused address (javascript:, //host) would write "#" — the
-  // browser would fetch the page itself as the video, the poster or WebVTT —
-  // so drop it; a video without a usable src renders nothing.
-  const usable = (v: string) => v !== '' && (safeUrl(v) !== '#' || v === '#')
-
-  const src = str(b.src).trim()
-  if (!usable(src)) return ''
-
-  const poster = str(b.poster).trim()
-  const posterAttr = usable(poster) ? ` poster="${safeUrl(poster)}"` : ''
+  const src = safeMediaSrc(b.src)
+  if (src === null) return ''
+  const poster = safeMediaSrc(b.poster)
+  const posterAttr = poster === null ? '' : ` poster="${poster}"`
   const loopAttr = b.loop === true ? ' loop' : ''
 
   const tracks = asList(b.captions)
     .filter(isMap)
-    .filter((c) => usable(str(c.src).trim()))
     .map((c) => {
+      const trackSrc = safeMediaSrc(c.src)
+      if (trackSrc === null) return ''
       const lang = str(c.lang)
-      const trackSrc = str(c.src)
       const langAttr = lang === '' ? '' : ` srclang="${escapeAttr(lang)}"`
-      return `<track kind="captions"${langAttr} src="${safeUrl(trackSrc)}">`
+      return `<track kind="captions"${langAttr} src="${trackSrc}">`
     })
     .join('')
 
   return (
     `<figure style="margin:var(--bp-air-figure, 1.6rem) 0 0;margin-inline:var(--bp-evidence-pull, 0px);width:var(--bp-evidence-width, 100%);box-sizing:border-box;overflow-x:auto">` +
-    `<video controls playsinline style="max-width:100%;border-radius:6px"${posterAttr}${loopAttr} src="${safeUrl(src)}">` +
+    `<video controls playsinline style="max-width:100%;border-radius:6px"${posterAttr}${loopAttr} src="${src}">` +
     tracks +
     `</video></figure>`
   )
@@ -950,8 +943,9 @@ const video: Emit = (b) => {
 
 /* action (walk.ex button/2) */
 
-const action: Emit = (b) => {
-  const label = escapeHtml(str(b.label))
+const action: Emit = (b, ctx) => {
+  const text = str(b.label)
+  const label = escapeHtml(text.trim() === '' ? ctx.t('Open link') : text)
   const href = safeUrl(str(b.href))
   const cls = b.priority === 'primary' ? 'bp-button bp-button--primary' : 'bp-button'
   return `<a href="${href}"${linkTarget(href)} class="${cls}">${label}</a>`
@@ -1054,15 +1048,8 @@ const paperLinks: Emit = (b, ctx) => {
 
 /* section (compose.ex section_grid_html / compose_section_stack) */
 
-// A digit string too large for a number parses to Infinity, which is no integer, so the three
-// grid readers below take it as no number, as they take NaN.
 function gridTracks(n: unknown): number {
-  if (typeof n === 'number' && Number.isInteger(n) && n > 0) return n
-  if (typeof n === 'string' && /^\d+$/.test(n)) {
-    const i = Number.parseInt(n, 10)
-    if (Number.isInteger(i) && i > 0) return i
-  }
-  return 2
+  return spanInt(n) ?? 2
 }
 
 function gapTokenVar(gap: unknown) {
@@ -1079,18 +1066,13 @@ function gapTokenVar(gap: unknown) {
 }
 
 function spanInt(v: unknown): number | null {
-  if (typeof v === 'number' && Number.isInteger(v) && v > 0) return v
-  if (typeof v === 'string' && /^\d+$/.test(v)) {
-    const i = Number.parseInt(v, 10)
-    if (Number.isInteger(i) && i > 0) return i
-  }
-  return null
+  const n = orderInt(v)
+  return n !== null && n > 0 ? n : null
 }
 
 function orderInt(v: unknown): number | null {
-  if (typeof v === 'number' && Number.isInteger(v)) return v
-  const i = typeof v === 'string' && /^-?\d+$/.test(v) ? Number.parseInt(v, 10) : NaN
-  return Number.isInteger(i) ? i : null
+  const n = typeof v === 'string' && /^-?\d+$/.test(v) ? Number(v) : v
+  return typeof n === 'number' && Number.isSafeInteger(n) ? n : null
 }
 
 // Present-only `order:K;grid-column:span N` (order-then-span join, matching
@@ -1154,6 +1136,11 @@ const section: Emit = (b, ctx) => {
       HR +
       `</div>`
     )
+  }
+
+  if (ctx.look === 'next-starter') {
+    const title = b.title ? `<h2 class="bp-section__title">${escapeHtml(str(b.title))}</h2>` : ''
+    return `<section class="bp-section">${title}${renderBlocks(blocks, ctx)}</section>`
   }
 
   // Stack section: [PdHr], [bold title span], inner blocks, [PdHr] — the pair is

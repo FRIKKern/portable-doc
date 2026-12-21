@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import { test } from 'node:test';
 import { TABLE } from '../text/alias-table.js';
 import { callTool } from './tools.js';
 import { readResource } from './resources.js';
+import { readBlockSchema } from '../validate/spec-schema.js';
 
-const ALIASES = JSON.parse(fs.readFileSync(new URL('../../spec/blocks.schema.json', import.meta.url), 'utf8')).definitions.aliases;
+const ALIASES = readBlockSchema().definitions.aliases;
 
 const detail = async (type) => {
   const reply = await callTool({}, 'blocks', { type });

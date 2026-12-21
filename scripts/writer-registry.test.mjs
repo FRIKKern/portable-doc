@@ -82,6 +82,9 @@ test('every function a package exports is a writer in the registry, or named wit
 // writer, is red here by name until it is pinned with its reason in the same change, where a
 // review reads it. A changed reason or a name taken out is red the same way.
 const NOT_A_WRITER_PINNED = [
+  ['@portable-doc/cli analyzeTuiSurface', 'reports reading order, terminal fit and translation hints'],
+  ['@portable-doc/cli auditEmail', 'reports whether a document passes the email checkpoint'],
+  ['@portable-doc/cli auditWebSurface', 'reports Web checkpoint findings, viewport risks and translation hints'],
   ['@portable-doc/cli bm25', "scores one word's BM25 share of a section for search; writes no text"],
   ['@portable-doc/cli closestCommand', 'names the command closest to a mistyped one'],
   ['@portable-doc/cli deck', "writes a slide deck page by running renderPortableDocument, the HTML writer above, on each slide's blocks"],
@@ -116,6 +119,7 @@ const NOT_A_WRITER_PINNED = [
   ['@portable-doc/react escapeAttr', 'escapes a string for an HTML attribute, not a document'],
   ['@portable-doc/react escapeHtml', 'escapes a string for HTML, not a document'],
   ['@portable-doc/react headingAnchors', 'lists the heading anchors a render writes; writes no HTML'],
+  ['@portable-doc/text MaskingRefused', 'an error class for a masking refusal'],
   ['@portable-doc/text aliasTable', 'lists the old field names with their current names and reasons; writes no text'],
   ['@portable-doc/text asideTone', "tells a callout's tone by its first emoji, as the Notion import does; writes no text"],
   ['@portable-doc/text citeDoc', 'turns [@key] citations in a doc into references and a References section; returns a doc, writes no text'],
@@ -150,6 +154,7 @@ const NOT_A_WRITER_PINNED = [
   ['@portable-doc/text importMeta', "puts an imported doc's title and meta in one shape; it writes no format"],
   ['@portable-doc/text isOutliner', 'says whether Markdown reads as a Logseq or Roam page; writes no text'],
   ['@portable-doc/text meterFor', 'makes the work meter one import draws from; writes no text'],
+  ['@portable-doc/text redactUrlText', 'masks a string and reports its spans and whether the text changed'],
   ['@portable-doc/text renumberMarkers', "renumbers [n] footnote markers in a doc in place for lint --fix; writes no text"],
   ['@portable-doc/text readHtml', 'reads an HTML page into blocks and notices'],
   ['@portable-doc/text safeUrl', "cleans a link's address, or refuses it, as the renderer does; writes no document"],

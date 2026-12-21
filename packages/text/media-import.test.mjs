@@ -1,5 +1,5 @@
 // Media a note carries as raw HTML imports as blocks: a <figure> of one picture and its <figcaption>
-// as a figure, a <video> as a video, and a YouTube or Vimeo player <iframe> as an embed. Any other
+// as a figure, a <video> as a video, and a YouTube or Vimeo player <iframe> as a video of its address. Any other
 // iframe reads as before, with a notice naming its host, and a refused address gives no such block.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -27,7 +27,7 @@ const VIDEO = [
 const YOUTUBE = '<iframe width="560" height="315" src="https://www.youtube.com/embed/abc123XYZ_-" frameborder="0" allowfullscreen></iframe>';
 const UNKNOWN = '<iframe src="https://maps.example.com/embed?q=1"></iframe>';
 
-test('a note with a figure, a video, a YouTube iframe and an unknown iframe: a figure, a video and an embed, the unknown iframe kept as before with its notice', () => {
+test('a note with a figure, a video, a YouTube iframe and an unknown iframe: a figure and two videos, the unknown iframe kept as before with its notice', () => {
   const md = ['Before.', FIGURE, VIDEO, YOUTUBE, UNKNOWN, 'After.'].join('\n\n');
   const { blocks: got, notices } = read(md);
   assert.deepEqual(got, [
@@ -39,7 +39,7 @@ test('a note with a figure, a video, a YouTube iframe and an unknown iframe: a f
       poster: 'https://example.com/poster.jpg',
       captions: [{ lang: 'en', src: 'https://example.com/en.vtt' }],
     },
-    { type: 'embed', target: 'https://www.youtube.com/embed/abc123XYZ_-' },
+    { type: 'video', src: 'https://www.youtube.com/embed/abc123XYZ_-' },
     p('After.'),
   ]);
   // The unknown iframe has no words, so as before it gives no block; the notice names where it sat.
@@ -65,10 +65,10 @@ test('a video on one line is a video block, its src and loop kept', () => {
   assert.deepEqual(blocks('<video src="/clips/demo.mp4" loop controls></video>'), [{ type: 'video', src: '/clips/demo.mp4', loop: true }]);
 });
 
-test('youtube-nocookie and Vimeo players are embeds; a title makes the embed a captioned figure', () => {
-  assert.deepEqual(blocks('<iframe src="https://www.youtube-nocookie.com/embed/abc123"></iframe>'), [{ type: 'embed', target: 'https://www.youtube-nocookie.com/embed/abc123' }]);
+test('youtube-nocookie and Vimeo players are videos; a title makes the video a captioned figure', () => {
+  assert.deepEqual(blocks('<iframe src="https://www.youtube-nocookie.com/embed/abc123"></iframe>'), [{ type: 'video', src: 'https://www.youtube-nocookie.com/embed/abc123' }]);
   assert.deepEqual(blocks('<iframe src="https://player.vimeo.com/video/123456?h=9" title="Launch  demo"></iframe>'), [
-    { type: 'figure', child: { type: 'embed', target: 'https://player.vimeo.com/video/123456?h=9' }, caption: 'Launch demo' },
+    { type: 'figure', child: { type: 'video', src: 'https://player.vimeo.com/video/123456?h=9' }, caption: 'Launch demo' },
   ]);
 });
 
@@ -78,7 +78,7 @@ test('an iframe on a trusted host that is no player address is kept as before, w
   assert.deepEqual(notices, [{ code: IFRAME_NOT_EMBEDDED, path: '/blocks/0', line: 1, lines: 1, host: 'www.youtube.com' }]);
 });
 
-test('a javascript: src is refused: no figure, video or embed, and the HTML reads as before', () => {
+test('a javascript: src is refused: no figure or video, and the HTML reads as before', () => {
   const refused = read('<iframe src="javascript:alert(1)"></iframe>');
   assert.deepEqual([refused.blocks, refused.notices], [[], []]);
   assert.deepEqual(blocks('<figure><img src="javascript:alert(1)"><figcaption>Cap</figcaption></figure>'), [p('Cap')]);
@@ -86,5 +86,5 @@ test('a javascript: src is refused: no figure, video or embed, and the HTML read
     '<video src="javascript:alert(1)"></video>',
     '<video controls>\n<source src="javascript:alert(1)">\n</video>',
     '<figure>\n![x](javascript:alert(1))\n</figure>',
-  ]) assert.ok(blocks(md).every((b) => !['figure', 'video', 'embed'].includes(b.type)), md);
+  ]) assert.ok(blocks(md).every((b) => !['figure', 'video'].includes(b.type)), md);
 });

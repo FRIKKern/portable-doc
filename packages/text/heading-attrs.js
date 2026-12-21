@@ -9,9 +9,24 @@ import { isMap } from './util.js';
 
 // A brace block ending the text after spaces or tabs: ' {#name}', Pandoc's ' {#name .class key=value}'
 // or kramdown's ' {: #name}'. attrId says whether its inside is attributes with one #name.
-const TRAILING_ATTRS = /[ \t]+\{:?([^{}\n]*)\}$/u;
 // One #name (no space or brace in it), .class or key=value (a value in double quotes may hold spaces).
 const ATTR = /[ \t]*(?:#([^\s{}]+)|\.[^\s{}"#.=]+|[^\s{}"#.=]+=(?:"[^"\n]*"|[^\s{}"]+))(?=[ \t]|$)/uy;
+
+/**
+ * The brace block ending `text` after spaces or tabs, its inside holding no brace or line break, as { index, inner }:
+ * where its spaces start and its inside without a leading ':'; null when there is none. One pass back from the end,
+ * so a long run of spaces before no brace block costs its length once, not its length squared.
+ */
+function trailingAttrs(text) {
+  if (!text.endsWith('}')) return null;
+  const open = text.lastIndexOf('{');
+  let index = open;
+  while (index > 0 && (text[index - 1] === ' ' || text[index - 1] === '\t')) index--;
+  if (index === open) return null;
+  const inner = text.slice(open + 1, -1);
+  if (inner.includes('}') || inner.includes('\n')) return null;
+  return { index, inner: inner.startsWith(':') ? inner.slice(1) : inner };
+}
 
 /** The one #name in an attribute block's inside, or null when it has none, two, or a part that is no attribute. */
 function attrId(inner) {
@@ -47,10 +62,10 @@ function withId(h, ids) {
   if (Object.hasOwn(h, 'id') || !Array.isArray(h.content)) return h;
   const last = h.content.at(-1);
   if (!isMap(last) || last.type !== 'text' || typeof last.value !== 'string') return h;
-  const m = TRAILING_ATTRS.exec(last.value);
-  const id = m && attrId(m[1]);
+  const block = trailingAttrs(last.value);
+  const id = block && attrId(block.inner);
   if (!id || ids.has(id)) return h;
-  const value = last.value.slice(0, m.index);
+  const value = last.value.slice(0, block.index);
   const content = value === '' ? h.content.slice(0, -1) : [...h.content.slice(0, -1), { ...last, value }];
   if (!content.length) return h;
   ids.add(id);

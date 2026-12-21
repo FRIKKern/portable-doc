@@ -3,12 +3,13 @@
 // that read or run are never acted on, and hostile inputs end in under 1 s.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { validate } from '@portable-doc/validate';
+import { MAX_DEPTH, validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
 import { toMan } from './man.js';
 import { fromMan } from './man-import.js';
 import { format } from './formats/man.js';
+import { CELL_WORK, IMPORT_WORK } from './import-work.js';
 
 const t = (value) => ({ type: 'text', value });
 const b = (value) => ({ type: 'strong', children: [t(value)] });
@@ -162,8 +163,96 @@ test('hostile inputs end in under 1 s, and past a small budget with its notice',
   }
 });
 
+test('a list toMan writes inside an item reads back nested in that item, not as lists beside it', () => {
+  const ol = (...words) => ({ type: 'list', ordered: true, items: words.map((w) => [t(w)]) });
+  const ul = (...items) => ({ type: 'list', ordered: false, items });
+  const blocks = [ul({ content: [t('fruit')], children: [ol('apple', 'pear')] }, { content: [t('bread')], children: [ul([t('rye')], [t('wheat')])] }, [t('milk')])];
+  const page = toMan({ blocks });
+  assert.match(page, /^\.RS$/m, 'toMan writes the inner lists inside .RS');
+  const { doc, notices } = fromMan(page);
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(notices, []);
+  assert.deepEqual(doc.blocks, blocks);
+  // Words after the inner list's .RE, or after a .PP that ends it inside the .RS, stay the outer item's.
+  const by = fromMan('.IP "\\[bu]" 4\nfruit\n.RS\n.IP "1." 4\napple\n.PP\nripe\n.RE\nsweet\n.IP "\\[bu]" 4\nmilk\n').doc;
+  assert.deepEqual(by.blocks, [ul({ content: [t('fruit ripe sweet')], children: [ol('apple')] }, [t('milk')])]);
+});
+
+test('lists inside items nest as deep as validate allows, then the deeper items join the deepest list, in linear time', () => {
+  const n = 60_000;
+  const input = `.TH X 1\n${'.IP "\\[bu]" 4\nw\n.RS\n'.repeat(n)}end\n${'.RE\n'.repeat(n)}.IP "\\[bu]" 4\nlast\n`;
+  const { doc, notices } = underBudget(1000, () => fromMan(input));
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(notices, []);
+  let lists = 0;
+  let at = doc.blocks[0];
+  for (; !Array.isArray(at.items[0]); at = at.items[0].children[0]) lists++;
+  assert.equal(lists + 1, MAX_DEPTH);
+  assert.equal(at.items.length, n - MAX_DEPTH + 1);
+  assert.deepEqual(at.items.at(-1), [t('w end')]);
+  assert.equal(doc.blocks.length, 1);
+  assert.deepEqual(doc.blocks[0].items.at(-1), [t('last')]);
+});
+
+test('an item of another kind past the deepest list joins it, and the lists around it stay one', () => {
+  const src = `${'.IP "*" 4\nw\n.RS\n'.repeat(MAX_DEPTH)}.IP "1." 4\ninner\n${'.RE\n'.repeat(MAX_DEPTH)}.IP "*" 4\nlast\n`;
+  const { doc, notices } = fromMan(src);
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(notices, []);
+  assert.equal(doc.blocks.length, 1);
+  assert.deepEqual(doc.blocks[0].items.at(-1), [t('last')]);
+  let lists = 1;
+  let at = doc.blocks[0];
+  for (; !Array.isArray(at.items[0]); at = at.items[0].children[0]) lists++;
+  assert.equal(lists, MAX_DEPTH);
+  assert.deepEqual(at, { type: 'list', ordered: false, items: [[t('w')], [t('inner')]] });
+});
+
+test('a ragged tbl table is charged every padded cell, so a wide row beside many short ones is cut, not squared', () => {
+  const cellsOf = (doc) => doc.blocks.filter((x) => x.type === 'table').reduce((n, x) => n + [x.head ?? [], ...x.rows].reduce((m, r) => m + r.length, 0), 0);
+  const wide = (n) => `${'a\t'.repeat(n)}a`;
+  const short = (n) => 'x\n'.repeat(n);
+  for (const [what, n, limits, rows] of [
+    ['a wide row, then short rows', 4000, undefined, (n) => `${wide(n)}\n${short(n)}`],
+    ['short rows, then a wide row', 4000, undefined, (n) => `${short(n)}${wide(n)}\n`],
+    ['a wide row, then short rows, small budget', 300, { budget: 100_000 }, (n) => `${wide(n)}\n${short(n)}`],
+  ]) {
+    const input = `.TH X 1\n.TS\nl.\n${rows(n)}.TE\nlast words\n`;
+    const { doc, notices } = underBudget(1000, () => fromMan(input, limits));
+    assert.equal(validate(doc).ok, true, what);
+    assert.ok(cellsOf(doc) * CELL_WORK <= (limits?.budget ?? IMPORT_WORK.budget), `${what}: ${cellsOf(doc)} cells`);
+    assert.equal(notices.at(-1)?.code, 'import_work_spent', what);
+    assert.equal(doc.blocks.at(-1).type, 'paragraph', what);
+    assert.ok(strings(doc.blocks.at(-1)).join(' ').endsWith('.TE last words'), what);
+  }
+  // A ragged table inside the budget is still padded to its widest row, with no notice.
+  const { doc, notices } = fromMan('.TS\nl.\na\tb\tc\nd\n.TE\n');
+  assert.deepEqual(doc.blocks, [{ type: 'table', rows: [[[t('a')], [t('b')], [t('c')]], [[t('d')], [], []]] }]);
+  assert.deepEqual(notices, []);
+});
+
 test('anything at all reads without throwing, as a valid doc', () => {
   for (const s of [undefined, '', '.', "'", '.TH', '.TP', '.TP\n.TP\n', '.IP', '.IP "\\(bu"', '.RE\n.RE', '.UR', '.UE', '.EX', '.TS', '.TS\nl.\na\tb', '.de', '..', '\\', '\\f', '\\[', '\\(', '\\[u0000]', '\\[uD800]', '.SH', '.SH\n', '.Dd', '.Bd -literal', '.Xr', '.Fl']) {
     assert.equal(validate(fromMan(s).doc).ok, true, JSON.stringify(s) ?? 'undefined');
   }
+});
+
+test("a quote's cite, which toMan writes as the paragraph \\[em] name after its words, reads back as that cite", () => {
+  const quote = { type: 'blockquote', content: [t('Go '), b('slowly'), t('.')], cite: 'Ada Example-Lee' };
+  const { doc, notices } = fromMan(toMan({ blocks: [{ type: 'heading', level: 2, content: [t('Words')] }, quote] }));
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(notices, []);
+  assert.deepEqual(doc.blocks.slice(1), [quote]);
+  // A quote whose only paragraph opens with an em dash keeps it as words; so does a marked run, or one in another .RS.
+  const lone = fromMan('.RS\n.PP\n\\[em] Ada\n.RE\n').doc.blocks;
+  assert.deepEqual(lone, [{ type: 'blockquote', content: [t('— Ada')] }]);
+  const marked = fromMan('.RS\n.PP\nGo.\n.PP\n\\[em] \\f[B]Ada\\f[R]\n.RE\n').doc.blocks;
+  assert.deepEqual(marked, [{ type: 'blockquote', content: [t('Go.')] }, { type: 'blockquote', content: [t('— '), b('Ada')] }]);
+  const apart = fromMan('.RS\n.PP\nGo.\n.RE\n.RS\n.PP\n\\[em] Ada\n.RE\n').doc.blocks;
+  assert.deepEqual(apart, [{ type: 'blockquote', content: [t('Go.')] }, { type: 'blockquote', content: [t('— Ada')] }]);
+  // Words then a cite, many times over, read in linear time: each cite joins the quote just before it.
+  const n = 40_000;
+  const many = underBudget(1000, () => fromMan('.RS\n.PP\nGo.\n.PP\n\\[em] Ada\n.RE\n'.repeat(n)));
+  assert.equal(many.doc.blocks.length, n);
+  assert.deepEqual(many.doc.blocks.at(-1), { type: 'blockquote', content: [t('Go.')], cite: 'Ada' });
 });

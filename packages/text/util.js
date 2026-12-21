@@ -63,7 +63,7 @@ export function safeUrl(href) {
 
 /** Whether `src` is a path with no scheme ('my pic.png', 'img/a.png'), read beside the page or
  * the file: no control character, no scheme (javascript:, data:, C:), and not opening with / \ . ? #,
- * so never //host. The React renderer's image emitters hold the same rule (safeImageSrc). */
+ * so never //host. The React renderer's image emitters hold the same rule (safeMediaSrc). */
 export const barePath = (src) => src !== '' && !/[\x00-\x1f\x7f]/.test(src) && !/^[/\\.?#]/.test(src) && !/^[a-z][a-z0-9+.-]*:/i.test(src);
 
 /** An image's address as every text writer keeps it: a safe one (safeUrl), or a path with no
@@ -136,16 +136,16 @@ export function maxOf(list, floor = -Infinity) {
 
 /* ── Markdown escaping ── */
 
-/** Escape the characters that start inline markup anywhere in a line. An
- * underscore inside a word cannot start emphasis, so it stays bare. A `//`
+/** Escape characters that start inline markup anywhere in a line, including the opening
+ * angle of an email autolink. An underscore inside a word cannot start emphasis, so it
+ * stays bare. A `//`
  * before a letter or digit, and not after one (nor after `_`, `:` or `/`), is
  * written `/\/`: a reader that links bare URLs would link it as an address. */
 export function escInline(s) {
   const word = (c) => c !== undefined && /[\p{L}\p{N}]/u.test(c);
-  return s.replace(/[\\`*[\]~_<&]|\/(?=\/)/g, (c, i) => {
+  return s.replace(/[\\`*[\]~_&]|<(?=[A-Za-z/!?]|[^<>\s@]+@[^<>\s@]+>)|\/(?=\/)/g, (c, i) => {
     if (c === '/') return word(s[i + 2]) && !word(s[i - 1]) && !/[_:/]/.test(s[i - 1] ?? '') ? '/\\' : c;
     if (c === '_') return word(s[i - 1]) && word(s[i + 1]) ? c : '\\_';
-    if (c === '<') return /[A-Za-z/!?]/.test(s[i + 1] ?? '') ? '\\<' : c;
     if (c === '&') return /^&#?[A-Za-z0-9]+;/.test(s.slice(i, i + 34)) ? '\\&' : c;
     return '\\' + c;
   });
@@ -155,13 +155,17 @@ export function escInline(s) {
 export const isTagName = (name) => /^[\p{L}\p{N}_-][\p{L}\p{N}_\-/]*$/u.test(name) && !name.endsWith('/') && /[\p{L}_-]/u.test(name);
 
 /** Escape what would start a block at the head of a line: headings, quotes,
- * list markers, setext underlines. Leading spaces go (they could open code). */
+ * list markers, setext underlines, admonitions and content tabs. Leading spaces go (they could open code). */
 export function escLineStart(line) {
   const l = line.replace(/^\s+/, '');
   if (/^[=-]+\s*$/.test(l)) return '\\' + l;
-  if (/\|/.test(l) && /^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(l)) return '\\' + l; // a GFM table delimiter row
+  // A GFM table delimiter row. The closing pipe takes the spaces after it: `\s*(?:\|\s*)?$` reads the same rows
+  // as `\s*\|?\s*$`, whose two free \s* split a space run every way, a square on `|-` and spaces with no end.
+  if (/\|/.test(l) && /^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*(?:\|\s*)?$/.test(l)) return '\\' + l;
   if (/^(?:#{1,6}(?:[ \t]|$)|>)/.test(l)) return '\\' + l; // #name with no space is no heading: a tag
   if (/^[-+](\s|$)/.test(l)) return '\\' + l;
+  // An MkDocs admonition (!!! ??? ???+) or content tab (=== "), or a Docusaurus :::type (admonition-import.js).
+  if (/^(?:(?:!!!|\?\?\?\+?)[ \t]+[A-Za-z]|===[+!]?[ \t]+"|:{3,}[ \t]*[A-Za-z])/.test(l)) return '\\' + l;
   return l.replace(/^(\d{1,9})([.)])(?=\s|$)/, '$1\\$2');
 }
 
@@ -170,7 +174,10 @@ export function fence(source, lang = '', char = '`') {
   const longest = maxOf((source.match(char === '~' ? /~+/g : /`+/g) ?? []).map((r) => r.length), 0);
   const f = char.repeat(Math.max(3, longest + 1));
   const info = str(lang).trim().split(/\s/)[0].replace(/[^\w+#.-]/g, '');
-  const body = source.replace(/\n+$/, '');
+  // The trailing newlines go: a loop, as an unanchored /\n+$/ rescans a run from each of its newlines.
+  let end = source.length;
+  while (end > 0 && source[end - 1] === '\n') end--;
+  const body = source.slice(0, end);
   return body === '' ? `${f}${info}\n${f}` : `${f}${info}\n${body}\n${f}`;
 }
 
@@ -195,6 +202,10 @@ export const parasOf = (parts) => parts.filter((p) => typeof p === 'string' && p
 /** parasOf with its parts as arguments, for a few fixed parts. */
 export const paras = (...parts) => parasOf(parts);
 
+// CommonMark allows one to nine digits. Only the first marker sets the list's start.
+export const MAX_MD_MARKER = 999_999_999;
+const listNumber = (n, md) => md ? Math.min(n, MAX_MD_MARKER) : n;
+
 /**
  * A list. Each item is { head, checked?, body?, loose? }: `head` is the item's
  * first paragraph, `body` what nests under it (indented to the item's content
@@ -204,7 +215,7 @@ export function listOut(items, { ordered = false, start = 1, task = false, wrap 
   return items
     .map((item, i) => {
       // `bullet` and `one` (each item numbered as the first): toMarkdown's style.
-      const marker = ordered ? `${one ? start : start + i}.` : bullet;
+      const marker = ordered ? `${listNumber(one ? start : start + i, md)}.` : bullet;
       const width = marker.length + 1;
       const box = task ? (item.checked ? '[x] ' : '[ ] ') : '';
       // With `wrap`, the head wraps so its first line, behind marker and box, fits; the rest hang under it.
@@ -242,8 +253,8 @@ const width = (s) => {
 export const cellWidth = width;
 
 /** The width a list's items indent their bodies by: its widest marker and a space. */
-export const listIndent = (count, { ordered = false, start = 1 } = {}) =>
-  ordered ? Math.max(`${start}.`.length, `${start + Math.max(count - 1, 0)}.`.length) + 1 : 2;
+export const listIndent = (count, { ordered = false, start = 1, md = false } = {}) =>
+  ordered ? Math.max(`${start}.`.length, `${listNumber(start + Math.max(count - 1, 0), md)}.`.length) + 1 : 2;
 
 /** A word that would open a block at the start of a Markdown line: a heading, quote, list
  * marker, setext underline or code fence. */
@@ -263,25 +274,43 @@ function mdParts(line) {
     const space = parts.pop();
     parts[parts.length - 1] += space + w;
   };
+  // The line's backtick runs, read once: each run's start and end, and for each length the runs of it in order
+  // with a cursor. A code span closes at the next run of its opener's length; as the openers only move forward,
+  // each cursor does too, so no run is read again from each opener (an opener with no closer read to the end).
+  const starts = [];
+  const ends = [];
+  const byLength = new Map();
+  for (let i = line.indexOf('`'); i !== -1; i = line.indexOf('`', i)) {
+    const start = i;
+    while (line[i] === '`') i++;
+    let same = byLength.get(i - start);
+    if (!same) byLength.set(i - start, (same = { runs: [], next: 0 }));
+    same.runs.push(starts.length);
+    starts.push(start);
+    ends.push(i);
+  }
+  let run = 0;
   for (let i = 0; i < line.length; ) {
     const c = line[i];
     let take = 1;
     if (c === '\\') take = 2;
     else if (c === '`') {
-      const run = /^`+/.exec(line.slice(i))[0];
-      const ticks = /`+/g;
-      ticks.lastIndex = i + run.length;
-      let m;
-      while ((m = ticks.exec(line)) && m[0].length !== run.length);
-      take = m ? m.index + run.length - i : run.length;
+      // The run this backtick is in (an escaped one before it leaves the rest of the run), and its length from here.
+      while (ends[run] <= i) run++;
+      const length = ends[run] - i;
+      const same = byLength.get(length);
+      while (same && same.next < same.runs.length && same.runs[same.next] <= run) same.next++;
+      const close = same && same.next < same.runs.length ? same.runs[same.next] : -1;
+      take = close === -1 ? length : starts[close] + length - i;
     } else if (c === '[') depth++;
     else if (c === ']' && depth) depth--;
     else if (c === ' ' && depth === 0) {
-      const run = /^ +/.exec(line.slice(i))[0];
+      let j = i;
+      while (line[j] === ' ') j++;
       push(word);
-      parts.push(run);
+      parts.push(line.slice(i, j));
       word = '';
-      i += run.length;
+      i = j;
       continue;
     }
     word += line.slice(i, i + take);
@@ -308,15 +337,20 @@ export function wrapText(text, max, md = false) {
       const out = [];
       let cur = parts[0];
       let n = width(cur);
+      // Whether `cur` is all white space, kept as parts join it: cur.trim() on each word read a blank line's whole
+      // start again, a square on a line of tabs between spaces. The joining space runs are blank.
+      let blank = cur.trim() === '';
       for (let i = 2; i < parts.length; i += 2) {
         const w = width(parts[i]);
-        if (cur.trim() !== '' && n + parts[i - 1].length + w > limit) {
+        if (!blank && n + parts[i - 1].length + w > limit) {
           out.push(cur);
           cur = parts[i];
           n = w;
+          blank = cur.trim() === '';
         } else {
           cur += parts[i - 1] + parts[i];
           n += parts[i - 1].length + w;
+          blank = blank && parts[i].trim() === '';
         }
       }
       out.push(cur);
@@ -335,22 +369,49 @@ export function wrapText(text, max, md = false) {
  * The columns at the indexes in `right` are right-aligned: `---:` in Markdown, padded on the left in text.
  */
 export function tableOut(head, rows, md, right = []) {
+  // A list of indexes becomes a set, so telling a column's alignment is one look-up, not a walk of `right` for
+  // every cell; anything else answers with its own includes, as it always did (a string's, or a TypeError).
+  const alignRight = Array.isArray(right) ? new Set(right) : null;
+  const isRight = alignRight ? (i) => alignRight.has(i) : (i) => right.includes(i);
   const n = maxOf(rows.map((r) => r.length), head?.length ?? 0);
   if (n === 0) return '';
-  const fill = (r) => Array.from({ length: n }, (_, i) => (r[i] ?? '').replace(/\s*\n\s*/g, md ? '<br>' : ' '));
-  const h = head && head.length ? fill(head) : null;
-  const body = rows.map(fill);
+  // Each whitespace run with a line break in it becomes one break, as /\s*\n\s*/g did; matching every run whole
+  // (\s+) keeps it linear, where that pattern rescanned a run with no break from each of its characters.
+  const fill = (r, length = n) => Array.from({ length }, (_, i) => (r[i] ?? '').replace(/\s+/g, (s) => (s.includes('\n') ? (md ? '<br>' : ' ') : s)));
   if (md) {
-    const row = (r) => `| ${r.map((c) => c.replace(/\|/g, '\\|')).join(' | ')} |`.replace(/ {2,}\|/g, ' |');
-    const rule = Array.from({ length: n }, (_, i) => (right.includes(i) ? '---:' : '---'));
+    const h = head && head.length ? fill(head) : null;
+    const body = rows.map((r) => fill(r));
+    // Two or more spaces before a pipe become one, as / {2,}\|/g did; every space run is matched whole, so a long
+    // run with no pipe after it is read once, not once from each of its spaces.
+    const row = (r) => `| ${r.map((c) => c.replace(/\|/g, '\\|')).join(' | ')} |`.replace(/ +(\|?)/g, (s, bar) => (bar && s.length > 2 ? ' |' : s));
+    const rule = Array.from({ length: n }, (_, i) => (isRight(i) ? '---:' : '---'));
     return [row(h ?? fill([])), `| ${rule.join(' | ')} |`, ...body.map(row)].join('\n');
   }
+  // Text keeps only the cells a row has. A missing cell is blank, and a line's end is trimmed: every cell after
+  // its last non-blank one, and that cell's padding unless it is right-aligned, would only be cut again. So a
+  // short row under a wide one, or a short last cell under a long one, costs its own length, not the table's.
+  const h = head && head.length ? fill(head, head.length) : null;
+  const body = rows.map((r) => fill(r, r.length));
+  // A `right` that cannot answer failed on main's first line, whatever its cells: here too.
+  if (!alignRight) isRight(0);
   const all = h ? [h, ...body] : body;
-  const widths = Array.from({ length: n }, (_, i) => maxOf(all.map((r) => width(r[i]))));
-  const pad = (c, i) => ' '.repeat(widths[i] - width(c));
-  const line = (r) => r.map((c, i) => (right.includes(i) ? pad(c, i) + c : c + pad(c, i))).join('  ').trimEnd();
-  const lines = body.map(line);
-  if (h) lines.unshift(line(h), widths.map((w) => '-'.repeat(Math.max(w, 1))).join('  '));
+  // Each cell's width is measured once, for its column's width and again for its padding; a missing cell is 0 wide.
+  const cellWidths = all.map((r) => r.map(width));
+  const widths = new Array(n).fill(0);
+  for (const r of cellWidths) for (let i = 0; i < r.length; i++) if (r[i] > widths[i]) widths[i] = r[i];
+  const line = (r, k) => {
+    let last = r.length - 1;
+    while (last >= 0 && r[last].trim() === '') last--;
+    const parts = [];
+    for (let i = 0; i <= last; i++) {
+      const alignedRight = isRight(i);
+      const pad = alignedRight || i < last ? ' '.repeat(widths[i] - cellWidths[k][i]) : '';
+      parts.push(alignedRight ? pad + r[i] : r[i] + pad);
+    }
+    return parts.join('  ').trimEnd();
+  };
+  const lines = body.map((r, j) => line(r, h ? j + 1 : j));
+  if (h) lines.unshift(line(h, 0), widths.map((w) => '-'.repeat(Math.max(w, 1))).join('  '));
   return lines.join('\n');
 }
 

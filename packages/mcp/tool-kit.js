@@ -6,7 +6,7 @@ import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { MAX_ARGS_DEPTH, MAX_NODES, measure } from './limits.js';
 import { clip } from '../cli/doc-section.js';
-import { MAX_MESSAGE_BYTES } from './stdio.js';
+import { MAX_MESSAGE_BYTES, MAX_REPLY_BYTES } from './stdio.js';
 import { VIEWS } from './diff-ids.js';
 
 export const DOC = { description: 'A PortableDoc: an object with a blocks array, or a blocks array', type: ['object', 'array'] };
@@ -21,7 +21,8 @@ export const VALIDATE_DOC = { description: 'Any JSON value. Invalid PortableDoc 
 // MCP README's error table is written from this one (readme.mjs).
 export const ERROR_CODES = Object.freeze({
   not_a_doc: 'a doc argument is not an object with a blocks array, or a blocks array',
-  too_large: 'an argument or the reply is over a size limit: the bytes one MCP message carries, the JSON values or the nesting depth',
+  too_large: 'an argument or the reply is over a size limit: the bytes one MCP message carries, the JSON values, or the steps of an explain error path (a pointer, not a doc, so not too_deep)',
+  too_deep: 'an argument nests deeper than MAX_VALUE_DEPTH (1000) JSON levels; for a doc, the reason validate gives too',
   too_many: 'a list holds more entries than the tool takes',
   time_limit: 'matching took longer than its time limit and was stopped',
   work_limit: 'the work meter stopped the call; today an import that runs out cuts its text instead and says so in notices',
@@ -39,6 +40,7 @@ export function errorCode(code) {
 /** An InvalidParams error carrying `code` (bad_argument unless given) as its data.code. */
 export const bad = (message, code = 'bad_argument') => new McpError(ErrorCode.InvalidParams, message, { code: errorCode(code) });
 export const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+export const argumentText = (value) => (Array.isArray(value) ? '[array]' : isMap(value) ? '[object Object]' : String(value));
 
 // What a refused doc held, as validate's not_a_doc says it: a string is clipped like a name.
 const show = (v) => (isMap(v) ? 'an object' : typeof v === 'string' ? JSON.stringify(clip(v)) : JSON.stringify(v));
@@ -67,8 +69,12 @@ function overBytes(value, limit) {
 /** Throws InvalidParams unless `doc` is a doc, the arguments (`size`, from measure) are not too deep and the doc is not over MAX_MESSAGE_BYTES. */
 export function checkDoc(doc, size, name = 'doc') {
   if (!Array.isArray(doc) && !(isMap(doc) && Array.isArray(doc.blocks))) throw bad(`${name} must be an object with a blocks array, or a blocks array, got ${held(doc)}`, 'not_a_doc');
-  if (size.over === 'depth') throw bad(`the doc or ops nest deeper than MAX_VALUE_DEPTH (${MAX_VALUE_DEPTH}) JSON levels; the arguments object around them adds one level, ${MAX_ARGS_DEPTH} in all; validate answers too_deep with the path`, 'too_large');
+  checkDepth(size);
   if (overBytes(doc, MAX_MESSAGE_BYTES)) throw bad(`${name} is over ${MAX_MESSAGE_BYTES} bytes as JSON, more than one MCP message carries; send a smaller doc`, 'too_large');
+}
+
+export function checkDepth(size) {
+  if (size.over === 'depth') throw bad(`values nest deeper than MAX_VALUE_DEPTH (${MAX_VALUE_DEPTH}) JSON levels; the arguments object around them adds one level, ${MAX_ARGS_DEPTH} in all; validate answers too_deep with the path`, 'too_deep');
 }
 
 // The diff and apply_ops view: rows unless set; anything else is InvalidParams naming the four.
@@ -81,7 +87,7 @@ export function viewOf(args) {
 export function checkDecoded(args) {
   const over = measure(args, { strings: true }).over;
   if (over === 'nodes') throw bad(`a table edit reads the JSON inside strings, and with it the arguments hold more than ${MAX_NODES} JSON values`, 'too_large');
-  if (over === 'depth') throw bad(`a table edit reads the JSON inside strings, and with it the arguments nest deeper than ${MAX_ARGS_DEPTH} JSON levels`, 'too_large');
+  if (over === 'depth') throw bad(`a table edit reads the JSON inside strings, and with it the arguments nest deeper than ${MAX_ARGS_DEPTH} JSON levels`, 'too_deep');
 }
 
 // An MCP stdio client reads at most 10 MiB per message (the SDK's default buffer, which also
@@ -89,7 +95,7 @@ export function checkDecoded(args) {
 // serialized reply. content always carries the full JSON, because many clients read only
 // content. structuredContent repeats it when both copies fit; when only one fits, the reply is
 // the compact JSON text alone. A reply that does not fit once is a tool error.
-export const MAX_REPLY_BYTES = 10 * 1024 * 1024 - 256 * 1024;
+export { MAX_REPLY_BYTES } from './stdio.js';
 const ENVELOPE_BYTES = 1024;
 
 const fits = (reply) => Buffer.byteLength(JSON.stringify(reply)) + ENVELOPE_BYTES <= MAX_REPLY_BYTES;

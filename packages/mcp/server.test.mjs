@@ -196,7 +196,8 @@ describe('over stdio with the SDK client', () => {
   test('every op golden applies through the server', async () => {
     const dir = new URL('../../goldens/ops/', import.meta.url);
     const files = fs.readdirSync(dir).filter((f) => f.endsWith('.json'));
-    assert.equal(files.length, 9);
+    // The nine classic verbs, or fourteen with seam 2's five (ops.test.mjs pins which).
+    assert.ok([9, 14].includes(files.length), `${files.length} op goldens`);
     for (const f of files) {
       const g = JSON.parse(fs.readFileSync(new URL(f, dir), 'utf8'));
       const { check, ...applied } = (await call(client, 'apply_ops', { doc: g.before, ops: [g.op] })).structuredContent;
@@ -504,6 +505,19 @@ describe('raw stdio: lines that are not MCP still get an answer', () => {
       assert.match(error.message, field, line);
     }
     assert.equal((await reply('{"jsonrpc":"2.0","id":6,"method":"tools/call","params":null}\n')).error.code, ErrorCode.InvalidRequest);
+  });
+
+  test('tools/call rejects unexpected argument keys and non-finite numbers over stdio', async () => {
+    const callLine = (id, name, args) => `{"jsonrpc":"2.0","id":${id},"method":"tools/call","params":{"name":"${name}","arguments":${args}}}\n`;
+    for (const key of ['__proto__', 'constructor', 'prototype']) {
+      const { id, error } = await reply(callLine(14, 'validate', `{"doc":[],"${key}":null}`));
+      assert.deepEqual([id, error.code, error.data], [14, ErrorCode.InvalidParams, { code: 'bad_argument' }]);
+      assert.ok(error.message.includes(`takes no argument "${key}"`));
+    }
+    const { error } = await reply(callLine(15, 'render', '{"doc":[],"format":"text","width":1e999}'));
+    assert.deepEqual([error.code, error.data], [ErrorCode.InvalidParams, { code: 'bad_argument' }]);
+    assert.match(error.message, /width must be a whole number/);
+    assert.deepEqual((await reply(callLine(16, 'validate', '{"doc":[]}'))).result.structuredContent, { ok: true });
   });
 
   test('a depth-5000 doc (10000 JSON levels, past what JSON.stringify can write): validate answers too_deep, explain names it, apply_ops and render refuse it', async () => {

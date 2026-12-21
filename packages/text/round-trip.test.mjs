@@ -10,6 +10,7 @@ import { READ_ALIASES } from './golden-reads.mjs';
 import { fromMarkdown, toMarkdown } from './index.js';
 import { keptTypes, readme } from './scripts/write-readme.mjs';
 import { quote } from './util.js';
+import { MIN_BLOCK_GOLDENS } from '../../scripts/lib/pack.mjs';
 
 // The rule: a block the author made survives a round trip, empty or not. In round-trip mode,
 // toMarkdown then fromMarkdown gives back exactly the block (ids, inline shapes, every
@@ -24,6 +25,54 @@ const FORMS = allForms();
 const native = (block) => isDeepStrictEqual(fromMarkdown(toMarkdown([block])), [block]);
 /** Can import bring `block` back: its readable Markdown reads back as it, or import splices a fence of it? */
 const keepable = (block) => native(block) || !checkFence([block], new Set()).reason;
+
+test('a leading divider cannot turn the body into YAML front matter', () => {
+  const divider = { type: 'divider' };
+  const paragraph = (value) => ({ type: 'paragraph', content: [{ type: 'text', value }] });
+  const blocks = [divider, paragraph('title: Sample'), divider, paragraph('After')];
+  for (const doc of [blocks, { title: 'Actual title', blocks }]) {
+    const { markdown, lost } = toMarkdown(doc, ROUND_TRIP);
+    assert.doesNotMatch(markdown, /portabledoc/);
+    assert.deepEqual([lost, fromMarkdown(markdown)], [[], blocks]);
+  }
+});
+
+test('inline code keeps its edge spaces, backticks, backslashes and table pipes in Markdown', () => {
+  const code = (value) => ({ type: 'code', value });
+  const t = (value) => ({ type: 'text', value });
+  const blocks = [
+    { type: 'paragraph', content: [t('Run '), code(' --flag'), t(' or '), code('--help  '), t(' first.')] },
+    { type: 'table', head: [[t('Code')]], rows: [[[code(' `x`\\|y ')]]] },
+  ];
+  assert.deepEqual(fromMarkdown(toMarkdown(blocks)), blocks);
+  const { markdown, lost } = toMarkdown(blocks, ROUND_TRIP);
+  assert.doesNotMatch(markdown, /```portabledoc/);
+  assert.deepEqual([lost, fromMarkdown(markdown)], [[], blocks]);
+});
+
+test('inline links keep escaped brackets, backslashes and literal or encoded parentheses in their destinations', () => {
+  const source = String.raw`[a\[b\]\\](/docs/a\\\(b\)%28c%29)`;
+  const blocks = [{ type: 'paragraph', content: [
+    { type: 'link', href: String.raw`/docs/a\(b)%28c%29`, children: [{ type: 'text', value: 'a[b]\\' }] },
+  ] }];
+  assert.deepEqual(fromMarkdown(source), blocks);
+  assert.deepEqual(fromMarkdown(toMarkdown(blocks)), blocks);
+  const { markdown, lost } = toMarkdown(blocks, ROUND_TRIP);
+  assert.doesNotMatch(markdown, /```portabledoc/);
+  assert.deepEqual([lost, fromMarkdown(markdown)], [[], blocks]);
+});
+
+test('underscore styles keep emphasis and strong beside supplementary Unicode letters and digits', () => {
+  const t = (value) => ({ type: 'text', value });
+  const blocks = [{ type: 'paragraph', content: [
+    t('𐐀'), { type: 'em', children: [t('word')] }, t(' then '), { type: 'strong', children: [t('number')] }, t('𝟘'),
+  ] }];
+  const style = { emphasis: '_', strong: '__' };
+  assert.equal(toMarkdown(blocks, { style }), '𐐀*word* then **number**𝟘\n');
+  const { markdown, lost } = toMarkdown(blocks, { ...ROUND_TRIP, style });
+  assert.doesNotMatch(markdown, /```portabledoc/);
+  assert.deepEqual([lost, fromMarkdown(markdown)], [[], blocks]);
+});
 
 test('the forms cover every schema type, vary values past the golden, write no alias, and sit bare, in a list item and in a callout (a Markdown quote)', () => {
   const types = new Set(FORMS.map(([, block]) => block.type));
@@ -86,7 +135,12 @@ const ITEM = 'in a list item';
 
 test('round-trip mode keeps a block in a list item by a fence of the whole list, and a block in a callout inside the callout\'s own > [!tone] quote', () => {
   const contextual = FORMS.filter(([name]) => Object.keys(contexts).some((where) => name.endsWith(` ${where}`)));
-  assert.equal(contextual.length, 604, 'every base form in each context');
+  // Every base form allForms puts in a context (all but the value and id forms) is there in each one,
+  // so a wrap that stops validating drops no row unseen, however many types the spec has.
+  const form = (name) => name.slice(name.indexOf(' ') + 1);
+  const wrapped = FORMS.filter(([name]) => !Object.keys(contexts).some((where) => name.endsWith(` ${where}`)) && !form(name).startsWith('value ') && form(name) !== 'id');
+  assert.ok(wrapped.length >= MIN_BLOCK_GOLDENS, `${wrapped.length} base forms to put in a context`);
+  assert.deepEqual(contextual.map(([name]) => name), wrapped.flatMap(([name]) => Object.keys(contexts).map((where) => `${name} ${where}`)), 'every base form in each context');
   const native = [];
   let fenced = 0;
   let quoted = 0;
@@ -115,8 +169,9 @@ test('round-trip mode keeps a block in a list item by a fence of the whole list,
     fenced++;
   }
   assert.deepEqual(native, NATIVE_IN_ITEM);
-  assert.equal(fenced, 58, 'list-item rows kept by a fence of the whole list');
-  assert.equal(quoted, 62, 'callout rows kept in the callout\'s own Markdown');
+  // Blanking the stats golden's verdict is invalid, so there is no stats whitespace form in either context.
+  assert.equal(fenced, 57, 'list-item rows kept by a fence of the whole list');
+  assert.equal(quoted, 61, 'callout rows kept in the callout\'s own Markdown');
 });
 
 test('round-trip mode keeps a whole doc of every keepable form, in order, and fences a block its neighbour would change', () => {

@@ -4,9 +4,11 @@
 //   '' ''' ''''' __ ` {{{ }}} ^ ,, --( )--   em, strong, both, underline, code, sup and sub marks, strikethrough
 //   [[Page]] [[Page|words]] [[url|words]]  links: a page name its doc beside this one (./slug.json), an
 //                                          address through safeUrl; never fetched
-//   http:// and https:// addresses         links, the sentence's stop left out
+//   http:// and https:// addresses         links, the sentence's stop left out; in a link's words, words as written
+//   !WikiWord                              the CamelCase word as text, its ! escape left out
 //   {{attachment:x.png|alt}} {{url}}       images through safeImageUrl, never read; out of the folder: words
-//   " * a" " 1. a"                         lists, nested by the indent before the marker
+//   " * a" " 1. a"                         lists, nested by the indent before the marker; " 1.#3 a" on the
+//                                          item that opens a list its start, as toMoinMoin writes it
 //   ||a||b||                               table rows; <span> markup and |||| spans dropped, one notice
 //   {{{ ... }}} over lines                 a code block; a #!name first line its language
 //   ----  ## comments  #pragma lines       a divider; comments and the page's # lines left out
@@ -23,12 +25,19 @@ import { safeImageUrl, safeUrl } from './util.js';
 const text = (value) => ({ type: 'text', value });
 const BLANK = /^[ \t]*$/;
 const HEADING = /^(={1,5})[ \t]/;
-const ITEM = /^([ \t]+)(\*|\d+\.|[aAiI]\.)(?:#\d+)?(?:[ \t]+|$)/;
+const ITEM = /^([ \t]+)(\*|\d+\.|[aAiI]\.)(?:#(\d+))?(?:[ \t]+|$)/;
 const ROW = /^[ \t]*\|\|/;
 const RULE = /^-{4,}[ \t]*$/;
 const OPEN = /^[ \t]*(\{{3,})/;
-const WEB = /https?:\/\/[^\s<>"'[\]{}|]+/y;
+// A web address, as the writer leaves one as written: no letter or digit before it, nor a lone _. Two or more
+// _ before it the writer wraps, so a } stands there. Only the words since the last mark count: the __ that
+// closed an underline is not a _ before the address.
+const WEB = /https?:\/\/[^\s<>"'[\]{}|\\]+/y;
+const WEB_BEFORE = /(?:[\p{L}\p{N}]|(?<!_)_)$/u;
 const WORD = /[\p{L}\p{N}]/u;
+// A CamelCase word, as the writer's escape finds it: after a ! that no letter or digit stands before, the ! is
+// MoinMoin's escape. Only a letter or digit after it goes on the word: a _ may open a __ the writer wrapped.
+const CAMEL = /(?:\p{Lu}[\p{Ll}\p{N}]+){2,}(?![\p{L}\p{N}])/uy;
 const MARKS = { __: ['__', 'underline'], ',,': [',,', 'sub'], '--(': [')--', 'strikethrough'] };
 const PAIRS = { '[[': ']]', '{{': '}}', '<<': '>>' };
 // A path that leaves the page's folder: a .. step, or led by / or \.
@@ -102,12 +111,128 @@ export function fromMoinMoin(moin, limits) {
   function inline(s, linked = false, depth = 0) {
     if (!meter.spend(s.length + 1) || depth >= MAX_VALUE_DEPTH) return [text(s)];
     const found = new Map();
-    // The first place from `from` on where `m` closes; `quotes` a run of exactly that many '. `from` only grows.
+    // Code as the loop below reads it: `{{{ }}}` and ` ` spans, read past links, macros, images and addresses as
+    // the loop reads past them, and in a link's or image's words as the loop reads those. inCode[k] is the end of
+    // the span k stands in, 0 out of code; a mark's closer is never there, so ''a `b''c` d'' is one italic. An
+    // address ends before a mark's closer in it (__ ,, )-- ^), as the loop reads it in that mark's words, so
+    // __https://e.com/x__`a` reads its ` ` as the loop does. Each token is searched for once from where it stopped.
+    let inCode = null;
+    if (s.includes('`') || s.includes('{{{')) {
+      inCode = new Int32Array(s.length);
+      const seen = new Map();
+      const next = (tok, at) => {
+        let e = seen.get(tok);
+        if (e === undefined || (e !== -1 && e < at)) seen.set(tok, (e = s.indexOf(tok, at)));
+        return e;
+      };
+      const SCHEME = /https?:\/\//y;
+      // In a link's words: where they end (`limit`) and where the scan goes on after the link (`resume`).
+      let limit = s.length;
+      let resume = -1;
+      let webEnd = -1;
+      for (let k = 0; k < s.length; k++) {
+        if (k >= limit) {
+          [k, limit] = [resume - 1, s.length];
+          continue;
+        }
+        let end = -1;
+        let code = false;
+        const two = s.slice(k, k + 2);
+        if (s.startsWith('{{{', k)) {
+          const e = next('}}}', k + 3);
+          if (e === -1 || e + 3 > limit) k += 2;
+          else [end, code] = [e + 3, true];
+        } else if (s[k] === '`') {
+          const e = next('`', k + 1);
+          if (e > k + 1 && e + 1 <= limit) [end, code] = [e + 1, true];
+        } else if (PAIRS[two]) {
+          const e = next(PAIRS[two], k + 2);
+          if (e !== -1 && e + 2 <= limit) {
+            const bar = two === '<<' || limit < s.length ? -1 : next('|', k + 2);
+            if (bar !== -1 && bar < e) {
+              // The words, from the | to the next | or the closer, read for code as the loop reads them.
+              const after = next('|', bar + 1);
+              [limit, resume] = [after === -1 || after > e ? e : after, e + 2];
+              k = bar;
+              continue;
+            }
+            end = e + 2;
+          }
+        } else if (s[k] === 'h' && !WEB_BEFORE.test(s.slice(Math.max(0, k - 2), k))) {
+          SCHEME.lastIndex = k;
+          const scheme = SCHEME.exec(s)?.[0].length ?? 0;
+          if (scheme && k + scheme >= webEnd) {
+            WEB.lastIndex = k;
+            webEnd = k + (WEB.exec(s)?.[0].length ?? 0);
+          }
+          if (scheme && k + scheme < webEnd) {
+            let cut = Math.min(webEnd, limit);
+            for (const m of ['__', ',,', ')--', '^']) {
+              const at = next(m, k);
+              if (at !== -1) cut = Math.min(cut, at);
+            }
+            const url = urlEnd(s.slice(k, cut));
+            if (url.length > scheme) end = k + url.length;
+          }
+        }
+        if (end === -1) continue;
+        if (code) inCode.fill(end, k, end);
+        k = end - 1;
+      }
+    }
+    // A run of ' at `at` that closes `m`: exactly that many ', or that many and then the '' ''' or ''''' that
+    // opens the next mark. toMoinMoin writes marks side by side so: '''a''''''b''' (bold twice), '''a'''''b''
+    // (bold, then italic), ''a'''''b''' and '''''a''''''''b''', and MoinMoin reads each run as the closer,
+    // then the opener.
+    const closes = (m, at) => {
+      if (s[at - 1] === "'") return false;
+      let end = at + m.length;
+      while (s[end] === "'" && end - at <= m.length + 5) end++;
+      const rest = end - at - m.length;
+      return rest === 0 || rest === 2 || rest === 3 || rest === 5;
+    };
+    // Links, images and macros as the loop below reads them: [[ ]], {{ }} and << >> past code, as one span each.
+    // inPair[k] is the end of the span k stands in, 0 out of one; a '' ''' or ''''' closer is never there, so
+    // '''[[page|'''''b''''']]''' is a bold link whose words are bold italic. Each closer is searched for once
+    // from where it stopped, so this is one pass.
+    let inPair = null;
+    if (s.includes("''") && (s.includes('[[') || s.includes('{{') || s.includes('<<'))) {
+      inPair = new Int32Array(s.length);
+      const seen = new Map();
+      const next = (tok, at) => {
+        let e = seen.get(tok);
+        if (e === undefined || (e !== -1 && e < at)) {
+          e = s.indexOf(tok, at);
+          while (e !== -1 && inCode && inCode[e]) e = s.indexOf(tok, inCode[e]);
+          seen.set(tok, e);
+        }
+        return e;
+      };
+      for (let k = 0; k < s.length; k++) {
+        if (inCode && inCode[k]) {
+          k = inCode[k] - 1;
+          continue;
+        }
+        if (s.startsWith('{{{', k)) {
+          k += 2;
+          continue;
+        }
+        const shut = PAIRS[s.slice(k, k + 2)];
+        if (!shut) continue;
+        const e = next(shut, k + 2);
+        if (e === -1) continue;
+        inPair.fill(e + 2, k, e + 2);
+        k = e + 1;
+      }
+    }
+    // The first place from `from` on where `m` closes; quotes as `closes` says. `from` only grows.
     const closer = (m, from) => {
       let at = found.get(m);
       if (at === undefined || (at !== -1 && at < from)) {
         at = s.indexOf(m, from);
-        if (m[0] === "'") while (at !== -1 && (s[at - 1] === "'" || s[at + m.length] === "'")) at = s.indexOf(m, at + m.length);
+        const code = m !== '}}}' && m !== '`' && inCode;
+        const pair = m[0] === "'" && inPair;
+        while (at !== -1 && ((code && inCode[at]) || (pair && inPair[at]) || (m[0] === "'" && !closes(m, at)))) at = s.indexOf(m, code && inCode[at] ? inCode[at] : pair && inPair[at] ? inPair[at] : at + m.length);
         found.set(m, at);
       }
       return at;
@@ -134,7 +259,8 @@ export function fromMoinMoin(moin, limits) {
       } else if (c === '`') {
         const end = closer('`', i + 1);
         if (end > i + 1) i = put(i, end + 1, [{ type: 'code', value: s.slice(i + 1, end) }]);
-      } else if (c === "'" && s[i + 1] === "'" && s[i - 1] !== "'") {
+      } else if (c === "'" && s[i + 1] === "'" && (s[i - 1] !== "'" || i === from)) {
+        // Right where a mark closed, the rest of a doubled run opens the mark again.
         let run = 2;
         while (s[i + run] === "'") run++;
         const n = run >= 5 ? 5 : run >= 3 ? 3 : 2;
@@ -181,12 +307,18 @@ export function fromMoinMoin(moin, limits) {
         const end = closer(shut, i + open.length);
         if (end === -1 || end === i + open.length) continue;
         i = put(i, end + shut.length, wrap(type, flat(inline(s.slice(i + open.length, end), linked, depth + 1))));
-      } else if (c === 'h' && !linked && !WORD.test(s[i - 1] ?? '')) {
+      } else if (c === '!' && !WORD.test(s[i - 1] ?? '')) {
+        CAMEL.lastIndex = i + 1;
+        if (CAMEL.test(s)) i = put(i, i + 1, []);
+      } else if (c === 'h' && !WEB_BEFORE.test(s.slice(Math.max(from, i - 2), i))) {
         WEB.lastIndex = i;
         const m = WEB.exec(s);
         const url = m ? urlEnd(m[0]) : '';
-        const href = url.length > url.indexOf('://') + 3 ? safeUrl(url) : null;
-        if (href !== null) i = put(i, i + url.length, [{ type: 'link', href, children: [text(url)] }]);
+        if (url.length > url.indexOf('://') + 3) {
+          // An address is read as written: a link, or its words in a link's words or where safeUrl refuses it.
+          const href = linked ? null : safeUrl(url);
+          i = put(i, i + url.length, [href === null ? text(url) : { type: 'link', href, children: [text(url)] }]);
+        }
       }
     }
     out.push(text(s.slice(from)));
@@ -327,7 +459,9 @@ export function fromMoinMoin(moin, limits) {
         if (stack.length >= MOST_LISTS && stack.at(-1).indent < indent) indent = stack.at(-1).indent;
         let last = stack.at(-1);
         if (!last || last.indent < indent || last.list.ordered !== ordered) {
-          const list = { type: 'list', ordered, items: [] };
+          // #n on the item that opens an ordered list is its start; on a later item MoinMoin reads none.
+          const start = ordered && m[3] !== undefined ? Number(m[3]) : 1;
+          const list = { type: 'list', ordered, ...(Number.isSafeInteger(start) && start !== 1 ? { start } : {}), items: [] };
           if (last && last.indent === indent) stack.pop();
           const parent = stack.at(-1)?.list.items;
           if (!parent) lists.push(list);

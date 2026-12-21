@@ -11,7 +11,32 @@ export const isNotebook = (file) => typeof file === 'string' && file.toLowerCase
 const ANSI = /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b[@-_]/g;
 const plainText = (s) => s.replace(ANSI, '');
 const source = (s) => (Array.isArray(s) ? s.join('') : typeof s === 'string' ? s : '');
-const trimEnd = (s) => s.replace(/\n+$/, '');
+// The text without its closing line ends, cut by one walk back from the end: /\n+$/ tries a run of line ends
+// from each of its characters, a square on a long run that something other than a line end follows.
+const trimEnd = (s) => {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end--;
+  return end === s.length ? s : s.slice(0, end);
+};
+// Whether `text` holds `part`, in UTF-16 code units as includes reads them, in one walk (Knuth-Morris-Pratt):
+// includes can try a long near-match again from each place, a square on a traceback much like its last line.
+function holds(text, part) {
+  const m = part.length;
+  if (m === 0) return true;
+  if (m > text.length) return false;
+  const back = new Int32Array(m);
+  for (let i = 1, k = 0; i < m; i++) {
+    while (k > 0 && part.charCodeAt(i) !== part.charCodeAt(k)) k = back[k - 1];
+    if (part.charCodeAt(i) === part.charCodeAt(k)) k++;
+    back[i] = k;
+  }
+  for (let i = 0, k = 0; i < text.length; i++) {
+    while (k > 0 && text.charCodeAt(i) !== part.charCodeAt(k)) k = back[k - 1];
+    if (text.charCodeAt(i) === part.charCodeAt(k)) k++;
+    if (k === m) return true;
+  }
+  return false;
+}
 const inlineText = (nodes) => (Array.isArray(nodes) ? nodes.map((n) => (typeof n?.value === 'string' ? n.value : typeof n?.text === 'string' ? n.text : inlineText(n?.content ?? n?.children))).join('') : '');
 const shell = (title, text) => ({ type: 'terminal', ...(title ? { title } : {}), children: [{ type: 'code', lang: 'text', value: text }] });
 
@@ -74,16 +99,27 @@ export function readNotebook(text, { images: stem, inline, allCells = false } = 
   const blocks = [];
   const notices = [];
   const files = [];
+  // The names in files, so a name already written is found at once, not by a walk of files for each image.
+  const named = new Set();
   let imagesLeftOut = 0;
   const honoured = new Map();
   // A Markdown cell's ![x](attachment:name) pointed at its image: a file beside the doc, else a data:image URL.
   const attachments = (md, attached, cell) => {
     if (!attached || typeof attached !== 'object') return md;
+    // Each attachment's type and base64, read once: a cell naming one image many times reads it once, not each time.
+    const read = new Map();
+    const attachment = (name) => {
+      if (!read.has(name)) {
+        const type = Object.hasOwn(attached, name) ? ATTACHED.find((t) => source(attached[name]?.[t])) : undefined;
+        read.set(name, type ? { type, base64: source(attached[name][type]).replace(/\s+/g, '') } : null);
+      }
+      return read.get(name);
+    };
     return md.replace(/(\]\(\s*)(<?)attachment:([^)\s>]+)(>?)/g, (whole, open, lt, raw, gt) => {
       const name = unescaped(raw);
-      const type = Object.hasOwn(attached, name) ? ATTACHED.find((t) => source(attached[name]?.[t])) : undefined;
-      if (!type) return whole;
-      const base64 = source(attached[name][type]).replace(/\s+/g, '');
+      const found = attachment(name);
+      if (!found) return whole;
+      const { type, base64 } = found;
       if (stem === undefined) {
         const max = inline ?? MAX_ATTACHMENT;
         const bytes = decodedBytes(base64);
@@ -92,7 +128,10 @@ export function readNotebook(text, { images: stem, inline, allCells = false } = 
         return whole;
       }
       const file = `${stem}-cell-${cell}-${name.replace(/[^\w.-]+/g, '-')}`;
-      if (!files.some((f) => f.name === file)) files.push({ name: file, base64 });
+      if (!named.has(file)) {
+        named.add(file);
+        files.push({ name: file, base64 });
+      }
       return `${open}${lt}./${file}${gt}`;
     });
   };
@@ -139,7 +178,7 @@ export function readNotebook(text, { images: stem, inline, allCells = false } = 
       } else if (out?.output_type === 'error') {
         const head = `${plainText(String(out.ename ?? 'Error'))}: ${plainText(String(out.evalue ?? ''))}`;
         const trace = trimEnd(plainText((Array.isArray(out.traceback) ? out.traceback : []).join('\n')));
-        into.push(shell(plainText(String(out.ename ?? 'Error')), trace.includes(head) ? trace : trace ? `${trace}\n${head}` : head));
+        into.push(shell(plainText(String(out.ename ?? 'Error')), holds(trace, head) ? trace : trace ? `${trace}\n${head}` : head));
       } else if (out?.output_type === 'execute_result' || out?.output_type === 'display_data') {
         const data = out.data ?? {};
         const image = IMAGES.find(([type]) => data[type]);
@@ -153,6 +192,7 @@ export function readNotebook(text, { images: stem, inline, allCells = false } = 
           else {
             shot++;
             const name = `${stem}-cell-${cell}${shot > 1 ? `-${shot}` : ''}.${image[1]}`;
+            named.add(name);
             files.push({ name, base64 });
             into.push({ type: 'image', src: name, alt: `Output of cell ${cell}` });
           }

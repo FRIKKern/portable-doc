@@ -8,6 +8,8 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { JSDOM } from 'jsdom';
 import { filterBlocks, generateDocsSite } from './generate-docs-site.mjs';
+import { readBlockSchema } from '../packages/validate/spec-schema.js';
+import { MIN_BLOCK_GOLDENS } from './lib/pack.mjs';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-filter-'));
 let index;
@@ -40,7 +42,7 @@ test("typing 'call' leaves only callout, h2 finds heading, no match says so, and
     const tiers = document.querySelectorAll('#block-list h3').length;
 
     assert.equal(box.closest('.find').hidden, false, 'the script shows the box');
-    assert.ok(items.length >= 80, `${items.length} types`);
+    assert.ok(items.length >= MIN_BLOCK_GOLDENS, `${items.length} types`);
     assert.equal(shown().length, items.length);
     assert.equal(count.textContent, `${items.length} types`);
 
@@ -68,7 +70,7 @@ test("typing 'call' leaves only callout, h2 finds heading, no match says so, and
 });
 
 test('a field name narrows the list', () => {
-  const { blocks } = JSON.parse(fs.readFileSync(new URL('../spec/blocks.schema.json', import.meta.url), 'utf8')).definitions;
+  const { blocks } = readBlockSchema().definitions;
   const takes = (type) => Object.keys(blocks[type].properties ?? {}).some((name) => name !== 'type' && name.toLowerCase().includes('caption'));
   const expected = Object.keys(blocks).filter(takes).sort();
   assert.ok(expected.includes('figure'), `caption types: ${expected.join(', ')}`);

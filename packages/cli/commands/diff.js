@@ -16,7 +16,7 @@ import { checkAsBlock, runAsBlock } from '../diff-as-block.js';
 import { MAX_LINES, lineDiff, linesOf, unified } from '../diff-text.js';
 import { isNotebook } from '../notebook-import.js';
 import { importText, importsText, noticeLine } from './import.js';
-import { jsonFailureText, parseJson } from '../json.js';
+import { jsonFailureText, jsonSafe, parseJson } from '../json.js';
 import { UsageError, colorOn, jsonText, paint as sgr, parseArgs, readUtf8, readWords, sameFile } from '../shared.js';
 import { clip, shown } from '../words.js';
 
@@ -156,6 +156,13 @@ const looksLikeJson = (s) => s === '' || parseJson(s).ok;
 // A number past JSON's range (1e999) reads Infinity, as validate shows it, not the null JSON.stringify writes.
 const value = (v) => (v === undefined ? '(none)' : typeof v === 'number' && !Number.isFinite(v) ? String(v) : shown(clip(typeof v === 'string' && !looksLikeJson(v) ? v : JSON.stringify(v), MAX_VALUE)));
 
+// JSON.parse reads these numbers as infinities, which JSON.stringify would turn into null.
+function keepOverflow(key, v) {
+  if (v === Infinity) return JSON.rawJSON('1e999');
+  if (v === -Infinity) return JSON.rawJSON('-1e999');
+  return v;
+}
+
 // The last max characters of s, cut on a whole character: the words next to the change that follows.
 function clipStart(s, max = MAX_VALUE) {
   if (s.length <= max) return s;
@@ -293,7 +300,11 @@ export async function run(args, io) {
   const ok = result.equal ? 0 : 1;
   if (opts.html) return writePage(htmlPage(result, a, b, names), opts.output, io, ok);
   if (opts.stat) return io.stdout(`${countsLine(result.summary)}\n`), ok;
-  if (opts.json) return io.stdout(jsonText({ equal: result.equal, from: names[0], to: names[1], summary: result.summary, changes: result.changes })), opts.git ? 0 : ok;
+  if (opts.json) {
+    const out = { equal: result.equal, from: names[0], to: names[1], summary: result.summary, changes: result.changes };
+    io.stdout(`${jsonSafe(JSON.stringify(out, keepOverflow, 2))}\n`);
+    return opts.git ? 0 : ok;
+  }
   if (result.equal) {
     if (opts.git) io.stdout(`${head}: the same blocks; only the JSON layout differs\n`);
     return 0;

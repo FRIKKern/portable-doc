@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { diagnostics, frame, framer } from './lsp-core.js';
 
 const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
 
 /** portable-doc lsp as a child: send, ask, next(predicate) for the next message it sends that matches, and its exit. */
 function client() {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
   const seen = [];
   const waiting = [];
   const settle = () => {
@@ -42,7 +42,7 @@ const linked = (href) => `{ "type": "paragraph", "content": [{ "type": "text", "
 const doc = (...blocks) => `{\n  "blocks": [\n    ${blocks.join(',\n    ')}\n  ]\n}\n`;
 const codes = (list) => list.map((d) => d.code).sort();
 
-test('lsp checks every doc under the workspace folder: pushed after initialized, pulled with resultIds, pushed again when a file changes on disk', async () => {
+test('lsp checks every doc under the workspace folder: pushed after initialized, pulled with resultIds, pushed again when a file changes on disk', { timeout: LSP_TIMEOUT_MS }, async () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-lsp-ws-')));
   const lsp = client();
   try {
@@ -100,7 +100,7 @@ test('lsp checks every doc under the workspace folder: pushed after initialized,
   }
 });
 
-test('lsp diagnostics warn on a doc over portable-doc.json\'s budget, as check does', () => {
+test('lsp diagnostics warn on a doc over portable-doc.json\'s budget, as check does', { timeout: LSP_TIMEOUT_MS }, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-lsp-budget-'));
   try {
     const file = path.join(dir, 'guide.json');

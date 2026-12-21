@@ -7,7 +7,7 @@ import { accessibilityOf } from '../../cli/commands/accessibility.js';
 import { METRICS, badgeOf, gradesOf } from '../../cli/commands/badge.js';
 import { UsageError } from '../../cli/shared.js';
 import { shown } from '../../cli/words.js';
-import { DOC, LOCAL, bad, result } from '../tool-kit.js';
+import { DOC, LOCAL, argumentText, bad, result } from '../tool-kit.js';
 import { MAX_REPORT_DOCS, reportOf } from './report.js';
 
 const MAX_LIMIT = 1000000;
@@ -60,7 +60,7 @@ const limit = (name, n) => {
 
 export function handler(args, size) {
   const { docs, metric, label, ok, warn } = args;
-  if (!METRICS.includes(metric)) throw bad(`metric must be one of ${METRICS.join(', ')}, not ${shown(String(metric))}`);
+  if (!METRICS.includes(metric)) throw bad(`metric must be one of ${METRICS.join(', ')}, not ${shown(argumentText(metric))}`);
   if (label !== undefined && (typeof label !== 'string' || label === '' || label.length > MAX_LABEL)) throw bad(`label must be text of 1 to ${MAX_LABEL} characters`);
   let grades;
   try {

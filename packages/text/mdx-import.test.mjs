@@ -151,3 +151,8 @@ test('lines that start with import or export but are no ESM are read once each: 
   const far = readMdx(`import {\n${'  a,\n'.repeat(5000)}} from 'x';\n\ntext\n\nexport const y = (\n1\n\nafter\n`);
   assert.deepEqual(far.blocks, [p('text'), p('after')]);
 });
+
+test('an Admonition title keeps its backslashes as written: a JSX string holds no escapes', () => {
+  const { blocks } = read('<Admonition type="tip" title="C:\\dir \\*x\\* [y]">\n\nBody.\n\n</Admonition>\n');
+  assert.deepEqual(blocks, [{ type: 'callout', tone: 'success', title: 'C:\\dir \\*x\\* [y]', content: [t('Body.')] }]);
+});

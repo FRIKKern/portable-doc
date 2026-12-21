@@ -112,3 +112,16 @@ test('a 2 MB doc of markup, headings, lists and footnote markers is written in u
   const text = out.replace(/^(?:=+ |- )/gm, '').replace(/#footnote\[a note\]<fn-1>|#footnote\(<fn-1>\)/g, '');
   assert.ok(!/(?<!\\)[#*_`$@<[\]~]/.test(text), 'every markup character of the text is escaped');
 });
+
+test('code holding 200,000 blank lines is written in linear time, its line ends at the end dropped', () => {
+  const blank = '\n'.repeat(200_000);
+  const out = underBudget(200, () => toTypst([{ type: 'code', value: `a${blank}b${blank}`, lang: 'py' }]));
+  assert.equal(out, `\`\`\`py\na${blank}b\n\`\`\`\n`);
+});
+
+test('text marked sup or sub is written #super[…] and #sub[…], so H₂O and mc² keep their raised and lowered digits', () => {
+  assert.equal(toTypst([p(t('H'), t('2', ['sub']), t('O and mc'), t('2', [{ type: 'superscript' }]))]), 'H#sub[2]O and mc#super[2]\n');
+  assert.equal(toTypst([p(t('x'), t('n', [{ type: 'subscript' }]), t(' and e'), t('-x', ['sup']))]), 'x#sub[n] and e#super[\\-x]\n');
+  // A node of its own, as the inline tree holds one; the spaces around it stay outside the call.
+  assert.equal(toTypst([p(t('1'), { type: 'sup', children: [t('st ')] }, { type: 'subscript', children: [t('[i]', ['strong'])] })]), '1#super[st] #sub[*\\[i\\]*]\n');
+});

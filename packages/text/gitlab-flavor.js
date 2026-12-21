@@ -4,10 +4,10 @@
 //   a callout          > [!note] Title (tip, important, caution, warning), then its text and body
 //   an equation        $`tex`$ inline, ```math on display (blocks-apps.js writes both already)
 //   an expandable      <details><summary>words</summary>, its body as Markdown, then </details>
-// fromMarkdown reads the callout, the maths and the expandable back. In the doc's words every $
-// is escaped (GitLab reads $x$ as maths), and so is ::include (GitLab would pull in a file) and a
-// line opening with ;;; or +++ (front matter). A summary's words are HTML-escaped, so one holding
-// </details> cannot close it.
+// fromMarkdown reads the toc, the callout, the maths and the expandable back. In the doc's words
+// every $ is escaped (GitLab reads $x$ as maths), and so is ::include (GitLab would pull in a file)
+// and a line opening with ;;; or +++ (front matter). A summary's words are HTML-escaped, so one
+// holding </details> cannot close it.
 
 import { escLineStart, isMap, nonblank, paras, quote, str } from './util.js';
 
@@ -29,6 +29,15 @@ export function gitlabCallout(b, ctx, tone, content, rest) {
   const type = str(b.tone).trim().toLowerCase() === 'important' ? 'important' : (TYPES[tone] ?? 'note');
   const title = ctx.text(nonblank(b.title), { oneLine: true });
   return quote(paras([`[!${type}]${title === '' ? '' : ` ${title}`}`, content].filter(Boolean).join('\n'), rest));
+}
+
+/**
+ * A paragraph node that is [[_TOC_]] alone, as toMarkdown writes a toc block here and GitLab (and an
+ * Azure DevOps wiki) fills, as [toc block], else null. One with words beside it, an alias or an
+ * escape stays what it reads as.
+ */
+export function loneToc(node) {
+  return str(node.children[0]?.tok?.content).trim() === '[[_TOC_]]' ? [{ type: 'toc' }] : null;
 }
 
 const escHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

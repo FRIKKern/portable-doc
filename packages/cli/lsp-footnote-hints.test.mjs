@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { frame, framer } from './lsp-core.js';
 import { footnoteHints } from './lsp-footnotes.js';
 
@@ -9,7 +9,7 @@ const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
 
 /** portable-doc lsp as a child: send, ask and its exit. */
 function client() {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
   const waiting = new Map();
   child.stdout.on('data', framer((m) => waiting.get(m.id)?.(m)));
   const exited = new Promise((resolve) => child.on('exit', (code) => resolve(code)));
@@ -45,7 +45,7 @@ const after = (line, marker) => ({ line, character: rows[line].indexOf(marker) +
 const on = (line, marker) => ({ line, character: rows[line].indexOf(marker) + 1 });
 const whole = (line) => ({ start: { line, character: 6 }, end: { line, character: rows[line].length - (rows[line].endsWith(',') ? 1 : 0) } });
 
-test('lsp hints each [n] marker with its note, goes from a marker to its note and lists a note\'s markers', async () => {
+test('lsp hints each [n] marker with its note, goes from a marker to its note and lists a note\'s markers', { timeout: LSP_TIMEOUT_MS }, async () => {
   const uri = 'file:///tmp/portable-doc-footnotes/tides.json';
   const lsp = client();
   try {
@@ -84,7 +84,7 @@ test('lsp hints each [n] marker with its note, goes from a marker to its note an
   }
 });
 
-test('a doc with no footnote block, or bad JSON, gets no footnote hints', () => {
+test('a doc with no footnote block, or bad JSON, gets no footnote hints', { timeout: LSP_TIMEOUT_MS }, () => {
   const plain = JSON.stringify({ blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'See item [1].' }] }] });
   assert.deepEqual(footnoteHints(plain), []);
   assert.deepEqual(footnoteHints('{ "blocks": ['), []);

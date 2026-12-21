@@ -3,11 +3,11 @@
 // and a mark across the cut carried into both; a long sentence starts a new paragraph after it; a
 // paragraph of one sentence gets no split.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { toPlainText } from '@portable-doc/text';
 import { validate } from '@portable-doc/validate';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { frame, framer } from './lsp-core.js';
 
 const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
@@ -15,7 +15,7 @@ const URI = 'file:///tmp/portable-doc-lsp-split/notes.json';
 
 /** portable-doc lsp as a child: request(method, params) for its reply, open(text), and stop() for its exit code. */
 function client() {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
   const replies = new Map();
   let id = 0;
   child.stdout.on('data', framer((m) => m.id !== undefined && replies.get(m.id)?.(m)));
@@ -53,7 +53,7 @@ const sentence = (i, n = 25) => `${Array.from({ length: n }, (_, k) => `s${i}w${
 const docOf = (paragraph) => `${JSON.stringify({ blocks: [{ type: 'heading', level: 1, content: [{ type: 'text', value: 'Notes' }] }, paragraph] }, null, 2)}\n`;
 const marked = (nodes, type) => nodes.some((n) => n.type === type || (Array.isArray(n.children) && marked(n.children, type)));
 
-test('a 200-word paragraph of eight sentences splits after sentence 4, the bold run across the cut bold in both halves', async () => {
+test('a 200-word paragraph of eight sentences splits after sentence 4, the bold run across the cut bold in both halves', { timeout: LSP_TIMEOUT_MS }, async () => {
   const words = sentence(4).split(' ');
   const s5 = sentence(5).split(' ');
   const content = [
@@ -76,7 +76,7 @@ test('a 200-word paragraph of eight sentences splits after sentence 4, the bold 
   assert.deepEqual(two.content[0], { type: 'strong', children: [{ type: 'text', value: s5.slice(0, 5).join(' ') }] });
 });
 
-test('a long sentence in a paragraph of three starts a new paragraph after it', async () => {
+test('a long sentence in a paragraph of three starts a new paragraph after it', { timeout: LSP_TIMEOUT_MS }, async () => {
   const text = docOf({ type: 'paragraph', content: [{ type: 'text', value: [sentence(1, 10), sentence(2, 40), sentence(3, 10)].join(' ') }] });
   const actions = await splits(text);
   assert.deepEqual(actions.map((a) => a.title), ['Start a new paragraph after this sentence']);
@@ -86,7 +86,7 @@ test('a long sentence in a paragraph of three starts a new paragraph after it', 
   assert.ok(doc.blocks.slice(1).every((b) => !Object.hasOwn(b, 'id')));
 });
 
-test('a paragraph of one long sentence gets no split', async () => {
+test('a paragraph of one long sentence gets no split', { timeout: LSP_TIMEOUT_MS }, async () => {
   const text = docOf({ type: 'paragraph', id: 'one', content: [{ type: 'text', value: sentence(1, 160) }] });
   assert.deepEqual(await splits(text), []);
 });

@@ -9,6 +9,8 @@ import { toMarkdown, toPlainText } from '@portable-doc/text';
 import { main } from './index.js';
 import { BUILT_IN, COMMAND_FILE, MANIFEST, loadCommands } from './registry.js';
 import { writeWords } from './shared.js';
+import { readBlockSchema } from '../validate/spec-schema.js';
+import { movedOut } from '../../scripts/lib/app-pack-types.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..', '..');
@@ -203,10 +205,24 @@ test('render --round-trip words a block holding an old field name and its curren
 });
 
 test('render html is the React renderer\'s markup, field and embed blocks included', () => {
-  const doc = [{ type: 'heading', level: 2, text: 'Hello' }, { type: 'field-color', label: 'Accent', value: '#1e5347' }, { type: 'embed', target: 'Notes' }];
+  // field-color and embed while the spec has them; Barkpark's split moves both to an app pack
+  // (scripts/lib/app-pack-types.mjs), and a doc holding a type the spec does not have is not rendered.
+  const spec = readBlockSchema();
+  const has = (type) => Object.hasOwn(spec.definitions.blocks, type);
+  for (const type of ['field-color', 'embed']) assert.ok(has(type) || movedOut(type, spec), `${type} is in the spec or moved to an app pack`);
+  const doc = [
+    { type: 'heading', level: 2, text: 'Hello' },
+    ...(has('field-color') ? [{ type: 'field-color', label: 'Accent', value: '#1e5347' }] : []),
+    ...(has('embed') ? [{ type: 'embed', target: 'Notes' }] : []),
+  ];
   const r = run(['render', '--format', 'html'], JSON.stringify(doc));
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /^<div class="bp-paper-surface"><h2>Hello<\/h2><div class="bp-field"><span class="bp-field__l">Accent<\/span>.*background:#1e5347.*data-embed="Notes">↪ Notes<\/section><\/div>\n$/s);
+  const want = [
+    '<h2>Hello<\\/h2>',
+    has('field-color') && '<div class="bp-field"><span class="bp-field__l">Accent<\\/span>.*background:#1e5347',
+    has('embed') && '.*data-embed="Notes">↪ Notes<\\/section>',
+  ].filter(Boolean).join('');
+  assert.match(r.stdout, new RegExp(`^<div class="bp-paper-surface">${want}<\\/div>\\n$`, 's'));
   assert.doesNotMatch(r.stdout, /Unsupported block|invalid block/);
 });
 
@@ -360,6 +376,64 @@ test('--help and --version print and exit 0', async () => {
   assert.deepEqual(await call(['-h']), await call(['--help']));
   assert.equal(run(['-v']).stdout, '0.0.0\n');
   assert.match((await call(['render', '--help'])).stdout, /--format/);
+});
+
+test('surface checkpoints are discoverable and report success from files and stdin', async () => {
+  const doc = {
+    preheader: 'A week at the harbour',
+    blocks: [{ type: 'section', blocks: [{ type: 'h1', text: 'Harbour notes' }, { type: 'divider' }] }],
+  };
+  const file = write('surface-checkpoints.json', doc);
+  for (const command of ['email-audit', 'tui-surface', 'web-audit']) {
+    assert.match((await call(['--help'])).stdout, new RegExp(`^  ${command} \\[file\\] \\[--json\\]`, 'm'));
+    const help = await call(['help', command]);
+    assert.equal(help.status, 0);
+    assert.match(help.stdout, new RegExp(`^Usage: portable-doc ${command}`));
+
+    const args = [command, '--json'];
+    const onDisk = run([...args, file]);
+    assert.equal(onDisk.status, 0, onDisk.stderr);
+    const expected = { status: onDisk.status, stdout: onDisk.stdout, stderr: onDisk.stderr };
+    const { status, stdout, stderr } = run([...args, '-'], JSON.stringify(doc));
+    assert.deepEqual({ status, stdout, stderr }, expected);
+    assert.deepEqual(await call(args, JSON.stringify(doc)), expected);
+    const report = JSON.parse(onDisk.stdout);
+    if (command === 'email-audit') assert.deepEqual(report, { ok: true, surface: 'email', stage: 'safe-checkpoint', issues: [] });
+    else {
+      assert.equal(report.stage1.ok, true);
+      assert.deepEqual(report.stage1.viewports.map(({ columns, width }) => columns ?? width),
+        command === 'tui-surface' ? [80, 100, 160] : [1280, 768, 375]);
+      assert.deepEqual(report.stage2.hints.map(({ path }) => path), ['/blocks/0/blocks/1']);
+    }
+  }
+});
+
+test('surface checkpoint findings and input failures have distinct exit codes', async () => {
+  const email = await call(['email-audit'], JSON.stringify({ title: 'Harbour notes', preheader: 'A preview', blocks: [] }));
+  assert.deepEqual(email, { status: 1, stderr: '', stdout: '<stdin>: empty_body at /blocks: Add content to the email body.\n' });
+  const tui = await call(['tui-surface'], JSON.stringify([{ type: 'code', value: 'x'.repeat(77) }]));
+  assert.equal(tui.status, 1);
+  assert.match(tui.stdout, /80×24: overflows\n    code-overflow at \/blocks\/0 \(needs 77 cells, has 76\)\n  100×32: fits/);
+  assert.equal(tui.stderr, '');
+
+  const web = await call(['web-audit'], JSON.stringify([{ type: 'code', value: 'x'.repeat(39) }]));
+  assert.equal(web.status, 1);
+  assert.match(web.stdout, /768px: fits\n  375px: overflow risk\n    code-overflow at \/0 \(needs 348px, has 343px\)/);
+  assert.equal(web.stderr, '');
+
+  for (const command of ['email-audit', 'tui-surface', 'web-audit']) {
+    for (const [args, input, diagnostic] of [
+      [['--json'], '{}', /not a doc/],
+      [[], '{', /bad JSON/],
+      [['a.json', 'b.json'], '', /takes one file/],
+      [['--wrong'], '[]', /unknown option --wrong/],
+    ]) {
+      const result = await call([command, ...args], input);
+      assert.equal(result.status, 2);
+      assert.equal(result.stdout, '');
+      assert.match(result.stderr, diagnostic);
+    }
+  }
 });
 
 test('a file named --help after -- is read as a file, not taken as a help request', async () => {

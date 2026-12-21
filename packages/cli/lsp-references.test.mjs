@@ -3,19 +3,19 @@
 // stdio server: every #link, ./doc.json#anchor link and [[wikilink]] to it across the workspace folder, each at its own
 // place in the source, from the backlink index (lsp-backlinks.js); includeDeclaration adds the heading itself.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { frame, framer } from './lsp-core.js';
 
 const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
 
 /** portable-doc lsp as a child: send, ask(method, params) for its reply, next(match) for the next message that matches. */
 function client() {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
   const seen = [];
   const waiting = [];
   const settle = () => {
@@ -63,7 +63,7 @@ const spot = (name, line, quoted) => {
 /** The position just inside the first `needle` on line `line` of guide.json. */
 const at = (line, needle) => ({ line, character: GUIDE.split('\n')[line].indexOf(needle) + 2 });
 
-test('lsp lists every link to a heading, a block id or the title across the folder, each with its source range', async () => {
+test('lsp lists every link to a heading, a block id or the title across the folder, each with its source range', { timeout: LSP_TIMEOUT_MS }, async () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-lsp-references-')));
   const lsp = client();
   try {

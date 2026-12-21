@@ -7,14 +7,17 @@
   "workspaces": ["packages/*", "!packages/editor"],
   "scripts": {
     "roadmap": "node scripts/generate-roadmap.mjs",
+    "hero": "node scripts/generate-hero.mjs",
+    "check:readme": "node scripts/check-readme.mjs",
     "heatmap": "node scripts/generate-heatmap.mjs",
     "timeline": "node scripts/readme-timeline.mjs",
     "alias-types": "node scripts/generate-alias-types.mjs",
     "docs:site": "node scripts/generate-docs-site.mjs",
     "sync": "node scripts/sync-from-barkpark.mjs",
+    "sync-lag": "node scripts/sync-lag.mjs",
     "test": "npm run react:build && node scripts/test-files.mjs --run",
     "check": "npm run check:fast && node scripts/test-files.mjs --run",
-    "check:fast": "node scripts/check-links.mjs && node scripts/check-docs.mjs && node scripts/check-pack.mjs && npm run react:build && npm run typecheck --workspace @portable-doc/react && npm run test --workspace @portable-doc/react",
+    "check:fast": "node scripts/check-links.mjs && node scripts/check-docs.mjs && node scripts/check-readme.mjs && node scripts/check-pack.mjs && npm run react:build && npm run typecheck --workspace @portable-doc/react && npm run test --workspace @portable-doc/react",
     "fences": "node scripts/fences.mjs",
     "react:build": "npm run build --workspace @portable-doc/react",
     "react:test": "npm run test --workspace @portable-doc/react",
@@ -23,5 +26,24 @@
     "code:pack": "node scripts/pack-code-release.mjs",
     "code:smoke": "node scripts/smoke-code-tarball.mjs"
   },
-  "devDependencies": { "acorn": "8.19.0", "esbuild": "0.27.7", "typescript": "5.9.3" }
+  "devDependencies": {
+    "@tiptap/core": "3.31.4",
+    "@tiptap/extension-highlight": "3.31.4",
+    "@tiptap/extension-link": "3.31.4",
+    "@tiptap/extension-placeholder": "3.31.4",
+    "@tiptap/extension-subscript": "3.31.4",
+    "@tiptap/extension-superscript": "3.31.4",
+    "@tiptap/extension-task-item": "3.31.4",
+    "@tiptap/extension-task-list": "3.31.4",
+    "@tiptap/extension-text-align": "3.31.4",
+    "@tiptap/extension-typography": "3.31.4",
+    "@tiptap/extension-underline": "3.31.4",
+    "@tiptap/pm": "3.31.4",
+    "@tiptap/starter-kit": "3.31.4",
+    "acorn": "8.19.0",
+    "esbuild": "0.27.7",
+    "jsdom": "25.0.1",
+    "markdown-it": "15.0.3",
+    "typescript": "5.9.3"
+  }
 }

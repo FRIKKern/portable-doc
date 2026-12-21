@@ -30,8 +30,21 @@ const font = (q, tag, s) => (s.trim() === '' ? s : /^'|'$/.test(s) ? `<${tag}>${
 const ABSOLUTE = /^[a-z][a-z0-9+.-]*:/i;
 const urlEsc = (u) => u.replace(/[\s[\]<>"'|{}]/g, (c) => encodeURIComponent(c));
 const pageName = (s) => s.replace(/[[\]{}|<>]/g, '').trim();
-/** A link: [url words] for an address, [[Page|words]] for a relative .json doc, [[#anchor|words]] in the doc. */
+// A space at either edge of a link's words is written beside the link, as [url words] and [[Page|words]]
+// read back trimmed. One scan in from each end, so a long run of spaces inside the words stays linear.
+const SPACE = /\s/;
 function link(href, label, c) {
+  let i = 0;
+  while (i < label.length && SPACE.test(label[i])) i++;
+  let e = label.length;
+  while (e > i && SPACE.test(label[e - 1])) e--;
+  if (i === 0 && e === label.length) return linkWords(href, label, c);
+  const words = linkWords(href, label.slice(i, e), c);
+  return `${label.slice(0, i)}${words}${label.slice(e)}`;
+}
+
+/** A link: [url words] for an address, [[Page|words]] for a relative .json doc, [[#anchor|words]] in the doc. */
+function linkWords(href, label, c) {
   const wiki = (page) => `[[${page}${label.trim() === '' ? '' : `|${label}`}]]`;
   const doc = /^(?:\.\/)?([^?#:]*\.json)(#.*)?$/i.exec(str(href).trim());
   if (doc) return wiki(pageName(`${c.pagePrefix}${doc[1].split('/').pop().replace(/\.json$/i, '')}${doc[2] ?? ''}`));
@@ -94,11 +107,25 @@ function leaf(n, c, linked) {
   return url === undefined ? out : link(url, out, c);
 }
 
+// Runs side by side: a mark's closing quotes then the next one's opening quotes would be read as one
+// longer run, so a <nowiki/> parts them.
+function glue(parts) {
+  const out = [];
+  let last = '';
+  for (const p of parts) {
+    if (p === '') continue;
+    if (last.endsWith("'") && p.startsWith("'")) out.push('<nowiki/>');
+    out.push(p);
+    last = p;
+  }
+  return out.join('');
+}
+
 /** Inline content as wikitext, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
 function inline(nodes, c, depth = 0, linked = false) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
   if (typeof nodes === 'string' || typeof nodes === 'number') return prose(str(nodes), c);
-  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, c, depth + 1, linked)).join('');
+  if (Array.isArray(nodes)) return glue(unwrap(nodes).map((n) => inline(n, c, depth + 1, linked)));
   if (!isMap(nodes)) return '';
   const n = nodes;
   const kids = (inLink = linked) => inline(asList(n.children), c, depth + 1, inLink);
@@ -136,9 +163,20 @@ const levelOf = (b, fixed) => {
 const FIXED = { h1: 1, h2: 2, h3: 3 };
 const isHeading = (b) => isMap(b) && (b.type === 'heading' || Object.hasOwn(FIXED, b.type));
 
+// The run of = at each end of a heading's words in <nowiki>, found by one scan in from each end:
+// /=+$/ started again at each = of a run that stops before the words do, so a long one took its square.
+function edgeEquals(t) {
+  let i = 0;
+  while (i < t.length && t[i] === '=') i++;
+  if (i === t.length) return i ? nowiki(t) : t;
+  let e = t.length;
+  while (t[e - 1] === '=') e--;
+  return `${i ? nowiki(t.slice(0, i)) : ''}${t.slice(i, e)}${e < t.length ? nowiki(t.slice(e)) : ''}`;
+}
+
 // Level n is n = signs each side; an = at either end of the words is shown as written.
 function heading(b, c, fixed) {
-  const t = oneLine(inline(body(b), c)).replace(/^=+|=+$/g, nowiki);
+  const t = edgeEquals(oneLine(inline(body(b), c)));
   const eq = '='.repeat(levelOf(b, fixed));
   return t === '' ? '' : `${eq} ${t} ${eq}`;
 }
@@ -174,8 +212,12 @@ function callout(b, c) {
 
 // Languages SyntaxHighlight names (Pygments' lexers); another is written with none.
 const LANGS = new Set('bash c clojure cpp csharp css dart diff docker dockerfile elixir erlang go graphql haskell html ini java javascript js json jsx kotlin latex lua make makefile markdown matlab nginx objective-c ocaml perl php powershell protobuf python py r ruby rust scala scss sh shell sql swift tex text toml ts tsx typescript vb xml yaml yml zsh'.split(' '));
+// Code's line ends at its end are dropped by one walk back from the end: /\n+$/ started again at each
+// line end of a run that stops before the code does, so a long one took its square.
 function code(source, lang) {
-  const src = source.replace(/\n+$/, '');
+  let end = source.length;
+  while (end > 0 && source.charCodeAt(end - 1) === 10) end--;
+  const src = source.slice(0, end);
   if (src.trim() === '') return '';
   // The one thing the tag cannot hold is its own end: such code is a <pre> with < and & as entities.
   if (/<\/syntaxhighlight/i.test(src)) return `<pre>${src.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</pre>`;

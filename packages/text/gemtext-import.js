@@ -3,12 +3,17 @@
 //   # ## ###              headings; a # on the page's first line is its title
 //   => address words      a link: a run of them right after a paragraph whose every link's words are in
 //                         that paragraph, in order, are links on those words (how a page written from
-//                         prose lists its links); any other run is a list of links. An address that ends
-//                         .png .jpg .jpeg .gif .webp .svg or .avif is an image, its words the alt
+//                         prose lists its links; a link with no words has its address as its words);
+//                         any other run is a list of links. An address that ends .png .jpg .jpeg
+//                         .gif .webp .svg or .avif is an image, its words the alt
 //   * words               a list item; a run of them one list
 //   > words               a quote; a run of them one blockquote
-//   ``` alt               opens and closes a preformatted block: code, the alt its lang when it is one word
-//   anything else         a paragraph; a blank line ends a run
+//   ``` alt               opens and closes a preformatted block: code, the alt its lang when it is one word.
+//                         A block whose every line is led by a space and that holds ``` once that space is
+//                         off is one toGemtext led so it could not close early: each line loses that space
+//   anything else         a paragraph; a blank line ends a run. A line toGemtext escaped (a zero-width
+//                         space before what would read as line syntax) loses that one space, so its
+//                         words read back as written
 // Addresses: gemini:// and relative ones are kept as written (a path with a .. step is its words); any
 // other scheme is kept only when safeUrl keeps it. No address is fetched and no file read. Every line is
 // charged its length to the import's work meter (import-work.js) before it is read, and every search for
@@ -24,6 +29,8 @@ const LINK = /^=>[ \t]*(\S+)(?:[ \t]+(.*))?$/;
 const HEADING = /^(#{1,3})[ \t]*(.*)$/;
 const IMAGE = /\.(?:png|jpe?g|gif|webp|svg|avif)(?:[?#]|$)/i;
 const LANG = /^[\w+#.-]{1,40}$/;
+// toGemtext's escape: one zero-width space before a line that would read as syntax, or before more of them.
+const ESCAPED = /^\u200b(?=\u200b*(?:=>|#|\*|>|```))/;
 
 /** A link's address as the doc keeps it, or null for its words only. */
 function address(url) {
@@ -31,6 +38,14 @@ function address(url) {
   if (/^[a-z][a-z0-9+.-]*:/i.test(url)) return safeUrl(url);
   if (/^[/\\]{2}|[\x00-\x1f\x7f]/.test(url) || /(?:^|[/\\])\.\.(?:[/\\]|$)/.test(url)) return null;
   return url;
+}
+
+// toGemtext leads each line of code holding ``` with one space; that space comes off here, so the code reads
+// back as written. A block it did not lead never holds ``` with every line's first space off: it would have been led.
+function preCode(pre) {
+  const led = pre.lines.length > 0 && pre.lines.every((l) => l.startsWith(' '));
+  const unled = led ? pre.lines.map((l) => l.slice(1)).join('\n') : '';
+  return { type: 'code', value: led && unled.includes('```') ? unled : pre.lines.join('\n'), ...(pre.lang ? { lang: pre.lang } : {}) };
 }
 
 const linkNode = ({ url, words }) => {
@@ -64,14 +79,18 @@ export function fromGemtext(gemtext, limits) {
     const content = [];
     let from = 0;
     for (const link of para.links) {
-      const at = link.words && address(link.url) !== null && meter.spend(said.length - from + link.words.length) ? said.indexOf(link.words, from) : -1;
+      // A => line with no words reads as its address (linkNode), as toGemtext writes a link whose words are it.
+      const words = link.words || link.url;
+      // Charged the span the search passes: to the match's end, or the rest of the words when none.
+      const found = address(link.url) !== null ? said.indexOf(words, from) : -1;
+      const at = meter.spend(found === -1 ? said.length - from : found + words.length - from) ? found : -1;
       if (at === -1) {
         open('links', { type: 'list', ordered: false, items: para.links.map((l) => [linkNode(l)]) });
         return void (para = null);
       }
       if (at > from) content.push(text(said.slice(from, at)));
       content.push(linkNode(link));
-      from = at + link.words.length;
+      from = at + words.length;
     }
     if (from < said.length) content.push(text(said.slice(from)));
     para.block.content = content;
@@ -87,7 +106,7 @@ export function fromGemtext(gemtext, limits) {
     }
     if (pre) {
       if (line.startsWith('```')) {
-        blocks.push({ type: 'code', value: pre.lines.join('\n'), ...(pre.lang ? { lang: pre.lang } : {}) });
+        blocks.push(preCode(pre));
         pre = null;
       } else pre.lines.push(line);
       continue;
@@ -123,12 +142,12 @@ export function fromGemtext(gemtext, limits) {
       if (run) run.block.content[0].value += `\n${quote[1]}`;
       else open('quote', { type: 'blockquote', content: [text(quote[1])] });
     } else if (line.trim()) {
-      blocks.push({ type: 'paragraph', content: [text(line.trim())] });
+      blocks.push({ type: 'paragraph', content: [text(line.trim().replace(ESCAPED, ''))] });
       para = { block: blocks.at(-1), links: [] };
     }
   }
   settle();
-  if (pre) blocks.push({ type: 'code', value: pre.lines.join('\n'), ...(pre.lang ? { lang: pre.lang } : {}) });
+  if (pre) blocks.push(preCode(pre));
   if (cut !== null) {
     const rest = lines.slice(cut, count).join('\n').trim();
     if (rest) blocks.push({ type: 'paragraph', content: [text(rest)] });

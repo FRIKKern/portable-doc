@@ -7,7 +7,7 @@
 //   ext-link, uri; xref rid                a link through safeUrl; an xref a #rid link, or its note's [n]
 //   fig (caption, graphic), table-wrap     a figure: the graphic an image (safeImageUrl, inside the folder,
 //                                          never read), the XHTML table a table, the caption its caption
-//   list, disp-quote, code, preformat      a list (list-type order numbered), a quote, code
+//   list, disp-quote, code, preformat      a list (list-type order, alpha-* or roman-* numbered), a quote, code
 //   disp-formula, inline-formula tex-math  a display equation; inline, the TeX as code
 //   fn                                     a [n] marker, and its words in the one footnote block
 //   ref-list                               a heading and a numbered list of each citation in plain words
@@ -29,7 +29,13 @@ const MARKS = { bold: 'strong', b: 'strong', italic: 'em', i: 'em', underline: '
 const WORDS = new Set(['sc', 'roman', 'sans-serif', 'overline', 'named-content', 'styled-content', 'abbrev', 'email', 'inline-graphic', 'break', 'term']);
 const SKIP = new Set(['title', 'label', 'caption', 'alt-text', 'long-desc', 'object-id', 'permissions', 'attrib']);
 const CELL = /^(?:tr|td|th)$/;
+// The list-types JATS marks with a number or a letter; bullet and simple are not.
+const NUMBERED = new Set(['order', 'alpha-lower', 'alpha-upper', 'roman-lower', 'roman-upper']);
 const OUTSIDE = /^[/\\]|(?:^|[/\\])\.\.(?:[/\\]|$)/;
+// Mark types that read back as one run when adjacent: Markdown writes them side by side (**ab****cd**)
+// and the reader joins them, so a `<bold>ab</bold><bold>cd</bold>` that stays two kids reads back
+// as one bold anyway; code's run (`ab``cd`) even breaks, so they are joined before writing.
+const JOIN = new Set(['strong', 'em', 'underline', 'strikethrough']);
 
 const text = (value) => ({ type: 'text', value });
 const squash = (s) => s.replace(/\s+/g, ' ').trim();
@@ -44,14 +50,67 @@ const kids = (n, name) => (n ? n.kids.filter((k) => isEl(k) && k.name === name) 
 const href = (n) => (n.attrs.get('xlink:href') ?? n.attrs.get('href') ?? '').trim();
 const plain = (nodes) => nodes.map((n) => (n.type === 'text' || n.type === 'code' ? n.value : plain(n.children ?? []))).join('');
 
-// Inline nodes with runs of white space as one space and touching plain words joined; trimmed at the ends when `ends`.
-function tidy(nodes, ends = true) {
+// Inline nodes with runs of white space as one space and touching plain words joined; trimmed at the ends
+// when `ends`. Marked kids of the one kind side by side, as <bold>a</bold><bold>b</bold>, or with an empty
+// kid at any depth between them (<italic/>, <italic><bold/></italic>), read as one kid of that kind: kids
+// are cleaned bottom up first, so a kid whose own kids all drop is empty and goes too, then neighbours of
+// the one kind are joined at this level. Each node is visited once in the clean pass and at most once more
+// in a join at its parent's level, so a tree of n nodes costs O(n). No input node is ever mutated.
+const sameMarks = (a, b) => (!a && !b) || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, k) => x === b[k]));
+function joinAtLevel(nodes) {
   const out = [];
-  for (const n of nodes) {
-    const m = n.type === 'text' ? { ...n, value: n.value.replace(/\s+/g, ' ') } : n.children ? { ...n, children: tidy(n.children, false) } : n;
-    if (m.type === 'text' && !m.marks && out.at(-1)?.type === 'text' && !out.at(-1).marks) out.at(-1).value += m.value;
-    else if (m.children ? m.children.length : m.type !== 'text' && m.type !== 'code' ? true : m.value) out.push(m);
+  let i = 0;
+  while (i < nodes.length) {
+    const m = nodes[i];
+    const prev = out.at(-1);
+    if (m.type === 'text' && prev?.type === 'text' && sameMarks(prev.marks, m.marks)) {
+      prev.value += m.value;
+      i++;
+      continue;
+    }
+    if (m.type === 'code' && prev?.type === 'code') {
+      prev.value += m.value;
+      i++;
+      continue;
+    }
+    if (JOIN.has(m.type)) {
+      let j = i + 1;
+      while (j < nodes.length && nodes[j].type === m.type) j++;
+      if (j > i + 1) {
+        const all = [];
+        for (let k = i; k < j; k++) for (const c of nodes[k].children) all.push(c);
+        const children = joinAtLevel(all);
+        if (children.length) out.push({ ...m, children });
+        i = j;
+        continue;
+      }
+    }
+    out.push(m);
+    i++;
   }
+  return out;
+}
+function tidy(nodes, ends = true) {
+  const pre = [];
+  for (const n of nodes) {
+    let m;
+    if (n.type === 'text') {
+      const value = n.value.replace(/\s+/g, ' ');
+      if (!value) continue;
+      m = { ...n, value };
+    } else if (n.children) {
+      const children = tidy(n.children, false);
+      if (!children.length) continue;
+      m = { ...n, children };
+    } else if (n.type === 'code') {
+      if (!n.value) continue;
+      m = { ...n };
+    } else {
+      m = { ...n };
+    }
+    pre.push(m);
+  }
+  const out = joinAtLevel(pre);
   if (ends && out[0]?.type === 'text') out[0] = { ...out[0], value: out[0].value.trimStart() };
   if (ends && out.at(-1)?.type === 'text') out[out.length - 1] = { ...out.at(-1), value: out.at(-1).value.trimEnd() };
   return out.filter((n) => n.type !== 'text' || n.value);
@@ -117,7 +176,7 @@ export function fromJats(xml, limits) {
   }
   function mark(n) {
     if (SKIP.has(n.name)) return [];
-    if (MARKS[n.name]) return [{ type: MARKS[n.name], children: inline(n) }];
+    if (Object.hasOwn(MARKS, n.name)) return [{ type: MARKS[n.name], children: inline(n) }];
     if (n.name === 'monospace') return [{ type: 'code', value: squash(textOf(n)) }];
     if (n.name === 'sup' || n.name === 'sub') return [{ ...text(squash(textOf(n))), marks: [n.name] }];
     if (n.name === 'ext-link' || n.name === 'uri') {
@@ -192,7 +251,7 @@ export function fromJats(xml, limits) {
         const first = own[0]?.type === 'paragraph' ? own.shift().content : [];
         return own.length ? { content: first, children: own } : first;
       });
-      return items.length ? [{ type: 'list', ...(n.attrs.get('list-type') === 'order' ? { ordered: true } : {}), items }] : [];
+      return items.length ? [{ type: 'list', ...(NUMBERED.has(n.attrs.get('list-type')) ? { ordered: true } : {}), items }] : [];
     }
     if (n.name === 'disp-quote') {
       const content = tidy(blocks(n.kids.filter((k) => !isEl(k) || k.name !== 'attrib'), level).flatMap((b, k) => [...(k ? [text(' ')] : []), ...(b.content ?? [text(plain(b.items?.flat() ?? []))])]));
@@ -200,7 +259,8 @@ export function fromJats(xml, limits) {
       return content.length ? [{ type: 'blockquote', content, ...(by ? { attribution: by } : {}) }] : [];
     }
     if (n.name === 'code' || n.name === 'preformat') {
-      const value = textOf(n).replace(/\r\n?/g, '\n').replace(/^[ \t]*\n/, '').replace(/\s+$/, '');
+      // trimEnd, not /\s+$/: that regex tries again from every space of a run inside the code, a square.
+      const value = textOf(n).replace(/\r\n?/g, '\n').replace(/^[ \t]*\n/, '').trimEnd();
       const lang = /^[\w+#.-]{1,32}$/.exec(n.attrs.get('language') ?? '')?.[0];
       return value ? [{ type: 'code', value, ...(lang ? { lang } : {}) }] : [];
     }

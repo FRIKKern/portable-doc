@@ -4,6 +4,7 @@
 // email reader writes (goldens/email.html). A link or image only keeps an http, https or mailto address.
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
+import { BLOCK_TYPES, toPlainText } from './index.js';
 import { MAX_DEPTH, asList, isMap, nonblank, str } from './util.js';
 import { badgeHead, badgeWords, body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { calloutLabel, calloutTone } from './callout-tone.js';
@@ -198,8 +199,13 @@ function expandable(b, depth) {
   return tag('details', S.details, tag('summary', S.summary, summary) + tag('div', S.detailsBody, rest), b.open === true ? ' open' : '');
 }
 
+// Its last newlines are cut in one pass from the end: /\n+$/ tried each newline of a run as a start,
+// so a long run of blank lines took quadratic time.
 function code(b) {
-  const source = codeSource(b).replace(/\n+$/, '');
+  const all = codeSource(b);
+  let end = all.length;
+  while (end > 0 && all[end - 1] === '\n') end--;
+  const source = all.slice(0, end);
   return source.trim() === '' ? '' : tag('pre', S.pre, `<code>${escapeHtml(source)}</code>`);
 }
 
@@ -365,8 +371,15 @@ function block(b, depth) {
     case 'task-board': case 'task-list': case 'tasks': return taskBlock(b);
     case 'paper-links': return paperLinks(b);
     case 'route': return route(b);
-    // A paragraph, and any other block with words of its own, reads as a paragraph.
-    default: return paragraph(b);
+    case 'paragraph': case 'ingress': return paragraph(b);
+    default: {
+      // Keep inline marks where possible. Blocks such as fields and columns have no inline
+      // body, so use the plain-text writer's words, escaped for the mail reader.
+      const prose = paragraph(b);
+      if (prose || !BLOCK_TYPES.includes(type)) return prose;
+      const words = toPlainText({ meta: { lang }, blocks: [b] }).trimEnd();
+      return words ? p(wrapText(words, {})) : '';
+    }
   }
 }
 

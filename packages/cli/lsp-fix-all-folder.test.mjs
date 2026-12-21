@@ -1,11 +1,12 @@
 // portable-doc lsp's Fix all in folder: one workspace edit with every fix lint --fix makes across the workspace's docs.
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { frame, framer } from './lsp-core.js';
 import { lineStarts, offsetAt } from './lsp-text.js';
 
@@ -13,7 +14,7 @@ const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
 
 /** portable-doc lsp as a child: send, ask, the next message a test waits for, and its exit. */
 function client() {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
   const seen = [];
   const waiting = [];
   const settle = () => {
@@ -65,7 +66,7 @@ async function closed(lsp) {
   assert.equal(await lsp.exited, 0);
 }
 
-test('Fix all in folder returns one edit changing each doc as lint --fix writes it, counts the fixes by rule and names a doc that would not validate', async () => {
+test('Fix all in folder returns one edit changing each doc as lint --fix writes it, counts the fixes by rule and names a doc that would not validate', { timeout: LSP_TIMEOUT_MS }, async () => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-lsp-fix-all-'));
   const ws = path.join(base, 'ws');
   write(path.join(ws, 'portable-doc.json'), { lint: { terms: { 'e-mail': 'email' } } });
@@ -106,7 +107,7 @@ test('Fix all in folder returns one edit changing each doc as lint --fix writes 
   await closed(lsp);
 });
 
-test('Fix all in folder on a clean workspace returns no edit and sends none', async () => {
+test('Fix all in folder on a clean workspace returns no edit and sends none', { timeout: LSP_TIMEOUT_MS }, async () => {
   const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-lsp-fix-all-clean-'));
   write(path.join(ws, 'a.json'), { blocks: [heading(1, 'Moorings'), heading(2, 'Fees'), para('Paid at the office.')] });
   write(path.join(ws, 'package.json'), { name: 'not-a-doc' });

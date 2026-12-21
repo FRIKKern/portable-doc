@@ -5,6 +5,7 @@
 // PmWiki markup in it (and { } < >) stays text.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { fromPmWiki } from './pmwiki-import.js';
 import { MAX_DEPTH, TOO_DEEP } from './util.js';
@@ -44,8 +45,8 @@ Attach:ridge.png\\\\
 !! Packing
 
 * Food
-*# bread
-*# cheese
+## bread
+## cheese
 * Tent
 
 :Cairn:A pile of stones
@@ -78,6 +79,141 @@ test('a doc with a title, headings, every mark, two links, an image, lists, a ta
   // The same twice: no state is carried from one call to the next.
   assert.equal(toPmWiki(GUIDE), EXPECTED);
   assert.equal(writer.format.write(GUIDE), EXPECTED);
+});
+
+test('Hourly audit P2 1: nested list markers repeat the child kind and leave opposite markers as text', () => {
+  for (const [ordered, parent, child] of [[false, '*', '#'], [true, '#', '*']]) {
+    const blocks = [{
+      type: 'list', ordered, items: [
+        { content: [t('Parent')], children: [{ type: 'list', ordered: !ordered, items: [[t('Child')]] }] },
+        [t('Sibling')],
+      ],
+    }];
+    const output = `${parent} Parent\n${child.repeat(2)} Child\n${parent} Sibling\n`;
+    assert.equal(toPmWiki(blocks), output);
+    assert.deepEqual(fromPmWiki(output).doc.blocks, blocks);
+
+    const mixed = `${parent}${child} Child\n${parent} Sibling\n`;
+    assert.deepEqual(fromPmWiki(mixed).doc.blocks, [{
+      type: 'list', ordered, items: [[t(`${child} Child`)], [t('Sibling')]],
+    }]);
+  }
+});
+
+test('Hourly audit P2 3: an escaped closing bracket pair stays inside its link label', () => {
+  const href = 'https://example.com';
+  const blocks = [p({ type: 'link', href, children: [t('Use ]]')] }, t(' after'))];
+  const output = toPmWiki(blocks);
+  assert.equal(output, '[[https://example.com | Use [=]]=]]] after\n');
+  assert.deepEqual(fromPmWiki(output).doc.blocks, blocks);
+
+  const escaped = '[[Use [=-> ]] |=] [@]] -> |@] -> https://example.com]] after\n';
+  assert.deepEqual(fromPmWiki(escaped).doc.blocks, [
+    p({ type: 'link', href, children: [t('Use -> ]] | '), { type: 'code', value: ']] -> |' }] }, t(' after')),
+  ]);
+  assert.deepEqual(fromPmWiki('||[[https://example.com | Use [=]] ||=]]]|| Next ||').doc.blocks, [{
+    type: 'table', rows: [[[{ type: 'link', href, children: [t('Use ]] ||')] }], [t('Next')]]],
+  }]);
+});
+
+test('Hourly audit P2 4: bare URL text stays literal while links and images keep their markup', () => {
+  const src = 'https://example.com/a.png';
+  const href = 'http://example.com/guide';
+  const blocks = [
+    p(t('See '), t(src), t(' and '), t(href)),
+    p({ type: 'link', href: src, children: [t('Open image')] }),
+    { type: 'image', src },
+    p({ type: 'code', value: src }),
+  ];
+  const output = toPmWiki(blocks);
+  assert.equal(output, `See [=${src}=] and [=${href}=]\n\n[[${src} | Open image]]\n\n${src}\n\n@@${src}@@\n`);
+  const [, ...rest] = blocks;
+  assert.deepEqual(fromPmWiki(output).doc.blocks, [p(t(`See ${src} and ${href}`)), ...rest]);
+});
+
+test('a bare URL in brackets, or after _, stays the words it was', () => {
+  const cases = [
+    ['[https://example.com/a.png]', '[=[https://example.com/a.png]=]'],
+    ['_https://example.com/a.png', '_[=https://example.com/a.png=]'],
+    ['_http://example.com/x', '_[=http://example.com/x=]'],
+    ['é_https://example.com/a.png', 'é_[=https://example.com/a.png=]'],
+    ['[[https://example.com/a.png]]', '[=[[=][=https://example.com/a.png]=]]'],
+    ['a [https://example.com/x] b', 'a [=[https://example.com/x]=] b'],
+    ['[{x}]', '[=[{=]x[=}]=]'],
+  ];
+  for (const [words, written] of cases) {
+    const output = toPmWiki([p(t(words))]);
+    assert.equal(output, `${written}\n`, words);
+    assert.deepEqual(fromPmWiki(output).doc.blocks, [p(t(words))], words);
+  }
+});
+
+test('Attach: in doc text stays the words it was, never an image or a file link', () => {
+  const cases = [
+    ['See Attach:a.png', 'See [=Attach:a.png=]'],
+    ['[Attach:a.png]', '[=[Attach:a.png]=]'],
+    ['_Attach:a.png', '_[=Attach:a.png=]'],
+    ['é_Attach:a.png', 'é_[=Attach:a.png=]'],
+    ['(Attach:a.png)', '([=Attach:a.png)=]'],
+    ['Attach:a.png"alt"', '[=Attach:a.png=]"alt"'],
+    ['Attach:notes.txt', '[=Attach:notes.txt=]'],
+    ['x [Attach:notes.txt] y', 'x [=[Attach:notes.txt]=] y'],
+    ['[[Attach:a.png]]', '[=[[=][=Attach:a.png]=]]'],
+    ['reAttach:a.png', 're[=Attach:a.png=]'],
+    ['Attach: a.png', 'Attach: a.png'],
+  ];
+  for (const [words, written] of cases) {
+    const output = toPmWiki([p(t(words))]);
+    assert.equal(output, `${written}\n`, words);
+    assert.deepEqual(fromPmWiki(output).doc.blocks, [p(t(words))], words);
+  }
+  // Every other place doc text goes: a heading, a list item, a table cell, marked words.
+  const blocks = [
+    h(2, 'Use Attach:a.png'),
+    { type: 'list', items: [[t('[Attach:b.gif]')]] },
+    { type: 'table', head: [[t('_Attach:c.jpg')]], rows: [[[t('Attach:d.pdf')]]] },
+    p(t('Attach:e.png', ['strong'])),
+  ];
+  const back = fromPmWiki(toPmWiki(blocks)).doc.blocks;
+  assert.equal(back.some((b) => b.type === 'image'), false);
+  assert.equal(JSON.stringify(back).includes('"href"'), false);
+  assert.deepEqual(back[0], h(2, 'Use Attach:a.png'));
+  assert.deepEqual(back[3], p({ type: 'strong', children: [t('Attach:e.png')] }));
+});
+
+test('an Attach: or a bare scheme ending one run stays words when a marked run follows it', () => {
+  const cases = [
+    [[t('Attach:'), t('a.png', ['code'])], '[=Attach:=]@@a.png@@', [t('Attach:'), { type: 'code', value: 'a.png' }]],
+    [[t('https://'), t('example.com', ['code'])], '[=https://=]@@example.com@@', [t('https://'), { type: 'code', value: 'example.com' }]],
+    [[t('See Attach:'), t('photo.jpg', ['strong'])], "See [=Attach:=]'''photo.jpg'''", [t('See Attach:'), { type: 'strong', children: [t('photo.jpg')] }]],
+    [[t('http://'), t('x.png', ['em'])], "[=http://=]''x.png''", [t('http://'), { type: 'em', children: [t('x.png')] }]],
+    [[t('ftp://'), t('x', ['underline'])], '[=ftp://=]{+x+}', [t('ftp://'), { type: 'underline', children: [t('x')] }]],
+    [[t('Attach:'), t('x', ['strike'])], '[=Attach:=]{-x-}', [t('Attach:'), { type: 'strikethrough', children: [t('x')] }]],
+    [[t('Attach:'), t('x', ['strong', 'em'])], "[=Attach:=]'''''x'''''", [t('Attach:'), { type: 'strong', children: [{ type: 'em', children: [t('x')] }] }]],
+    [[t('x', ['code']), t('Attach:'), t('y', ['code'])], '@@x@@[=Attach:=]@@y@@', [{ type: 'code', value: 'x' }, t('Attach:'), { type: 'code', value: 'y' }]],
+    [[t('Attach:'), t('y', [{ type: 'link', href: 'https://example.com' }])], '[=Attach:=][[https://example.com | y]]', [t('Attach:'), { type: 'link', href: 'https://example.com', children: [t('y')] }]],
+    // A [ before it joins the escape, and a ] after the code is escaped as #3059 and #3186 do.
+    [[t('[Attach:'), t('x', ['code']), t(']')], '[=[Attach:=]@@x@@[=]=]', [t('[Attach:'), { type: 'code', value: 'x' }, t(']')]],
+    [[t('[https://'), t('x', ['code']), t(']')], '[=[https://=]@@x@@[=]=]', [t('[https://'), { type: 'code', value: 'x' }, t(']')]],
+    // Unchanged: a space ends the name, a name already there is escaped whole, a marked Attach: is closed by its mark.
+    [[t('Attach: '), t('y', ['code'])], 'Attach: @@y@@', [t('Attach: '), { type: 'code', value: 'y' }]],
+    [[t('Attach:x'), t('y', ['code'])], '[=Attach:x=]@@y@@', [t('Attach:x'), { type: 'code', value: 'y' }]],
+    [[t('Attach:', ['strong']), t('y', ['code'])], "'''Attach:'''@@y@@", [{ type: 'strong', children: [t('Attach:')] }, { type: 'code', value: 'y' }]],
+    [[t('y', ['code']), t('Attach:')], '@@y@@Attach:', [{ type: 'code', value: 'y' }, t('Attach:')]],
+  ];
+  for (const [content, written, read] of cases) {
+    const output = toPmWiki([p(...content)]);
+    assert.equal(output, `${written}\n`, written);
+    assert.deepEqual(fromPmWiki(output).doc.blocks, [{ type: 'paragraph', content: read }], written);
+  }
+  // Before a break: the words stay, never a file link.
+  for (const prefix of ['Attach:', 'https://']) {
+    const output = toPmWiki([p(t(prefix), { type: 'hardBreak' }, t('y'))]);
+    assert.equal(output, `[=${prefix}=]\\\\\ny\n`, prefix);
+    const back = JSON.stringify(fromPmWiki(output).doc.blocks);
+    assert.equal(back.includes('"href"'), false, back);
+    assert.equal(back.includes(prefix), true, back);
+  }
 });
 
 // What PmWiki shows of [= =]: the text inside, up to the first =].
@@ -332,6 +468,30 @@ test('P2-5: multiline block children inside list items keep their block structur
   assert.equal(fromPmWiki(out).doc.blocks.find((b) => b.type === 'code').value, 'line 1\nline 2');
 });
 
+for (const [ordered, mark] of [[true, '#'], [false, '*']]) {
+  test(`nested definitions keep the ${ordered ? 'ordered' : 'bullet'} list together`, () => {
+    const definitions = {
+      type: 'list', ordered: false, items: [
+        { content: [{ type: 'strong', children: [t('Trail: north')] }], children: [p(t('Follow the ridge'))] },
+        { content: [{ type: 'strong', children: [t('Cairn')] }], children: [p({ type: 'em', children: [t('Pile of stones')] })] },
+      ],
+    };
+    const blocks = [{
+      type: 'list', ordered, items: [
+        { content: [t('Read the guide')], children: [definitions] },
+        [t('Pack your bag')],
+      ],
+    }];
+    const expected = `${mark} Read the guide\n::Trail[=:=] north:Follow the ridge\n::Cairn:''Pile of stones''\n${mark} Pack your bag\n`;
+    const output = toPmWiki(blocks);
+    assert.equal(output, expected);
+    const imported = fromPmWiki(output).doc.blocks;
+    assert.deepEqual(imported, blocks);
+    assert.equal(toPmWiki(imported), output);
+    assert.equal(toPmWiki([definitions]), ":Trail[=:=] north:Follow the ridge\n:Cairn:''Pile of stones''\n");
+  });
+}
+
 test('P2-6: quote with hardBreak does not emit trailing \\\\ that turns the next -> into literal text', () => {
   const out = toPmWiki([{ type: 'blockquote', content: [t('First'), { type: 'hardBreak' }, t('Second')], cite: 'Ranger' }]);
   assert.equal(out, '->First\n->Second\n->— Ranger\n');
@@ -344,6 +504,47 @@ test('P2-6: quote with hardBreak does not emit trailing \\\\ that turns the next
   // Escaped literal \\ at line end in a quote stays preserved.
   const lit = toPmWiki([{ type: 'blockquote', content: [t('End \\\\'), { type: 'hardBreak' }, t('Next')] }]);
   assert.equal(lit, '->End [=\\\\=]\n->Next\n');
+});
+
+test('a hardBreak is written as \\\\ at the line end and reads back as a line break; a literal backslash stays a backslash', () => {
+  const br = { type: 'hardBreak' };
+  const cases = [
+    [[p(t('a'), br, t('y'))], 'a\\\\\ny\n', [p(t('a\ny'))]],
+    [[p(t('a\\\\'), br, t('b \\ c \\\\\\'))], 'a[=\\\\=]\\\\\nb [=\\=] c [=\\\\\\=]\n', [p(t('a\\\\\nb \\ c \\\\\\'))]],
+    [[{ type: 'list', ordered: false, items: [[t('a'), br, t('b')], [t('c')]] }], '* a\\\\\nb\n* c\n', [{ type: 'list', ordered: false, items: [[t('a\nb')], [t('c')]] }]],
+    [[p({ type: 'em', children: [t('a'), br, t('b')] })], "''a''\\\\\n''b''\n", [p({ type: 'em', children: [t('a')] }, t('\n'), { type: 'em', children: [t('b')] })]],
+  ];
+  for (const [blocks, written, read] of cases) {
+    const output = toPmWiki(blocks);
+    assert.equal(output, written);
+    assert.deepEqual(fromPmWiki(output).doc.blocks, read, written);
+  }
+  // A literal \\ at a line's end is escaped, so it never joins the next line.
+  assert.deepEqual(fromPmWiki(toPmWiki([p(t('end \\\\')), p(t('next'))])).doc.blocks, [p(t('end \\\\')), p(t('next'))]);
+});
+
+test('a hardBreak at the end of a block writes no \\\\, so PmWiki never joins the blank line and the next block to it', () => {
+  const br = { type: 'hardBreak' };
+  const b = p(t('b'));
+  const cases = [
+    [[p(t('a'), br), b], 'a\n\nb\n'],
+    [[p(t('a'), br, br), b], 'a\n\nb\n'],
+    [[p(t('a'), br, t('  ')), b], 'a\n\nb\n'],
+    [[p(t('a', ['strong']), br), b], "'''a'''\n\nb\n"],
+    [[p(br), b], 'b\n'],
+    [[p(t('a'), br, t('c'), br), b], 'a\\\\\nc\n\nb\n'],
+    [[{ type: 'list', ordered: false, items: [[t('x'), br], [t('y'), br]] }, b], '* x\n* y\n\nb\n'],
+    [[{ type: 'list', ordered: false, items: [{ content: [t('x')], children: [p(t('k'), br)] }] }, b], '* x\\\\\nk\n\nb\n'],
+    [[{ type: 'callout', tone: 'info', content: [t('x'), br] }, b], ">>info<<\n'''Info'''\n\nx\n>><<\n\nb\n"],
+  ];
+  for (const [blocks, written] of cases) {
+    const output = toPmWiki(blocks);
+    assert.equal(output, written);
+    assert.doesNotMatch(output, /\\\\\n(?:\n|$)/, written);
+  }
+  // Read back: two paragraphs stay two, two items stay two.
+  assert.deepEqual(fromPmWiki(toPmWiki([p(t('a'), br), b])).doc.blocks, [p(t('a')), b]);
+  assert.deepEqual(fromPmWiki(toPmWiki([{ type: 'list', ordered: false, items: [[t('x'), br], [t('y')]] }])).doc.blocks, [{ type: 'list', ordered: false, items: [[t('x')], [t('y')]] }]);
 });
 
 test('P2-7: preserves rich inline children inside link labels and prevents invisible [[#anchor]] wikilinks', () => {
@@ -550,5 +751,43 @@ test('P2-3 (v2): 50k and 100k interior whitespace runs on code, paragraph, diff 
       const out = underBudget(250, () => toPmWiki(doc));
       assert.ok(out.length > N);
     }
+  }
+});
+
+test('the [==] toPmWiki writes between marks reads back as nothing: marks, nested marks, link words and table cells', () => {
+  const s = (...children) => ({ type: 'strong', children });
+  const e = (...children) => ({ type: 'em', children });
+  const docs = [
+    [p(t('a', ['strong']), t('b', ['em']))],
+    [p(t('a', ['strong', 'em']), t('b', ['strong']))],
+    [p(t('x', ['em', 'underline']))],
+    [p(t('x', ['strong', 'strike']))],
+    [p(t('see '), t('x', ['strong', 'em', 'underline']), t(' then'))],
+    [p({ type: 'link', href: 'https://example.com/a', children: [s(t('a')), e(t('b'))] })],
+    [{ type: 'table', head: [[s(t('a')), e(t('b'))], [t('c')]], rows: [[[e(t('x')), s(t('y'))], [{ type: 'underline', children: [e(t('z'))] }]]] }],
+    [{ type: 'heading', level: 2, content: [s(t('a')), e(t('b'))] }],
+  ];
+  const read = [
+    [p(s(t('a')), e(t('b')))],
+    [p(s(e(t('a'))), s(t('b')))],
+    [p({ type: 'underline', children: [e(t('x'))] })],
+    [p({ type: 'strikethrough', children: [s(t('x'))] })],
+    [p(t('see '), { type: 'underline', children: [s(e(t('x')))] }, t(' then'))],
+    [p({ type: 'link', href: 'https://example.com/a', children: [s(t('a')), e(t('b'))] })],
+    [{ type: 'table', head: [[s(t('a')), e(t('b'))], [t('c')]], rows: [[[e(t('x')), s(t('y'))], [{ type: 'underline', children: [e(t('z'))] }]]] }],
+    [{ type: 'heading', level: 2, content: [s(t('a')), e(t('b'))] }],
+  ];
+  docs.forEach((blocks, i) => {
+    const written = toPmWiki(blocks);
+    assert.ok(written.includes('[==]'), written);
+    const { doc } = fromPmWiki(written);
+    assert.equal(validate(doc).ok, true, written);
+    assert.deepEqual(doc.blocks, read[i], written);
+  });
+  // Doc text holding [==] is escaped, and reads back as the words it was.
+  for (const words of ['[==]', 'a[==]b', '[=[==]=]']) {
+    const { doc } = fromPmWiki(toPmWiki([p(t(words))]));
+    assert.equal(validate(doc).ok, true, words);
+    assert.deepEqual(doc.blocks, [p(t(words))], words);
   }
 });

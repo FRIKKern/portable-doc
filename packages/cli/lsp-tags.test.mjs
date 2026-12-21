@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { frame, framer } from './lsp-core.js';
 import { ordered } from './lsp-tags.js';
 
@@ -12,7 +12,7 @@ const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
 
 /** portable-doc lsp as a child over stdio: ask(method, params) gives the response, tell(method, params) notifies. */
 function client() {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'pipe'] });
   const waiting = new Map();
   child.stdout.on('data', framer((m) => {
     if (m.id !== undefined && waiting.has(m.id)) waiting.get(m.id)(m);
@@ -64,12 +64,12 @@ function positionOf(source, after) {
   return { line, character: lines[line].indexOf(after) + after.length };
 }
 
-test('a nested tag comes right after its parent, the rest most used first', () => {
+test('a nested tag comes right after its parent, the rest most used first', { timeout: LSP_TIMEOUT_MS }, () => {
   const tags = new Map([['b', [1]], ['a', [1, 2]], ['a/x', [1]], ['a/x/y', [1, 2, 3]], ['c/z', [1]]]);
   assert.deepEqual(ordered(tags).map((r) => r.tag), ['a', 'a/x', 'a/x/y', 'b', 'c/z']);
 });
 
-test('lsp completes #tags and meta.tags from the folder with doc counts, and hovers a tag with its docs and similar tags', { timeout: 60_000 }, async (t) => {
+test('lsp completes #tags and meta.tags from the folder with doc counts, and hovers a tag with its docs and similar tags', { timeout: LSP_TIMEOUT_MS }, async (t) => {
   const dir = workspace();
   const uri = (name) => pathToFileURL(path.join(dir, name)).href;
   const read = (name) => fs.readFileSync(path.join(dir, name), 'utf8');

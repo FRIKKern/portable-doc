@@ -18,13 +18,25 @@ export const MATCH_TIME_MS = 500;
  */
 export const MAX_PATTERN = 4096;
 
+/**
+ * Whether `error` is V8 running out of stack while compiling a regular expression: a SyntaxError ending
+ * "Stack overflow", thrown when the pattern is first used, not when it is made. How long a pattern fits
+ * depends on the Node build, not only on MAX_PATTERN: with the i and u flags, 32,000 plain letters compile
+ * in the official Node 22 for macOS, where Homebrew's node@22 (22.23.5, the same V8) overflows from about 2,000.
+ * The message holds the whole pattern, so the reply says it in its own words.
+ */
+function tooDeep(error) {
+  return error instanceof SyntaxError && /: Stack overflow$/.test(error.message);
+}
+
 const context = vm.createContext({ work: null });
 const script = new vm.Script('work()');
 
 /**
  * `work()`'s value, or `onTimeout()` thrown when it runs longer than `ms`, or `onTooLarge(error)` thrown
  * when it builds a string or a regular expression past what V8 holds (a RangeError, such as a replacement
- * of $` a million times, or "regular expression too large").
+ * of $` a million times, or "regular expression too large"), or a pattern V8 runs out of stack compiling
+ * (see tooDeep).
  */
 export function withinTime(ms, work, onTimeout, onTooLarge = (error) => error) {
   context.work = work;
@@ -33,6 +45,7 @@ export function withinTime(ms, work, onTimeout, onTooLarge = (error) => error) {
   } catch (error) {
     if (error?.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') throw onTimeout();
     if (error instanceof RangeError || (error instanceof SyntaxError && /too large/i.test(error.message))) throw onTooLarge(error);
+    if (tooDeep(error)) throw onTooLarge(new RangeError('this Node ran out of stack compiling the pattern (V8 stack overflow)'));
     throw error;
   } finally {
     context.work = null;

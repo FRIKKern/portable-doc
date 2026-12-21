@@ -5,7 +5,7 @@
 import { anchor } from './heading-anchors.js';
 import { flavorOf, flavoredCallout } from './callout-flavors.js';
 import { gitlabCallout, gitlabOf } from './gitlab-flavor.js';
-import { notionCallout, notionOf } from './notion-flavor.js';
+import { notionCallout, notionOf, notionQuoteStart } from './notion-flavor.js';
 import { calloutLabel, calloutTone } from './callout-tone.js';
 import { hugoCallout, hugoFigure, hugoHighlight, hugoOf, hugoVideo } from './hugo-flavor.js';
 import { inlineText, spaced, unknownPieces } from './inline.js';
@@ -14,7 +14,7 @@ import { mystCallout, mystCode, mystFigure, mystOf, mystTarget } from './myst-fl
 import { embedImage, embedVideo } from './obsidian-embed.js';
 import { blockIdOf, obsidianCallout, obsidianOf } from './obsidian-flavor.js';
 import { fieldOf, itemOf, namesOf, readItem } from './read-aliases.js';
-import { asList, cellWidth, isMap, listIndent, nonblank, paras, quote, safeImageUrl, safeUrl, str } from './util.js';
+import { asList, cellWidth, isMap, listIndent, MAX_MD_MARKER, nonblank, paras, quote, safeImageUrl, safeUrl, str } from './util.js';
 
 /**
  * The inline body of a block or an item of `owner` whose `text` is an old name for `content`,
@@ -71,7 +71,7 @@ function paragraph(b, ctx) {
 function pullquote(b, ctx) {
   const t = ctx.inline(body(b));
   if (t === '') return '';
-  return ctx.md ? quote(ctx.narrow(2).wrap(t)) : ctx.wrap(`“${t}”`);
+  return ctx.md ? quote(notionQuoteStart(ctx.narrow(2).wrap(t))) : ctx.wrap(`“${t}”`);
 }
 
 function blockquote(b, ctx) {
@@ -79,7 +79,8 @@ function blockquote(b, ctx) {
   const cite = ctx.text(nonblank(fieldOf(b, 'cite')));
   if (t === '' && cite === '') return '';
   // Markdown wraps inside the quote's `> `.
-  if (ctx.md) return quote(ctx.narrow(2).wrap(paras(t, cite && `— ${cite}`)));
+  // A callout emoji opening it as its character reference, or the import reads a Notion callout (notion-flavor.js).
+  if (ctx.md) return quote(notionQuoteStart(ctx.narrow(2).wrap(paras(t, cite && `— ${cite}`))));
   return ctx.wrap([t && `“${t}”`, cite && `— ${cite}`].filter(Boolean).join('\n'));
 }
 
@@ -117,15 +118,17 @@ function itemContent(item) {
  * more of them, its items and its start gone.
  */
 function quietList(body) {
-  const m = /^(?:[-*]|(\d{1,9})[.)])(?: +(.*))?$/.exec(body.split('\n')[0]);
+  // (?! ): the spaces are all taken before the words, so a \r after them fails at once, not again from each space.
+  const m = /^(?:[-*+]|(\d{1,9})[.)])(?: +(?! )(.*))?$/.exec(body.split('\n')[0]);
   return m !== null && ((m[1] !== undefined && Number(m[1]) !== 1) || (m[2] ?? '').trim() === '');
 }
 
 function list(b, ctx) {
   const ordered = b.ordered === true;
   const task = b.task === true;
-  const start = ordered && !task && Number.isInteger(b.start) ? b.start : 1;
-  const inner = ctx.narrow(listIndent(asList(b.items).length, { ordered, start }));
+  const validStart = Number.isInteger(b.start) && (!ctx.md || (b.start >= 0 && b.start <= MAX_MD_MARKER));
+  const start = ordered && !task && validStart ? b.start : 1;
+  const inner = ctx.narrow(listIndent(asList(b.items).length, { ordered, start, md: ctx.md }));
   const items = asList(b.items).map((item) => {
     const words = ctx.inline(itemContent(item));
     // flavor: 'obsidian': a linked item's id as its trailing ^id.
@@ -200,6 +203,16 @@ export function codeSource(b) {
   return Array.isArray(v) ? v.map((n) => (typeof n === 'string' ? n : isMap(n) ? str(itemOf(n, 'inline:text', 'value')) : '')).join('') : str(v);
 }
 
+/**
+ * `s` without its trailing line breaks, as `s.replace(/\n+$/, '')` gives it, by a walk back from the end:
+ * that regex retries from each break of a long run in the middle of a source, a square on a hostile one.
+ */
+function dropTrailingBreaks(s) {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end--;
+  return s.slice(0, end);
+}
+
 // An empty code block is a real block: Markdown writes its empty fence (with its
 // language), so it imports back as the same block. Plain text writes nothing.
 function code(b, ctx) {
@@ -208,7 +221,7 @@ function code(b, ctx) {
   if (source.trim() === '') return ctx.md ? ctx.fence(source, lang) : '';
   const titled = hugoOf(ctx) ? hugoHighlight(b, ctx, source, lang) : mystOf(ctx) ? mystCode(b, ctx, source, lang) : jekyllOf(ctx) ? jekyllCode(b, ctx, source, lang) : null;
   if (titled) return titled;
-  return ctx.md ? ctx.fence(source, lang) : source.replace(/\n+$/, '');
+  return ctx.md ? ctx.fence(source, lang) : dropTrailingBreaks(source);
 }
 
 const divider = (_b, ctx) => (ctx.md ? '---' : '§');
@@ -256,7 +269,7 @@ const figure = (b, ctx) =>
 function diagram(b, ctx) {
   const source = str(b.source);
   // Like code, an empty diagram writes its empty fence in Markdown, so it round-trips.
-  const src = ctx.md ? ctx.fence(source, 'mermaid') : source.trim() === '' ? '' : source.replace(/\n+$/, '');
+  const src = ctx.md ? ctx.fence(source, 'mermaid') : source.trim() === '' ? '' : dropTrailingBreaks(source);
   return paras(src, caption(b, ctx));
 }
 

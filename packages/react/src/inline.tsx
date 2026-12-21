@@ -47,48 +47,43 @@ export const escapeAttr = escapeHtml
 
 import { resolveHref } from './url-resolver'
 
-const ALLOWED_SCHEME = /^(?:https?|mailto|tel):/i
-const IN_DOC = /^(#|\?|\.\/|\.\.\/)/
+const WEB_URL = /^https?:\/\/[^/?#]/i
+const CONTACT_URL = /^(?:mailto|tel):/i
+const LOCAL_URL = /^(?:\/(?!\/)|\?|\.\.\/|\.\/)/
 
-/** ASCII tab (0x09), LF (0x0A) and CR (0x0D): the three bytes the WHATWG URL
- * parser DELETES from a URL — anywhere in the string — BEFORE it parses it.
- * Probed across 0x00-0x20 with `new URL(raw, base)`: exactly these three
- * collapse; every other C0 byte is percent-encoded into the path instead. They
- * must therefore be removed GLOBALLY before any structural test, or the string
- * the guard inspects is not the string the browser resolves. */
-const URL_STRIPPED = /[\t\n\r]/g
-
-/** Return the URL attribute-escaped if safe to emit, else `#` — a faithful port
- * of `Render.Util.safe_url/1` (twin of web/lib/safe-href.ts & pdrender sanitizeURL).
- * Permitted: allowlisted scheme, root-relative `/…` (NOT protocol-relative
- * `//host`), or scheme-less in-doc `#`/`?`/`./`/`../` forms. */
-export function safeUrl(raw: unknown): string {
-  const href = resolveHref(raw)
-  if (typeof href !== 'string') return '#'
-  // Remove the URL parser's own deletions FIRST and everywhere, not just at the
-  // head: `/<TAB>/evil.example` is not a path segment named "<TAB>", it is the
-  // protocol-relative `//evil.example` — a leading-only strip plus a position-1
-  // test never sees it. Then strip leading ASCII control/whitespace (browser
-  // tolerance for `\tjavascript:`). The cleaned string is what gets emitted, so
-  // what was CHECKED is what RESOLVES.
-  const trimmed = href.replace(URL_STRIPPED, '').replace(/^[\x00-\x20]+/, '')
-  if (trimmed.startsWith('/')) {
-    // Reject protocol-relative `//host` (and `/\host`).
-    return /^\/[/\\]/.test(trimmed) ? '#' : escapeAttr(trimmed)
+function checkedUrl(raw: unknown, media: boolean): string | null {
+  if (typeof raw !== 'string') return null
+  // URL parsing removes these characters before checking for a scheme or host.
+  const stripped = raw.replace(/[\t\n\r]/g, '')
+  let start = 0
+  let end = stripped.length
+  while (start < end && stripped.charCodeAt(start) <= 0x20) start++
+  while (end > start && stripped.charCodeAt(end - 1) <= 0x20) end--
+  const href = stripped.slice(start, end)
+  if (/[\x00-\x1f\x7f]/.test(href) || /^[^?#]*\\/.test(href)) return null
+  if (WEB_URL.test(href)) {
+    try {
+      new URL(href)
+      return escapeAttr(href)
+    } catch {
+      return null
+    }
   }
-  if (ALLOWED_SCHEME.test(trimmed)) return escapeAttr(trimmed)
-  if (IN_DOC.test(trimmed)) return escapeAttr(trimmed)
-  return '#'
+  if (LOCAL_URL.test(href) || (!media && (href.startsWith('#') || CONTACT_URL.test(href)))) return escapeAttr(href)
+  return null
 }
 
-/** An image's address: safeUrl's, or a path with no scheme ('my pic.png', 'img/a.png'), read
- * beside the page as ./path, so a resolveUrl sees it as it sees every relative address. The text
- * writers keep the same paths (barePath and safeImageUrl in packages/text/util.js); javascript:,
- * data: (an svg too) and //host are still '#'. */
-export function safeImageSrc(raw: unknown): string {
-  const t = str(raw).trim()
-  const bare = t !== '' && !/[\x00-\x1f\x7f]/.test(t) && !/^[/\\.?#]/.test(t) && !/^[a-z][a-z0-9+.-]*:/i.test(t)
-  return safeUrl(bare ? `./${t}` : str(raw))
+/** Resolve and escape a link address, using '#' for an invalid address. */
+export function safeUrl(raw: unknown): string {
+  return checkedUrl(resolveHref(raw), false) ?? '#'
+}
+
+/** Resolve and escape a media address. Bare paths are relative to the page. */
+export function safeMediaSrc(raw: unknown): string | null {
+  if (typeof raw !== 'string' || raw.trim() === '') return null
+  const src = raw.trim()
+  const bare = !/[\x00-\x1f\x7f]/.test(src) && !/^[/\\.?#]/.test(src) && !/^[a-z][a-z0-9+.-]*:/i.test(src)
+  return checkedUrl(resolveHref(bare ? './' + src : raw), true)
 }
 
 /* ── scalar coercion (mirrors Compose.stringish / Inline.coerce_text_value) ───── */
@@ -320,12 +315,28 @@ function markAttr(m: unknown, key: string): string {
  * HTML forbids an anchor inside an anchor: under a link (`insideLink`) every link
  * mark is a span, and otherwise only the first (outermost) link mark is an `<a>`. */
 function applyMarks(escaped: string, marks: unknown[], insideLink = false): string {
-  const anchorAt = insideLink ? -1 : marks.findIndex((m) => markName(m) === 'link')
+  let anchorAt = insideLink ? -1 : marks.findIndex((m) => markName(m) === 'link')
+  if (anchorAt > 0) {
+    // These marks replace the label. Put the link outside them so it survives.
+    const outer = marks.slice(0, anchorAt).findIndex((m) => {
+      const name = markName(m)
+      return name === 'wikilink' || name === 'tag' || name === 'blockref' || name === 'valueref'
+    })
+    if (outer >= 0) {
+      marks = [...marks.slice(0, outer), marks[anchorAt], ...marks.slice(outer, anchorAt), ...marks.slice(anchorAt + 1)]
+      anchorAt = outer
+    }
+  }
+  // The host can make a wikilink label an anchor too.
+  const outerAnchorAt = anchorAt === -1 && !insideLink && wikilinkRenderer
+    ? marks.findIndex((m) => markName(m) === 'wikilink')
+    : anchorAt
   let acc = escaped
   let bare = true // acc is still un-wrapped text (code is leaf-only, per apply_mark)
   for (let i = marks.length - 1; i >= 0; i--) {
     const m = marks[i]
     const name = markName(m)
+    const inOuterAnchor = insideLink || (outerAnchorAt >= 0 && outerAnchorAt < i)
     switch (name) {
       case 'bold':
       case 'strong':
@@ -355,10 +366,13 @@ function applyMarks(escaped: string, marks: unknown[], insideLink = false): stri
         }
         break
       case 'link': {
-        const href = markAttr(m, 'href')
-        const url = safeUrl(href)
-        const title = linkTitleAttr(markAttr(m, 'title'))
-        acc = i === anchorAt ? `<a href="${url}"${title}${linkTarget(url)}>${acc}</a>` : `<span>${acc}</span>`
+        if (i === anchorAt) {
+          const url = safeUrl(markAttr(m, 'href'))
+          const title = linkTitleAttr(markAttr(m, 'title'))
+          acc = `<a href="${url}"${title}${linkTarget(url)}>${acc}</a>`
+        } else {
+          acc = `<span>${acc}</span>`
+        }
         bare = false
         break
       }
@@ -367,7 +381,9 @@ function applyMarks(escaped: string, marks: unknown[], insideLink = false): stri
         const alias = markAttr(m, 'alias')
         const label = alias !== '' ? escapeHtml(alias) : acc
         const html = `<span data-wikilink="${target}" class="bp-wikilink bp-wikilink--unresolved">${label}</span>`
-        acc = renderWikilink(isMap(m) ? m : { type: 'wikilink' }, html)
+        acc = inOuterAnchor
+          ? html
+          : renderWikilink(isMap(m) ? m : { type: 'wikilink' }, html)
         bare = false
         break
       }
@@ -379,8 +395,7 @@ function applyMarks(escaped: string, marks: unknown[], insideLink = false): stri
         break
       }
       case 'tag': {
-        // An outer link mark's <a> (anchorAt < i) wraps the tag, so it is a span.
-        acc = tagHtml(markAttr(m, 'name'), insideLink || (anchorAt >= 0 && anchorAt < i))
+        acc = tagHtml(markAttr(m, 'name'), inOuterAnchor)
         bare = false
         break
       }
@@ -604,11 +619,11 @@ export function renderInline(node: Inline, depth = 0, insideLink = false): strin
     case 'wikilink': {
       const target = escapeHtml(str(node.target))
       const alias = str(node.alias)
-      const kids = renderInlineChildren(node.children, depth + 1, insideLink)
+      const kids = renderInlineChildren(node.children, depth + 1, insideLink || wikilinkRenderer !== undefined)
       const label =
         alias !== '' ? escapeHtml(alias) : kids !== '' ? kids : escapeHtml(str(node.target))
       const html = `<span data-wikilink="${target}" class="bp-wikilink bp-wikilink--unresolved">${label}</span>`
-      return renderWikilink(node, html)
+      return insideLink ? html : renderWikilink(node, html)
     }
     case 'blockref': {
       const target = escapeHtml(str(node.target))
@@ -694,7 +709,7 @@ export const MAX_DEPTH = 100
 // How deep the words under a cut wrapper are read: a copy of validate's MAX_VALUE_DEPTH,
 // held equal to it by scripts/depth-numbers.test.mjs. A doc validate takes is no deeper,
 // so every word of it is read; a deeper one still draws, with the notice after its words.
-const MAX_VALUE_DEPTH = 1000
+export const MAX_VALUE_DEPTH = 1000
 
 let tooDeepNotice = 'Nested too deep to show'
 

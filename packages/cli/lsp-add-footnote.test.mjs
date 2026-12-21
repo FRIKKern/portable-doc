@@ -2,10 +2,10 @@
 // [1] and [2] makes a new [2] and renumbers the old [2] to [3] in text and notes; a doc with no footnote block
 // gets one; Remove this footnote on [2] takes it and its note out and renumbers back. Each edit validates.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { validate } from '@portable-doc/validate';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { frame, framer } from './lsp-core.js';
 
 const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
@@ -14,7 +14,7 @@ const KIND = 'refactor.rewrite.footnote';
 
 /** portable-doc lsp as a child: request(method, params) for its reply, open(text), change(text), stop() for its exit code and kill(). */
 function client() {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
   const replies = new Map();
   let id = 0;
   let version = 1;
@@ -66,7 +66,7 @@ const NOTED = laid({
 });
 const BARE = laid({ blocks: [{ type: 'heading', level: 1, text: 'Tides' }, para('No notes yet.')] });
 
-test('lsp adds a footnote at the cursor and renumbers the later markers and notes, and Remove this footnote renumbers back', async () => {
+test('lsp adds a footnote at the cursor and renumbers the later markers and notes, and Remove this footnote renumbers back', { timeout: LSP_TIMEOUT_MS }, async () => {
   const lsp = client();
   try {
     await lsp.request('initialize', { processId: null, rootUri: null, capabilities: {} });

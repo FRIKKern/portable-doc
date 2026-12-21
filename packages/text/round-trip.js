@@ -10,7 +10,7 @@ import { dataHandlers } from './blocks-data.js';
 import { appHandlers } from './blocks-apps.js';
 import { currentNames } from './current-names.js';
 import { checkFence } from './from-markdown.js';
-import { frontLiteral } from './front-matter.js';
+import { frontLiteral, frontMatter } from './front-matter.js';
 import { FORM, FORMS } from './front-matter-forms.js';
 import { fromMarkdown } from './heading-attrs.js';
 import { MAX_DEPTH } from '@portable-doc/validate';
@@ -196,10 +196,15 @@ function collect(level, levels, out = []) {
  * is lost. Never throws for a lost block.
  */
 export function roundTrip(doc, write) {
+  const writeBody = (blocks) => {
+    const body = write(blocks);
+    // A leading --- with another one later is taken as front matter. *** is also a thematic break.
+    return body.startsWith('---\n') && frontMatter(body).lines > 0 ? '***' + body.slice(3) : body;
+  };
   const levels = new Map();
-  const top = planLevel(doc, '/blocks', write, levels);
+  const top = planLevel(doc, '/blocks', writeBody, levels);
   claimIds(top, new Set(), levels);
-  const markdown = write(top.plan);
+  const markdown = writeBody(top.plan);
   // Never silently lossy: if the whole still does not come back and no block is listed, list
   // every block written in its own form and every callout written so, the only ones a neighbour
   // can have changed.
@@ -209,19 +214,22 @@ export function roundTrip(doc, write) {
 
 // Front matter as import reads it (portable-doc import): `key: value` lines between --- lines,
 // the key a name, the value plain text or quoted. A value is written plain only when it reads
-// back as itself plain; else in single quotes, a quote in it doubled. A line break cannot be.
+// back as itself plain; else in single quotes, a quote in it doubled. A line break cannot be:
+// \r, \n, or U+2028/U+2029, which front-matter.js reads as breaks too (a key line holding one
+// drops every key, the block read back as a divider and text).
+const BREAK = /[\r\n\u2028\u2029]/;
 const KEY = /^[A-Za-z_][\w-]*$/;
 const PLAIN_VALUE = /^[A-Za-z][\w ,.()/-]*$/;
 const NOT_STRING = /^(?:null|true|false|yes|no|on|off)$/i;
 const frontValue = (v) => (PLAIN_VALUE.test(v) && /\S$/.test(v) && !NOT_STRING.test(v) ? v : `'${v.replaceAll("'", "''")}'`);
 // A list of strings is written as a flow list, [a, b]; an item with a comma is quoted.
 const listValue = (vs) => `[${vs.map((v) => (v.includes(',') ? `'${v.replaceAll("'", "''")}'` : frontValue(v))).join(', ')}]`;
-const listOk = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string' && !/[\r\n]/.test(s));
+const listOk = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string' && !BREAK.test(s));
 const pointer = (k) => k.replaceAll('~', '~0').replaceAll('/', '~1');
 
 // The --- form: a key a name, a value text, a list of it, true, false or a plain decimal.
 const YAML = {
-  value: (key, v, isMeta) => (!KEY.test(key) ? undefined : typeof v === 'string' && !/[\r\n]/.test(v) ? frontValue(v) : !isMeta ? undefined : listOk(v) ? listValue(v) : frontLiteral(v)),
+  value: (key, v, isMeta) => (!KEY.test(key) ? undefined : typeof v === 'string' && !BREAK.test(v) ? frontValue(v) : !isMeta ? undefined : listOk(v) ? listValue(v) : frontLiteral(v)),
   block: (pairs) => `---\n${pairs.map(([key, text]) => `${key}: ${text}`).join('\n')}\n---\n`,
 };
 

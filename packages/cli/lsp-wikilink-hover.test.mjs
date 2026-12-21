@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { frame, framer } from './lsp-core.js';
 
 const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
 
 /** portable-doc lsp as a child: send, ask, and the reply to a request. */
 function client() {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
   const replies = new Map();
   const waiting = new Map();
   child.stdout.on('data', framer((m) => {
@@ -81,7 +81,7 @@ const notes = () => {
   return dir;
 };
 
-test('lsp hover on [[Setup]] shows setup.json, its title and first words; [[Setup#Install]] the Install section', async () => {
+test('lsp hover on [[Setup]] shows setup.json, its title and first words; [[Setup#Install]] the Install section', { timeout: LSP_TIMEOUT_MS }, async () => {
   const [page, section, byTitle] = await hovers(notes(), ['Setup', 'Setup#Install', 'Tide tables']);
   assert.equal(page.contents.kind, 'markdown');
   assert.match(own(page), /^\*\*Setup\*\* in setup\.json\n\nGet the boat ready before the season starts\./);
@@ -90,13 +90,13 @@ test('lsp hover on [[Setup]] shows setup.json, its title and first words; [[Setu
   assert.match(own(byTitle), /^\*\*Tide tables\*\* in tides\.json\n\nHigh water is at noon\./, 'found by title too');
 });
 
-test('lsp hover on [[Setp]] says no such note and names Setup', async () => {
+test('lsp hover on [[Setp]] says no such note and names Setup', { timeout: LSP_TIMEOUT_MS }, async () => {
   const [dead, far] = await hovers(notes(), ['Setp', 'Quartermaster']);
   assert.equal(own(dead), 'no such note: `[[Setp]]`; the closest is `[[Setup]]`');
   assert.equal(own(far), 'no such note: `[[Quartermaster]]`; no note in this folder has a name close to it');
 });
 
-test('lsp hover on [[Setup]] when two notes are titled Setup says ambiguous and names both', async () => {
+test('lsp hover on [[Setup]] when two notes are titled Setup says ambiguous and names both', { timeout: LSP_TIMEOUT_MS }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-lsp-wiki-'));
   write(dir, 'boat.json', { title: 'Setup', blocks: [{ type: 'paragraph', text: 'The boat.' }] });
   write(dir, 'shed.json', { title: 'Setup', blocks: [{ type: 'paragraph', text: 'The shed.' }] });

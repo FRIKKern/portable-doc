@@ -6,6 +6,7 @@
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import { validate } from '@portable-doc/validate';
 import { fitsBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { threadCpu, threadMicrosSince } from '../../scripts/lib/thread-cpu.mjs';
 import { seeded } from './import-work-cases.mjs';
 
 /** The seeds of a run: FUZZ_SEED (default 1) and the FUZZ_COUNT (default 300) after it. */
@@ -316,16 +317,17 @@ export function shrink(value, fails, tries = 600) {
 
 /** Run `check` on `input`: its problem, a throw as one, or the CPU time over INPUT_CPU_MS; null when it passes. */
 function timed(check, input) {
-  const started = process.cpuUsage();
+  // This worker thread's CPU: the whole process's clock also counts the main thread, other workers and V8's helpers.
+  const started = threadCpu();
   let problem;
   try {
     problem = check(input);
   } catch (error) {
     problem = `the import threw: ${error?.stack ?? String(error)}`;
   }
-  const { user, system } = process.cpuUsage(started);
-  const ms = Math.round((user + system) / 1000);
-  return problem ?? (fitsBudget(INPUT_CPU_MS, user + system) ? null : `the import took ${ms} ms of CPU, over ${INPUT_CPU_MS} ms and the headroom this runner gets (scripts/lib/cpu-budget.mjs)`);
+  const used = threadMicrosSince(started);
+  const ms = Math.round(used / 1000);
+  return problem ?? (fitsBudget(INPUT_CPU_MS, used) ? null : `the import took ${ms} ms of CPU, over ${INPUT_CPU_MS} ms and the headroom this runner gets (scripts/lib/cpu-budget.mjs)`);
 }
 
 const shown = (v) => {

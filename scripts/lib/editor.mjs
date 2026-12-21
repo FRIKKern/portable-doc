@@ -4,6 +4,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { checkedPath, stageSync } from './sync-stage.mjs';
 import { diff, readObject, sha256 } from './pack.mjs';
 
 export const EDITOR_DIR = 'packages/editor';
@@ -81,23 +82,56 @@ function localEditor(root) {
 
 export const editorHashes = (root) => localEditor(root).files;
 
-// Why Barkpark's editor cannot be copied; empty when it can.
-export function editorErrors(barkpark) {
+// Validate and hold the exact bytes that will be installed. The full sync
+// prepares this once, before it replaces any of the pack directories.
+export function prepareEditor(barkpark) {
+  const snapshot = [];
+  const errors = editorErrors(barkpark, snapshot);
+  return {
+    errors,
+    stageAt(root) {
+      if (errors.length) throw new Error(errors.join('\n'));
+      const to = path.join(root, EDITOR_DIR);
+      fs.mkdirSync(to, { recursive: true });
+      for (const { file, bytes, mode } of snapshot) {
+        const destination = path.join(to, file);
+        fs.mkdirSync(path.dirname(destination), { recursive: true });
+        fs.writeFileSync(destination, bytes, { mode });
+      }
+      return { path: BARKPARK_EDITOR, files: scan(to, snapshot.map(({ file }) => file)).files };
+    },
+  };
+}
+
+export function editorErrors(barkpark, snapshot) {
   const files = trackedEditorFiles(barkpark);
   if (!files.length) return [`${BARKPARK_EDITOR}: no tracked files`];
   if (!files.includes('package.json')) return [`${BARKPARK_EDITOR}/package.json: missing`];
-  return barkparkEditor(barkpark).symlinks.map((f) => `${BARKPARK_EDITOR}/${f}: a symlink; the sync copies regular files only`);
+  const errors = [];
+  for (const file of files) {
+    const name = `${BARKPARK_EDITOR}/${file}`;
+    const from = path.join(barkpark, name);
+    try {
+      const stat = fs.lstatSync(from, { throwIfNoEntry: false });
+      if (!stat) errors.push(`${name}: missing`);
+      else if (stat.isSymbolicLink()) errors.push(`${name}: a symlink; the sync copies regular files only`);
+      else if (!stat.isFile()) errors.push(`${name}: not a regular file`);
+      else {
+        const bytes = fs.readFileSync(from);
+        snapshot?.push({ file, bytes, mode: stat.mode & 0o777 });
+      }
+    } catch (error) {
+      const reason = error.code === 'ENOENT' ? 'missing' : `unreadable (${error.code ?? error.message})`;
+      errors.push(`${name}: ${reason}`);
+    }
+  }
+  return errors;
 }
 
 export function copyEditor(barkpark, root) {
-  const from = path.join(barkpark, BARKPARK_EDITOR);
-  const to = path.join(root, EDITOR_DIR);
-  fs.rmSync(to, { recursive: true, force: true });
-  for (const file of trackedEditorFiles(barkpark)) {
-    fs.mkdirSync(path.dirname(path.join(to, file)), { recursive: true });
-    fs.copyFileSync(path.join(from, file), path.join(to, file));
-  }
-  return { path: BARKPARK_EDITOR, files: editorHashes(root) };
+  const prepared = prepareEditor(checkedPath(barkpark));
+  if (prepared.errors.length) throw new Error(prepared.errors.join('\n'));
+  return stageSync(root, [EDITOR_DIR], (stage) => prepared.stageAt(stage));
 }
 
 export function checkEditor(root) {

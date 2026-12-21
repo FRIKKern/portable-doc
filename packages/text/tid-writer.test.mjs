@@ -5,6 +5,7 @@
 // { } < > [[ '' and the like in it stay text, and a line of only ``` cannot end a fence early.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { toTid } from './tid.js';
 import { writer } from './writers/tid.js';
 
@@ -74,4 +75,30 @@ test('text holding { } < > [[ and other wikitext stays text, through the one esc
 
 test('the same doc writes the same bytes twice', () => {
   assert.equal(toTid(structuredClone(GUIDE)), toTid(structuredClone(GUIDE)));
+});
+
+const HEAD = 'type: text/vnd.tiddlywiki\n\n';
+const F = '```';
+
+test('code, a displayed equation, a code tab or a diff holding a long run of line ends is written in linear time', () => {
+  const run = '\n'.repeat(100_000);
+  const one = (b) => underBudget(250, () => toTid([b]));
+  assert.equal(one({ type: 'code', value: `${run}x` }), `${HEAD}${F}\n${run}x\n${F}\n`);
+  assert.equal(one({ type: 'code', value: `x${run}y${run}` }), `${HEAD}${F}\nx${run}y\n${F}\n`);
+  assert.equal(one({ type: 'equation', display: true, tex: `a${run}b` }), `${HEAD}${F}\na${run}b\n${F}\n`);
+  assert.equal(one({ type: 'code-tabs', tabs: [{ label: 'L', value: `${run}x` }] }), `${HEAD}''L''\n\n${F}\n${run}x\n${F}\n`);
+  assert.equal(one({ type: 'diff', diff: `${run}+x` }), `${HEAD}${F}diff\n${run}+x\n${F}\n`);
+  assert.equal(one({ type: 'code', value: run }), HEAD);
+});
+
+test('code drops only its trailing \\n: a \\r, U+2028, U+2029 and a space stay as written before', () => {
+  const code = (value) => toTid([{ type: 'code', value }]);
+  assert.equal(code(''), HEAD);
+  assert.equal(code('\n'), HEAD);
+  assert.equal(code('x\n\n'), `${HEAD}${F}\nx\n${F}\n`);
+  assert.equal(code('x\r\n'), `${HEAD}${F}\nx\r\n${F}\n`);
+  assert.equal(code('x\n\r'), `${HEAD}${F}\nx\n\r\n${F}\n`);
+  assert.equal(code('x\u2028\u2029\n'), `${HEAD}${F}\nx\u2028\u2029\n${F}\n`);
+  assert.equal(code('x \n'), `${HEAD}${F}\nx \n${F}\n`);
+  assert.equal(code('\nx\n'), `${HEAD}${F}\n\nx\n${F}\n`);
 });

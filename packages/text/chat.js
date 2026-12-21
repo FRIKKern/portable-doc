@@ -54,7 +54,10 @@ function leaf(f, text, m) {
   if (text === '') return '';
   let out = m.code ? `\`${f.raw(text.replace(/`/g, 'ʼ'))}\`` : f.esc(text);
   // A mark wraps the words, not the spaces round them, so Slack and Discord both read it.
-  const [, lead, core, tail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(out);
+  // trim's white space is \s's, so this is /^(\s*)([\s\S]*?)(\s*)$/ read once, not once per space of a run.
+  const core = out.trim();
+  const lead = out.slice(0, out.length - out.trimStart().length);
+  const tail = core === '' ? '' : out.slice(lead.length + core.length);
   out = core;
   if (core !== '') {
     if (m.strike) out = f.strike(out);
@@ -146,17 +149,25 @@ function table(f, b) {
   return { fence: '', lines };
 }
 
+/** `s` without the line breaks it ends in: /\n+$/ removed, without a scan per break of a run inside it. */
+function dropEndBreaks(s) {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end--;
+  return s.slice(0, end);
+}
+
 function block(f, b, depth = 0) {
   if (!isMap(b) || depth >= MAX_DEPTH) return '';
   const type = str(b.type);
   if (HEADINGS.has(type)) {
     // Its words bold on one line, its links kept as links.
-    return inline(f, body(b), { bold: true }).replace(/\s*\n\s*/g, ' ').trim();
+    // A white-space run holding a line break is one space, as /\s*\n\s*/g, without a scan per space of the run.
+    return inline(f, body(b), { bold: true }).replace(/\s+/g, (run) => (run.includes('\n') ? ' ' : run)).trim();
   }
   if (LIST_TYPES.includes(type)) return listOf(f, b, depth, b.ordered === true || type === 'ordered-list' || type === 'numbered_list');
   switch (type) {
     case 'code': {
-      const source = codeSource(b).replace(/\n+$/, '');
+      const source = dropEndBreaks(codeSource(b));
       return source.trim() === '' ? '' : { fence: f.discord ? str(fieldOf(b, 'lang')).replace(/\W/g, '').slice(0, 30) : '', lines: f.raw(source).split('\n') };
     }
     case 'quote': case 'blockquote': case 'pullquote': {
@@ -266,7 +277,12 @@ function cutNested(s, max) {
   const out = [];
   let lines = [];
   let open = null; // the fence `lines` ends inside: its opening line, closing line and prefix
+  let size = 0; // lines.join('\n').length, kept as lines grow, so no line joins the piece again
   const own = () => lines.length > (open ? 1 : 0);
+  const add = (line) => {
+    size += (lines.length ? 1 : 0) + line.length;
+    lines.push(line);
+  };
   for (const raw of s.split('\n')) {
     const m = FENCE.exec(raw);
     const next = !m ? open : open ? null : { start: raw, end: `${m[1]}\`\`\``, prefix: m[1] };
@@ -274,11 +290,14 @@ function cutNested(s, max) {
     const room = max - (open ? open.start.length + open.end.length + 2 : 0) - pad.length;
     const parts = raw.length <= room + pad.length ? [raw] : cut(raw.slice(pad.length), room).map((c) => pad + c);
     for (const line of parts) {
-      if (own() && [...lines, line, ...(next ? [next.end] : [])].join('\n').length > max) {
+      // [...lines, line, next's closing line].join('\n').length, from the length kept.
+      if (own() && size + 1 + line.length + (next ? 1 + next.end.length : 0) > max) {
         out.push([...lines, ...(open ? [open.end] : [])].join('\n'));
-        lines = open ? [open.start] : [];
+        lines = [];
+        size = 0;
+        if (open) add(open.start);
       }
-      lines.push(line);
+      add(line);
     }
     open = next;
   }
@@ -299,11 +318,16 @@ function pieces(b, max) {
   const room = max - fenced(b.fence, ['']).length;
   const out = [];
   let lines = [];
+  // A fence is its lines joined and its own `max - room` units (a ``` written ʼʼʼ keeps its length), so the
+  // piece's length is kept as lines are added, not found by joining every line of it again for each one.
+  let size = 0;
   for (const line of b.lines.flatMap((l) => (l.length <= room ? [l] : cut(l, room)))) {
-    if (lines.length && fenced(b.fence, [...lines, line]).length > max) {
+    if (lines.length && size + 1 + line.length > room) {
       out.push(fenced(b.fence, lines));
       lines = [];
+      size = 0;
     }
+    size += (lines.length ? 1 : 0) + line.length;
     lines.push(line);
   }
   return [...out, fenced(b.fence, lines)];

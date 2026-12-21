@@ -119,7 +119,8 @@ export function fieldDiff(a, b, at = '', out = [], budget = { cells: MAX_TOTAL_C
       inContent = true;
     }
     if (isMap(a) && isMap(b)) {
-      for (const k of [...Object.keys(a), ...Object.keys(b).filter((k) => !Object.hasOwn(a, k))]) fieldDiff(a[k], b[k], pathOf(at, k), out, budget, inContent);
+      for (const k of Object.keys(a)) fieldDiff(a[k], Object.hasOwn(b, k) ? b[k] : undefined, pathOf(at, k), out, budget, inContent);
+      for (const k of Object.keys(b)) if (!Object.hasOwn(a, k)) fieldDiff(undefined, b[k], pathOf(at, k), out, budget, inContent);
       return out;
     }
     if (Array.isArray(a) && Array.isArray(b)) {

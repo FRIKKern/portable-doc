@@ -58,31 +58,35 @@ const plain = (nodes) =>
     : '';
 
 /**
- * Gives each heading whose anchor an earlier heading already has an id of its own, in place, as
- * `ids --dedupe` numbers a repeat: usage, usage-2, usage-3, never one another heading's anchor.
- * The numbered headings, as { block, path }. Each base remembers the next number to try, so n
- * repeats cost n tries in all. `meter` is the import's (import-work.js): each number tried is
- * charged its anchor's length.
+ * Gives repeated heading anchors numbered ids in place: usage, usage-2, usage-3. The first
+ * explicit id keeps its anchor. When every anchor for a base comes from a slug, the first
+ * heading with that slug keeps it. A suffix never takes another heading's anchor. Returns
+ * the numbered headings, as { block, path }.
+ * Each base remembers the next number to try, so n repeats cost n tries in all. Each number
+ * tried is charged its anchor's length on the import's meter (import-work.js).
  */
 export function numberAnchors(blocks, meter = null) {
-  const list = headings(blocks).map((h) => ({ ...h, base: (typeof h.block.id === 'string' ? h.block.id.trim() : '') || slug(plain(h.block.content).trim()) || 'section' }));
-  const taken = new Set(list.map((h) => h.base));
-  const seen = new Set();
+  const list = headings(blocks).map((h) => {
+    const id = typeof h.block.id === 'string' ? h.block.id.trim() : '';
+    return { ...h, id, base: id || slug(plain(h.block.content).trim()) || 'section' };
+  });
+  const taken = new Map();
+  for (const h of list) {
+    const owner = taken.get(h.base);
+    if (!owner || (h.id && !owner.id)) taken.set(h.base, h);
+  }
   const numbered = [];
   // Each base's next number to try: one tried and taken stays taken, so a repeat starts where the last stopped.
   const next = new Map();
   for (const h of list) {
-    if (!seen.has(h.base)) {
-      seen.add(h.base);
-      continue;
-    }
+    if (taken.get(h.base) === h) continue;
     let n = next.get(h.base) ?? 2;
     let tried = 1;
-    for (; seen.has(`${h.base}-${n}`) || taken.has(`${h.base}-${n}`); tried++) n++;
+    for (; taken.has(`${h.base}-${n}`); tried++) n++;
     next.set(h.base, n + 1);
     meter?.spend(tried * (h.base.length + 8));
     const id = `${h.base}-${n}`;
-    seen.add(id);
+    taken.set(id, h);
     h.block.id = id;
     numbered.push({ block: h.block, path: h.path });
   }

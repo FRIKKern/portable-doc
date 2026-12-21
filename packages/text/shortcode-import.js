@@ -2,7 +2,7 @@
 // Hugo shortcodes, as a Hugo site's Markdown carries its media and callouts, as blocks. A shortcode
 // is `{{< name args >}}` or `{{% name args %}}`, its arguments positional or named, quoted ("…" or
 // `…`) or bare. The import reads (from-markdown.js):
-//   a paragraph that is one figure, youtube or vimeo shortcode   a figure, image or embed block
+//   a paragraph that is one figure, youtube or vimeo shortcode   a figure, image or video block
 //   {{< highlight lang "opts" >}} … {{< /highlight >}}             a code block of the lines between
 //   {{< notice type >}} … {{< /notice >}}                          a callout of the Markdown between
 // (notice, alert, hint, callout and admonition alike). A paragraph that is any other one shortcode
@@ -16,9 +16,12 @@ export const SHORTCODE_KEPT_AS_TEXT = 'shortcode_kept_as_text';
 /** The code of the notice that a shortcode was read without some of its options: no block field holds them. */
 export const SHORTCODE_OPTIONS_DROPPED = 'shortcode_options_dropped';
 
-// A shortcode line is short; a cap keeps the scan of a long one linear.
+// A shortcode line is short; a cap keeps the scan of a long one bounded. The pattern is linear in it too:
+// a run of white space is one step of the arguments, the name ends where its characters do, and each
+// \s* before or after a slash is the only one there. With \s*\/?\s* twice and the arguments taken one
+// space at a time, a line of spaces that is no shortcode cost a cube: 2,000 of them took seconds.
 const MAX_LINE = 2048;
-const LINE = /^\{\{([<%])\s*(\/?)\s*([A-Za-z][\w./-]*)((?:[^"`<>%]|"(?:[^"\\]|\\.)*"|`[^`]*`)*?)\s*\/?\s*([>%])\}\}$/;
+const LINE = /^\{\{([<%])\s*(\/?)(?:(?<=\/)\s*)?([A-Za-z][\w./-]*)(?![\w./-])((?:[^"`<>%\s]|\s+(?!\s)|"(?:[^"\\]|\\.)*"|`[^`]*`)*?)\s*(?:\/\s*)?([>%])\}\}$/;
 const ARG = /(?:([A-Za-z_][\w-]*)\s*=\s*)?("(?:[^"\\]|\\.)*"|`[^`]*`|[^\s"`]+)/g;
 const PAIRED = new Set(['notice', 'alert', 'hint', 'callout', 'admonition']);
 
@@ -68,7 +71,8 @@ function figure(sc, nests) {
   return { block: caption ? { type: 'figure', child: image, caption } : image, dropped: droppedOf(sc, ['src', 'alt', 'caption', 'title', 'width', 'height'], 0) };
 }
 
-// {{< youtube id >}} and {{< vimeo id >}} (or id="…"): an embed of the player's address, in a figure captioned with its title.
+// {{< youtube id >}} and {{< vimeo id >}} (or id="…"): a video block of the player's address (ADR 0014:
+// embed is no public core type), in a figure captioned with its title.
 const PLAYERS = {
   youtube: { id: /^[\w-]{1,64}$/, url: (id) => `https://www.youtube.com/embed/${id}` },
   vimeo: { id: /^\d{1,20}$/, url: (id) => `https://player.vimeo.com/video/${id}` },
@@ -77,10 +81,10 @@ function player(sc, nests) {
   const { id: pattern, url } = PLAYERS[sc.name];
   const id = (sc.named.get('id') ?? sc.pos[0] ?? '').trim();
   if (!pattern.test(id)) return null;
-  const embed = { type: 'embed', target: url(id) };
+  const video = { type: 'video', src: url(id) };
   const title = (sc.named.get('title') ?? '').replace(/\s+/g, ' ').trim();
   if (title && !nests) return null;
-  return { block: title ? { type: 'figure', child: embed, caption: title } : embed, dropped: droppedOf(sc, ['id', 'title'], sc.named.has('id') ? 0 : 1) };
+  return { block: title ? { type: 'figure', child: video, caption: title } : video, dropped: droppedOf(sc, ['id', 'title'], sc.named.has('id') ? 0 : 1) };
 }
 
 /**
@@ -177,15 +181,27 @@ function pairsOf(nodes) {
   if (found) return found;
   found = new Map();
   const stack = [];
+  // Each name's openers' places in `stack`, in order, so a closer finds its opener without a walk
+  // down the stack: openers of other names left open would make that a square.
+  const places = new Map();
   nodes.forEach((node, j) => {
     const open = openerOf(node);
     if (open?.closed) return;
-    if (open) return void stack.push({ j, name: open.sc.name });
+    if (open) {
+      const { name } = open.sc;
+      if (!places.has(name)) places.set(name, []);
+      places.get(name).push(stack.length);
+      return void stack.push({ j, name });
+    }
     const source = paragraphSource(node);
     const closer = source === null ? null : shortcodeOf(lastLine(source));
     if (!closer?.close) return;
-    const at = stack.findLastIndex((o) => o.name === closer.name);
-    if (at !== -1) found.set(stack.splice(at)[0].j, j);
+    const at = places.get(closer.name)?.at(-1);
+    if (at === undefined) return;
+    // The openers above it close with it: each is the last of its name's places.
+    const closed = stack.splice(at);
+    for (const o of closed) places.get(o.name).pop();
+    found.set(closed[0].j, j);
   });
   pairs.set(nodes, found);
   return found;

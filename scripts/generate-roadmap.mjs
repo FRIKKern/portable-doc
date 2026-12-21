@@ -1,7 +1,7 @@
 // Draws docs/images/roadmap.svg: milestones and rewards from docs/ROADMAP.md,
 // status from the board (scripts/lib/board.mjs).
 import fs from 'node:fs';
-import { tasks, milestones } from './lib/board.mjs';
+import { tasks, milestones, milestoneRows } from './lib/board.mjs';
 
 const OUT = new URL('../docs/images/roadmap.svg', import.meta.url);
 const W = 1200, PAD = 40, GAP = 16, TOP = 196, CARD_H = 196, PER_ROW = 4;
@@ -21,7 +21,7 @@ function wrap(text, width) {
 }
 
 function render(board, rows) {
-  const byId = Object.fromEntries(board.filter((t) => t.id !== 'other').map((t) => [t.id, t]));
+  const byId = milestoneRows(board);
   const cards = rows.map((m) => ({ ...m, status: byId[m.id]?.status ?? 'open', url: byId[m.id]?.url }));
   const firstOpen = cards.findIndex((c) => c.status !== 'done');
   cards.forEach((c, i) => {

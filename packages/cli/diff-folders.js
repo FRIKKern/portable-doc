@@ -12,20 +12,14 @@ import { docSection, page, writePage } from './diff-html.js';
 import { countsLine } from './diff-sections.js';
 import { pairMoved } from './diff-moved.js';
 import { printFoldersOutline } from './diff-outline.js';
-import { UsageError, jsonText } from './shared.js';
+import { UsageError, jsonText, sameFile } from './shared.js';
 import { shown } from './words.js';
 
 export { countsLine };
 
 // The docs and notes under a folder by relative path, "/"-separated; an empty folder holds none.
 function docsUnder(folder) {
-  let files;
-  try {
-    files = docsAndNotes(folder, undefined, TEXT_ENDINGS);
-  } catch (error) {
-    if (error instanceof UsageError) return new Map();
-    throw error;
-  }
+  const files = docsAndNotes(folder, undefined, TEXT_ENDINGS, { allowEmpty: true });
   return new Map(files.map((f) => [path.relative(folder, f).split(path.sep).join('/'), f]));
 }
 
@@ -68,8 +62,12 @@ export async function compareSets(olds, news, ignoreIds, load) {
     out.changed.push({ path: rel, summary: result.summary });
     lines.push({ kind: 'changed', rel, counts: countsLine(result.summary) });
   }
-  // Docs only on one side load to pair the moves; one that cannot load stays removed or added.
-  const loaded = async (kind, docs) => (await Promise.all(out[kind].map(async (rel) => ({ rel, ...(await load(docs.get(rel))) })))).filter((d) => d.doc);
+  // Docs only on one side load to pair the moves; one that cannot load stays removed or added and reports why.
+  const loaded = async (kind, docs) => {
+    const sides = await Promise.all(out[kind].map(async (rel) => ({ rel, ...(await load(docs.get(rel))) })));
+    for (const s of sides) if (s.error) errors.push({ file: shown(docs.get(s.rel)), message: s.error });
+    return sides.filter((s) => s.doc);
+  };
   const [gone, fresh] = [await loaded('removed', olds), await loaded('added', news)];
   for (const m of pairMoved(gone, fresh, ignoreIds)) {
     const [x, y] = [gone.find((d) => d.rel === m.from).doc, fresh.find((d) => d.rel === m.to).doc];
@@ -96,6 +94,11 @@ export async function diffFolders(files, folders, opts, io, paint, load) {
   if (refused) throw new UsageError(`${refused} cannot go with folders`);
   const [olds, news] = files.map(docsUnder);
   if (!olds.size && !news.size) throw new UsageError(`no .json doc or note in ${shown(files[0])} or ${shown(files[1])}`);
+  if (opts.output !== undefined && opts.output !== '-') {
+    for (const docs of [olds, news]) {
+      for (const file of docs.values()) if (sameFile(file, opts.output)) throw new UsageError('-o would overwrite an input');
+    }
+  }
   const set = await compareSets(olds, news, opts.ignoreIds, load);
   if (opts.outline) return printFoldersOutline(set, files.map(shown), opts, io, paint);
   const { out, errors, diffs, lines } = set;

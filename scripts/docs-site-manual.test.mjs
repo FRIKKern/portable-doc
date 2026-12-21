@@ -6,6 +6,7 @@ import { after, test } from 'node:test';
 import { generateDocsSite } from './generate-docs-site.mjs';
 import { MANUAL_PAGES, manualHref, partId } from './lib/docs-manual.mjs';
 import { htmlFiles, siteHtmlProblems } from './lib/docs-site-html.mjs';
+import { MIN_BLOCK_GOLDENS } from './lib/pack.mjs';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-site-manual-'));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -17,7 +18,7 @@ const index = fs.readFileSync(path.join(site, 'index.html'), 'utf8');
 const blockTypes = [...index.matchAll(/<li data-names="[^"]*" data-fields="[^"]*"><a href="blocks\/([^"]+)\.html">/g)].map((m) => m[1]);
 
 test('manual.html holds every nav page, then every block type in the index order, under one contents list', () => {
-  assert.ok(blockTypes.length > 50, 'the index lists no block types');
+  assert.ok(blockTypes.length >= MIN_BLOCK_GOLDENS, 'the index lists no block types');
   const parts = [...MANUAL_PAGES, ...blockTypes.map((type) => `blocks/${type}.html`)].map(partId);
   const contents = /<nav class="manual-contents"[^>]*>([\s\S]*?)<\/nav>/.exec(manual)?.[1] ?? '';
   assert.deepEqual([...contents.matchAll(/href="#([^"]+)"/g)].map((m) => m[1]).filter((id) => id !== 'appendix'), parts);

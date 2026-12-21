@@ -4,15 +4,19 @@
 //   \par, \line                  end a paragraph, break a line
 //   \b \i \strike \ul (0 off)    strong, em, strikethrough and underline marks
 //   \sN, \outlinelevelN          a paragraph in a style named heading 1 to 6, or at outline level 0 to 5, is a heading
-//   {\pntext …} {\listtext …}    the paragraph is a list item (ordered when the marker is a number)
+//   {\pntext …} {\listtext …}    the paragraph is a list item (ordered when the marker is a number, starting at the first one's)
 //   \trowd … \cell … \row        table rows, \trhdr a head row
-//   {\field{\*\fldinst HYPERLINK "url"}{\fldrslt words}}   a link (the address kept, never fetched)
+//   {\field{\*\fldinst HYPERLINK "url"}{\fldrslt words}}   a link (the address kept, never fetched); an \ul and a \cfN
+//                                  (N > 0) set together at the start of a group in the link's words, before any text, are
+//                                  the link's look (toRtf and Word write {\ul\cf1 words}): the words keep the underline
+//                                  of the groups round them, and gain none; an \ul on its own there is an underline
+//   \chftn {\footnote …}           a [n] marker, the note's words in a footnote block at the end
 //   \'hh, \uN (\ucN), \ansicpg   8-bit text in the code page, Unicode, and the fallback skipped after it
 // \fonttbl, \colortbl, headers and footers and every \* destination are skipped; \stylesheet is read for
 // style names and \info for title and author; \pict and \object are skipped with a notice. Anything else
 // keeps its text. Every token is charged its length times the group depth on the import's work meter
-// (import-work.js); where the work passes the budget the rest keeps its words as one paragraph, with the
-// budget's notice. Nothing is run, fetched or read but the text.
+// (import-work.js); where the work passes the budget the rest keeps its words as one paragraph, its escapes
+// read as a full read reads them, with the budget's notice. Nothing is run, fetched or read but the text.
 
 import { importMeta } from './import-meta.js';
 import { budgetNotice, meterFor } from './import-work.js';
@@ -30,6 +34,9 @@ const PAGES = { 932: 'shift_jis', 936: 'gbk', 949: 'euc-kr', 950: 'big5', 10000:
 const LINK = /^\s*HYPERLINK\s+(?:\\l\s+"([^"]*)"|"([^"]*)"|(\S+))/i;
 const isLetter = (c) => (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
 const isDigit = (c) => c >= 48 && c <= 57;
+// A list marker's number, any count of digits (toRtf writes 12345. as readily as 3.), and a letter or roman one.
+const NUMBERED = /^\s*\(?([0-9]+)[.)]/;
+const LETTERED = /^\s*\(?[0-9a-z]{1,4}[.)]/i;
 
 function decoderFor(page) {
   for (const label of [PAGES[page] ?? `windows-${page}`, 'windows-1252']) {
@@ -63,6 +70,31 @@ function inline(pieces) {
   return out;
 }
 
+// One fallback unit after a \uN: a \'hh byte or a character that is not \ { or }.
+const FALLBACK = String.raw`(?:\\'[0-9a-f]{2}|[^\\{}])`;
+
+/**
+ * The text past the budget as its words, in one linear pass: \uN as its character with its `uc` fallback units
+ * left out (and the `skip` units a \uN before the cut still had), runs of \'hh decoded in the code page, \\ \{ \}
+ * \~ and \tab \emdash … as what they write; any other control word, symbol or brace a space, and runs of
+ * spaces, tabs and line ends one space (a no-break space kept).
+ */
+function restWords(text, uc, skip, decoder) {
+  const units = (n) => `${FALLBACK}{0,${Math.min(n, 16)}}`;
+  const rest = new RegExp(String.raw`\\u(-?\d{1,10}) ?${units(uc)}|((?:\\'[0-9a-f]{2})+)|\\([a-z]{1,32})(?:-?\d{1,10})? ?|\\([^a-z])|[{}]`, 'gi');
+  return text
+    .replace(new RegExp(`^${units(skip)}`, 'i'), '')
+    .replace(rest, (_, u, hex, name, sym) => {
+      if (u !== undefined) return String.fromCharCode(Number(u) < 0 ? Number(u) + 65536 : Number(u) & 0xffff);
+      if (hex !== undefined) return decoder.decode(Uint8Array.from(hex.match(/[0-9a-f]{2}/gi), (h) => parseInt(h, 16)));
+      if (name !== undefined) return Object.hasOwn(CHARS, name) ? CHARS[name] : ' ';
+      if (sym !== undefined) return Object.hasOwn(SYMBOLS, sym) ? SYMBOLS[sym] : ' ';
+      return ' ';
+    })
+    .replace(/[ \t\n\r\f\v]+/g, ' ')
+    .trimEnd();
+}
+
 /**
  * An RTF file's text as { doc, notices }, read by the rules above. `limits` are the import's
  * (importLimits), or the meter of an import already under way. Never throws.
@@ -73,9 +105,12 @@ export function fromRtf(text, limits) {
   const blocks = [];
   const notices = [];
   const info = {};
+  const notes = []; // each {\footnote}'s words, in the order they come
   const styles = new Map(); // \sN → { name, outline }
   const stack = [];
-  let st = { b: false, i: false, s: false, u: false, href: null, dest: 'body', uc: 1, field: null, fresh: false, star: false, entry: null };
+  // Per group, never inherited: ulHere, cfHere, an \ul or a \cfN (N > 0) set in this group before its first text;
+  // texted, text read in this group; uOuter, the underline the group opened with, what a link's look leaves.
+  let st = { b: false, i: false, s: false, u: false, href: null, dest: 'body', uc: 1, field: null, fresh: false, star: false, entry: null, ulHere: false, cfHere: false, texted: false, uOuter: false };
   let para = { pieces: [], style: 0, outline: null, intbl: false, marker: null };
   let decoder = decoderFor(1252);
   let bytes = [];
@@ -99,10 +134,12 @@ export function fromRtf(text, limits) {
   const put = (value) => {
     if (skip > 0) return void (skip -= 1);
     const last = para.pieces.at(-1);
+    if (st.dest === 'body') st.texted = true;
     if (st.dest === 'body' && last && same(last, st)) last.text += value;
     else if (st.dest === 'body') para.pieces.push({ text: value, b: st.b, i: st.i, s: st.s, u: st.u, href: st.href });
     else if (st.dest === 'listtext') para.marker = (para.marker ?? '') + value;
     else if (st.dest === 'fldinst' && st.field) st.field.inst += value;
+    else if (st.dest === 'footnote') notes[st.note] += value;
     else if (st.dest === 'entry') st.entry.name += value;
     else if (st.dest === 'title' || st.dest === 'author') info[st.dest] = (info[st.dest] ?? '') + value;
   };
@@ -126,9 +163,12 @@ export function fromRtf(text, limits) {
       closeList();
       blocks.push({ type: 'heading', level, content });
     } else if (marker !== null) {
-      const ordered = /^\s*\(?[0-9a-z]{1,4}[.)]/i.test(marker);
+      const number = NUMBERED.exec(marker);
+      const ordered = number !== null || LETTERED.test(marker);
       if (list?.ordered !== ordered) closeList();
-      (list ??= { type: 'list', ordered, items: [] }).items.push(content);
+      // A list starts at its first item's number, so the start toRtf writes reads back; 1 is the default and left out.
+      const start = number === null ? 1 : Number(number[1]);
+      (list ??= { type: 'list', ordered, ...(Number.isSafeInteger(start) && start !== 1 ? { start } : {}), items: [] }).items.push(content);
     } else {
       closeList();
       blocks.push({ type: 'paragraph', content });
@@ -157,8 +197,9 @@ export function fromRtf(text, limits) {
     if (name === 'pict' || name === 'object') object(name);
     if (st.dest === 'info') st.dest = name === 'title' || name === 'author' ? name : 'skip';
     else if (name === 'stylesheet' || name === 'info' || name === 'fldinst') st.dest = name;
-    else if (name === 'fldrslt') st.href = safeUrl([LINK.exec(st.field?.inst ?? '')].map((m) => m && (m[1] ? `#${m[1]}` : m[2] ?? m[3]))[0]);
+    else if (name === 'fldrslt') st = { ...st, href: safeUrl([LINK.exec(st.field?.inst ?? '')].map((m) => m && (m[1] ? `#${m[1]}` : m[2] ?? m[3]))[0]) };
     else if (name === 'pntext' || name === 'listtext') st.dest = 'listtext';
+    else if (name === 'footnote') st = { ...st, dest: 'footnote', note: notes.push('') - 1 };
     else if (st.star || SKIP.has(name) || name === 'pict' || name === 'object') st.dest = 'skip';
   };
   const word = (name, param) => {
@@ -172,6 +213,7 @@ export function fromRtf(text, limits) {
       else if (name === 'outlinelevel') st.entry.outline = param;
       return;
     }
+    if (st.dest === 'footnote' && (name === 'par' || name === 'line')) return void put(' ');
     if (st.dest !== 'body' && BODY.has(name)) return;
     if (name === 'par') endPara();
     else if (name === 'line') put('\n');
@@ -179,11 +221,18 @@ export function fromRtf(text, limits) {
     else if (name === 's') para.style = param ?? 0;
     else if (name === 'outlinelevel') para.outline = param;
     else if (name === 'intbl') para.intbl = true;
-    else if (name === 'plain') st = { ...st, b: false, i: false, s: false, u: false };
+    else if (name === 'plain') st = { ...st, b: false, i: false, s: false, u: false, ulHere: false, cfHere: false, uOuter: false };
     else if (name === 'b' || name === 'i') st[name] = on;
     else if (name === 'strike') st.s = on;
-    else if (name === 'ul') st.u = on;
-    else if (name === 'ulnone') st.u = false;
+    else if (name === 'ul' || (name === 'cf' && st.href)) {
+      if (name === 'ul') st.u = on;
+      // \ul0 ends the look as \ulnone does: a colour before it makes no look with a later \ul.
+      if (name === 'ul' && !on) st.ulHere = st.cfHere = false;
+      else if (!st.texted) st[name === 'ul' ? 'ulHere' : 'cfHere'] = name === 'ul' || (param ?? 0) > 0;
+      // A link's look, an underline and a colour set together before its words, is no mark of the words;
+      // an \ul after the words begin is theirs, and a \cf0 before them leaves the \ul an underline.
+      if (st.href && !st.texted && st.ulHere) st.u = st.cfHere ? st.uOuter : true;
+    } else if (name === 'ulnone') st.u = st.ulHere = st.cfHere = false;
     else if (name === 'u' && param !== undefined) {
       put(String.fromCharCode(param < 0 ? param + 65536 : param & 0xffff));
       skip = st.uc;
@@ -192,6 +241,8 @@ export function fromRtf(text, limits) {
     else if (name === 'cell') endCell();
     else if (name === 'row') endRow();
     else if (name === 'trhdr') tableNow().head = true;
+    // The number of the footnote that follows; inside the note it is the note's own number, left out.
+    else if (name === 'chftn' && st.dest === 'body') put(`[${notes.length + 1}]`);
     else if (Object.hasOwn(CHARS, name)) put(CHARS[name]);
   };
 
@@ -240,11 +291,12 @@ export function fromRtf(text, limits) {
     if (run) run();
     else if (c === 123) {
       stack.push(st);
-      st = { ...st, fresh: true, star: false };
+      st = { ...st, fresh: true, star: false, ulHere: false, cfHere: false, texted: false, uOuter: st.u };
       if (st.dest === 'stylesheet') st = { ...st, dest: 'entry', entry: { num: 0, name: '', outline: undefined } };
     } else if (c === 125) {
       if (st.dest === 'entry' && st.entry.num !== null && stack.at(-1)?.dest === 'stylesheet') styles.set(st.entry.num, { name: st.entry.name.replace(/;\s*$/, ''), outline: st.entry.outline });
-      if (stack.length) st = stack.pop();
+      // Text in a group is text in the group round it too: a look set there is past its words.
+      if (stack.length) st = st.texted ? Object.assign(stack.pop(), { texted: true }) : stack.pop();
       skip = 0;
     } else if (c === 10) line++;
     else if (c !== 13) {
@@ -257,9 +309,10 @@ export function fromRtf(text, limits) {
   if (i < src.length) {
     // Out of budget: the paragraph under way and the rest of the text, its words only, as one paragraph.
     para = { ...para, style: 0, outline: null, intbl: false, marker: null };
-    const rest = src.slice(i).replace(/\\'[0-9a-f]{2}|\\[a-z]{1,32}(?:-?\d{1,10})? ?|\\[^a-z]|[{}]/gi, ' ').replace(/\s+/g, ' ').trim();
-    const gap = /\S$/.test(para.pieces.at(-1)?.text ?? '') ? ' ' : '';
-    para.pieces.push({ text: gap + rest, b: false, i: false, s: false, u: false, href: null });
+    const rest = restWords(src.slice(i), st.uc, skip, decoder);
+    // A space only where the text has one: a cut inside a word (on|e, caf|\'e9) keeps the word whole.
+    const text = /[^ \t\n\r]$/.test(para.pieces.at(-1)?.text ?? '') ? rest : rest.replace(/^ /, '');
+    para.pieces.push({ text, b: false, i: false, s: false, u: false, href: null });
     const before = blocks.length;
     endPara();
     const made = blocks.length > before && blocks.at(-1).type === 'paragraph';
@@ -267,6 +320,7 @@ export function fromRtf(text, limits) {
   } else endPara();
   closeTable();
   closeList();
+  if (notes.length) blocks.push({ type: 'footnote', notes: notes.map((n) => ({ text: n.replace(/\s+/g, ' ').trim() })) });
   const meta = info.author?.trim() ? { author: info.author.trim() } : null;
   return { doc: importMeta({ ...(info.title?.trim() ? { title: info.title.trim() } : {}), ...(meta ? { meta } : {}), blocks }), notices };
 }

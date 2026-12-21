@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { hugoHighlight, hugoText } from './hugo-flavor.js';
 import { fromMarkdown, readMarkdown, toMarkdown } from './index.js';
 
 const HUGO = { flavor: 'hugo' };
@@ -9,8 +11,8 @@ const para = (value) => ({ type: 'paragraph', content: text(value) });
 // What fromMarkdown reads back as the same blocks.
 const BLOCKS = [
   { type: 'figure', caption: 'The map', child: { type: 'image', src: './map.png', alt: 'A "big" map', width: 640 } },
-  { type: 'embed', target: 'https://www.youtube.com/embed/abc123' },
-  { type: 'embed', target: 'https://player.vimeo.com/video/76979871' },
+  { type: 'video', src: 'https://www.youtube.com/embed/abc123' },
+  { type: 'video', src: 'https://player.vimeo.com/video/76979871' },
   { type: 'callout', tone: 'warning', title: 'Careful', content: text('Back up first.'), slots: { body: [para('Then run it.')] } },
   para('The end.'),
 ];
@@ -42,8 +44,8 @@ test('a YouTube or Vimeo video block, and a figure of one, are its player shortc
   ], HUGO);
   assert.equal(md, '{{< youtube abc123 >}}\n\n{{< vimeo id="76979871" title="A talk" >}}\n\n[Video](https://example.com/clip.mp4)\n');
   assert.deepEqual(fromMarkdown(md).slice(0, 2), [
-    { type: 'embed', target: 'https://www.youtube.com/embed/abc123' },
-    { type: 'figure', caption: 'A talk', child: { type: 'embed', target: 'https://player.vimeo.com/video/76979871' } },
+    { type: 'video', src: 'https://www.youtube.com/embed/abc123' },
+    { type: 'figure', caption: 'A talk', child: { type: 'video', src: 'https://player.vimeo.com/video/76979871' } },
   ]);
 });
 
@@ -175,4 +177,99 @@ test('a shortcode argument ending in a backslash, or holding one and a backtick,
   for (const md of [figure('x\\'), figure('x\\`'), callout('C:\\'), callout('C:\\` " >}} {{< pwn >}}')]) assert.deepEqual(hugoReads(md).live.filter((n) => n === 'pwn' || n === 'param'), [], md);
   // The figure shortcode reads back with its alt and caption.
   assert.deepEqual(fromMarkdown(figure('x\\')), [{ type: 'figure', caption: EVIL.replace(/(?<=\{\{)(?=<)|(?<=>)(?=\}\})/g, Z), child: { type: 'image', src: './a.png', alt: 'x\\' } }]);
+});
+
+test('a paragraph of 100,000 {{< or {{% that never close, or that close with none of the other kind, is written in linear time', () => {
+  // Each opener searched to the text's end for its closer and for the next {{% (or {{<), which took seconds here.
+  const Z = '\u200b';
+  const n = 25_000;
+  const cases = [
+    ['{{< '.repeat(n), `{{${Z}< `.repeat(n)],
+    ['{{% '.repeat(n), `{{${Z}% `.repeat(n)],
+    ['a {{< b >}} '.repeat(n / 3), 'a {{</* b */>}} '.repeat(n / 3)],
+    ['a {{% b %}} '.repeat(n / 3), 'a {{%/* b */%}} '.repeat(n / 3)],
+  ];
+  for (const [value, shown] of cases) {
+    const md = underBudget(150, () => toMarkdown({ blocks: [para(`x ${value}y`)] }, HUGO));
+    assert.equal(md, `x ${shown}y\n`);
+  }
+});
+
+test('hugoText writes every short run of { < % > } and words as before: an opener closed before the next opener in comment form, else broken', () => {
+  // The search hugoText kept before it read its text once, as the reference.
+  const nextOpen = (s, from) => {
+    const a = s.indexOf('{{<', from);
+    const b = s.indexOf('{{%', from);
+    return a === -1 ? b : b === -1 ? a : Math.min(a, b);
+  };
+  const reference = (s) => {
+    let out = '';
+    let i = 0;
+    for (let at = nextOpen(s, 0); at !== -1; at = nextOpen(s, i)) {
+      const d = s[at + 2];
+      const close = s.indexOf(`${d === '<' ? '>' : '%'}}}`, at + 3);
+      const next = nextOpen(s, at + 3);
+      if (close === -1 || (next !== -1 && next < close)) {
+        out += `${s.slice(i, at)}{{\u200b${d}`;
+        i = at + 3;
+      } else {
+        out += `${s.slice(i, at)}{{${d}/*${s.slice(at + 3, close)}*/${d === '<' ? '>' : '%'}}}`;
+        i = close + 3;
+      }
+    }
+    return out + s.slice(i);
+  };
+  const ABC = ['{', '<', '%', '>', '}', 'a'];
+  let tried = 0;
+  const walk = (s) => {
+    if (s.length) {
+      assert.equal(hugoText(s), reference(s), s);
+      tried++;
+    }
+    if (s.length < 7) for (const c of ABC) walk(s + c);
+  };
+  walk('');
+  assert.equal(tried, (6 ** 8 - 6) / 5);
+  for (const s of ['{{<{{%>}}%}}', '{{%{{<%}}>}}', '{{< a {{% b %}} >}}', '{{{<<>}}}', '{{%%}}}']) assert.equal(hugoText(s), reference(s), s);
+});
+
+test('code with a filename holding a long run of line breaks before its last line is written in linear time, its last breaks cut', () => {
+  // /\n+$/ tried again from each break of the run, which took seconds here.
+  const n = 100_000;
+  const code = (value) => ({ blocks: [{ type: 'code', lang: 'js', filename: 'a.js', value }] });
+  const opts = { ...HUGO, hugoHighlight: true };
+  assert.equal(toMarkdown(code('x\n\n\ny\n\n'), opts), '{{< highlight js "title=a.js" >}}\nx\n\n\ny\n{{< /highlight >}}\n');
+  const md = underBudget(250, () => toMarkdown(code(`x${'\n'.repeat(n)}y${'\n'.repeat(n)}`), opts));
+  assert.equal(md, `{{< highlight js "title=a.js" >}}\nx${'\n'.repeat(n)}y\n{{< /highlight >}}\n`);
+});
+
+test('a shortcode argument holding a backtick and a long run of backslashes is written in linear time, a run before a quote, a backtick or the end dropped', () => {
+  // /\\+(?=["`]|$)/g tried each backslash of a run that something else follows as a start, which took seconds here.
+  const n = 100_000;
+  const figure = (caption) => toMarkdown({ blocks: [{ type: 'figure', caption, child: { type: 'image', src: './a.png' } }] }, HUGO);
+  const callout = (title) => toMarkdown({ blocks: [{ type: 'callout', tone: 'warning', title, content: text('body') }] }, HUGO);
+  assert.equal(figure('`\\\\\\x'), '{{< figure src="./a.png" caption="`\\\\\\x" >}}\n');
+  assert.equal(figure('`x\\\\\\'), '{{< figure src="./a.png" caption="`x" >}}\n');
+  assert.equal(callout('a\\\\\\"`b\\\\`'), '{{< notice warning "a\\"`b`" >}}\n\nbody\n\n{{< /notice >}}\n');
+  const run = '\\'.repeat(n);
+  assert.equal(underBudget(250, () => figure(`\`${run}x`)), `{{< figure src="./a.png" caption="\`${run}x" >}}\n`);
+  assert.equal(underBudget(250, () => figure(`\`x${run}`)), '{{< figure src="./a.png" caption="`x" >}}\n');
+  assert.equal(underBudget(250, () => callout(`a${run}"\`b${run}c${run}\``)), `{{< notice warning "a\\"\`b${run}c\`" >}}\n\nbody\n\n{{< /notice >}}\n`);
+});
+
+test('hugoHighlight given a String object holding a long run of line breaks writes it in linear time; another source keeps its replace and its TypeError', () => {
+  // A String object's built-in replace ran /\n+$/ too, a square in the run.
+  const n = 100_000;
+  const ctx = { options: { hugoHighlight: true } };
+  const shown = (source) => hugoHighlight({ filename: 'a.js' }, ctx, source, 'js').replace(/[̀-ͯ]/g, '');
+  assert.equal(shown(new String('x\n\ny\n\n')), '{{< highlight js "title=a.js" >}}\nx\n\ny\n{{< /highlight >}}');
+  const md = underBudget(250, () => shown(new String(`x${'\n'.repeat(n)}y${'\n'.repeat(n)}`)));
+  assert.equal(md, `{{< highlight js "title=a.js" >}}\nx${'\n'.repeat(n)}y\n{{< /highlight >}}`);
+  // A replace of its own is called once, on the source, with the same regex and replacement.
+  const calls = [];
+  const own = { replace(...args) { calls.push([this === own, ...args.map(String)]); return 'own'; }, toString: () => 'own' };
+  assert.equal(shown(own), '{{< highlight js "title=a.js" >}}\nown\n{{< /highlight >}}');
+  assert.deepEqual(calls, [[true, '/\\n+$/', '']]);
+  assert.throws(() => shown(5), { name: 'TypeError', message: 'source.replace is not a function' });
+  assert.throws(() => shown(null), { name: 'TypeError', message: "Cannot read properties of null (reading 'replace')" });
 });

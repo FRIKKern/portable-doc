@@ -122,3 +122,33 @@ test('a hostile export is cut on the meter under 1 s: 10,000-deep children, a mi
   assert.equal(refs.docs.length, 2);
   assert.ok(refs.docs[1].notices.some((x) => x.code === 'import_work_spent'), 'the meter cut the refs');
 });
+
+test('a heading puts each white-space run holding a line end on one space, and keeps a run without one', () => {
+  const got = readRoam(
+    JSON.stringify([
+      {
+        title: 'H',
+        children: [
+          { string: 'a  \t b\n \r\n  c\u2028 d', heading: 2, uid: 'h-1' },
+          { string: `x${' '.repeat(5)}y\r\nz`, heading: 1 },
+          { string: '$& \n $1', heading: 3 },
+        ],
+      },
+    ]),
+  );
+  assert.deepEqual(got.docs[0].doc.blocks, [
+    { type: 'heading', level: 2, content: [t('a  \t b c\u2028 d')], id: 'h-1' },
+    { type: 'heading', level: 1, content: [t('x     y z')] },
+    { type: 'heading', level: 3, content: [t('$& $1')] },
+  ]);
+  assert.deepEqual(got.docs[0].notices, []);
+});
+
+test('a heading holding a long run of spaces and tabs with no line end is put on one line in linear time', () => {
+  const n = 60_000;
+  const run = ' \t'.repeat(n);
+  const text = JSON.stringify([{ title: 'Long', children: [{ string: `a${run}b\n${run}c`, heading: 1 }] }]);
+  const got = underBudget(250, () => readRoam(text));
+  assert.deepEqual(got.docs[0].doc.blocks, [{ type: 'heading', level: 1, content: [t(`a${run}b c`)] }]);
+  assert.deepEqual(got.docs[0].notices, []);
+});

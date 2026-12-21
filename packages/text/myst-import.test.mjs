@@ -132,6 +132,27 @@ test('{math} is a display equation, {admonition} with :class: tip a titled callo
   ]);
 });
 
+test('a role whose words hold a long run of spaces reads in linear time, within 1 s: words <target> is still a link, and one with no <target> stays as written', () => {
+  const gap = ' '.repeat(40_000);
+  const md = `See {ref}\`the${gap}setup <setup>\`, {doc}\`Guide${gap}page <guide>\` and {ref}\`a${gap}b\`.`;
+  const { blocks, notices } = underBudget(1000, () => read(md));
+  assert.deepEqual(notices, []);
+  assert.deepEqual(blocks, [
+    {
+      type: 'paragraph',
+      content: [
+        t('See '),
+        { type: 'link', href: '#setup', children: [t(`the${gap}setup`)] },
+        t(', '),
+        { type: 'link', href: './guide.json', children: [t(`Guide${gap}page`)] },
+        t(' and {ref}'),
+        { type: 'code', value: `a${gap}b` },
+        t('.'),
+      ],
+    },
+  ]);
+});
+
 test('10,000 nested ::: fences are cut by the work meter, within 1 s: past 32 deep they stay as written, and the rest is plain text with the budget notice', () => {
   const d = 10_000;
   const md = `${':::{note}\n'.repeat(d)}deep\n${':::\n'.repeat(d)}`;

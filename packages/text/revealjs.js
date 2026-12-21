@@ -26,7 +26,11 @@ function heading(b) {
   return t === '' ? '' : `<h${level}>${t}</h${level}>`;
 }
 function code(source, lang) {
-  const src = str(source).replace(/\n+$/, '');
+  // The last line ends cut in one walk back from the end: /\n+$/ was tried again from each line end of a run.
+  const whole = str(source);
+  let end = whole.length;
+  while (end > 0 && whole.charCodeAt(end - 1) === 10) end--;
+  const src = whole.slice(0, end);
   const name = oneLine(str(lang));
   return src.trim() === '' ? '' : `<pre><code${/^[\w+#.-]+$/.test(name) ? ` class="language-${name}"` : ''} data-trim>${esc(src)}</code></pre>`;
 }
@@ -35,10 +39,19 @@ const isNotes = (b) => isMap(b) && b.type === 'callout' && oneLine(str(b.title))
 
 /** The handlers that differ from the MJML writer's HTML, given to it as c.own so they hold at every depth. */
 function handlers(fragments) {
+  // How many lists are being written round this one. Only the outermost marks its items, nested lists' too,
+  // so a list nested n deep is not read again by each of the n lists round it.
+  let open = 0;
   const list = (t) => (b, c) => {
-    const html = htmlList(b, c, b.ordered === true || t === 'ordered-list' || t === 'numbered_list');
+    open++;
+    let html;
+    try {
+      html = htmlList(b, c, b.ordered === true || t === 'ordered-list' || t === 'numbered_list');
+    } finally {
+      open--;
+    }
     // A doc's < is &lt;, so every <li> here is the writer's own.
-    return fragments ? html.replaceAll('<li>', '<li class="fragment">') : html;
+    return fragments && open === 0 ? html.replaceAll('<li>', '<li class="fragment">') : html;
   };
   return {
     heading, h1: heading, h2: heading, h3: heading,

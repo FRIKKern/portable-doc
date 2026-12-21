@@ -4,7 +4,7 @@
 
 import { dayOf, digestEntry, digestMail } from '../../cli/commands/digest.js';
 import { feedRoot } from '../../cli/commands/feed.js';
-import { DOC, LOCAL, bad, checkDoc, isMap, result } from '../tool-kit.js';
+import { DOC, LOCAL, argumentText, bad, checkDoc, isMap, result } from '../tool-kit.js';
 
 export const MAX_DIGEST_DOCS = 500;
 
@@ -41,7 +41,7 @@ export const schema = {
   },
 };
 
-const quoted = (v) => JSON.stringify(String(v).slice(0, 200));
+const quoted = (v) => JSON.stringify(argumentText(v).slice(0, 200));
 const isName = (name) => typeof name === 'string' && name.endsWith('.json') && !/[\\\0]/.test(name) && !name.split('/').some((p) => p === '' || p === '.' || p === '..');
 
 export async function handler(args, size) {

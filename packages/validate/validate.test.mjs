@@ -3,9 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { withinBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { runInNewContext } from 'node:vm';
+import { underBudget, withinBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { threadCpu, threadMicrosSince } from '../../scripts/lib/thread-cpu.mjs';
 import { MIN_BLOCK_GOLDENS } from '../../scripts/lib/pack.mjs';
 import { CODES, MAX_DEPTH, MAX_ERRORS, MAX_VALUE_DEPTH, compile, validate, walkDepth } from './index.js';
+import { readBlockSchema } from './spec-schema.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..', '..');
@@ -14,7 +17,7 @@ const jsonIn = (dir) => fs.readdirSync(path.join(root, dir)).filter((f) => f.end
 const byPath = (a, b) => `${a.path} ${a.code}`.localeCompare(`${b.path} ${b.code}`);
 
 const broken = jsonIn('fixtures/broken').map((file) => ({ file, ...read(file) }));
-const schema = read('spec/blocks.schema.json');
+const schema = readBlockSchema();
 
 function gaps(codes, fixtures) {
   const used = new Set(fixtures.flatMap((f) => f.expect.map((e) => e.code)));
@@ -98,6 +101,60 @@ test('two whitespace-only ids are a duplicate, two empty ids are not', () => {
   assert.deepEqual(validate({ blocks: [paragraph(''), paragraph('')] }), { ok: true });
 });
 
+const errorsAt = (result) => result.ok ? [] : result.errors.map(({ code, path }) => [code, path]);
+
+test('validation requires an own blocks field and reads only JSON object fields', () => {
+  assert.deepEqual(errorsAt(validate(Object.create({ blocks: [] }))), [['not_a_doc', '']]);
+  assert.deepEqual(errorsAt(validate(Object.defineProperty({}, 'blocks', { value: [] }))), [['not_a_doc', '/blocks']]);
+  const hidden = Object.defineProperty({}, 'type', { value: 'paragraph' });
+  assert.deepEqual(errorsAt(validate([hidden])), [['missing_required_field', '/0/type']]);
+  assert.deepEqual(errorsAt(validate([Object.assign(new Date(0), { type: 'paragraph' })])), [['block_not_object', '/0']]);
+  const record = Object.assign(Object.create(null), { type: 'paragraph' });
+  assert.deepEqual(validate([record]), { ok: true });
+  const otherRealm = runInNewContext('({ blocks: [{ type: "paragraph" }] })');
+  assert.deepEqual(validate(otherRealm), { ok: true });
+});
+
+test('validation refuses proxies without reading their properties', () => {
+  let reads = 0;
+  const proxy = new Proxy({}, { get() { reads++; }, getPrototypeOf() { reads++; }, ownKeys() { reads++; return []; } });
+  assert.deepEqual(errorsAt(validate(proxy)), [['not_a_doc', '']]);
+  assert.deepEqual(errorsAt(validate({ blocks: new Proxy([], {}) })), [['not_a_doc', '/blocks']]);
+  assert.deepEqual(errorsAt(validate([proxy])), [['block_not_object', '/0']]);
+  const revoked = Proxy.revocable({}, {});
+  revoked.revoke();
+  assert.deepEqual(errorsAt(validate([{ type: 'paragraph', content: [revoked.proxy], extra: proxy }])), [
+    ['wrong_field_type', '/0/content/0'],
+    ['wrong_field_type', '/0/extra'],
+  ]);
+  assert.equal(walkDepth({ extra: proxy }), 2);
+  assert.equal(reads, 0);
+});
+
+test('getters in the envelope, in array slots and in open fields are refused without a read', () => {
+  let reads = 0;
+  const get = () => { reads++; return []; };
+  const define = (object, key) => Object.defineProperty(object, key, { enumerable: true, get });
+  assert.deepEqual(errorsAt(validate(define({}, 'blocks'))), [['not_a_doc', '/blocks']]);
+  assert.deepEqual(errorsAt(validate(define([], '0'))), [['block_not_object', '/0']]);
+  const block = define({ type: 'paragraph', content: define([], '0'), extra: define({}, 'a/b~c') }, '_type');
+  assert.deepEqual(errorsAt(validate([block])), [
+    ['wrong_field_type', '/0/content/0'],
+    ['wrong_field_type', '/0/extra/a~1b~0c'],
+    ['wrong_field_type', '/0/_type'],
+  ]);
+  assert.equal(walkDepth([block]), 3);
+  assert.equal(reads, 0);
+});
+
+test('JSON data keys and ids can use names from Object.prototype', () => {
+  const names = ['__proto__', 'constructor', 'toString'];
+  const annotations = Object.fromEntries(names.map((name) => [name, { label: name }]));
+  const blocks = names.map((id) => ({ type: 'chart', id, annotations }));
+  assert.deepEqual(validate(blocks), { ok: true });
+  assert.deepEqual(errorsAt(validate([...blocks, ...blocks])), names.map((_, i) => ['duplicate_block_id', `/${i + blocks.length}/id`]));
+});
+
 test('a Portable Text block is refused in inline content too', () => {
   const pt = { _type: 'block', children: [{ _type: 'span', text: 'Pasted.' }] };
   assert.deepEqual(validate({ blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'Fine.' }, pt] }] }).errors.map((e) => `${e.code} ${e.path}`), ['portable_text_block /blocks/0/content/1']);
@@ -134,12 +191,12 @@ test('past MAX_DEPTH a block gets only too_deep: not block_not_object, and its i
   assert.deepEqual(codes({ blocks: [under({ _type: 'block', children: [] })] }), ['portable_text_block']);
 });
 
-test('a thrown or odd call leaves nothing behind for the next', () => {
+test('an unreadable field or odd call leaves nothing behind for the next', () => {
   const throwing = nest(30, wraps.section);
   let inner = throwing.blocks[0];
   while (inner.type === 'section') inner = inner.blocks[0];
   Object.defineProperty(inner, 'text', { enumerable: true, get() { throw new Error('getter'); } });
-  assert.throws(() => validate(throwing), /getter/);
+  assert.deepEqual(errorsAt(validate(throwing)), [['wrong_field_type', `/blocks/0${'/blocks/0'.repeat(29)}/text`]]);
   assert.deepEqual(validate({ blocks: [{ type: 'heading', level: 1n }] }).errors.map((e) => `${e.code} ${e.message}`), ['wrong_field_type no allowed shape takes 1n; expected integer or string']);
   assert.deepEqual(validate(nest(MAX_DEPTH, wraps.section)), { ok: true });
 });
@@ -150,6 +207,15 @@ for (const [value, name] of [[NaN, 'NaN'], [Infinity, 'Infinity'], [-Infinity, '
     assert.deepEqual(validate({ blocks: [{ type: 'heading', level: value }] }), { ok: false, errors: [error] });
     assert.equal(validate({ blocks: [{ type: 'heading', level: null }] }).errors[0].message, 'no allowed shape takes null; expected integer or string');
     assert.equal(validate({ blocks: [{ type: 'heading', level: true }] }).errors[0].message, 'no allowed shape takes true; expected integer or string');
+  });
+
+  test(`number fields reject ${name}, and finite numbers including negative zero pass`, () => {
+    assert.deepEqual(errorsAt(validate([{ type: 'image', width: value }, { type: 'stat', max: value, spark: [value] }])), [
+      ['wrong_field_type', '/0/width'],
+      ['wrong_field_type', '/1/max'],
+      ['wrong_field_type', '/1/spark/0'],
+    ]);
+    assert.deepEqual(validate([{ type: 'stat', value: -0, spark: [0, -0, 0.5] }]), { ok: true });
   });
 }
 
@@ -187,7 +253,9 @@ test('validate returns a well-formed result for any value put at any node of any
     return copy;
   };
   let runs = 0;
-  for (const file of jsonIn('goldens/blocks')) {
+  const goldens = jsonIn('goldens/blocks');
+  assert.ok(goldens.length >= MIN_BLOCK_GOLDENS, `${goldens.length} block goldens`);
+  for (const file of goldens) {
     const doc = { blocks: [read(file).input] };
     for (const at of nodes(doc)) {
       for (const x of odd) {
@@ -196,7 +264,9 @@ test('validate returns a well-formed result for any value put at any node of any
       }
     }
   }
-  assert.ok(runs > 10000, `${runs} runs`);
+  // At least 125 runs a golden on average (10000 over 80 goldens before Barkpark's split), so a walk that
+  // stops early fails however many goldens the pack has.
+  assert.ok(runs > 125 * goldens.length, `${runs} runs over ${goldens.length} goldens`);
 });
 
 test('validate returns a well-formed result for 2000 seeded random docs that reach every code', () => {
@@ -241,15 +311,82 @@ test('validate returns a well-formed result for 2000 seeded random docs that rea
   assert.ok(deepest >= 5, `deepest doc is ${deepest}`);
 });
 
-test('a cycle through blocks stops at MAX_DEPTH', () => {
+test('a cycle through blocks stops at the first repeated block', () => {
   const loop = { type: 'section', blocks: [] };
   loop.blocks.push(loop);
-  assert.deepEqual(validate({ blocks: [loop] }).errors.map((e) => e.code), ['too_deep']);
+  assert.deepEqual(errorsAt(validate({ blocks: [loop] })), [['too_deep', '/blocks/0/blocks/0']]);
 });
 
-test('every type the schema names passes as a bare block', () => {
-  assert.ok(schema.properties.type.enum.length >= 80);
-  for (const type of schema.properties.type.enum) assert.deepEqual(validate({ blocks: [{ type }] }), { ok: true }, type);
+const fieldRef = { type: 'field-ref', doc_id: 'article-1', doc_type: 'article', id: 'ref-1', path: '/title' };
+
+function paragraphWithMarks(node, count) {
+  for (let i = 0; i < count; i++) node = { type: 'em', children: [node] };
+  return { type: 'paragraph', content: [node] };
+}
+
+test('inline field references validate and contribute their id once at every nesting level', () => {
+  const { doc_id, ...missing } = fieldRef;
+  for (const count of [0, 1, 2, 3, 10]) {
+    const nested = paragraphWithMarks(fieldRef, count);
+    const path = '/content/0' + '/children/0'.repeat(count);
+    assert.deepEqual(validate([nested]), { ok: true });
+    assert.deepEqual(errorsAt(validate([paragraphWithMarks(missing, count)])), [['missing_required_field', '/0' + path + '/doc_id']]);
+    assert.deepEqual(errorsAt(validate([nested, fieldRef])), [['duplicate_block_id', '/1/id']]);
+    assert.deepEqual(errorsAt(validate([nested, nested])), [['duplicate_block_id', '/1' + path + '/id']]);
+  }
+});
+
+test('inline arrays recurse while legacy code and wikilink children still accept strings and objects', () => {
+  for (const type of ['code', 'wikilink']) {
+    for (const children of ['label', { type: 'text', value: 'label' }]) {
+      assert.deepEqual(validate([paragraphWithMarks({ type, children }, 3)]), { ok: true });
+    }
+  }
+});
+
+test('inline type dispatch agrees with the schema walk on mixed and unreadable spans', () => {
+  const check = compile(schema);
+  let reads = 0;
+  const content = [
+    { type: 'text', value: 'plain' },
+    { type: 'em', children: [fieldRef, { ...fieldRef, path: 'bad', extra: true }] },
+    { get type() { reads++; return 'field-ref'; } },
+    Object.defineProperty({}, 'type', { value: 'field-ref' }),
+    { type: 42 }, {}, null, { _type: 'block', children: [] },
+  ];
+  const blocks = [{ type: 'paragraph', content }];
+  assert.deepEqual(validate(blocks), check(blocks));
+  assert.equal(reads, 0);
+});
+
+test('inline arrays stop cycles and finish each branch before checking a shared sibling', () => {
+  const mark = { type: 'strong', children: [{ ...fieldRef, path: 'bad' }] };
+  mark.children.push(mark);
+  const block = { type: 'paragraph', content: [mark, mark] };
+  assert.deepEqual(errorsAt(validate([block])), [
+    ['value_not_allowed', '/0/content/0/children/0/path'],
+    ['too_deep', '/0/content/0/children/1'],
+    ['value_not_allowed', '/0/content/1/children/0/path'],
+    ['too_deep', '/0/content/1/children/1'],
+    ['duplicate_block_id', '/0/content/1/children/0/id'],
+  ]);
+});
+
+test('inline wrappers count toward JSON depth, and references past the limit contribute no ids', () => {
+  // In a bare array the first inline node is at level 4. Each mark adds two levels.
+  const count = (MAX_VALUE_DEPTH - 4) / 2;
+  const blocks = [fieldRef, paragraphWithMarks(fieldRef, count)];
+  const path = '/1/content/0' + '/children/0'.repeat(count);
+  assert.deepEqual(errorsAt(validate(blocks)), [['duplicate_block_id', path + '/id']]);
+  assert.deepEqual(errorsAt(validate({ blocks })), [['too_deep', '/blocks' + path]]);
+});
+
+test('every type the schema names passes with just its required fields', () => {
+  assert.ok(schema.properties.type.enum.length >= MIN_BLOCK_GOLDENS);
+  for (const type of schema.properties.type.enum) {
+    const block = type === 'field-ref' ? fieldRef : { type };
+    assert.deepEqual(validate({ blocks: [block] }), { ok: true }, type);
+  }
 });
 
 const tiny = {
@@ -301,6 +438,114 @@ test('compile follows the schema it is given, keyword by keyword', () => {
   assert.deepEqual(codes({ blocks: [{ type: 'pair', left: { id: 'x', type: 'note' }, right: { id: 'x', type: 'note' } }] }), ['duplicate_block_id /blocks/0/right/id']);
   assert.deepEqual(codes({ blocks: [{ type: 'note', 'a/b~c': 1 }] }), []);
   assert.equal(check({ blocks: [{ type: 'note', tag: 'no' }] }).errors[0].message, 'matches a shape the schema forbids here, got "no"');
+});
+
+test('additionalProperties closes only the referenced field-ref shape and reports each extra key', () => {
+  const check = compile({
+    properties: { type: { type: 'string' }, bleed: { type: 'boolean' } },
+    allOf: [{
+      if: { properties: { type: { const: 'field-ref' } }, required: ['type'] },
+      then: { $ref: '#/definitions/references/field-ref' },
+    }],
+    definitions: {
+      references: {
+        'field-ref': {
+          type: 'object',
+          required: ['type', 'doc_id', 'doc_type', 'id', 'path'],
+          properties: {
+            type: { const: 'field-ref' }, doc_id: { type: 'string' }, doc_type: { type: 'string' },
+            id: { type: 'string' }, path: { type: 'string', pattern: '^/[^~]*(?:~[01][^~]*)*$' },
+          },
+          additionalProperties: false,
+        },
+      },
+    },
+  });
+  const hidden = Object.defineProperty({ ...fieldRef, path: '/a~1b~0c' }, 'hidden', { value: 1 });
+  assert.deepEqual(check([hidden, { type: 'note', extra: true }]), { ok: true });
+  assert.deepEqual(errorsAt(check({ blocks: [{ ...fieldRef, bleed: true, 'a/b~c': 1, constructor: 2 }] })), [
+    ['value_not_allowed', '/blocks/0/bleed'],
+    ['value_not_allowed', '/blocks/0/a~1b~0c'],
+    ['value_not_allowed', '/blocks/0/constructor'],
+  ]);
+  assert.deepEqual(errorsAt(check([{ ...fieldRef, path: '/bad~2' }])), [['value_not_allowed', '/0/path']]);
+  assert.deepEqual(errorsAt(check([{ ...fieldRef, path: 42 }])), [['wrong_field_type', '/0/path']]);
+});
+
+test('additionalProperties allows open objects and applies a schema only to extra values', () => {
+  const properties = { count: { type: 'integer' } };
+  const open = compile({ properties, additionalProperties: true });
+  assert.deepEqual(open([{ count: 1, extra: { any: true } }]), { ok: true });
+  assert.deepEqual(errorsAt(open([{ count: 'one' }])), [['wrong_field_type', '/0/count']]);
+
+  const strings = compile({ properties, additionalProperties: { type: 'string' } });
+  assert.deepEqual(strings([{ count: 1, label: 'ok' }]), { ok: true });
+  const block = { count: 2, label: false, ['__proto__']: 3, get unreadable() { throw new Error('getter'); } };
+  assert.deepEqual(errorsAt(strings([block])), [
+    ['wrong_field_type', '/0/label'],
+    ['wrong_field_type', '/0/__proto__'],
+    ['wrong_field_type', '/0/unreadable'],
+  ]);
+  const closed = compile({ properties: { data: { additionalProperties: false } } });
+  assert.deepEqual(closed([{ data: {} }, { data: [1] }, { data: null }]), { ok: true });
+  assert.deepEqual(errorsAt(closed([{ data: { x: 1 } }])), [['value_not_allowed', '/0/data/x']]);
+});
+
+const checkMap = compile({
+  properties: { data: { $ref: '#/definitions/map' } },
+  definitions: { map: { type: 'object', additionalProperties: { $ref: '#/definitions/map' } } },
+});
+
+test('recursive additionalProperties stop at the JSON depth limit even without nested blocks', () => {
+  let data = {};
+  for (let level = 3; level < MAX_VALUE_DEPTH; level++) data = { x: data };
+  assert.deepEqual(checkMap([{ data }]), { ok: true });
+  assert.deepEqual(errorsAt(checkMap({ blocks: [{ data }] })), [['too_deep', '/blocks/0/data' + '/x'.repeat(MAX_VALUE_DEPTH - 3)]]);
+});
+
+test('recursive additionalProperties stop immediately on both branches of a cycle', () => {
+  const cycle = {};
+  cycle.x = cycle;
+  cycle.y = cycle;
+  const result = underBudget(100, () => checkMap([{ data: cycle }]));
+  assert.deepEqual(errorsAt(result), [['too_deep', '/0/data/x'], ['too_deep', '/0/data/y']]);
+});
+
+const inlineList = { type: 'array', items: { $ref: '#/definitions/inline' } };
+const checkInline = compile({
+  properties: { content: inlineList },
+  definitions: { inline: { type: 'object', required: ['type'], properties: { children: inlineList } } },
+});
+
+test('recursive inline children stop immediately on both branches of a cycle', () => {
+  const child = { type: 'em' };
+  child.children = [child, child];
+  const result = underBudget(100, () => checkInline([{ content: [child] }]));
+  assert.deepEqual(errorsAt(result), [
+    ['too_deep', '/0/content/0/children/0'],
+    ['too_deep', '/0/content/0/children/1'],
+  ]);
+});
+
+test('recursive schemas allow shared children outside the active path', () => {
+  const shared = { type: 'text' };
+  assert.deepEqual(checkInline([{ content: [shared, { type: 'em', children: [shared] }] }]), { ok: true });
+  const leaf = {};
+  assert.deepEqual(checkMap([{ data: { x: leaf, y: leaf } }]), { ok: true });
+});
+
+test('anyOf can recheck the current array but still detects an item pointing back to it', () => {
+  const check = compile({ properties: { data: { anyOf: [{ type: 'array', items: {} }, { type: 'string' }] } } });
+  const data = [];
+  assert.deepEqual(check([{ data }]), { ok: true });
+  data.push(data);
+  assert.deepEqual(errorsAt(check([{ data }])), [['too_deep', '/0/data/0']]);
+});
+
+test('pattern matches substrings of strings and ignores other JSON types', () => {
+  const check = compile({ properties: { text: { pattern: 'abc' } } });
+  assert.deepEqual(check([{ text: 'zabcd' }, { text: 1 }]), { ok: true });
+  assert.deepEqual(errorsAt(check([{ text: 'ABC' }])), [['value_not_allowed', '/0/text']]);
 });
 
 test('compile dispatches only exact root type branches and preserves custom allOf semantics', () => {
@@ -355,19 +600,19 @@ test('compile dispatches only exact root type branches and preserves custom allO
   ]);
 });
 
-test('dispatch ignores inherited type accessors and keeps own accessor behavior', () => {
+test('dispatch never reads an inherited or own type accessor', () => {
   const inherited = Object.create(Object.defineProperty({}, 'type', {
     get() { throw new Error('inherited type getter'); },
   }));
   assert.deepEqual(validate([inherited]).errors.map((e) => `${e.code} ${e.path}`), [
-    'missing_required_field /0/type',
+    'block_not_object /0',
   ]);
 
   const own = Object.defineProperty({}, 'type', {
     enumerable: true,
     get() { throw new Error('own type getter'); },
   });
-  assert.throws(() => validate([own]), /own type getter/);
+  assert.deepEqual(errorsAt(validate([own])), [['wrong_field_type', '/0/type']]);
 
   const check = compile({
     type: 'object',
@@ -382,11 +627,8 @@ test('dispatch ignores inherited type accessors and keeps own accessor behavior'
     enumerable: true,
     get() { return reads.shift(); },
   });
-  assert.deepEqual(check([changing]).errors.map((e) => `${e.code} ${e.path}`), [
-    'missing_required_field /0/fromA',
-    'missing_required_field /0/fromB',
-  ]);
-  assert.deepEqual(reads, []);
+  assert.deepEqual(errorsAt(check([changing])), [['wrong_field_type', '/0/type']]);
+  assert.deepEqual(reads, ['b', 'a', 'b']);
 });
 
 test('dispatch falls back when an apparent type condition has inherited schema semantics', () => {
@@ -422,7 +664,12 @@ test('an anyOf null const fits only null, not an object', () => {
 
 test('compile refuses a schema it cannot follow', () => {
   const block = (extra) => ({ ...tiny, definitions: { ...tiny.definitions, blocks: { ...tiny.definitions.blocks, note: { ...tiny.definitions.blocks.note, ...extra } } } });
-  assert.throws(() => compile(block({ additionalProperties: false })), /unsupported schema keyword additionalProperties at #\/definitions\/blocks\/note/);
+  for (const additionalProperties of [0, 'false', null, [], undefined]) {
+    assert.throws(() => compile(block({ additionalProperties })), /schema at #\/definitions\/blocks\/note\/additionalProperties is not an object/);
+  }
+  for (const pattern of [42, '[']) {
+    assert.throws(() => compile(block({ pattern })), /pattern at #\/definitions\/blocks\/note/);
+  }
   assert.throws(() => compile(block({ else: {} })), /unsupported schema keyword else/);
   assert.throws(() => compile(block({ type: 'date' })), /unsupported schema type date/);
   assert.throws(() => compile(block({ 'nox-tier': 1 })), /unsupported schema keyword nox-tier/);
@@ -432,13 +679,15 @@ test('compile refuses a schema it cannot follow', () => {
   assert.throws(() => compile(block({ properties: { kind: { const: 'a', enum: ['a', { b: 1 }] } } })), /unsupported schema const or enum value \{"b":1\}/);
   assert.throws(() => compile(block({ properties: { kind: { enum: 'abc' } } })), /schema enum at #\/definitions\/blocks\/note\/properties\/kind is not an array/);
   assert.doesNotThrow(() => compile(block({ properties: { kind: { enum: ['a', 1, true, null] } } })));
-  assert.throws(() => compile(block({ properties: { text: { type: 'string', pattern: '^a' } } })), /unsupported schema keyword pattern at #\/definitions\/blocks\/note\/properties\/text/);
-  for (const key of ['items', 'not', 'if', 'then']) {
+  assert.throws(() => compile(block({ properties: { text: { type: 'string', minLength: 1 } } })), /unsupported schema keyword minLength at #\/definitions\/blocks\/note\/properties\/text/);
+  for (const key of ['items', 'not', 'if', 'then', 'additionalProperties']) {
     assert.throws(() => compile(block({ [key]: { format: 'uri' } })), new RegExp(`unsupported schema keyword format at #/definitions/blocks/note/${key}`));
   }
   assert.throws(() => compile(block({ anyOf: [{ type: 'string' }, { format: 'uri' }] })), /unsupported schema keyword format at #\/definitions\/blocks\/note\/anyOf\/1/);
   assert.throws(() => compile(block({ properties: { text: true } })), /schema at #\/definitions\/blocks\/note\/properties\/text is not an object/);
   assert.throws(() => compile({ ...tiny, allOf: [{ $ref: '#/definitions/blocks/missing' }] }), /\$ref #\/definitions\/blocks\/missing does not resolve/);
+  const inherited = Object.create({ note: { type: 'object' } });
+  assert.throws(() => compile({ allOf: [{ $ref: '#/definitions/note' }], definitions: inherited }), /\$ref #\/definitions\/note does not resolve/);
   assert.doesNotThrow(() => compile(schema));
 });
 
@@ -520,10 +769,9 @@ test(`100,000 too_deep siblings give the first ${MAX_ERRORS} errors and more: 99
   let x = Array.from({ length: 100_000 }, () => []);
   for (let level = MAX_VALUE_DEPTH; level > 6; level--) x = [x];
   const doc = { blocks: [{ type: 'chart', kind: 'line', series: [{ label: 's', points: [1], x }] }] };
-  const started = process.cpuUsage();
+  const started = threadCpu();
   const result = validate(doc);
-  const { user, system } = process.cpuUsage(started);
-  withinBudget(1000, user + system, '100,000 too_deep siblings');
+  withinBudget(1000, threadMicrosSince(started), '100,000 too_deep siblings');
   assert.equal(MAX_ERRORS, 1000);
   assert.equal(result.errors.length, MAX_ERRORS);
   assert.equal(result.more, 100_000 - MAX_ERRORS);
@@ -552,6 +800,29 @@ test('a hole in a sparse blocks or children array is refused like the null JSON 
   assert.deepEqual(codesAt(validate([, ])), [['block_not_object', '/0']]);
   const list = { type: 'bulletList', items: [{ text: 'i', children: new Array(1) }] };
   assert.deepEqual(codesAt(validate({ blocks: [list] })), [['block_not_object', '/blocks/0/items/0/children/0']]);
+});
+
+test('holes never read inherited array indices and large gaps still count every error', () => {
+  let reads = 0;
+  const prototype = Object.create(Array.prototype, {
+    0: { get() { reads++; return { type: 'paragraph' }; } },
+  });
+  const children = Object.setPrototypeOf(new Array(2), prototype);
+  Object.defineProperty(children, '1', { value: { type: 'paragraph' } });
+  assert.deepEqual(errorsAt(validate([{ type: 'section', blocks: children }])), [['block_not_object', '/0/blocks/0']]);
+  assert.equal(reads, 0);
+
+  const empty = new Array(0xffffffff);
+  const result = validate([{ type: 'list', items: [{ children: empty }] }]);
+  assert.equal(result.errors.length, MAX_ERRORS);
+  assert.equal(result.errors.at(-1).path, `/0/items/0/children/${MAX_ERRORS - 1}`);
+  assert.equal(result.more, empty.length - MAX_ERRORS);
+  assert.equal(walkDepth({ rows: empty }), 2);
+});
+
+test('messages about functions never run toJSON', () => {
+  const value = Object.assign(() => {}, { toJSON() { throw new Error('toJSON'); } });
+  assert.deepEqual(errorsAt(validate([{ type: 'paragraph', text: value }])), [['wrong_field_type', '/0/text']]);
 });
 
 test('a not_a_doc message ends with what it got: the value shown, or none', () => {

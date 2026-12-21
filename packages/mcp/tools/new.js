@@ -85,7 +85,7 @@ function filled(doc, set) {
 
 /** The starter or template doc args names, titled. */
 function template(args) {
-  const name = args.template ?? 'starter';
+  const { template: name = 'starter' } = args;
   if (typeof name !== 'string') throw bad(`template must be a string, one of ${NAMES.join(', ')}`);
   if (!NAMES.includes(name)) {
     const near = closest(clip(name), NAMES);

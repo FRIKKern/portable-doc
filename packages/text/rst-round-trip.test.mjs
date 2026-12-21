@@ -101,3 +101,20 @@ test('a label before a heading reads back as its id, case kept, and a :ref: to i
     ],
   });
 });
+
+test("a mark against a word reads back without the space toRst's \\ escape stands for, and an escaped \\ still ends in a backslash", () => {
+  const strong = (value) => ({ type: 'text', value, marks: ['bold'] });
+  const em = (value) => ({ type: 'text', value, marks: ['italic'] });
+  const code = (value) => ({ type: 'text', value, marks: ['code'] });
+  const cases = [
+    [p(t('x'), em('a'), t('y')), 'x\\ *a*\\ y'],
+    [p(t('x*'), strong('a'), t('.')), 'x\\*\\ **a**.'],
+    [p(t('un'), code('do'), t('ne')), 'un\\ ``do``\\ ne'],
+  ];
+  for (const [block, rst] of cases) {
+    assert.equal(toRst({ blocks: [block] }).trim(), rst);
+    const [back] = fromRst(rst).doc.blocks;
+    assert.equal(inlineText(back.content), inlineText(block.content), rst);
+  }
+  assert.deepEqual(fromRst('a\\\\ b').doc.blocks[0].content, [t('a\\ b')]);
+});

@@ -20,7 +20,10 @@ const xmlChars = (s) => str(s).replace(NOT_XML, '�');
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
 /** Text escaped for XML, in an element or an attribute. */
 const esc = (s) => xmlChars(s).replace(/[&<>"]/g, (c) => ESC[c]);
-const oneLine = (s) => s.replace(/\s*\n\s*/g, ' ').trim();
+// Text on one line: each run of white space holding a \n is one space, other runs kept. The same
+// output /\s*\n\s*/g gave (it matched exactly those runs, whole), but each run is read once, not
+// once per space, so a long run of spaces stays linear.
+const oneLine = (s) => s.replace(/\s+/g, (ws) => (ws.includes('\n') ? ' ' : ws)).trim();
 const join = (parts) => parts.filter((p) => p !== '').join('\n');
 // Inline content as one paragraph: its lines kept, a blank one dropped.
 const lineJoin = (s) => s.split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
@@ -175,8 +178,13 @@ function steps(b, c) {
 }
 
 // <programlisting language> of the source as written; a carriage return as &#13;, which a parser keeps.
+// Its last newlines are cut in one pass from the end: /\n+$/ tried each newline of a run as a start,
+// so a long run took quadratic time.
 function code(source, lang) {
-  const src = str(source).replace(/\n+$/, '');
+  const all = str(source);
+  let end = all.length;
+  while (end > 0 && all[end - 1] === '\n') end--;
+  const src = all.slice(0, end);
   if (src.trim() === '') return '';
   const l = str(lang).trim().split(/\s+/)[0].replace(/[^\w+#.-]/g, '');
   return `<programlisting${l ? ` language="${l}"` : ''}>${esc(src).replace(/\r/g, '&#13;')}</programlisting>`;

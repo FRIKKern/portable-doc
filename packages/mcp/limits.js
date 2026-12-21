@@ -37,9 +37,12 @@ export function measure(value, { strings = false } = {}) {
   const stack = [value];
   while (stack.length) {
     const v = stack.pop();
-    if (++nodes > MAX_NODES) return { nodes, depth: null, over: 'nodes' };
-    if (v !== null && typeof v === 'object') for (const child of Object.values(v)) stack.push(child);
-    else if (expand) for (const inner of expand(v)) stack.push(inner);
+    nodes++;
+    if (Array.isArray(v) && nodes + stack.length + v.length > MAX_NODES) return { nodes: MAX_NODES + 1, depth: null, over: 'nodes' };
+    const children = v !== null && typeof v === 'object' ? Object.values(v) : expand?.(v);
+    if (!children) continue;
+    if (nodes + stack.length + children.length > MAX_NODES) return { nodes: MAX_NODES + 1, depth: null, over: 'nodes' };
+    for (const child of children) stack.push(child);
   }
   const depth = walkDepth(value, { limit: MAX_ARGS_DEPTH, expand });
   return { nodes, depth, over: depth > MAX_ARGS_DEPTH ? 'depth' : null };

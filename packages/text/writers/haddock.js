@@ -15,7 +15,9 @@ import { MAX_DEPTH, TOO_DEEP, asList, isMap, nonblank, safeImageUrl, safeUrl, st
 import { cellContent, heldText, itemContent, listChildren, tableParts } from '../confluence.js';
 
 // Each character Haddock reads as markup anywhere, and a list, heading, table or code mark where a line starts.
-const MARKUP = /[\\/_@'"<>#*[\]|&]/g;
+// A [ is written \[ (no link, no [term]: definition opens there) and a ] as written: \[ ... \] is display
+// maths, so a \] after it would turn the words between into an equation.
+const MARKUP = /[\\/_@'"<>#*[|&]/g;
 const LINE_MARK = /^([ \t]*)(?:([-=+])|\((\d)(\d*\))|(\d+)\.(?=\s|$))/gm;
 const starts = (s) => s.replace(LINE_MARK, (_, pad, mark, d, rest, n) => (mark ? `${pad}\\${mark}` : d ? `${pad}(\\${d}${rest}` : `${pad}${n}\\.`));
 /**
@@ -72,7 +74,7 @@ const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.cont
 // Underline, strike, sup and sub have no Haddock mark: their words stay, unmarked.
 const MARK_OF = { bold: '__', strong: '__', italic: '/', em: '/', var: '/', underline: '', u: '', strike: '', s: '', strikethrough: '', sup: '', superscript: '', sub: '', subscript: '' };
 
-function leaf(n, linked) {
+function leaf(n, linked, open) {
   let value = leafValue(n);
   let isCode = false;
   const wraps = [];
@@ -82,7 +84,7 @@ function leaf(n, linked) {
   for (let i = raw.length - 1; i >= 0; i--) {
     const m = raw[i];
     const name = markName(m);
-    if (Object.hasOwn(MARK_OF, name)) wraps.push(MARK_OF[name]);
+    if (Object.hasOwn(MARK_OF, name)) { if (!open.includes(MARK_OF[name])) wraps.push(MARK_OF[name]); }
     else if (name === 'code') isCode = true;
     else if (name === 'link') { if (i === firstLink && !linked) url = markAttr(m, 'href'); }
     else if (name === 'wikilink') value = markAttr(m, 'alias') || value;
@@ -95,18 +97,25 @@ function leaf(n, linked) {
   return out;
 }
 
-/** Inline content as Haddock, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
-function inline(nodes, depth = 0, linked = false) {
+/**
+ * Inline content as Haddock, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. open holds
+ * the marks already open around it: a mark open again inside itself is written once, since Haddock reads
+ * __a __b__ c__ as the words a, then a strong b c.
+ */
+function inline(nodes, depth = 0, linked = false, open = []) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP, 'piece');
   if (typeof nodes === 'string' || typeof nodes === 'number') return esc(str(nodes), 'piece');
-  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, depth + 1, linked)).join('');
+  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, depth + 1, linked, open)).join('');
   if (!isMap(nodes)) return '';
   const n = nodes;
-  const kids = () => inline(asList(n.children), depth + 1, linked);
+  const kids = (inner = open) => inline(asList(n.children), depth + 1, linked, inner);
   const type = str(n.type);
-  if (Object.hasOwn(MARK_OF, type)) return wrap(MARK_OF[type], kids());
+  if (Object.hasOwn(MARK_OF, type)) {
+    const mark = MARK_OF[type];
+    return mark === '' || open.includes(mark) ? kids() : wrap(mark, kids([...open, mark]));
+  }
   switch (type) {
-    case 'text': return leaf(n, linked);
+    case 'text': return leaf(n, linked, open);
     case 'code': return mono(codeValue(n));
     case 'link': return linked ? kids() : link(str(n.href), inlineText(asList(n.children)));
     case 'hardBreak': case 'break': return '\n';
@@ -117,7 +126,7 @@ function inline(nodes, depth = 0, linked = false) {
     case 'valueref': return esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback), 'piece');
     default: {
       const run = unknownRun(n);
-      return run ? inline(run, depth + 1, linked) : esc(objectText(n), 'piece');
+      return run ? inline(run, depth + 1, linked, open) : esc(objectText(n), 'piece');
     }
   }
 }
@@ -162,9 +171,14 @@ function list(b, c, ordered) {
 const quote = (b, cite = nonblank(fieldOf(b, 'cite'))) => indent(join([para(inline(body(b))), cite ? `— ${esc(oneLine(cite))}` : '']), 4);
 const callout = (b, c) => join([strong(calloutLabel(b)), para(inline(body(b))), ...asList(isMap(b.slots) ? b.slots.body : []).map((k) => block(k, { ...c, depth: c.depth + 1 }))]);
 
-// > bird tracks, each source line as written; Haddock has no place for the language.
+// > bird tracks, each source line as written; Haddock has no place for the language. The last
+// newlines are cut in one pass from the end: /\n+$/ tried each newline of a run as a start, so a
+// long run took quadratic time.
 function codeBlock(source) {
-  const src = str(source).replace(/\n+$/, '');
+  const all = str(source);
+  let end = all.length;
+  while (end > 0 && all[end - 1] === '\n') end--;
+  const src = all.slice(0, end);
   return src.trim() === '' ? '' : src.split('\n').map((l) => (l === '' ? '>' : `> ${l}`)).join('\n');
 }
 function equation(b) {
@@ -316,11 +330,9 @@ export const keeps = {
     words: {
       listed: [
         ['tone', "a setting, written as its label or its format's kind, which writers-keep-callouts.test.mjs checks; the schema types it as a plain string, so the test cannot tell its kind"],
-        ['verdict', 'a setting, written as the colour of the digits; the schema types it as a plain string, so the test cannot tell its kind'],
         ['lang', 'a setting Haddock has no place for: code is > lines with no language; the schema types it as a plain string, so the test cannot tell its kind'],
         ['kind', "a setting, written as the chart's shape; the schema types it as a plain string, so the test cannot tell its kind"],
         ['align', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
-        ['mode', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
         ['role', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
         ['id', "a block's name; the schema types it as a plain string, so the test cannot tell its kind"],
         ['source', 'a reference, written as an address or a short commit; the schema types it as a plain string, so the test cannot tell its kind'],

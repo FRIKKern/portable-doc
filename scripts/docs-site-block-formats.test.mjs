@@ -12,6 +12,7 @@ import { blockFormats, droppedWords, owedWords, writeBlockAs } from './lib/docs-
 import { textRows } from './lib/docs-formats.mjs';
 import { FORMATS } from '../packages/cli/formats.js';
 import { TEXT_FORMATS } from '../packages/cli/text-formats.js';
+import { MIN_BLOCK_GOLDENS } from './lib/pack.mjs';
 
 const goldenDir = path.join(import.meta.dirname, '..', 'goldens', 'blocks');
 const goldens = fs.readdirSync(goldenDir).filter((file) => file.endsWith('.golden.json')).sort()
@@ -47,7 +48,7 @@ test('the callout section has an entry for every text format in the table, each 
 });
 
 test('every golden\'s section holds every text format, each equal to a fresh run of its writer', () => {
-  assert.ok(goldens.length > 50, `${goldens.length} goldens`);
+  assert.ok(goldens.length >= MIN_BLOCK_GOLDENS, `${goldens.length} goldens`);
   for (const [type, input] of goldens) holdsEveryFormat(type, blockFormats(input), input);
 });
 

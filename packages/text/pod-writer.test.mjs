@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { toPod, writer } from './writers/pod.js';
 import { MAX_DEPTH, TOO_DEEP } from './util.js';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 
 function checkPod(pod, label = '') {
   const r = spawnSync('podchecker', ['-'], { input: pod, encoding: 'utf8' });
@@ -350,4 +351,20 @@ test('unresolved #links to block-ids, headings inside =over, or missing anchors 
   );
   assert.doesNotMatch(body, /L<[^>]*(?:note-1|tip-head|hidden|step-head|missing)/, body);
   checkPod(toPod(doc), 'unresolved internal links');
+});
+
+test('code or a diagram holding a long run of blank lines is written in linear time, each line kept', () => {
+  // 100,000 newlines between two lines. Cutting the last newlines with /\n+$/ tried each one as a start.
+  const code = { type: 'code', lang: 'text', value: `first${'\n'.repeat(100_000)}last\n\n` };
+  assert.equal(underBudget(250, () => toPod([code])), `=pod\n\n=for highlighter language=text\n\n    first${'\n'.repeat(100_000)}    last\n\n=cut\n`);
+  const diagram = { type: 'diagram', source: `graph TD${'\n'.repeat(100_000)}A-->B\n` };
+  assert.equal(underBudget(250, () => toPod([diagram])), `=pod\n\nDiagram (mermaid):\n\n    graph TD${'\n    '.repeat(99_999)}\n    A-->B\n\n=cut\n`);
+});
+
+test('text holding a long run of line separators is escaped in linear time, a = opening a line still guarded', () => {
+  // 100,000 U+2028s, each a line start to a multiline ^: /^([^\S\n]*)=/gm scanned the run from each one.
+  const run = '\u2028'.repeat(100_000);
+  const out = underBudget(250, () => toPod([p(t(`a${run} =b`)), p(t(`c${run}`))]));
+  // They stay as written inside a line; the ones ending a paragraph go, as its spaces do.
+  assert.equal(out, `=pod\n\n=encoding UTF-8\n\na${run} Z<>=b\n\nc\n\n=cut\n`);
 });

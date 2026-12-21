@@ -19,6 +19,18 @@ import { cellContent, heldText, itemContent, listChildren, tableParts } from '..
 // a directive's (: :), a bracket that opens or ends [[ [= [@ [+ [-), with the marks that join a
 // run's last character, so no cluster is cut.
 const MARKUP = /(?:[{}<>|%~\\`]|''+|@@+|'[\^_+-]|[\^_+-]'|&(?=#?\w+;)|\(:|:\)|\[[[=@+-]|[\]=@+-]\])+[\p{M}\u200c\u200d\ufe0e\ufe0f]*/gu;
+// Bare addresses and Attach: names can become links or inline images even without bracket markup.
+// The importer reads one after any code unit that is not a letter or digit (_ and an astral letter's
+// low surrogate included), so every one is escaped, wherever it starts.
+const BARE_URL = /(?:https?|ftp):\/\/[^\s<>"'[\]{}|]+/;
+const BARE_ATTACH = /Attach:[^\s<>"'[\]{}|]+/;
+// A [ just before a run, or a ] just after it, joins the run: left out, it meets the run's [= or =]
+// as [[ or ]], and the importer reads a link there.
+const PROSE_MARKUP = new RegExp(`\\[?(?:${BARE_URL.source}|${BARE_ATTACH.source}|${MARKUP.source})\\]?`, 'giu');
+// A bare address's scheme or an Attach: left at the end of a run, with no name yet: the run after it
+// (@@code@@, '''bold''', a \\\\ break, ...) would be read as its name. Escaped there as one piece, with a [
+// just before it, as PROSE_MARKUP escapes a whole one.
+const OPEN_PREFIX = /\[?(?:(?:https?|ftp):\/\/|Attach:)$/iu;
 const LINE_MARK = /^([!*#:]+|-+[<>]|-{4,})/gm;
 const COMBINING = /^[\p{M}\u200c\u200d\ufe0e\ufe0f]$/u;
 const norm = (s) => str(s).replace(/\r\n?/g, '\n');
@@ -27,7 +39,7 @@ const keep = (r) => r.split(/(?<==)(?=\])/).map((x) => `[=${x}=]`).join('');
 const starts = (s) => s.replace(LINE_MARK, (m) => keep(m));
 /** Text as PmWiki shows it as written: the one escape every word of the doc goes through. */
 const esc = (s, whole = true) => {
-  const out = norm(s).replace(MARKUP, keep);
+  const out = norm(s).replace(PROSE_MARKUP, keep);
   return whole ? starts(out) : out;
 };
 // Protect a single leading or trailing character (with any combining marks) from merging with an
@@ -120,7 +132,7 @@ function renderText(text, mask) {
     if (s === '') return t === '' ? '' : ' ';
     const lead = /^\s/.test(t) ? ' ' : '';
     const trail = /\s$/.test(t) ? ' ' : '';
-    const inner = escEnd(escStart(esc(s, false), '@]'), '@[');
+    const inner = escEnd(escStart(s.replace(MARKUP, keep), '@]'), '@[');
     return `${lead}${wrapOne(wrapsOf(mask), `@@${inner}@@`, false)}${trail}`;
   }
   const escaped = esc(t, false);
@@ -142,11 +154,15 @@ const slug = (s) => oneLine(str(s).replace(/[^\p{L}\p{N} ._/#-]+/gu, ' '));
 
 /* ── inline ── */
 
+// A link's words as its [[target | words]] second part: words that are a lone + go in [= =], since
+// PmWiki (and the import) reads [[target | +]] as the target's title, not the words +.
+const linkWords = (label) => (label.trim() === '+' ? label.replace('+', keep('+')) : escEnd(label, ']'));
+
 // [[page | label]]; an empty page or a bare #anchor (which PmWiki reads as an invisible anchor
 // definition) is written as its label alone.
 function docLinkRaw(page, label, same = false, mask = 0) {
   if (page === '' || page.startsWith('#')) return label;
-  const safe = escEnd(label, ']');
+  const safe = linkWords(label);
   if (safe === '') return wrapOne(wrapsOf(mask), `[[${page}]]`, false);
   return same ? `[[${page}]]` : `[[${page} | ${safe}]]`;
 }
@@ -157,7 +173,7 @@ function linkRaw(url, label, raw = null, mask = 0) {
     const page = slug(url.replace(/[?#].*$/s, '').split('/').pop().replace(/\..*$/s, ''));
     return docLinkRaw(page, label, mask === 0 && (raw ?? label) === page, mask);
   }
-  const safe = escEnd(label, ']');
+  const safe = linkWords(label);
   if (safe === '') return wrapOne(wrapsOf(mask), `[[${addr(url)}]]`, false);
   return mask === 0 && (raw ?? label) === url ? `[[${addr(url)}]]` : `[[${addr(url)} | ${safe}]]`;
 }
@@ -279,6 +295,13 @@ function inline(nodes, depth = 0, linked = false, mask = 0) {
       merged.push(tok);
     }
   }
+  // A break at the end, blank words after it or not, would write \\ at the end of the block's last line,
+  // where PmWiki joins the next line to it: the blank line, then the next block. It is left out.
+  for (let i = merged.length - 1; i >= 0; i--) {
+    const tok = merged[i];
+    if (tok.kind === 'break') merged.length = i;
+    else if (tok.kind !== 'text' || tok.text.trim() !== '') break;
+  }
   const parts = merged.map((tok) => {
     if (tok.kind === 'break') return { out: '\\\\\n', plain: false };
     if (tok.kind === 'raw') return { out: tok.out, plain: false };
@@ -289,6 +312,7 @@ function inline(nodes, depth = 0, linked = false, mask = 0) {
   for (let i = 1; i < parts.length; i++) {
     const prev = parts[i - 1];
     const next = parts[i];
+    if (/^\S/u.test(next.out)) prev.out = prev.out.replace(OPEN_PREFIX, keep);
     if (next.plain) {
       const a = prev.out.at(-1);
       if (a === "'") next.out = escStart(next.out, "'^_+-");
@@ -331,20 +355,22 @@ const term = (s) => escEnd(oneLine(s).split(':').map((x) => esc(x, false)).join(
 const BLOCK_CHILD = /(?:^|\n)(?:\|\||\[@|->|----|>>|\(:div\d* )|^\s*$/m;
 
 // * or # items, nested by repeating the marks; inline children continue on a \\ line, block children keep their structure.
-function list(b, c, ordered, marks = '') {
+function list(b, c, ordered, depth = 1) {
   const items = asList(b.items);
   if (!items.length) return '';
   if (c.depth >= MAX_DEPTH) return esc(TOO_DEEP);
   if (!ordered && b.task !== true && items.every(isTerm)) {
+    // PmWiki counts the colons as list depth and keeps the ancestor lists open.
+    const mark = ':'.repeat(depth);
     return items.map((it) => {
       const def = asList(it.children)
         .map((k) => (c.depth + 1 >= MAX_DEPTH ? esc(TOO_DEEP) : flat(inline(body(k)))))
         .filter(Boolean)
         .join(' ');
-      return `:${term(inlineText(itemContent(it)))}:${escStart(def, ')')}`.trimEnd();
+      return `${mark}${term(inlineText(itemContent(it)))}:${escStart(def, ')')}`.trimEnd();
     }).join('\n');
   }
-  const mark = marks + (ordered ? '#' : '*');
+  const mark = (ordered ? '#' : '*').repeat(depth);
   const built = items.map((it) => {
     const box = b.task === true ? (isMap(it) && it.checked === true ? '☒ ' : '☐ ') : '';
     const words = para(inline(itemContent(it))).replace(/(?<!\\\\)\n/g, ' ');
@@ -352,7 +378,7 @@ function list(b, c, ordered, marks = '') {
     for (const k of asList(listChildren(it))) {
       const kid = { ...c, depth: c.depth + 1 };
       if (isMap(k) && LIST_TYPES.includes(str(k.type))) {
-        const sub = list(k, kid, k.ordered === true || k.type === 'ordered-list' || k.type === 'numbered_list', mark);
+        const sub = list(k, kid, k.ordered === true || k.type === 'ordered-list' || k.type === 'numbered_list', depth + 1);
         if (sub) {
           const lastLine = sub.split('\n').at(-1) ?? '';
           parts.push({ text: sub, block: false, endsBlock: BLOCK_CHILD.test(lastLine) || lastLine === '@]' });
@@ -504,7 +530,7 @@ export function toPmWiki(doc, { body: bare = false } = {}) {
   const out = join(all.map((b) => block(b, c)));
   const meta = isMap(doc) && !Array.isArray(doc) && isMap(doc.meta) ? doc.meta : {};
   const title = bare || !isMap(doc) || Array.isArray(doc) ? '' : oneLine(doc.title) || (typeof meta.title === 'string' ? oneLine(meta.title) : '');
-  const text = join([title && `(:title ${escEnd(esc(title, false), '(')}:)`, out]);
+  const text = join([title && `(:title ${escEnd(title.replace(MARKUP, keep), '(')}:)`, out]);
   return text === '' ? '' : `${text}\n`;
 }
 
@@ -562,11 +588,9 @@ export const keeps = {
     words: {
       listed: [
         ['tone', "a setting, written as its label or its format's kind, which writers-keep-callouts.test.mjs checks; the schema types it as a plain string, so the test cannot tell its kind"],
-        ['verdict', 'a setting, written as the colour of the digits; the schema types it as a plain string, so the test cannot tell its kind'],
         ['lang', "a setting, not written: PmWiki's [@ @] code has no language; the schema types it as a plain string, so the test cannot tell its kind"],
         ['kind', "a setting, written as the chart's shape; the schema types it as a plain string, so the test cannot tell its kind"],
         ['align', SETTING],
-        ['mode', SETTING],
         ['role', SETTING],
         ['id', "a block's name; the schema types it as a plain string, so the test cannot tell its kind"],
         ['source', 'a reference, written as an address or a short commit; the schema types it as a plain string, so the test cannot tell its kind'],

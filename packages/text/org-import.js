@@ -3,6 +3,7 @@
 //   #+TITLE, #+AUTHOR, #+DATE, #+LANGUAGE, #+FILETAGS   the doc's title and meta (author, date, lang, tags)
 //   * to ******                                         headings; TODO/DONE, [#A] and :tags: as the heading's meta
 //   - + 1. 1)                                           lists, nested by indent; [ ] [X] [-] make it a checklist
+//   1. [@3] a                                           the first item's [@n] cookie is an ordered list's start
 //   #+BEGIN_SRC lang, #+BEGIN_EXAMPLE                   code (lang kept); #+BEGIN_QUOTE a blockquote
 //   #+BEGIN_NOTE / TIP / WARNING / IMPORTANT / CAUTION  a callout with that tone
 //   | a | b | and |---+---|                             a table, the rows above the first rule its head
@@ -26,6 +27,8 @@ const DRAWER_END = /^[ \t]*:end:[ \t]*$/i;
 const RULE = /^[ \t]*\|-/;
 const FOOTNOTE = /^\[fn:([\w-]+)\][ \t]+(.*)$/;
 const CHECKBOX = /^\[([ xX-])\](?:[ \t]+|$)/;
+// A counter cookie [@n] on an ordered list's first item: the number the list starts at.
+const COOKIE = /^\[@(\d+)\](?:[ \t]+|$)/;
 const CALLOUTS = new Set(['note', 'tip', 'warning', 'important', 'caution']);
 const META_KEYS = { author: 'author', date: 'date', language: 'lang' };
 
@@ -65,7 +68,69 @@ const tagsOf = (s) => s.split(':').map((t) => t.trim()).filter(Boolean);
 
 const MARKS = { '*': 'strong', '/': 'em', _: 'underline', '+': 'strikethrough', '=': 'code', '~': 'code' };
 const PRE = /[\s\-({'"]/;
-const POST = /[\s\-.,:!?;'")}[\\]/;
+/** What may stand after a marker that closes a mark, as Org reads it. */
+export const ORG_POST = /[\s\-.,:!?;'")}[\\]/;
+const POST = ORG_POST;
+// The markers of the marks that hold words, not code.
+const WORD_MARKS = '*/_+';
+export const ORG_ZW = '\u200b';
+
+/**
+ * Which characters of `s` stand in verbatim (~code~ or =code=), as a mask. An opener stands before
+ * a non-space, at the start or after a space or -({'", or after word marks' markers that stand
+ * there and so could open marks (bold's *~ in *~a* b~*, not the + of i+=1 or the * of 2*~3). Its
+ * closer is the first of its kind after a non-space, then the end or a POST character, or word
+ * marks' markers and then one of those. toOrg passes over these when it breaks a closer, and
+ * fromOrg when it looks for one, so a marker in code (bold ~a* b~) never ends the mark round it.
+ * One pass over `s`: a run of markers is walked only by the ~ or = just after or before it.
+ */
+export function orgVerbatim(s) {
+  const mask = new Uint8Array(s.length);
+  const closes = (q) => {
+    if (/\s/.test(s[q - 1])) return false;
+    let r = q + 1;
+    while (r < s.length && WORD_MARKS.includes(s[r])) r++;
+    return r >= s.length || POST.test(s[r]);
+  };
+  const opens = (p) => {
+    if (!s[p + 1] || /\s/.test(s[p + 1])) return false;
+    let q = p - 1;
+    while (q >= 0 && WORD_MARKS.includes(s[q])) q--;
+    return q < 0 || PRE.test(s[q]);
+  };
+  const lists = {};
+  const at = {};
+  for (const c of '~=') {
+    lists[c] = [];
+    at[c] = 0;
+    for (let q = s.indexOf(c, 1); q !== -1; q = s.indexOf(c, q + 1)) if (closes(q)) lists[c].push(q);
+  }
+  for (let p = 0; p < s.length; p++) {
+    const c = s[p];
+    if ((c !== '~' && c !== '=') || !opens(p)) continue;
+    const list = lists[c];
+    let k = at[c];
+    while (k < list.length && list[k] < p + 2) k++;
+    at[c] = k;
+    if (k === list.length) continue;
+    mask.fill(1, p, list[k] + 1);
+    p = list[k];
+  }
+  return mask;
+}
+
+/**
+ * Whether the zero-width space at s[i] is one toOrg wrote to break a closer: right after a marker
+ * of a mark round it (`held`) that follows a non-space or opens the run, and before more of them
+ * and a POST character.
+ */
+function breaksCloser(s, i, held) {
+  const m = i - 1;
+  if (m < 0 || !held.includes(s[m]) || (m > 0 && /\s/.test(s[m - 1]))) return false;
+  let k = i + 1;
+  while (s[k] === ORG_ZW) k++;
+  return k < s.length && POST.test(s[k]);
+}
 
 // An Org link's target as an address: file:x.org is ./x.org (its ::search dropped), else as written.
 function address(target) {
@@ -93,9 +158,11 @@ const FN = /\[fn:([\w-]+)\]/y;
  * closer and a link's ] are found from what one pass over the run lists, never by a walk over the
  * rest of the run from each opener. `meter` is the import's (import-work.js): each run is charged
  * its length, and past the budget a run is its text as written; marks nested past validate's
- * MAX_DEPTH are their text.
+ * MAX_DEPTH are their text. `held` are the markers of the word marks round the run: a zero-width
+ * space toOrg wrote after one of them to break a closer is read away, and a word mark's closer is
+ * never inside verbatim.
  */
-export function orgInline(s, numbers = new Map(), meter = null, depth = 0) {
+export function orgInline(s, numbers = new Map(), meter = null, depth = 0, held = '') {
   if ((meter && !meter.spend(s.length + 1)) || depth >= MAX_DEPTH) return s ? [text(s)] : [];
   const out = [];
   let plain = '';
@@ -106,10 +173,13 @@ export function orgInline(s, numbers = new Map(), meter = null, depth = 0) {
   // A mark's closer: its character with no space before it and the run's end or a POST character after it, the same for any opener.
   const lists = new Map();
   const at = new Map();
+  let verbatim = null;
   const closer = (c, from) => {
     if (!lists.has(c)) {
       const list = [];
-      for (let j = s.indexOf(c); j !== -1; j = s.indexOf(c, j + 1)) if (j > 0 && !/\s/.test(s[j - 1]) && (j + 1 >= s.length || POST.test(s[j + 1]))) list.push(j);
+      const word = WORD_MARKS.includes(c);
+      if (word && !verbatim) verbatim = orgVerbatim(s);
+      for (let j = s.indexOf(c); j !== -1; j = s.indexOf(c, j + 1)) if (j > 0 && !/\s/.test(s[j - 1]) && (j + 1 >= s.length || POST.test(s[j + 1])) && !(word && verbatim[j])) list.push(j);
       lists.set(c, list);
       at.set(c, 0);
     }
@@ -141,7 +211,7 @@ export function orgInline(s, numbers = new Map(), meter = null, depth = 0) {
     if (link) {
       flush();
       const href = safeUrl(address(link[1]));
-      const label = link[2] ? orgInline(link[2], numbers, meter, depth + 1) : [];
+      const label = link[2] ? orgInline(link[2], numbers, meter, depth + 1, held) : [];
       const words = label.length ? label : [text(link[1])];
       if (href === null) for (const w of words) out.push(w);
       else out.push({ type: 'link', href, children: words });
@@ -155,16 +225,20 @@ export function orgInline(s, numbers = new Map(), meter = null, depth = 0) {
       continue;
     }
     const c = s[i];
-    if (Object.hasOwn(MARKS, c) && (i === 0 || PRE.test(s[i - 1])) && s[i + 1] && !/\s/.test(s[i + 1])) {
+    if (Object.hasOwn(MARKS, c) && (i === 0 || PRE.test(s[i - 1])) && s[i + 1] && !/\s/.test(s[i + 1]) && !(s[i + 1] === ORG_ZW && held && breaksCloser(s, i + 1, held))) {
       const j = closer(c, i + 2);
       if (j !== -1) {
         flush();
         const inner = s.slice(i + 1, j);
         if (MARKS[c] === 'code') out.push({ type: 'code', value: inner });
-        else out.push({ type: MARKS[c], children: orgInline(inner, numbers, meter, depth + 1) });
+        else out.push({ type: MARKS[c], children: orgInline(inner, numbers, meter, depth + 1, held.includes(c) ? held : held + c) });
         i = j + 1;
         continue;
       }
+    }
+    if (c === ORG_ZW && held && breaksCloser(s, i, held)) {
+      i += 1;
+      continue;
     }
     plain += c;
     i += 1;
@@ -344,6 +418,7 @@ function readList(lines, i, ctx, partial) {
   const indent = indentOf(lines[i]);
   const ordered = /\d/.test(top[2]);
   const items = [];
+  let start = 1;
   while (i < lines.length) {
     const m = ITEM.exec(lines[i]);
     if (!m || indentOf(lines[i]) !== indent || /\d/.test(m[2]) !== ordered) break;
@@ -370,7 +445,12 @@ function readList(lines, i, ctx, partial) {
       }
       words.push(lines[i++].trim());
     }
-    const all = words.join(' ').trim();
+    let all = words.join(' ').trim();
+    const cookie = ordered && items.length === 0 ? COOKIE.exec(all) : null;
+    if (cookie && Number.isSafeInteger(Number(cookie[1]))) {
+      start = Number(cookie[1]);
+      all = all.slice(cookie[0].length);
+    }
     const box = CHECKBOX.exec(all);
     if (box?.[1] === '-') partial(at);
     const content = orgInline(box ? all.slice(box[0].length) : all, ctx.numbers, ctx.meter);
@@ -380,7 +460,7 @@ function readList(lines, i, ctx, partial) {
   if (items.some((it) => it.checked !== undefined)) {
     return { block: { type: 'list', ordered: false, task: true, items: items.map((it) => ({ content: it.content, checked: it.checked ?? false, ...kids(it) })) }, next: i };
   }
-  return { block: { type: 'list', ordered, items: items.map((it) => (it.children.length ? { content: it.content, children: it.children } : it.content)) }, next: i };
+  return { block: { type: 'list', ordered, ...(ordered && start !== 1 ? { start } : {}), items: items.map((it) => (it.children.length ? { content: it.content, children: it.children } : it.content)) }, next: i };
 }
 
 /**

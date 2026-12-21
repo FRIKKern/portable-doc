@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
-import { fromRst } from './index.js';
+import { fromRst, toRst } from './index.js';
 
 const t = (value) => ({ type: 'text', value });
 
@@ -206,4 +206,80 @@ test('list-tables, ones that are no table and nested ones read in linear time: 2
   let nested = '';
   for (let k = 0; k < 200; k++) nested += `${' '.repeat(3 * k)}.. list-table::\n\n`;
   underBudget(1000, () => fromRst(`${nested}${' '.repeat(600)}* - a\n`));
+});
+
+test('a backslash-escaped * is no closer, and an escaped backslash leaves the * after it one: em and strong read back as toRst writes them', () => {
+  const para = (rst) => fromRst(rst).doc.blocks[0].content;
+  // *a\\* is a\ in em; *x\** and **x\*** are x* in em and strong; *\** is * in em.
+  assert.deepEqual(para('*a\\\\*'), [{ type: 'em', children: [t('a\\')] }]);
+  assert.deepEqual(para('*\\\\*'), [{ type: 'em', children: [t('\\')] }]);
+  assert.deepEqual(para('*x\\**'), [{ type: 'em', children: [t('x*')] }]);
+  assert.deepEqual(para('*\\**'), [{ type: 'em', children: [t('*')] }]);
+  assert.deepEqual(para('**x\\***'), [{ type: 'strong', children: [t('x*')] }]);
+  assert.deepEqual(para('**\\*a\\***'), [{ type: 'strong', children: [t('*a*')] }]);
+  // An escaped * still ends nothing: *a\* and *\* stay their words, and **a\** is no strong.
+  assert.deepEqual(para('*a\\* b'), [t('*a* b')]);
+  assert.deepEqual(para('*\\*'), [t('**')]);
+  assert.deepEqual(para('**a\\** b'), [t('**a** b')]);
+  // A one-character em ends on its own *, never on a later one: two marks on a line stay two.
+  assert.deepEqual(para('*a* and *x\\**'), [{ type: 'em', children: [t('a')] }, t(' and '), { type: 'em', children: [t('x*')] }]);
+  assert.deepEqual(para('*a* and *bc*'), [{ type: 'em', children: [t('a')] }, t(' and '), { type: 'em', children: [t('bc')] }]);
+  assert.deepEqual(para('*\\** and *a*'), [{ type: 'em', children: [t('*')] }, t(' and '), { type: 'em', children: [t('a')] }]);
+  assert.deepEqual(para('**a** and **x\\***'), [{ type: 'strong', children: [t('a')] }, t(' and '), { type: 'strong', children: [t('x*')] }]);
+  assert.deepEqual(para('**x** and **a\\\\**'), [{ type: 'strong', children: [t('x')] }, t(' and '), { type: 'strong', children: [t('a\\')] }]);
+  // A * before a letter or digit is a word's, as toRst leaves it unescaped: *a*b* is a*b in em, *a*b no em.
+  assert.deepEqual(para('*a*b*'), [{ type: 'em', children: [t('a*b')] }]);
+  assert.deepEqual(para('*a*b'), [t('*a*b')]);
+  // Each mark toRst writes around text holding \ or * reads back as that mark and those words.
+  for (const [value, mark] of [['a\\', 'em'], ['\\', 'em'], ['x*', 'em'], ['*', 'em'], ['x*', 'strong'], ['*', 'strong'], ['\\*a\\*', 'strong'], ['a\\', 'strong'], ['a*b', 'em'], ['**a*b**', 'em'], ['a*b', 'strong']]) {
+    const rst = toRst({ title: 'T', blocks: [{ type: 'paragraph', content: [{ type: 'text', value, marks: [mark] }] }] });
+    assert.deepEqual(fromRst(rst).doc.blocks, [{ type: 'paragraph', content: [{ type: mark, children: [t(value)] }] }], `${mark} ${value}`);
+  }
+  // Escape runs and runs of * are still read in one pass: 200 kB of each in under 1 s.
+  for (const unit of ['\\', '\\*', '*\\*', '**\\**', '*a\\\\', '*x\\*']) {
+    const { doc } = underBudget(1000, () => fromRst(unit.repeat(Math.ceil(200_000 / unit.length))));
+    assert.equal(validate(doc).ok, true, unit);
+  }
+});
+
+test('a link holds no link: a bare URL or name_ in a link\'s words stays its text, so a link toRst writes with its URL as words reads back as one link', () => {
+  const link = (href, children) => ({ type: 'link', href, children });
+  const blocks = (src) => fromRst(`${src}\n`).doc.blocks;
+  const para = (content) => [{ type: 'paragraph', content }];
+  // A link whose words are its own URL, as toRst writes it, comes back as that one link.
+  const doc = { title: 'T', blocks: para([link('https://a.example/', [t('https://a.example/')])]) };
+  const rst = toRst(doc);
+  assert.match(rst, /`https:\/\/a\.example\/ <https:\/\/a\.example\/>`__/);
+  const back = fromRst(rst).doc;
+  assert.ok(validate(back).ok);
+  assert.deepEqual(back.blocks, doc.blocks);
+  // A different URL or a named target's name in a link's words is text too, in em and strong as well.
+  assert.deepEqual(blocks('.. _guide: https://b.example/\n\n`see https://c.example/ or guide_ <https://a.example/>`_'), para([link('https://a.example/', [t('see https://c.example/ or guide_')])]));
+  assert.deepEqual(blocks('`**https://c.example/** <https://a.example/>`_'), para([link('https://a.example/', [{ type: 'strong', children: [t('https://c.example/')] }])]));
+  // Outside a link both stay links.
+  assert.deepEqual(blocks('.. _guide: https://b.example/\n\nsee https://c.example/ or guide_'), para([t('see '), link('https://c.example/', [t('https://c.example/')]), t(' or '), link('https://b.example/', [t('guide')])]));
+});
+
+test('a :ref: in a link\'s words, or to a heading whose words hold a link or a :ref:, is never a link in a link and never recurses forever', () => {
+  const link = (href, children) => ({ type: 'link', href, children });
+  const read = (src) => {
+    const { doc } = fromRst(`${src}\n`);
+    assert.ok(validate(doc).ok);
+    return doc.blocks;
+  };
+  const links = (nodes, inside = false) =>
+    nodes.flatMap((n) => (n.type === 'link' ? [inside, ...links(n.children, true)] : Array.isArray(n.children) ? links(n.children, inside) : []));
+  // A :ref: takes a heading's words, and that heading's link becomes its words in the :ref:'s one link.
+  const viaHeading = read('.. _guide:\n\nSee `site <https://a.example/>`_\n=================================\n\nSee :ref:`guide`');
+  assert.deepEqual(viaHeading.at(-1), { type: 'paragraph', content: [t('See '), link('#guide', [t('See site')])] });
+  assert.ok(!viaHeading.flatMap((b) => links(b.content ?? [])).includes(true));
+  // A heading whose words :ref: itself is read once, with no stack overflow.
+  const self = read('.. _loop:\n\nSee :ref:`loop`\n===============\n\nAnd :ref:`loop`');
+  assert.deepEqual(self.at(-1), { type: 'paragraph', content: [t('And '), link('#loop', [t('See loop')])] });
+  assert.ok(!self.flatMap((b) => links(b.content ?? [])).includes(true));
+  // A :ref: with words, a named phrase reference or em inside a link's words stays words.
+  assert.deepEqual(read('.. _guide:\n\nGuide\n=====\n\n`*see https://c.example/ or guide_* <https://a.example/>`_').at(-1), {
+    type: 'paragraph',
+    content: [link('https://a.example/', [{ type: 'em', children: [t('see https://c.example/ or guide_')] }])],
+  });
 });
