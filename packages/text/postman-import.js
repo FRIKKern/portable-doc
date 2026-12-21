@@ -10,6 +10,9 @@
 // work meter (import-work.js); where it runs out the rest is left out, said in a last paragraph and the budget
 // notice. Nothing is sent, run, evaluated or read besides.
 
+import { readJsonTokens } from './url-mask-readers.js';
+import { Origins } from './url-mask-shell.js';
+import { maskedImport } from './url-secret.js';
 import { readMarkdown } from './heading-attrs.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
@@ -32,6 +35,106 @@ const URL_CREDENTIALS = /\/\/[^\s/?#@'"]{1,256}@/g;
 // A query, fragment or form pair: after ? & # ; or the start of a form body.
 // A name never holds ? & # ; or =, so a run of them is never scanned from each start; a value stops at a quote.
 const QUERY_PAIR = /([?&#;])([^=?&#;\s"']*)=([^&#;\s"']*)/g;
+
+// Postman stopgap until the URL masking redesign. Decide on the original
+// authority, before a legacy replacement can erase a strict terminator.
+// Return sorted half-open ranges. Never count @ signs in a path or sibling.
+function strictMasks(text) {
+  const ranges = [];
+  const scheme = /(?:^|(?<=[\s"'`=(<,;&?#\[{|]))(?:[a-z][a-z\d+.-]*|\{\{[\w.-]+\}\}):\/\//gi;
+  const stop = /[/?#\\'"`\s,;&<>()\[\]{}|]/;
+  let cursor = -1, part = 'authority';
+  for (let m; (m = scheme.exec(text)); ) {
+    // A delimiter inside an open path is still path text. Walk only the
+    // gap since the previous candidate, even when repeatedly rejecting one.
+    for (; cursor >= 0 && cursor < m.index; cursor++) {
+      const c = text[cursor];
+      if (/[\s"'`]/.test(c)) {
+        part = 'authority';
+        break;
+      }
+      if (c === '?' || c === '#') part = 'parameters';
+      else if (c === '/' && part === 'authority') part = 'path';
+    }
+    cursor = scheme.lastIndex;
+    if (part === 'path' || (part === 'parameters' && !/[=?&]/.test(text[m.index - 1]))) continue;
+    const at = scheme.lastIndex;
+    let end = at, first = -1, last = -1;
+    while (end < text.length && !stop.test(text[end])) {
+      if (text[end] === '@') {
+        if (first < 0) first = end;
+        last = end;
+      }
+      end++;
+    }
+    if (last === first) continue;
+    // Brackets are allowed only around a host literal immediately after @.
+    if (end === last + 1 && text[end] === '[') {
+      end++;
+      while (end < text.length && !stop.test(text[end])) end++;
+      if (text[end] === ']') {
+        end++;
+        while (end < text.length && !stop.test(text[end])) end++;
+      }
+    }
+    const host = text.slice(last + 1, end);
+    if (!host.endsWith(':') && !host.includes('@') && URL.canParse('https://' + host)) {
+      ranges.push(at, last);
+    } else {
+      // Invalid host or port. Include this URL's path, query and fragment.
+      while (end < text.length && (!stop.test(text[end]) || /[/?#]/.test(text[end]))) end++;
+      ranges.push(m.index, end);
+    }
+    scheme.lastIndex = end;
+  }
+  return ranges;
+}
+
+// Carry the range endpoints through one legacy pass. Only the positions
+// change. Never substitute the wider masks before the last form pass (#3654).
+function trackedPass(text, ranges, prefix, map) {
+  const edits = [];
+  let i = 0, shift = 0;
+  function move(start, end) {
+    if (map) edits.push([start, end]);
+    while (i < ranges.length && ranges[i] <= start) ranges[i++] += shift;
+    while (i < ranges.length && ranges[i] < end) ranges[i++] = start + shift;
+    shift += HIDDEN.length - (end - start);
+  }
+  const credentials = text.replace(URL_CREDENTIALS, (match, at) => {
+    move(at + 2, at + match.length - 1);
+    return `//${HIDDEN}@`;
+  });
+  while (i < ranges.length) ranges[i++] += shift;
+  map?.edit(edits);
+  edits.length = 0;
+  i = shift = 0;
+  const pairs = (prefix + credentials).replace(QUERY_PAIR, (match, sep, name, value, at) => {
+    if (!SECRET.test(name)) return match;
+    const end = at + match.length - prefix.length;
+    move(end - value.length, end);
+    return `${sep}${name}=${HIDDEN}`;
+  });
+  while (i < ranges.length) ranges[i++] += shift;
+  map?.edit(edits);
+  return pairs.slice(prefix.length);
+}
+
+// Slice only the legacy output. A shorter mask cannot move omitted bytes
+// into a saved example, including when the old cut falls inside ://.
+function widen({ text, ranges }, limit = text.length, map) {
+  const edits = [];
+  let out = '', from = 0;
+  for (let i = 0; i < ranges.length && ranges[i] < limit; i += 2) {
+    const start = ranges[i], end = ranges[i + 1];
+    if (start === end) continue;
+    if (map) edits.push([start, end, new Int32Array(HIDDEN.length)]);
+    out += text.slice(from, start) + HIDDEN;
+    from = end;
+  }
+  map?.edit(edits);
+  return out + text.slice(from, limit);
+}
 
 /** The key `raw` (as written between its quotes) as JSON reads it: password is password. */
 function jsonKey(raw) {
@@ -101,7 +204,11 @@ export function postmanRoot(text) {
  * collection has no name. Other JSON gives { doc: null, notices: [], failure }. `limits` are the import's
  * limits or its meter. Never throws, reads no file and fetches nothing.
  */
-export function fromPostman(text, limits, { title } = {}) {
+export function fromPostman(text, limits, options) {
+  return maskedImport(readPostman, text, limits, options);
+}
+
+function readPostman(text, limits, { title } = {}) {
   const meter = meterFor(limits);
   const src = str(text).replace(/^\uFEFF/, '');
   const lines = () => src.split('\n').length;
@@ -121,7 +228,8 @@ export function fromPostman(text, limits, { title } = {}) {
   const secret = (name) => SECRET.test(name);
   // Each secret JSON key's whole value (a string, number, literal, object or array, even one cut short) as "(hidden)";
   // one pass, each value scanned once.
-  const hideJson = (s) => {
+  const hideJson = (s, map) => {
+    const edits = [];
     let out = '';
     let from = 0;
     JSON_KEY.lastIndex = 0;
@@ -129,18 +237,46 @@ export function fromPostman(text, limits, { title } = {}) {
       if (m.index < from || !secret(jsonKey(m[1]))) continue;
       const at = m.index + m[0].length;
       const end = valueEnd(s, at);
+      if (map) edits.push([at, end, new Int32Array(HIDDEN.length + 2)]);
       out += `${s.slice(from, at)}"${HIDDEN}"`;
       from = end;
       JSON_KEY.lastIndex = Math.max(end, JSON_KEY.lastIndex);
     }
+    map?.edit(edits);
     return out + s.slice(from);
   };
-  const hideUrl = (url) => url.replace(URL_CREDENTIALS, `//${HIDDEN}@`).replace(QUERY_PAIR, (m, sep, name) => (secret(name) ? `${sep}${name}=${HIDDEN}` : m));
-  // A raw body: secret JSON keys hidden, URL credentials hidden, and a form-encoded one (not starting { [ or <) read as pairs.
-  const hideBody = (s) => {
-    const json = hideUrl(hideJson(s));
-    return /^\s*[{[<]/.test(s) ? json : hideUrl(`&${json}`).slice(1);
-  };
+  const legacyUrl = (url) => url.replace(URL_CREDENTIALS, `//${HIDDEN}@`).replace(QUERY_PAIR, (m, sep, name) => (secret(name) ? `${sep}${name}=${HIDDEN}` : m));
+  function masked(input, form = false, map) {
+    const ranges = strictMasks(input);
+    if (!ranges.length && !map) {
+      const text = legacyUrl(input);
+      return { text: form ? legacyUrl(`&${text}`).slice(1) : text, ranges };
+    }
+    const text = trackedPass(input, ranges, '', map);
+    return { text: form ? trackedPass(text, ranges, '&', map) : text, ranges };
+  }
+  // Keep the exact old spelling and visibility cut. The map follows only
+  // copied source, never generated quotes, markers or a previously cut tail.
+  function display(source, body, limit = Infinity) {
+    const tokens = readJsonTokens(source, secret);
+    const map = tokens.length ? new Origins(source.length) : null;
+    const input = body ? hideJson(source, map) : source;
+    const legacy = masked(input, body && !/^\s*[{[<]/.test(source), map);
+    const shown = widen(legacy, limit, map);
+    const prior = shown.slice(0, limit);
+    let text = prior;
+    if (map) {
+      map.keepPrefix(prior.length);
+      text = map.finish(source.length, prior, tokens).shown;
+    }
+    return { text: text.slice(0, limit), cut: legacy.text.length > limit || shown.length > limit || text.length > limit };
+  }
+  function hideUrl(raw) {
+    const url = words(raw);
+    // Normalization may have changed string contents or repaired invalid
+    // JSON. Only original text has authoritative source offsets.
+    return raw === url ? display(url, false).text : widen(masked(url));
+  }
   function markdown(value) {
     const md = isObject(value) ? str(value.content) : str(value);
     if (!md.trim() || meter.over) return;
@@ -151,7 +287,7 @@ export function fromPostman(text, limits, { title } = {}) {
   }
   // Key/value rows, each secret value hidden (and a URL's user and password in any value) and a disabled one
   // marked; charged before any row is made.
-  function pairs(label, given, valueOf = (p) => hideUrl(words(scalar(p.value)))) {
+  function pairs(label, given, valueOf = (p) => hideUrl(scalar(p.value))) {
     const rows = given.filter(isObject);
     if (!rows.length || !meter.spend((rows.length + 1) * 2 * CELL_WORK)) return;
     const made = rows.map((p) => {
@@ -162,7 +298,8 @@ export function fromPostman(text, limits, { title } = {}) {
     blocks.push(para(`${label}:`), { type: 'table', head: [t('Name'), t('Value')], rows: made });
   }
   const auth = (a) => {
-    const type = isObject(a) ? words(a.type) : '';
+    const text = isObject(a) ? words(a.type) : '';
+    const type = widen({ text, ranges: strictMasks(text) });
     if (type && type !== 'noauth') blocks.push(para(`Authentication: ${type}.`));
   };
   const code = (value, lang) => ({ type: 'code', value, ...(lang ? { lang } : {}) });
@@ -197,22 +334,22 @@ export function fromPostman(text, limits, { title } = {}) {
     const host = Array.isArray(u.host) ? u.host.map(str).join('.') : str(u.host);
     const path = Array.isArray(u.path) ? u.path.map((p) => (isObject(p) ? str(p.value) : str(p))).join('/') : str(u.path);
     const raw = str(u.raw) || `${u.protocol ? `${str(u.protocol)}://` : ''}${host}${path ? `/${path}` : ''}`;
-    const url = hideUrl(words(raw));
+    const url = hideUrl(raw);
     blocks.push({ type: 'heading', level, content: t(words(x.name) || `${method} ${url}`) });
     markdown(r.description ?? x.description);
     if (meter.over) return;
     const ps = [['query', list(u.query)], ['path', list(u.variable)]].flatMap(([where, given]) =>
-      meter.spend(given.length * CELL_WORK) ? given.filter(isObject).map((p) => ({ name: words(p.key), in: p.disabled === true ? `${where} (off)` : where, ...(scalar(p.value) !== '' ? { description: secret(str(p.key)) ? HIDDEN : hideUrl(words(scalar(p.value))) } : {}) })) : [],
+      meter.spend(given.length * CELL_WORK) ? given.filter(isObject).map((p) => ({ name: words(p.key), in: p.disabled === true ? `${where} (off)` : where, ...(scalar(p.value) !== '' ? { description: secret(str(p.key)) ? HIDDEN : hideUrl(scalar(p.value)) } : {}) })) : [],
     );
     blocks.push({ type: 'api-endpoint', method, path: url, ...(ps.length ? { params: ps } : {}) });
     pairs('Headers', list(r.header));
     const body = isObject(r.body) ? r.body : {};
     const mode = words(body.mode);
-    if (mode === 'urlencoded' || mode === 'formdata') pairs(`Body (${mode})`, list(body[mode]), (p) => (p.type === 'file' ? `file ${words(str(Array.isArray(p.src) ? p.src[0] : p.src).split(/[/\\]/).pop())}`.trim() : hideUrl(words(scalar(p.value)))));
+    if (mode === 'urlencoded' || mode === 'formdata') pairs(`Body (${mode})`, list(body[mode]), (p) => (p.type === 'file' ? `file ${words(str(Array.isArray(p.src) ? p.src[0] : p.src).split(/[/\\]/).pop())}`.trim() : hideUrl(scalar(p.value))));
     else if (mode === 'raw' && str(body.raw) && meter.spend(body.raw.length)) {
       const lang = words(body.options?.raw?.language);
       // A secret JSON key is hidden whatever the body is labelled: an unlabelled or text body may hold JSON too.
-      blocks.push(para(`Body (${lang || 'raw'}):`), code(hideBody(body.raw), langOf(lang)));
+      blocks.push(para(`Body (${lang || 'raw'}):`), code(display(body.raw, true).text, langOf(lang)));
     } else if (mode === 'graphql' && isObject(body.graphql) && meter.spend(str(body.graphql.query).length)) blocks.push(para('Body (GraphQL):'), code(str(body.graphql.query), 'graphql'));
     else if (mode === 'file') blocks.push(para(`Body: a file${isObject(body.file) && str(body.file.src) ? ` (${words(body.file.src.split(/[/\\]/).pop())})` : ''}.`));
     auth(r.auth);
@@ -227,10 +364,10 @@ export function fromPostman(text, limits, { title } = {}) {
       if (!full || !meter.spend(full.length)) continue;
       const lang = langOf(words(res._postman_previewlanguage));
       // Hidden before the cut, so a secret the cut falls inside is hidden whole.
-      const hidden = hideBody(full);
-      const shown = hidden.length > EXAMPLE_CUT ? `${hidden.slice(0, EXAMPLE_CUT)}\n...` : hidden;
+      const { text: hidden, cut } = display(full, true, EXAMPLE_CUT);
+      const shown = cut ? `${hidden}\n...` : hidden;
       blocks.push(code(shown, lang));
-      if (hidden.length > EXAMPLE_CUT) blocks.push(para(`Cut at 4 KB of ${numberText(full.length)} characters.`));
+      if (cut) blocks.push(para(`Cut at 4 KB of ${numberText(full.length)} characters.`));
     }
   }
 

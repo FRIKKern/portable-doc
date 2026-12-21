@@ -86,9 +86,19 @@ const namedValue = (depth) => (all, before, name, value) =>
  * NAME=value or --name=value (quoted, escaped or after a colon, as in //registry/:_authToken=) shown as (hidden).
  * With { code: true } (a script or command, never words), also an Authorization header's or a Bearer token's
  * credentials, a secret-named Header: value or JSON "key": "value", and a --password, --token or --api-key value.
+ * A password holding a raw @ is hidden up to the last @ before a /, ? or # (see REST_OF_PASSWORD).
  * Every pattern is linear in `s`.
  */
 export function hideSecrets(s, { code = false } = {}) {
+  return hideAll(s, code).replace(REST_OF_PASSWORD, `//${HIDDEN}@`);
+}
+
+// What is left of a password after the first pass hid it only up to its first @ (//u:p@ss@host): the rest, up to
+// the last @ before a /, ? or #, as in //(hidden)@ss@host or //(hidden)@@x@host. It runs last and only takes text
+// away, so it never shows a word the other patterns hid, and an @ in a query or fragment is left alone.
+const REST_OF_PASSWORD = /\/\/\(hidden\)@(?:[^\s/?#@]*@)+/g;
+
+function hideAll(s, code) {
   const out = s
     .replace(/\/\/[^\s/@]+@/g, `//${HIDDEN}@`)
     .replace(/([?&][\w.-]+)=([^&#\s]*)/g, (all, name) => (SECRET.test(name) ? `${name}=${HIDDEN}` : all))

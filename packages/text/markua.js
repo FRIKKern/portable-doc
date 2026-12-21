@@ -17,6 +17,7 @@ import { codeValue, inlineText, leafValue, objectText, unknownRun } from './inli
 import { LIST_TYPES, body, codeSource } from './blocks-prose.js';
 import { calloutLabel } from './callout-tone.js';
 import { fieldOf, itemOf } from './read-aliases.js';
+import { fromMarkua } from './markua-import.js';
 import { MAX_DEPTH, TOO_DEEP, asList, codeSpan, fence, isMap, nonblank, safeImageUrl, safeUrl, str } from './util.js';
 import { cellContent, heldText, itemContent, listChildren, tableParts } from './confluence.js';
 
@@ -76,22 +77,29 @@ const bold = (s) => (nonblank(s) ? effect('**', esc(oneLine(str(s)))) : '');
 /* ── inline ── */
 
 const urlEsc = (u) => u.replace(/[\s()<>[\]{}"]/g, (c) => encodeURIComponent(c));
+// A link's address as written: urlEsc's, then a \ ( ) or an & that opens a character reference (&amp; &#65;
+// &#x41;) led by a backslash, since a reader unescapes and decodes a link's address, and a ( or ) after a
+// doubled \ would open or close it. An image's address is read as it stands, so it keeps urlEsc alone.
+const linkEsc = (u) => urlEsc(u).replace(/[\\()]|&(?=[A-Za-z][A-Za-z\d]{0,31};|#\d{1,7};|#[Xx][\dA-Fa-f]{1,6};)/g, '\\$&');
 /** [words](address) for a safe address; else the words alone. */
 function link(href, words) {
   const url = safeUrl(str(href).trim());
   const w = esc(oneLine(str(words)));
   if (url === null) return w;
-  return `[${w || esc(url)}](${urlEsc(url)})`;
+  return `[${w || esc(url)}](${linkEsc(url)})`;
 }
 
 const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');
 const markAttr = (m, k) => (isMap(m) ? str((isMap(m.attrs) ? m.attrs[k] : undefined) ?? m[k]) : '');
 const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.content) && n.content.length ? n.content : [n]));
 const MARKS = { strong: '**', em: '*', s: '~~', sup: '^', sub: '~' };
+// Each mark as a bit of the marks already open around a node: one open again inside itself is written once,
+// as an em in an em written ** would read back as bold, and a strike in a strike ~~~~ as no strike.
+const BIT = { strong: 1, em: 2, s: 4, sup: 8, sub: 16 };
 // Code on one line; code of only spaces a space, so the words around it stay apart.
 const mono = (v) => (oneLine(str(v)) === '' ? (str(v) === '' ? '' : ' ') : codeSpan(oneLine(str(v))));
 
-function leaf(n, linked) {
+function leaf(n, linked, open = 0) {
   let words = leafValue(n);
   let code = false;
   const wraps = [];
@@ -116,7 +124,11 @@ function leaf(n, linked) {
     }
   }
   let out = href !== undefined ? link(href, words) : code ? mono(words) : text(words);
-  for (const w of wraps) out = effect(MARKS[w], out);
+  for (const w of wraps) {
+    if (open & BIT[w]) continue;
+    open |= BIT[w];
+    out = effect(MARKS[w], out);
+  }
   return out;
 }
 
@@ -149,6 +161,8 @@ const silentMark = (m) => {
 /** Whether a leaf writes nothing: '', or empty text or code with no marks but silent ones. */
 const blankLeaf = (n) =>
   n === '' || (isMap(n) && (n.type === 'text' || codeNode(n)) && only(n, ['type', 'value', 'marks']) && str(n.value) === '' && asList(n.marks).every(silentMark));
+// The depth of each child of a span runs joined, by span: children of a deeper span keep theirs.
+const kidsAt = new WeakMap();
 // What blank decided for each span, kept for one toMarkua call, so a span is looked through once however deep it sits.
 let blankSpans = new WeakMap();
 /** Whether a node writes nothing: a blank leaf, or a bold/italic span of only such nodes at any depth (to MAX_VALUE_DEPTH). */
@@ -165,24 +179,42 @@ function blank(n, depth = 0) {
  * holding a literal **, and `a``b` as code holding ``. Only nodes with nothing else on them join; what writes nothing between them is
  * dropped first, and their words join before any is written (parts joined once, so the join stays linear).
  */
-function runs(nodes) {
+function runs(nodes, depths = [], at = []) {
   const out = [];
+  // at[i]: the depth of out[i], the shallowest of the nodes joined into it; depths[j] that of nodes[j]. A span
+  // joined of spans at different depths keeps each child's own (kidsAt), so a deep one cuts only its own words.
+  const shallower = (d) => { at[out.length - 1] = Math.min(at[out.length - 1] ?? d, d); };
   let words = null;
+  let wordsAt = Infinity;
   let kind = '';
   let parts = null;
   const flushWords = () => {
-    if (words) out.push({ type: 'text', value: words.join('') });
+    if (words) out.push({ type: 'text', value: words.join('') }), shallower(wordsAt);
     words = null;
+    wordsAt = Infinity;
   };
   const flushParts = () => {
     if (parts) out[out.length - 1].value = parts.join('');
     parts = null;
   };
-  for (const n of nodes) {
+  for (let j = 0; j < nodes.length; j++) {
+    const n = nodes[j];
+    const d = depths[j] ?? 0;
     if (blank(n)) continue;
+    // A node too deep to write (inline cuts it at MAX_VALUE_DEPTH) joins nothing, nor anything it: its words must
+    // not ride in on a shallow neighbour's depth.
+    if (d + 1 >= MAX_VALUE_DEPTH) {
+      flushParts();
+      flushWords();
+      out.push(n);
+      shallower(d);
+      kind = '';
+      continue;
+    }
     if (typeof n === 'string' || (isMap(n) && n.type === 'text' && asList(n.marks).length === 0)) {
       flushParts();
       (words ??= []).push(typeof n === 'string' ? n : leafValue(n));
+      wordsAt = Math.min(wordsAt, d);
       kind = '';
       continue;
     }
@@ -192,16 +224,23 @@ function runs(nodes) {
     // Code of only spaces is written as a space, not as code, so it joins nothing.
     const now = span ? `span:${span}` : marked === 'code' ? (/\S/.test(codeNode(n) ? n.value : leafValue(n)) ? 'code' : '') : marked ? `leaf:${marked}` : '';
     if (now && now === kind) {
-      if (span) for (const c of n.children) out[out.length - 1].children.push(c);
-      else parts.push(codeNode(n) ? n.value : leafValue(n));
+      if (span) {
+        const last = out[out.length - 1];
+        for (const c of n.children) last.children.push(c), kidsAt.get(last).push(d + 2);
+      } else parts.push(codeNode(n) ? n.value : leafValue(n));
+      shallower(d);
       continue;
     }
     flushParts();
-    if (span) out.push({ type: n.type, children: [...n.children] });
-    else if (now) {
+    if (span) {
+      const joinedSpan = { type: n.type, children: [...n.children] };
+      kidsAt.set(joinedSpan, n.children.map(() => d + 2));
+      out.push(joinedSpan);
+    } else if (now) {
       out.push(marked === 'code' ? { type: 'code', value: '' } : { type: 'text', value: '', marks: n.marks });
       parts = [codeNode(n) ? n.value : leafValue(n)];
     } else out.push(n);
+    shallower(d);
     kind = now;
   }
   flushParts();
@@ -269,8 +308,13 @@ const pointBefore = (s, i) => {
  * Written inline pieces with each seam where a mark's run meets a word: the word character beside it
  * as a character reference, so the run opens or ends as written. Each seam reads only its own run
  * of one mark character (as long as the marks nest there) and one character past it, so it stays linear.
+ * `inside` an italic or bold, a * run with a word on both sides gets its outside word as a reference too: there
+ * it could close the span around it (*** opening italic and bold, ** then ending the italic at a**b**c), not only
+ * open or end the run beside it. A word after a closer is left as written when it is its whole piece: its far
+ * side is the next run, which a ; before it would keep from closing (***cc**é***b** stays so); a run opening
+ * after it gives it its reference from that side.
  */
-function flanked(pieces) {
+function flanked(pieces, inside = false) {
   let prev = -1;
   for (let i = 0; i < pieces.length; i++) {
     if (pieces[i] === '') continue;
@@ -288,7 +332,7 @@ function flanked(pieces) {
         let slashes = k;
         while (slashes > 0 && a[slashes - 1] === '\\') slashes--;
         if ((k - slashes) % 2 === 1) k++;
-        if (k > 0 && k < a.length && !isWord(pointBefore(a, k))) pieces[i] = ref(first) + b.slice(first.length);
+        if (k > 0 && k < a.length && ((inside && end === '*' && b.length > first.length) || !isWord(pointBefore(a, k)))) pieces[i] = ref(first) + b.slice(first.length);
       }
       // An opener starting b (text writes every * and ~ escaped, so one leading b is a mark): the character after its run.
       const now = pieces[i];
@@ -297,7 +341,7 @@ function flanked(pieces) {
       if (FLANKED.has(start) && isWord(last) && refable(last)) {
         let k = 1;
         while (k < now.length && now[k] === start) k++;
-        if (k < now.length && !isWord(pointAt(now, k))) pieces[prev] = a.slice(0, -last.length) + ref(last);
+        if (k < now.length && ((inside && start === '*') || !isWord(pointAt(now, k)))) pieces[prev] = a.slice(0, -last.length) + ref(last);
       }
     }
     prev = i;
@@ -305,19 +349,200 @@ function flanked(pieces) {
   return pieces;
 }
 
+// A span that writes no mark of its own here: underline (Markua has none), or a mark already open around it.
+const SPAN_BIT = { strong: BIT.strong, bold: BIT.strong, em: BIT.em, italic: BIT.em, strike: BIT.s, s: BIT.s, strikethrough: BIT.s, underline: 0 };
+const transparent = (n, open) =>
+  isMap(n) && Array.isArray(n.children) && Object.hasOwn(SPAN_BIT, str(n.type)) && (SPAN_BIT[n.type] === 0 || (open & SPAN_BIT[n.type]) !== 0);
+// Whether inline writes struck stretches (struckStretches): 'auto' at the top of a run of inline content, which
+// decides by writing it both ways; 'on' and 'off' while it does.
+let stretchMode = 'auto';
+const STYLE_OF = { bold: 'B', strong: 'B', italic: 'I', em: 'I', strike: 'S', s: 'S', strikethrough: 'S', underline: '' };
+/**
+ * The words of inline content made only of text runs and bold, italic, strike and underline spans, each
+ * character with the bold, italic and strike on it (underline Markua has none), spaces runs of one, the edges
+ * trimmed; null for anything else, or past MAX_VALUE_DEPTH. `struck` is set when a strike sits on a word with a
+ * bold or italic: only then can struckStretches change what is written. Each node is read once.
+ */
+function styledWords(nodes, found = { struck: false }, style = '', depth = 0, out = []) {
+  if (depth >= MAX_VALUE_DEPTH || !Array.isArray(nodes)) return null;
+  for (const n of nodes) {
+    if (!isMap(n)) return null;
+    let here = style;
+    if (n.type === 'text') {
+      if (!only(n, ['type', 'value', 'marks']) || typeof n.value !== 'string') return null;
+      for (const m of asList(n.marks)) {
+        const name = typeof m === 'string' ? m : isMap(m) && only(m, ['type']) ? str(m.type) : '';
+        if (!Object.hasOwn(STYLE_OF, name)) return null;
+        here += STYLE_OF[name];
+      }
+      const key = `${here.includes('B') ? 'B' : ''}${here.includes('I') ? 'I' : ''}${here.includes('S') ? 'S' : ''}`;
+      if (key.length > 1 && key.includes('S') && /\S/.test(n.value)) found.struck = true;
+      for (const ch of n.value) out.push(/\s/.test(ch) ? ' ' : `${ch}${key}`);
+    } else if (Object.hasOwn(STYLE_OF, str(n.type)) && n.type !== 'text' && Array.isArray(n.children) && only(n, ['type', 'children'])) {
+      if (styledWords(n.children, found, here + STYLE_OF[n.type], depth + 1, out) === null) return null;
+    } else return null;
+  }
+  return out;
+}
+/** Character keys as one string: each run of spaces one, none at the edges. */
+function wordsKey(keys) {
+  let out = '';
+  let space = false;
+  for (const k of keys) {
+    if (k === ' ') space = out !== '';
+    else (out += `${space ? '| |' : out === '' ? '' : '|'}${k}`), (space = false);
+  }
+  return out;
+}
+/** Whether Markua written for inline content reads back as the same words with the same marks. */
+function readsBackAs(written, want) {
+  let blocks;
+  try {
+    blocks = fromMarkua(written).doc.blocks;
+  } catch {
+    return false;
+  }
+  const got = [];
+  for (const b of blocks) {
+    if (!isMap(b) || b.type !== 'paragraph') return false;
+    if (got.length) got.push(' ');
+    if (styledWords(asList(b.content), undefined, '', 0, got) === null) return false;
+  }
+  return wordsKey(got) === want;
+}
+const SPAN_OF = { bold: 'strong', strong: 'strong', italic: 'em', em: 'em', strike: 's', s: 's', strikethrough: 's' };
+/** A text run with words, marked only bold, italic and strike, as the bits of its marks not open around it; else -1. */
+function styleBits(n, open) {
+  if (!isMap(n) || n.type !== 'text' || !only(n, ['type', 'value', 'marks']) || !/\S/.test(str(n.value))) return -1;
+  let bits = 0;
+  for (const m of asList(n.marks)) {
+    const name = typeof m === 'string' ? m : isMap(m) && only(m, ['type']) ? str(m.type) : '';
+    if (!Object.hasOwn(SPAN_OF, name)) return -1;
+    bits |= BIT[SPAN_OF[name]];
+  }
+  return bits & ~open;
+}
+/**
+ * Struck runs beside the bold or italic they share, as one span of that mark round them all, so a bold struck
+ * a beside a bold b is **~~a~~b**: each written as a leaf of its own, **~~a~~****b** reads back with a literal **
+ * between them. Side by side struck runs with the same marks are first one run of their words joined, as
+ * ~~a~~~~b~~ can read back as one strike. Only a stretch of two or more runs with a strike in it and more than
+ * one set of marks becomes a span; anything else is left as it was. A stretch that fails for a mark fails for
+ * every stretch inside it, so each is measured once and the pass stays linear. Nodes and depths in place.
+ */
+function struckStretches(nodes, depths, open) {
+  const n = nodes.length;
+  if (n < 2 || stretchMode !== 'on') return nodes;
+  const bits = nodes.map((x) => styleBits(x, open));
+  // Side by side struck runs with the same marks: one run.
+  const merged = [];
+  const mergedDepths = [];
+  const mergedBits = [];
+  for (let i = 0; i < n; ) {
+    let j = i + 1;
+    if (bits[i] > 0 && bits[i] & BIT.s) while (j < n && bits[j] === bits[i]) j++;
+    if (j - i > 1 && depths[i] + 1 < MAX_VALUE_DEPTH) {
+      const words = [];
+      let d = Infinity;
+      for (let k = i; k < j; k++) words.push(str(nodes[k].value)), (d = Math.min(d, depths[k]));
+      merged.push({ type: 'text', value: words.join(''), marks: nodes[i].marks }), mergedDepths.push(d), mergedBits.push(bits[i]);
+    } else for (let k = i; k < j; k++) merged.push(nodes[k]), mergedDepths.push(depths[k]), mergedBits.push(bits[k]);
+    i = j;
+  }
+  const out = [];
+  const outDepths = [];
+  const failed = { strong: 0, em: 0 };
+  // The end of the stretch from i of runs all marked w, or i when it is not one to wrap.
+  const stretch = (i, w) => {
+    if (i < failed[w]) return i;
+    let j = i;
+    let struck = false;
+    let mixed = false;
+    while (j < merged.length && mergedBits[j] > 0 && mergedBits[j] & BIT[w]) {
+      struck ||= (mergedBits[j] & BIT.s) !== 0;
+      mixed ||= j > i && mergedBits[j] !== mergedBits[j - 1];
+      j++;
+    }
+    if (j - i >= 2 && struck && mixed) return j;
+    failed[w] = j;
+    return i;
+  };
+  for (let i = 0; i < merged.length; ) {
+    let w = 'strong';
+    let j = mergedBits[i] > 0 ? stretch(i, w) : i;
+    if (j === i && mergedBits[i] > 0) j = stretch(i, (w = 'em'));
+    let d = Infinity;
+    for (let k = i; k < j; k++) d = Math.min(d, mergedDepths[k]);
+    if (j > i && d + 4 < MAX_VALUE_DEPTH) {
+      out.push({ type: w, children: merged.slice(i, j) }), outDepths.push(d);
+      i = j;
+    } else out.push(merged[i]), outDepths.push(mergedDepths[i]), i++;
+  }
+  depths.length = 0;
+  for (const d of outDepths) depths.push(d);
+  return out;
+}
+/**
+ * Nodes with each such span's children set in its place, at any depth (to MAX_VALUE_DEPTH), so runs joins
+ * what then sits side by side: bold a beside an underlined bold b is one **ab**, not **a****b**. Nested marks
+ * thus write at most one level per kind of mark, so the strings joined stay linear in the words.
+ */
+function spread(nodes, open, depth, depths, out = [], bases = undefined) {
+  for (let j = 0; j < nodes.length; j++) {
+    // Each node at its own depth: bases[j] when a joined span gave its children theirs (runs), else the list's.
+    const d = bases?.[j] ?? depth;
+    for (const n of unwrap([nodes[j]])) {
+      // Two levels a span, its node and its children, as inline counts them, so the cut at MAX_VALUE_DEPTH stays
+      // where it was; each node keeps its own depth, so a deep one cuts only its own words.
+      if (d + 2 < MAX_VALUE_DEPTH && transparent(n, open)) spread(n.children, open, d + 2, depths, out);
+      else out.push(n), depths.push(d);
+    }
+  }
+  return out;
+}
+
+/** inline with stretchMode set to `mode` for the call. */
+function inlineAs(mode, nodes, depth, linked, open, bases) {
+  const was = stretchMode;
+  stretchMode = mode;
+  try {
+    return inline(nodes, depth, linked, open, bases);
+  } finally {
+    stretchMode = was;
+  }
+}
+
 /** Inline content as Markua, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
-function inline(nodes, depth = 0, linked = false) {
+function inline(nodes, depth = 0, linked = false, open = 0, bases = undefined) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
   if (typeof nodes === 'string' || typeof nodes === 'number') return text(str(nodes));
-  if (Array.isArray(nodes)) return joined(flanked(runs(unwrap(nodes)).map((n) => inline(n, depth + 1, linked))));
+  if (Array.isArray(nodes)) {
+    // At the top of a run of styled words with a struck bold or italic in them: written with struck stretches
+    // only when that reads back as the same words and marks, else as before.
+    if (stretchMode === 'auto' && depth === 0 && open === 0) {
+      const found = { struck: false };
+      const want = styledWords(nodes, found);
+      if (want === null || !found.struck) return inlineAs('off', nodes, depth, linked, open, bases);
+      const plain = inlineAs('off', nodes, depth, linked, open, bases);
+      const tried = inlineAs('on', nodes, depth, linked, open, bases);
+      return tried !== plain && readsBackAs(tried, wordsKey(want)) ? tried : plain;
+    }
+    const depths = [];
+    const at = [];
+    const pieces = runs(struckStretches(spread(nodes, open, depth, depths, [], bases), depths, open), depths, at).map((n, i) => inline(n, at[i] + 1, linked, open));
+    // Inside an italic or bold, a * run between two words is no closer of it either: see flanked.
+    return joined(flanked(pieces, (open & (BIT.em | BIT.strong)) !== 0));
+  }
   if (!isMap(nodes)) return '';
   const n = nodes;
-  const kids = () => inline(asList(n.children), depth + 1, linked);
+  const kids = (bit = 0) => inline(asList(n.children), depth + 1, linked, open | bit, kidsAt.get(n));
+  // A mark already open around this span: its words alone, the mark written once by the outer span.
+  const mark = (w) => (open & BIT[w] ? kids() : effect(MARKS[w], kids(BIT[w])));
   switch (str(n.type)) {
-    case 'text': return leaf(n, linked);
-    case 'strong': case 'bold': return effect('**', kids());
-    case 'em': case 'italic': return effect('*', kids());
-    case 'strike': case 's': case 'strikethrough': return effect('~~', kids());
+    case 'text': return leaf(n, linked, open);
+    case 'strong': case 'bold': return mark('strong');
+    case 'em': case 'italic': return mark('em');
+    case 'strike': case 's': case 'strikethrough': return mark('s');
     case 'underline': return kids();
     case 'code': return mono(codeValue(n));
     case 'link': return linked ? kids() : link(n.href, inlineText(asList(n.children)));
@@ -328,7 +553,7 @@ function inline(nodes, depth = 0, linked = false) {
     case 'valueref': return esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback));
     default: {
       const run = unknownRun(n);
-      return run ? inline(run, depth + 1, linked) : esc(objectText(n));
+      return run ? inline(run, depth + 1, linked, open) : esc(objectText(n));
     }
   }
 }

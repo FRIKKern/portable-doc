@@ -13,7 +13,7 @@
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { numberText } from './number-text.js';
-import { hideUrlPassword } from './url-secret.js';
+import { hideUrlPassword, maskedImport, protectUrls } from './url-secret.js';
 import { safeUrl } from './util.js';
 
 /** The work of one line over its length. */
@@ -54,7 +54,11 @@ const pairs = (words) => words.map((w) => (w.includes('=') ? [w.slice(0, w.index
  * A Dockerfile as { doc, notices }, by the rules above; `title` the doc's title (the file name). `limits` are
  * the import's limits or its meter. Never throws, runs nothing, reads no file and fetches nothing.
  */
-export function fromDockerfile(source, limits, { title } = {}) {
+export function fromDockerfile(source, limits, options = {}) {
+  return maskedImport(read, source, limits, options);
+}
+
+function read(source, limits, { title } = {}) {
   const meter = meterFor(limits);
   const src = (typeof source === 'string' ? source : '').replace(/^\uFEFF/, '');
   const directives = [];
@@ -167,7 +171,8 @@ export function fromDockerfile(source, limits, { title } = {}) {
   let cutAt = null;
   const cell = (s) => (s ? t(s.replace(/\s+/g, ' ').trim()) : []);
   const linked = (s) => {
-    const href = /^https?:\/\//i.test(s) && safeUrl(hideUrlPassword(s));
+    const url = /^https?:\/\//i.test(s) && protectUrls(s);
+    const href = url && safeUrl(url.previous) && safeUrl(url.shown);
     return href ? [{ type: 'link', href, children: t(s) }] : cell(s);
   };
   const steps = (s) => ['RUN', 'COPY', 'ADD'].filter((k) => s[k]).map((k) => numberText(s[k]) + ' ' + k).join(', ');

@@ -16,7 +16,10 @@ import { cellContent, heldText, itemContent, listChildren, tableParts } from '..
 // MoinMoin 1.9's smileys, which it draws as icons when they stand alone.
 const SMILEY = /(?<!\S)(?:X-\(|:D|<:\(|:o|:\)\)|:\(|:\)|B\)|;\)|\/!\\|<!>|\(!\)|:-\?|:\\|>:>|\|\)|:-\)\)|:-\(|:-\)|B-\)|;-\)|\|-\)|\(\.\/\))(?!\S)/u.source;
 // Runs MoinMoin reads as markup: quote runs, __ ,, ^ ` --( )-- ~- -~ ~+ +~ << >>, and each [ ] { } |.
-const RUN = /(?:'{2,}|_{2,}|,{2,}|-{2,}\(|\)-{2,}|~[-+]|[-+]~|<{2,}|>{2,}|[\^`[\]{}|])+/u.source;
+// A --( is looked for only where its run of - starts or right after a ~- (the one run that ends inside a run
+// of -): from any later - it is found only when it is from the first, so a long run of - is read once, not
+// once for each - in it.
+const RUN = /(?:'{2,}|_{2,}|,{2,}|(?<![^~]-)-{2,}\(|\)-{2,}|~[-+]|[-+]~|<{2,}|>{2,}|[\^`[\]{}|])+/u.source;
 // A ! before one is doubled: MoinMoin reads the second as the word's escape, the first as written. Only a
 // letter or digit after it goes on the word, as the importer reads it: a __ after it is wrapped, so it ends there.
 const CAMEL = /(?<![\p{L}\p{N}_])(?:\p{Lu}[\p{Ll}\p{N}]+){2,}(?![\p{L}\p{N}])/u.source;
@@ -98,10 +101,12 @@ function target(href) {
   const file = url.replace(/^\.\//, '');
   return OUTSIDE.test(file) ? null : `attachment:${encode(file)}`;
 }
-// [[target|words]]; words holding a | or ] (which would end them) put the link after them.
+// [[target|words]]; words holding a | or ] (which would end them) put the link after them. A link with no
+// words is [[target]], which MoinMoin shows as its address, so the address is not lost.
 function link(href, words) {
   const at = target(href);
-  if (at === null || words.trim() === '') return words;
+  if (at === null) return words;
+  if (words.trim() === '') return `${words}[[${at}]]`;
   return /[|\]]/.test(words) ? `${words} [[${at}]]` : `[[${at}|${words.trim()}]]`;
 }
 
@@ -310,8 +315,15 @@ function table(b) {
   }).join('||')}||`;
   return [...(head.length ? [row(head, true)] : []), ...cells.map((r) => row(r, false))].join('\n');
 }
+// The source without its last line ends, cut in one walk back from the end: /\n+$/ tried again from
+// each line end of a long run inside the source, so a hostile one took time squared.
+function trimEndNewlines(s) {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end -= 1;
+  return s.slice(0, end);
+}
 function code(b) {
-  const text = codeSource(b).replace(/\n+$/, '');
+  const text = trimEndNewlines(codeSource(b));
   if (text.trim() === '') return '';
   const named = str(fieldOf(b, 'lang')).trim();
   const lang = /^[\w+-]+$/.test(named) ? named : text.startsWith('#!') ? 'text' : '';
@@ -426,11 +438,9 @@ export const keeps = {
     words: {
       listed: [
         ['tone', "a setting, written as its label or its format's kind, which writers-keep-callouts.test.mjs checks; the schema types it as a plain string, so the test cannot tell its kind"],
-        ['verdict', 'a setting, written as the colour of the digits; the schema types it as a plain string, so the test cannot tell its kind'],
         ['lang', "a setting, written only as a fence's first word; the schema types it as a plain string, so the test cannot tell its kind"],
         ['kind', "a setting, written as the chart's shape; the schema types it as a plain string, so the test cannot tell its kind"],
         ['align', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
-        ['mode', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
         ['role', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
         ['id', "a block's name; the schema types it as a plain string, so the test cannot tell its kind"],
         ['source', 'a reference, written as an address or a short commit; the schema types it as a plain string, so the test cannot tell its kind'],
