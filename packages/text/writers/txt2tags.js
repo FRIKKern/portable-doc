@@ -138,7 +138,7 @@ const bareCode = (n, signs) => isMap(n) && (n.type === 'code' || (n.type === 'te
 // A node without the mark of one sign: a leaf less its marks of that sign; a mark node of that sign is
 // its children, each leaf of them less that sign too.
 function without(n, sign) {
-  if (n.type !== 'text') return signOf(n.type) === sign ? asList(n.children).map((c) => (isMap(c) && c.type === 'text' ? without(c, sign) : c)) : [n];
+  if (n.type !== 'text') return signOf(n.type) === sign ? asList(n.children).flatMap((c) => (isMap(c) && c.type === 'text' ? without(c, sign) : [c])) : [n];
   return [{ ...n, marks: asList(n.marks).filter((m) => signOf(markName(m)) !== sign) }];
 }
 
@@ -159,9 +159,10 @@ function factsOf(n, depth) {
   else if (type === 'text') {
     const words = leafValue(n);
     // A link writes its address when it has no words, and a mark that sets words writes them; code of
-    // blanks alone writes nothing, as mono does.
+    // blanks alone writes nothing, as mono does. Code and links are written on one line, so they break none.
     const none = words === '' || (markedAs(n, 'code') && mono(words) === '');
-    f = { empty: none && signsOf(n) !== null && !markedAs(n, 'link'), breaks: words.includes('\n') };
+    const oneLined = markedAs(n, 'code') || markedAs(n, 'link');
+    f = { empty: none && signsOf(n) !== null && !markedAs(n, 'link'), breaks: !oneLined && words.includes('\n') };
   } else if (Object.hasOwn(MARK_OF, type)) {
     f = { empty: true, breaks: false };
     for (const c of unwrap(asList(n.children))) {

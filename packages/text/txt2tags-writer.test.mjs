@@ -248,3 +248,23 @@ test('a long row of marked leaves holding line ends is written in linear time', 
   const out = underBudget(250, () => toTxt2tags([p(...row)]));
   assert.equal(out, `\n**${'xx**\n**y'.repeat(n / 2)}**\n`);
 });
+
+test('mark nodes side by side with marked or code leaves inside, and code or links holding a line end, read back whole', () => {
+  const back = (content) => fromTxt2tags(toTxt2tags([p(...content)])).doc.blocks[0].content;
+  const strong = (...children) => ({ type: 'strong', children });
+  const cases = [
+    // The leaves inside a mark node, less that mark, join the row as leaves, so their own shared mark is written once.
+    [[strong(t('a', ['italic'])), strong(t('b', ['italic']))], '**//ab//**', [{ type: 'strong', children: [{ type: 'em', children: [t('ab')] }] }]],
+    [[strong(t('a', ['code'])), strong(t('b', ['code']))], '**``ab``**', [{ type: 'strong', children: [{ type: 'code', value: 'ab' }] }]],
+    [[strong(t('a', ['italic'])), t('b', ['bold', 'italic'])], '**//ab//**', [{ type: 'strong', children: [{ type: 'em', children: [t('ab')] }] }]],
+    [[strong(t('a', ['italic']), t('b', ['code'])), t('c', ['bold'])], '**//a//``b``c**', [{ type: 'strong', children: [{ type: 'em', children: [t('a')] }, { type: 'code', value: 'b' }, t('c')] }]],
+    // Code and links are written on one line, so a line end in their words parts no row.
+    [[t('a\n', ['code']), t('b', ['code'])], '``a b``', [{ type: 'code', value: 'a b' }]],
+    [[t('a\nb', ['bold', 'code']), t('c', ['bold'])], '**``a b``c**', [{ type: 'strong', children: [{ type: 'code', value: 'a b' }, t('c')] }]],
+    [[t('a\nb', ['bold', ...a('https://x.io/a')]), t('c', ['bold'])], '**[a b https://x.io/a]c**', [{ type: 'strong', children: [{ type: 'link', href: 'https://x.io/a', children: [t('a b')] }, t('c')] }]],
+  ];
+  for (const [content, line, read] of cases) {
+    assert.equal(toTxt2tags([p(...content)]), `\n${line}\n`);
+    assert.deepEqual(back(content), read, line);
+  }
+});
