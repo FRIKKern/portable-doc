@@ -7,13 +7,13 @@
 // `if`, variables, method calls, "#{…}") is kept as written in an "Evaluated at runtime" list, one notice.
 // Written: the file name as the title; a table per kind (Taps, Formulae, Casks, App Store, VS Code
 // extensions, Whalebrew) in written order, names as code; cask_args as a line under Casks; a tap address's
-// user and password left out, and a URL's password in an option, a note or cask_args shown hidden. Every line
+// user and password left out, and a URL's password in it, an option, a note or cask_args shown hidden. Every line
 // is charged to the import's work meter (import-work.js) before it is read, every table before it is written.
 // Nothing is run, fetched or read.
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
-import { hideUrlPassword } from './url-secret.js';
+import { hideUrlPassword, maskedImport, protectUrls } from './url-secret.js';
 import { safeUrl } from './util.js';
 
 /** The work of one line over its length. */
@@ -277,10 +277,14 @@ export const unsecret = (line) => line.replace(/\b([a-z][a-z0-9+.-]{0,30}:\/\/)[
 
 /**
  * A Brewfile as { doc, notices }, by the rules above; `title` the doc's title (the file name, else
- * "Brewfile"). `limits` are the import's limits or its meter. Never throws, runs nothing, reads no file
- * and fetches nothing.
+ * "Brewfile"). `limits` are the import's limits or its meter. Never throws (URL masking that cannot finish
+ * is a usage failure, decision 0022), runs nothing, reads no file and fetches nothing.
  */
-export function fromBrewfile(source, limits, { title } = {}) {
+export function fromBrewfile(source, limits, options = {}) {
+  return maskedImport(read, source, limits, options);
+}
+
+function read(source, limits, { title } = {}) {
   const meter = meterFor(limits);
   const src = (typeof source === 'string' ? source : '').replace(/^\uFEFF/, '');
   const lists = Object.fromEntries(Object.keys(KINDS).map((k) => [k, []]));
@@ -386,9 +390,12 @@ export function fromBrewfile(source, limits, { title } = {}) {
     const cell = (s) => t(hideUrlPassword(flat(s)));
     const row = (e) => {
       if (kind === 'tap') {
+        // The address with its user part left out, then a password or a ?token= still in it shown hidden: in the
+        // link's text and its href both.
         const [url, gone] = hidden(e.more[0]?.text ?? '');
-        const href = /^https?:\/\//i.test(url) ? safeUrl(url) : null;
-        const link = href ? [{ type: 'link', href, children: t(url) }] : cell(url);
+        const shown = /^https?:\/\//i.test(url) && protectUrls(url);
+        const href = shown && safeUrl(shown.previous) && safeUrl(shown.shown);
+        const link = href ? [{ type: 'link', href, children: t(shown.shown) }] : cell(url);
         return [code(e.name), [...link, ...(gone ? t(' (user and password hidden)') : [])], cell(opts(e.opts)), cell(e.note)];
       }
       if (kind === 'mas') {
