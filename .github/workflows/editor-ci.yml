@@ -2,11 +2,11 @@
 # here (decision 0012). The root run (scripts/test-files.mjs, so check.yml) leaves that folder out because its tests
 # need their own install; this job gives them one, on a pull request or push to main that touches the editor or a
 # file its tests read, and on demand.
-# The editor's tests read files by their Barkpark paths: the pack under api/priv/portable_doc, and fixtures under
-# api/test/support/fixtures and .demo-content, which the sync does not copy. So the job stages a Barkpark-shaped
-# tree in RUNNER_TEMP: the editor and the pack from this checkout (git archive of HEAD, so tracked files only), and
-# only those fixtures from Barkpark (a public repo, read without a token) at the commit SOURCE.json records, the one
-# the editor was copied from. Nothing is written under packages/editor; the last step fails if the checkout changed.
+# The editor's tests read files by their Barkpark paths. The job stages a Barkpark-shaped tree in RUNNER_TEMP
+# with the editor and api/priv/portable_doc from this checkout (git archive of HEAD, so tracked files only).
+# The sync leaves out api/priv/portable_doc_app_packs/goldens, api/test/support/fixtures and .demo-content.
+# The job reads those fixtures from public Barkpark at the commit SOURCE.json records, the one the editor
+# was copied from. Nothing is written under packages/editor. The last step fails if the checkout changed.
 # Steps: npm ci at the root (only for its pinned TypeScript) and in the editor (its own lockfile; it is not a
 # workspace), npm run build, a strict tsc --noEmit of index.d.ts and contract.d.ts, npm test (scripts/test-chain.mjs:
 # it runs every src/**/__*.test.mjs and stops at the first failure), held to the chain's own file count so an empty
@@ -80,6 +80,8 @@ jobs:
           mkdir -p "$EDITOR" "$BP/api/priv/portable_doc" "$BP/api/test/support"
           git archive --format=tar HEAD:packages/editor | tar -x -C "$EDITOR"
           git archive --format=tar HEAD spec goldens conformance | tar -x -C "$BP/api/priv/portable_doc"
+          git -C .barkpark sparse-checkout add api/priv/portable_doc_app_packs/goldens
+          cp -R .barkpark/api/priv/portable_doc_app_packs "$BP/api/priv/portable_doc_app_packs"
           cp -R .barkpark/api/test/support/fixtures "$BP/api/test/support/fixtures"
           cp -R .barkpark/.demo-content "$BP/.demo-content"
           echo "EDITOR=$EDITOR" >> "$GITHUB_ENV"

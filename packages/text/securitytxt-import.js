@@ -34,7 +34,11 @@ const linkOf = (value) => {
   const href = safeUrl(value);
   return href ? [{ type: 'link', href, children: t(value) }] : t(value);
 };
-const hostOf = (url) => /^https?:\/\/(?:[^/@?#]*@)?([^/?#:]+)/i.exec(url)?.[1] ?? '';
+/** A http(s) URL's host: the authority runs to the first / ? or #, and any user:password ends at its last @. */
+const hostOf = (url) => {
+  const authority = /^https?:\/\/([^/?#]*)/i.exec(url)?.[1] ?? '';
+  return /^[^:]*/.exec(authority.slice(authority.lastIndexOf('@') + 1))[0];
+};
 
 /** True when `text`'s first 4 kB hold an RFC 9116 field line (Contact: or Expires:) or a PGP signed message. */
 export const looksLikeSecurityTxt = (text) => /^(?:-----BEGIN PGP SIGNED MESSAGE-----|(?:- )?(?:contact|expires)[^\S\n]*:)/im.test((typeof text === 'string' ? text : '').slice(0, 4096));

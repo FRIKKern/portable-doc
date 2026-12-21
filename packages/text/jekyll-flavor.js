@@ -51,7 +51,15 @@ export function jekyllCode(b, ctx, source, lang) {
   // Code that ends a highlight block itself stays a fence.
   if (file === '' || /endhighlight/i.test(source)) return null;
   const word = /^[\w+#.-]+$/.test(lang) ? lang : 'text';
-  return `${ctx.bold(ctx.text(file, { oneLine: true }))}\n\n${tag(`highlight ${word}`)}\n${source.replace(/\n+$/, '')}\n${tag('endhighlight')}`;
+  return `${ctx.bold(ctx.text(file, { oneLine: true }))}\n\n${tag(`highlight ${word}`)}\n${dropTrailingBreaks(source)}\n${tag('endhighlight')}`;
+}
+
+// source without its trailing line breaks, as source.replace(/\n+$/, '') gives it, by one walk back from the end:
+// that regex tried again from each break of a long run something follows, a square in its length.
+function dropTrailingBreaks(s) {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end--;
+  return s.slice(0, end);
 }
 
 /** A heading's id as kramdown's {: #id } line under it, when it is one kramdown reads; else ''. */

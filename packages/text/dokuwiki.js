@@ -139,13 +139,19 @@ function pageId(href) {
   const parts = [...m[2].split('/').filter(Boolean), m[3]].map(idPart);
   return `${up ? '..:'.repeat(up) : parts.length > 1 ? '.:' : ''}${parts.join(':')}${m[4] ? `#${idPart(m[4])}` : ''}`;
 }
-/** [[target|words]]: a web or mail address as written, a doc link as its page id, a section as #id; else the words. */
+/**
+ * [[target|words]]: a web or mail address as written, a doc link as its page id, a section as #id; else the words.
+ * A space at either edge of the words is written beside the link, as import trims the words in [[ ]]: a, a link
+ * to " b " and c reads back as a b c, not abc.
+ */
 function link(href, words) {
   const url = safeUrl(str(href).trim());
   const id = url === null ? pageId(str(href).trim()) : /^https?:/i.test(url) ? urlEsc(url) : /^mailto:[^\s@|\]]+@[^\s@|\]?]+$/i.test(url) ? url.slice(7) : pageId(url) ?? (/^#[\w-]+$/.test(url) ? url : null);
   const w = shown(words, ']]');
   if (id === null) return esc(words);
-  return w === '' ? (id.startsWith('#') ? '' : `[[${id}]]`) : `[[${id}|${w}]]`;
+  if (w === '') return id.startsWith('#') ? '' : `[[${id}]]`;
+  const s = str(words);
+  return `${/^\s/.test(s) ? ' ' : ''}[[${id}|${w}]]${/\s$/.test(s) ? ' ' : ''}`;
 }
 
 const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');
@@ -155,12 +161,16 @@ const MARKS = { strong: ['**'], em: ['//'], s: ['<del>', '</del>'], u: ['__'], s
 const wrapMark = (w, s) => effect(MARKS[w][0], s, MARKS[w][1]);
 // `after` inside mark `w`: its closer first.
 const inside = (w, after) => ({ close: (MARKS[w][1] ?? MARKS[w][0]) + after.close, next: after.next });
-// Code on one line, its words as written: ''%%code%%'', or in <nowiki> when it holds a %%.
+// Code on one line, its words as written: ''%%code%%'', or in <nowiki> when it holds a %%. A space at either
+// edge stays in it, as import reads ''%% b %%'' as " b ": a, code " b " and c reads back as a b c, not abc.
+// Import reads \\ before a space as a line break even in code, so the literal span ends after such a \\ and
+// opens again: ''%%b\\%%%% %%'' reads back as b\\ and the space, not as b and two spaces.
+const BREAK = /\\\\(?= )/g;
 function mono(v) {
-  const s = oneLine(str(v));
-  if (s === '') return v === '' ? '' : ' ';
-  if (!s.includes('%%')) return `''%%${s}%%''`;
-  return s.includes('</nowiki>') ? `''${escRun(s)}''` : `''<nowiki>${s}</nowiki>''`;
+  const s = str(v).replace(/\s+/g, ' ');
+  if (s.trim() === '') return v === '' ? '' : ' ';
+  if (!s.includes('%%')) return `''%%${s.replace(BREAK, '$&%%%%')}%%''`;
+  return s.includes('</nowiki>') ? `''${escRun(s)}''` : `''<nowiki>${s.replace(BREAK, '$&</nowiki><nowiki>')}</nowiki>''`;
 }
 
 function leaf(n, linked, after) {
