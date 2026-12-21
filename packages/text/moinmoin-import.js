@@ -180,21 +180,59 @@ export function fromMoinMoin(moin, limits) {
         k = end - 1;
       }
     }
-    // A run of ' at `at` that closes `m`: exactly that many ', or twice that many, which closes the mark and
-    // opens it again (toMoinMoin writes two runs side by side so, '''a''''''b''', and MoinMoin reads it so).
+    // A run of ' at `at` that closes `m`: exactly that many ', or that many and then the '' ''' or ''''' that
+    // opens the next mark. toMoinMoin writes marks side by side so: '''a''''''b''' (bold twice), '''a'''''b''
+    // (bold, then italic), ''a'''''b''' and '''''a''''''''b''', and MoinMoin reads each run as the closer,
+    // then the opener.
     const closes = (m, at) => {
       if (s[at - 1] === "'") return false;
       let end = at + m.length;
-      while (s[end] === "'" && end - at <= 2 * m.length) end++;
-      return end - at === m.length || end - at === 2 * m.length;
+      while (s[end] === "'" && end - at <= m.length + 5) end++;
+      const rest = end - at - m.length;
+      return rest === 0 || rest === 2 || rest === 3 || rest === 5;
     };
+    // Links, images and macros as the loop below reads them: [[ ]], {{ }} and << >> past code, as one span each.
+    // inPair[k] is the end of the span k stands in, 0 out of one; a '' ''' or ''''' closer is never there, so
+    // '''[[page|'''''b''''']]''' is a bold link whose words are bold italic. Each closer is searched for once
+    // from where it stopped, so this is one pass.
+    let inPair = null;
+    if (s.includes("''") && (s.includes('[[') || s.includes('{{') || s.includes('<<'))) {
+      inPair = new Int32Array(s.length);
+      const seen = new Map();
+      const next = (tok, at) => {
+        let e = seen.get(tok);
+        if (e === undefined || (e !== -1 && e < at)) {
+          e = s.indexOf(tok, at);
+          while (e !== -1 && inCode && inCode[e]) e = s.indexOf(tok, inCode[e]);
+          seen.set(tok, e);
+        }
+        return e;
+      };
+      for (let k = 0; k < s.length; k++) {
+        if (inCode && inCode[k]) {
+          k = inCode[k] - 1;
+          continue;
+        }
+        if (s.startsWith('{{{', k)) {
+          k += 2;
+          continue;
+        }
+        const shut = PAIRS[s.slice(k, k + 2)];
+        if (!shut) continue;
+        const e = next(shut, k + 2);
+        if (e === -1) continue;
+        inPair.fill(e + 2, k, e + 2);
+        k = e + 1;
+      }
+    }
     // The first place from `from` on where `m` closes; quotes as `closes` says. `from` only grows.
     const closer = (m, from) => {
       let at = found.get(m);
       if (at === undefined || (at !== -1 && at < from)) {
         at = s.indexOf(m, from);
         const code = m !== '}}}' && m !== '`' && inCode;
-        while (at !== -1 && ((code && inCode[at]) || (m[0] === "'" && !closes(m, at)))) at = s.indexOf(m, code && inCode[at] ? inCode[at] : at + m.length);
+        const pair = m[0] === "'" && inPair;
+        while (at !== -1 && ((code && inCode[at]) || (pair && inPair[at]) || (m[0] === "'" && !closes(m, at)))) at = s.indexOf(m, code && inCode[at] ? inCode[at] : pair && inPair[at] ? inPair[at] : at + m.length);
         found.set(m, at);
       }
       return at;
