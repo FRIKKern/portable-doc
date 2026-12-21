@@ -15,7 +15,7 @@
 // `master-ref` need resolver context and are not here.
 
 import { type Block, escapeAttr as ea, escapeHtml as eh, isMap, MAX_VALUE_DEPTH, safeMediaSrc } from '../inline'
-import { type RenderCtx, imgLoading } from './chrome'
+import { type RenderCtx, IMG_LOADING } from './chrome'
 import { numberText, styleAttr, styleColor } from '../../../text/number-text.js'
 
 type Emit = (block: Block, ctx: RenderCtx) => string
@@ -109,7 +109,7 @@ export const fieldEmitters: Record<string, Emit> = {
     return row(
       b,
       url !== null
-        ? `<img class="bp-field__img" src="${url}" alt="${ea(s(b.label))}"${imgLoading(ctx)}>`
+        ? `<img class="bp-field__img" src="${url}" alt="${ea(s(b.label))}"${ctx.lazyImages ? IMG_LOADING : ''}>`
         : `<span class="bp-field__none">${eh(ctx.t('No image'))}</span>`,
     )
   },

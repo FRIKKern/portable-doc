@@ -1192,7 +1192,7 @@ describe('video block', () => {
     const html = renderPortableDocument([
       { type: 'video', src: 'https://ex.com/demo.mp4', captions: [{ lang: 'en' }, { lang: 'nb', src: '  ' }] },
     ])
-    expect(html).toContain('<video')
+    expect(html).toContain('<video controls playsinline preload="none" style=')
     expect(html).not.toContain('<track')
   })
 

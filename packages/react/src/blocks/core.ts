@@ -36,7 +36,7 @@ import { markStyle, roadmapMarks } from '../roadmap-marks'
 import { fieldOf, itemOf, namesOf, readItem } from '../../../text/read-aliases.js'
 import { numberText, stringOf, styleAttr, styleOf } from '../../../text/number-text.js'
 import { CHAT_DIFF_BUDGET, diffRowsHtml, splitLines, type DiffLine } from './chat'
-import { type RenderCtx, imgLoading } from './chrome'
+import { type RenderCtx, IMG_LOADING } from './chrome'
 import { minOf } from '../min-max'
 import { taskboardEmitters } from './taskboard'
 
@@ -818,7 +818,7 @@ const divider: Emit = (_, ctx) => {
     `font-size:1.1rem">§</span></div>`
 }
 
-const image: Emit = (b, ctx) => {
+const image: Emit = (b) => {
   const src = safeMediaSrc(b.src)
   if (src === null) return ''
   const dim = (name: 'width' | 'height', v: unknown): string => {
@@ -830,7 +830,7 @@ const image: Emit = (b, ctx) => {
   // ONLY images carrying this hook, so a Paper's chrome images never become
   // lightbox triggers. This registry renders the :article surface exclusively —
   // Elixir's email/default legs stay bare, and so does anything not routed here.
-  return `<img src="${src}" alt="${escapeAttr(str(b.alt))}" data-bp-lightboxable="true" style="max-width:100%;height:auto"${dims}${imgLoading(ctx)}>`
+  return `<img src="${src}" alt="${escapeAttr(str(b.alt))}" data-bp-lightboxable="true"${IMG_LOADING} style="max-width:100%;height:auto"${dims}>`
 }
 
 /* figure / diagram / asciicast (figures.ex) */
@@ -935,7 +935,7 @@ const video: Emit = (b) => {
 
   return (
     `<figure style="margin:var(--bp-air-figure, 1.6rem) 0 0;margin-inline:var(--bp-evidence-pull, 0px);width:var(--bp-evidence-width, 100%);box-sizing:border-box;overflow-x:auto">` +
-    `<video controls playsinline style="max-width:100%;border-radius:6px"${posterAttr}${loopAttr} src="${src}">` +
+    `<video controls playsinline preload="none" style="max-width:100%;border-radius:6px"${posterAttr}${loopAttr} src="${src}">` +
     tracks +
     `</video></figure>`
   )

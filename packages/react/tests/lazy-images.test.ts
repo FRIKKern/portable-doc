@@ -16,15 +16,19 @@ describe('lazyImages', () => {
     const tags = imgs(renderPortableDocument(doc, { blocks: fieldBlocks, lazyImages: true }))
     expect(tags).toHaveLength(4)
     for (const tag of tags) {
-      expect(tag).toContain(' loading="lazy"')
-      expect(tag).toContain(' decoding="async"')
+      expect(tag.match(/ loading=/g)).toHaveLength(1)
+      expect(tag.match(/ decoding=/g)).toHaveLength(1)
+      expect(tag).toContain(' loading="lazy" decoding="async"')
     }
   })
 
-  it('marks no image without the option', () => {
-    const html = renderPortableDocument(doc, { blocks: fieldBlocks })
-    expect(imgs(html)).toHaveLength(4)
-    expect(html).not.toContain('loading=')
-    expect(html).not.toContain('decoding=')
+  it('loads article images lazily by default and leaves field images alone', () => {
+    const tags = imgs(renderPortableDocument(doc, { blocks: fieldBlocks }))
+    expect(tags).toHaveLength(4)
+    for (const tag of tags.slice(0, 3)) {
+      expect(tag).toContain('data-bp-lightboxable="true" loading="lazy" decoding="async" style=')
+    }
+    expect(tags[3]).toContain('class="bp-field__img"')
+    expect(tags[3]).not.toMatch(/ loading=| decoding=/)
   })
 })

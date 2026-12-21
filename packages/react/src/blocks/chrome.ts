@@ -63,11 +63,7 @@ export interface RenderCtx {
   headingOffset?: number | undefined
 }
 
-/** The attributes every `<img>` writer appends: `loading="lazy"` and
- * `decoding="async"` with the `lazyImages` option, else nothing. */
-export function imgLoading(ctx: RenderCtx): string {
-  return ctx.lazyImages ? ' loading="lazy" decoding="async"' : ''
-}
+export const IMG_LOADING = ' loading="lazy" decoding="async"'
 
 /** Build the render context for `strings` (English when omitted or malformed). */
 export function makeCtx(strings?: ChromeStrings | null): RenderCtx {
