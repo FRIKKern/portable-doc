@@ -14,6 +14,7 @@ import { currentNames } from './current-names.js';
 import { frontMatter } from './front-matter.js';
 import { htmlImage, loneImage } from './image-import.js';
 import { loneEmbed } from './obsidian-embed.js';
+import { loneToc } from './gitlab-flavor.js';
 import { displayMath, loneMath } from './math-import.js';
 import { details } from './details-import.js';
 import { fenceTypeBlock } from './fence-types-import.js';
@@ -383,7 +384,14 @@ export const FENCE_KEPT_AS_CODE = Object.freeze({
   place: Object.freeze({ code: 'fence_place', fix: "put the fence at the top level, in a list item or in a callout's body: a quote, and text read as text, hold no blocks" }),
 });
 
-const fenceSource = (node) => str(node.tok.content).replace(/\n+$/, '');
+// `s` without its trailing newlines, as replace(/\n+$/, '') gave, in one pass from the end: that regex tries
+// every start in a run of newlines, so a fence of many blank lines before its last word read as a square.
+function trimNewlines(s) {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end--;
+  return end === s.length ? s : s.slice(0, end);
+}
+const fenceSource = (node) => trimNewlines(str(node.tok.content));
 // A fence's lines, its opening and closing ones too: the first from 1, and how many.
 function fenceLines(tok, base) {
   const first = lineOf(tok, 0, base) ?? base;
@@ -448,7 +456,7 @@ function fence(source, node, state) {
 }
 
 function code(node, state) {
-  const source = str(node.tok.content).replace(/\n+$/, '');
+  const source = trimNewlines(str(node.tok.content));
   // A fence's title="a.js" (Docusaurus, MkDocs, a GitBook {% code title %}) is its block's filename.
   const title = /(?:^|\s)title="([^"]*)"/.exec(str(node.tok.info))?.[1].trim();
   const lang = langOf(node).startsWith('title=') ? '' : langOf(node);
@@ -504,7 +512,7 @@ function block(node, state) {
       const content = inline(node.children, state.level + 1, state.past);
       return blockId(node, state, blank(content) ? [] : [{ type: 'heading', level: Math.min(6, Math.max(1, Number(node.tok.tag.slice(1)) || 1)), content }]);
     }
-    case 'paragraph': return loneImage(node) ?? loneEmbed(node) ?? loneMath(node) ?? displayMath(node) ?? paragraphVideo(node) ?? shortcodeBlock(node, state) ?? blockId(node, state, paragraph(inline(node.children, state.level + 1, state.past)));
+    case 'paragraph': return loneImage(node) ?? loneEmbed(node) ?? loneToc(node) ?? loneMath(node) ?? displayMath(node) ?? paragraphVideo(node) ?? shortcodeBlock(node, state) ?? blockId(node, state, paragraph(inline(node.children, state.level + 1, state.past)));
     // A Notion - ▸ toggle in a bullet list is an expandable (notion-import.js).
     case 'bullet_list': case 'ordered_list': return notionToggles(node, state, convert, listBlock) ?? listBlock(node, state);
     case 'fence': case 'code_block': return code(node, state);
@@ -572,7 +580,16 @@ export const BLOCK_ID_USED = 'block_id_used';
 export const COMMENTS_DROPPED = 'comments_dropped';
 // Obsidian's block id: a paragraph's or heading's source ending in ' ^name', letters, digits and -.
 const BLOCK_ID = /[ \t]\^([A-Za-z0-9-]+)$/;
-const ID_TAIL = /[ \t]+\^([A-Za-z0-9-]+)$/;
+// A text's trailing ' ^name' as { index, id }, `index` where the spaces and tabs before ^ start, else null: what
+// /[ \t]+\^([A-Za-z0-9-]+)$/ gave, found by BLOCK_ID and walked back, as that regex's [ \t]+ tried every start in
+// a long run of spaces and tabs.
+function idTail(value) {
+  const m = BLOCK_ID.exec(value);
+  if (!m) return null;
+  let index = m.index;
+  while (index > 0 && (value[index - 1] === ' ' || value[index - 1] === '\t')) index--;
+  return { index, id: m[1] };
+}
 
 // `blocks`, the one block read from `node`, with its trailing ^name as its id, taken off its
 // text, when no block before it has that id (fences, and other ^names); else as read, with one
@@ -582,8 +599,8 @@ function blockId(node, state, blocks) {
   const b = blocks[0];
   if (!m || blocks.length !== 1 || !Array.isArray(b.content) || Object.hasOwn(b, 'id')) return blocks;
   const last = b.content.at(-1);
-  const tail = last?.type === 'text' ? ID_TAIL.exec(last.value) : null;
-  if (tail?.[1] !== m[1]) return blocks;
+  const tail = last?.type === 'text' ? idTail(last.value) : null;
+  if (tail?.id !== m[1]) return blocks;
   const value = last.value.slice(0, tail.index);
   const content = value === '' ? b.content.slice(0, -1) : [...b.content.slice(0, -1), text(value)];
   if (blank(content)) return blocks;
@@ -663,7 +680,7 @@ function convert(nodes, state, out = [], net = undefined) {
     const slot = state.splits.length;
     // A <details> takes the nodes up to its </details> as its body (details-import.js), an <aside> up to
     // its </aside> as a callout's (aside-import.js); a <table> is a
-    // table; a <figure>, <video> or player <iframe> a figure, video or embed (media-import.js). A Hugo
+    // table; a <figure>, <video> or player <iframe> a figure or video (media-import.js). A Hugo
     // notice shortcode takes the nodes up to its closing one as a callout (shortcode-import.js).
     const folded = node.type === 'html_block' ? details(nodes, i, state, convert) ?? aside(nodes, i, state, convert) ?? htmlTableBlock(node, i, state) ?? mediaBlock(node, i, state)
       : node.type === 'paragraph' ? shortcodeCalloutBlock(nodes, i, state) : null;

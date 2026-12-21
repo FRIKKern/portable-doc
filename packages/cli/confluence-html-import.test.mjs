@@ -66,10 +66,17 @@ test('a space export imports to a folder tree: callouts, code, expandables, atta
   assert.equal(json(out, 'home', 'child-two.json').title, 'Child Two');
 });
 
-test('import picks the export by its index.html', () => {
-  const r = spawnSync(process.execPath, [path.join(here, 'bin', 'portable-doc.mjs'), 'import', exp, '-o', path.join(tmp, 'cli'), '--json'], { cwd: here, encoding: 'utf8' });
-  assert.equal(r.status, 0, r.stderr);
-  assert.equal(JSON.parse(r.stdout).files.length, 3);
+test('import --from confluence-html writes the same pages and attachments as detection by index.html', () => {
+  const readExport = (name, ...args) => {
+    const out = path.join(tmp, name);
+    const r = spawnSync(process.execPath, [path.join(here, 'bin', 'portable-doc.mjs'), 'import', exp, '-o', out, '--json', ...args], { cwd: here, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(JSON.parse(r.stdout).files.length, 3);
+    return fs.readdirSync(out, { recursive: true }).sort().filter((file) => fs.statSync(path.join(out, file)).isFile())
+      .map((file) => [file, fs.readFileSync(path.join(out, file))]);
+  };
+  const detected = readExport('detected');
+  assert.deepEqual(readExport('explicit', '--from', 'confluence-html'), detected);
 });
 
 test('a hostile export (50,000 pages, a tree 10,000 deep, a 4 MB page) ends with a budget notice under 1 s', () => {

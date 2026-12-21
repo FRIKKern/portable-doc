@@ -85,12 +85,14 @@ export function fromPrettierrc(text, limits, { title = '.prettierrc', name = '' 
   const src = str(text).replace(/^﻿/, '');
   const lines = () => src.split('\n').length;
   const refuse = (what, why) => ({ doc: importMeta({ title, blocks: [para(`This Prettier config is ${what}, so it was not read: ${why}.`)] }), notices: [{ code: REFUSED, path: '/blocks/0', line: 1, fix: `Prettier configs ${what === 'code' ? 'in JavaScript or TypeScript run as code' : 'in YAML'} are not read; save it as .prettierrc.json to import it` }] });
-  if (/\.(?:[cm]?js|[cm]?ts)$/i.test(str(name)) || /^\s*(?:module\.exports\b|export\s+default\b|(?:import|const|let|var)\s)/m.test(src.slice(0, ROOT_BYTES))) return refuse('code', 'Prettier runs such a config, and an import runs nothing');
+  // A line's indent is any whitespace but a line break, not \s*: under /m each line break starts a line, and \s*
+  // there ran on over every blank line after it, a square over the 16 kB looked at.
+  if (/\.(?:[cm]?js|[cm]?ts)$/i.test(str(name)) || /^[^\S\r\n\u2028\u2029]*(?:module\.exports\b|export\s+default\b|(?:import|const|let|var)\s)/m.test(src.slice(0, ROOT_BYTES))) return refuse('code', 'Prettier runs such a config, and an import runs nothing');
   const cut = (blocks, line) => ({ doc: importMeta({ title, blocks: [...blocks, para(CUT)] }), notices: [budgetNotice(meter, `/blocks/${blocks.length}`, line, lines() - line + 1)] });
   // Two passes over the text to drop comments, then JSON.parse: three times its length, drawn before any of it.
   if (!meter.spend(src.length * 3)) return cut([], 1);
   const plain = dropTrailingCommas(uncomment(src));
-  if (!/^\s*\{/.test(plain) && /^\s*[\w"'-]+\s*:/m.test(src.slice(0, ROOT_BYTES))) return refuse('YAML', 'this import reads JSON configs only');
+  if (!/^\s*\{/.test(plain) && /^[^\S\r\n\u2028\u2029]*[\w"'-]+\s*:/m.test(src.slice(0, ROOT_BYTES))) return refuse('YAML', 'this import reads JSON configs only');
   let config;
   try {
     config = JSON.parse(plain);

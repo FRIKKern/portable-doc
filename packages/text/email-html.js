@@ -199,8 +199,13 @@ function expandable(b, depth) {
   return tag('details', S.details, tag('summary', S.summary, summary) + tag('div', S.detailsBody, rest), b.open === true ? ' open' : '');
 }
 
+// Its last newlines are cut in one pass from the end: /\n+$/ tried each newline of a run as a start,
+// so a long run of blank lines took quadratic time.
 function code(b) {
-  const source = codeSource(b).replace(/\n+$/, '');
+  const all = codeSource(b);
+  let end = all.length;
+  while (end > 0 && all[end - 1] === '\n') end--;
+  const source = all.slice(0, end);
   return source.trim() === '' ? '' : tag('pre', S.pre, `<code>${escapeHtml(source)}</code>`);
 }
 

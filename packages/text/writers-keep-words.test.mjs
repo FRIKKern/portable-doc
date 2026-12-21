@@ -17,6 +17,8 @@ import { toOdt } from '../cli/odt.js';
 import { toPptx } from '../cli/pptx.js';
 import { unzip } from '../cli/zip.js';
 import { toMarkdown, toPlainText, toSlackBlocks } from './index.js';
+import { readBlockSchema } from '../validate/spec-schema.js';
+import { APP_PACK_TYPES, movedOut } from '../../scripts/lib/app-pack-types.mjs';
 
 const writerCases = json('writers');
 
@@ -49,11 +51,9 @@ const HTML = ['HTML', 'HTML page', 'HTML with field and embed blocks'];
 const LISTED = [
   ...excusedOf('words', undefined, 'listed').map(([name, field, why, only]) => [field, [name], why, ...(only === undefined ? [] : [byName({ 'git header words': (w, value) => gitHeaderWords(value).has(w) }, only, `${name} words`)])]),
   ['tone', [POWERPOINT.name, OPENDOCUMENT.name, 'Slack Block Kit'], "a setting, written as its label or its format's kind, which writers-keep-callouts.test.mjs checks; the schema types it as a plain string, so the test cannot tell its kind"],
-  ['verdict', [POWERPOINT.name, OPENDOCUMENT.name, 'Slack Block Kit'], 'a setting, written as the colour of the digits; the schema types it as a plain string, so the test cannot tell its kind'],
   ['lang', [POWERPOINT.name, OPENDOCUMENT.name, 'Slack Block Kit'], "a setting, written only as a fence's first word; the schema types it as a plain string, so the test cannot tell its kind"],
   ['kind', [POWERPOINT.name, OPENDOCUMENT.name, 'Slack Block Kit'], "a setting, written as the chart's shape; the schema types it as a plain string, so the test cannot tell its kind"],
   ['align', [POWERPOINT.name, OPENDOCUMENT.name, 'Slack Block Kit'], 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
-  ['mode', [POWERPOINT.name, OPENDOCUMENT.name, 'Slack Block Kit'], 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
   ['role', [POWERPOINT.name, OPENDOCUMENT.name, 'Slack Block Kit'], 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
   ['id', [POWERPOINT.name, OPENDOCUMENT.name, 'Slack Block Kit'], "a block's name; the schema types it as a plain string, so the test cannot tell its kind"],
   ['source', [POWERPOINT.name, OPENDOCUMENT.name, 'Slack Block Kit'], 'a reference, written as an address or a short commit; the schema types it as a plain string, so the test cannot tell its kind'],
@@ -71,17 +71,38 @@ const gitHeaderWords = (diff) => new Set(diff.split('\n').filter((l) => /^(diff 
 /** The string at a word's path, /blocks/0/diff, in `blocks`. */
 const valueAt = (blocks, path) => path.split('/').slice(2).reduce((x, k) => x?.[k], blocks);
 
-// What the schema can tell. Every node's `type` names it: the enum of block types, and the
-// field an inline node must have. A field the schema gives as a const or an enum is a name too:
-// a writer shows it as a label, and this test has no label check yet, so a new one stops the
-// test until it gets one.
-const schema = JSON.parse(fs.readFileSync(new URL('../../spec/blocks.schema.json', import.meta.url), 'utf8'));
+// A new enum with words needs a check for how the writer shows it. These settings
+// choose a layout or colour, so check the HTML classes and the blocks read back.
+const schema = readBlockSchema();
 const blockDef = (type) => schema.definitions.blocks[type] ?? schema.definitions.aliases[type];
 function enumOf(owner, key) {
-  const prop = blockDef(owner?.type)?.properties?.[key];
+  const def = owner === 'stats.items[]' ? blockDef('stats').properties.items.items : blockDef(owner);
+  const prop = def?.properties?.[key];
   const values = prop && (prop.const !== undefined ? [prop.const] : prop.enum ?? prop.anyOf?.find((a) => a.enum)?.enum);
   return values ? values.map(String) : null;
 }
+
+const VERDICTS = { loss: 'bp-stat__v--loss', peace: 'bp-stat__v--peace' };
+const DISPLAYS = [
+  ['heatmap', 'mode', { calendar: 'bp-heat--cal' }, (mode) => ({ type: 'heatmap', cells: [[1]], mode })],
+  ['stat', 'verdict', VERDICTS, (verdict) => ({ type: 'stat', value: '42', verdict })],
+  ['stats.items[]', 'verdict', VERDICTS, (verdict) => ({ type: 'stats', items: [{ value: '42', verdict }] })],
+];
+
+test('each heatmap mode and stat verdict has its HTML class and reads back unchanged', () => {
+  const writers = readOf('words');
+  for (const [owner, key, classes, make] of DISPLAYS) {
+    assert.deepEqual(enumOf(owner, key), Object.keys(classes), `${owner}.${key}`);
+    for (const [value, className] of Object.entries(classes)) {
+      for (const name of [...HTML, 'round-trip Markdown', 'editor source']) {
+        const { output, readBack } = writers.find((w) => w.name === name).write([make(value)]);
+        const where = `${name}: ${owner}.${key}=${value}`;
+        if (HTML.includes(name)) assert.ok(output.includes(` ${className}"`), where);
+        else assert.deepEqual(readBack, [make(value)], where);
+      }
+    }
+  }
+});
 
 /** The words of a doc's text: [word, field, path] for each word of each string field. */
 function textWords(blocks) {
@@ -91,10 +112,16 @@ function textWords(blocks) {
       // A node's name: `type`, and Portable Text's `_type` under an open field.
       if (key === 'type' || key === '_type') return;
       const values = enumOf(owner, key);
-      if (values && values.some((v) => wordsIn(v).length)) throw new Error(`${path}: the enum field ${key} has no label check`);
+      if (values && values.some((v) => wordsIn(v).length)) {
+        const checked = DISPLAYS.some(([type, field, classes]) => type === owner && field === key && Object.hasOwn(classes, x));
+        if (!checked) throw new Error(`${path}: the enum field ${key} has no label check`);
+      }
       if (!values) for (const w of wordsIn(x)) out.push([w, key, path]);
     } else if (Array.isArray(x)) x.forEach((y, i) => visit(y, key, `${path}/${i}`, owner));
-    else if (x && typeof x === 'object') for (const k of Object.keys(x)) visit(x[k], k, `${path}/${k}`, x);
+    else if (x && typeof x === 'object') {
+      const type = owner === 'stats' && key === 'items' ? 'stats.items[]' : x.type;
+      for (const k of Object.keys(x)) visit(x[k], k, `${path}/${k}`, type);
+    }
   };
   visit(blocks, '', '/blocks', null);
   return out;
@@ -159,7 +186,16 @@ async function cases() {
   ]);
 }
 
+// Of each editor-losses.mjs count, the words lost in shared cases that hold a block type Barkpark moved to an app
+// pack (scripts/lib/app-pack-types.mjs): the three task-detail criterion aliases. Those cases are there while the
+// spec has the types and gone once it has none, so their share is pinned on its own and the rest stays exact.
+const MOVED_LOSSES = { 'editor export: an old-named field': 3 };
+/** Does `blocks` hold a block of a type Barkpark moved to an app pack? */
+const holdsMoved = (x) => (Array.isArray(x) ? x.some(holdsMoved) : x !== null && typeof x === 'object' && (APP_PACK_TYPES.has(x.type) || Object.values(x).some(holdsMoved)));
+
 test('every writer keeps every word of every shared case, or lists where it lost it', async () => {
+  const movedNow = [...APP_PACK_TYPES].every((type) => movedOut(type, schema));
+  const countedMoved = new Map();
   const excused = new Set();
   const drops = [];
   // Rows only shrink or go: a row at 0 measures nothing, so it is refused, as is a second row of one kind.
@@ -192,7 +228,8 @@ test('every writer keeps every word of every shared case, or lists where it lost
         if (!counted.has(row)) return true;
         if (name.includes('-value-bleed-')) bleedLosses.push([name, row, w, path]);
         if (path.includes('/slots/body/') && !row.endsWith(': a callout body')) namedInBody.push(`${row}: ${w} at ${path} of ${name}`);
-        counted.set(row, counted.get(row) + 1);
+        if (holdsMoved(blocks)) countedMoved.set(row, (countedMoved.get(row) ?? 0) + 1);
+        else counted.set(row, counted.get(row) + 1);
         return false;
       });
       if (uncounted.length) drops.push(`${writer.name} drops ${uncounted.map(([w, , path]) => `${w} at ${path}`).join(', ')} of ${name}`);
@@ -214,7 +251,8 @@ test('every writer keeps every word of every shared case, or lists where it lost
   const CASE = 'round-trip-chart-filled-in-a-callout-a-markdown-quote';
   assert.deepEqual(namedInBody, ['W1', 'W2', 'W3', 'W4'].map((w, i) => `editor export: a chart label: ${w} at /blocks/0/slots/body/0/axes/xLabels/${i} of ${CASE}`), 'words in a callout body named by their field');
   // Each listed loss is the exact count of words lost: a new loss and a fix both move it.
-  assert.deepEqual(Object.fromEntries(counted), Object.fromEntries(EDITOR_LOSSES.map(([writer, kind, count]) => [`${writer}: ${kind}`, count])), 'editor-losses.mjs: a count moved; a fix brings its row down or out, a new loss is a bug');
+  assert.deepEqual(Object.fromEntries(countedMoved), movedNow ? {} : MOVED_LOSSES, 'words lost in cases of moved types: a count moved; a fix brings MOVED_LOSSES and editor-losses.mjs down together');
+  assert.deepEqual(Object.fromEntries(counted), Object.fromEntries(EDITOR_LOSSES.map(([writer, kind, count]) => [`${writer}: ${kind}`, count - (MOVED_LOSSES[`${writer}: ${kind}`] ?? 0)])), 'editor-losses.mjs: a count moved; a fix brings its row down or out, a new loss is a bug');
   assert.ok(seen > 390, `${seen} cases`);
   assert.ok(bigSeen > 0, 'no case is big enough to skip round-trip Markdown: drop that rule');
   const stale = LISTED.flatMap(([field, writers]) => writers.map((w) => `${field} ${w}`)).filter((r) => !excused.has(r));

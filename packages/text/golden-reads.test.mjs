@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { renderPortableDocument } from '@portable-doc/react';
 import { FENCE_TYPES } from './from-markdown.js';
 import { SCHEMA_TYPES } from './block-forms.mjs';
+import { movedOut } from '../../scripts/lib/app-pack-types.mjs';
 import { READ_ALIASES, behaviourReads, changesRender, filledNames, goldenBlocks, pathName, reads, readsMissing, writerCaseBlocks } from './golden-reads.mjs';
 import { toMarkdown, toPlainText } from './index.js';
 
@@ -130,6 +131,8 @@ test('each READ_ALIASES alias is read in place of its canonical key, the canonic
     assert.equal(canonical.slice(0, canonical.lastIndexOf('.')), owner, `${alias}: an alias and its key have one owner`);
     // An inline node's names are found on every block; an item's on its block type.
     const type = owner.startsWith('inline:') ? null : owner.split('.')[0];
+    // An alias on a type Barkpark moved to an app pack (scripts/lib/app-pack-types.mjs) has no golden here to check it on.
+    if (type !== null && movedOut(type, SCHEMA_TYPES)) continue;
     const goldens = type === null ? goldenBlocks(new Set(SCHEMA_TYPES)).map(({ block }) => block) : goldenBlocks(new Set([type])).map(({ block }) => block);
     assert.ok(goldens.length, `${alias}: no ${type} golden to check it on`);
     if (type === null) {

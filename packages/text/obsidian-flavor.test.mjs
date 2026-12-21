@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { main } from '../cli/index.js';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { fromMarkdown, toMarkdown } from './index.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-obsidian-'));
@@ -124,4 +125,24 @@ test('text holding $x$, $$x$$ or ==h== is written with \\$ and \\=\\=, so Obsidi
   };
   const out = toMarkdown(doc, { flavor: 'obsidian' });
   assert.doesNotMatch(out.replace(/\*\*/g, ''), /(^|[^\\])(\\\\)*(\$|==)/, out);
+});
+
+test('a note written as [^n]: text joins a line break of any kind, and a long run of spaces, in linear time', () => {
+  const doc = (text) => ({ blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'See [1].' }] }, { type: 'footnote', notes: [{ text }] }] });
+  // \r alone, U+2028 and U+2029 end the definition's line too: each is one space, so the note reads back.
+  for (const [text, line] of [
+    ['a\rb', 'a b'],
+    ['a   b', 'a b'],
+    ['a b', 'a b'],
+    ['a \r\n\t b', 'a b'],
+    ['a  b', 'a  b'],
+  ]) {
+    const out = toMarkdown(doc(text), { flavor: 'obsidian' });
+    assert.equal(out, `See [^1].\n\n[^1]: ${line}\n`, JSON.stringify(text));
+    assert.deepEqual(fromMarkdown(out), doc(line).blocks, out);
+  }
+  // A run of spaces with no line break is kept, and read once, not once per space.
+  const spaces = ' '.repeat(200_000);
+  const out = underBudget(200, () => toMarkdown(doc(`a${spaces}b`), { flavor: 'obsidian' }));
+  assert.equal(out, `See [^1].\n\n[^1]: a${spaces}b\n`);
 });

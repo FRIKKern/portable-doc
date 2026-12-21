@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
 import { goldenBlocks } from './golden-reads.mjs';
 import { toEmailHtml, toPlainText } from './index.js';
+import { MIN_BLOCK_GOLDENS } from '../../scripts/lib/pack.mjs';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..', '..');
@@ -50,7 +52,7 @@ test('each element takes the style goldens/email.html gives its tag', () => {
 
 test('each golden block renders in both mail alternatives, even without a dedicated HTML layout', () => {
   const cases = goldenBlocks({ has: () => true });
-  assert.ok(cases.length >= 80, `only ${cases.length} golden blocks`);
+  assert.ok(cases.length >= MIN_BLOCK_GOLDENS, `only ${cases.length} golden blocks`);
   for (const { file, block } of cases) {
     const plain = toPlainText([block], { width: 72, links: 'notes' }).trim();
     assert.ok(plain, `${file}: empty plain text`);
@@ -101,4 +103,13 @@ test('render --format email prints the column, with --section and -o as for html
   assert.equal(w.stdout, '');
   assert.ok(fs.readFileSync(file, 'utf8').includes('Open the harbour map.'));
   fs.rmSync(dir, { recursive: true });
+});
+
+test('code holding a long run of blank lines is written in linear time, each line kept', () => {
+  // 100,000 newlines between two lines of code. Cutting the last newlines with /\n+$/ tried each one as a start.
+  const value = `first${'\n'.repeat(100_000)}last\n\n`;
+  const out = underBudget(250, () => toEmailHtml([{ type: 'code', lang: 'text', value }]));
+  const column = "max-width:600px;margin:0 auto;padding:24px;font-family:'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif;color:#15211d;background:#ffffff";
+  const pre = 'margin:0 0 16px;padding:12px 16px;background:#eaf1ee;border-radius:4px;font-family:ui-monospace,Menlo,monospace;font-size:14px;line-height:1.5;white-space:pre-wrap;color:#15211d';
+  assert.equal(out, `<div style="${column}"><pre style="${pre}"><code>first${'\n'.repeat(100_000)}last</code></pre></div>`);
 });

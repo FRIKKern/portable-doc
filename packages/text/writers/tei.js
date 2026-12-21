@@ -23,7 +23,16 @@ const NOT_XML = /[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]|[\ud800-\udbff](?![\ud
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
 /** Text escaped for XML, in an element or an attribute: the one escape every piece of doc text goes through. */
 const esc = (s) => str(s).replace(NOT_XML, '\ufffd').replace(/[&<>"]/g, (c) => ESC[c]);
-const oneLine = (s) => s.replace(/\s*\n\s*/g, ' ').trim();
+// A white-space run holding a line end is one space. Each run is read once: /\s*\n\s*/ tried again from
+// every space of a long run with no line end in it, and so took time squared in the run.
+const oneLine = (s) => s.replace(/\s+/g, (w) => (w.includes('\n') ? ' ' : w)).trim();
+// The text without its line ends at the close, walked back once; /\n+$/ took time squared in a long
+// run of them that something follows.
+function trimEndNewlines(s) {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end -= 1;
+  return s.slice(0, end);
+}
 const join = (parts) => parts.filter((p) => p !== '').join('\n');
 // Inline content as one paragraph: its lines parted by <lb/>, a blank one dropped.
 const lineJoin = (s) => s.split('\n').map((l) => l.trim()).filter(Boolean).join('<lb/>');
@@ -44,10 +53,31 @@ const REND = { bold: 'bold', strong: 'bold', italic: 'italic', em: 'italic', und
 const hi = (rend, s) => wrap('hi', s, ` rend="${rend}"`);
 
 // A link to a section of this doc is #its xml:id; any other safe address as it is.
+// TEI reads @target as a list of addresses split at white space, and fromTei keeps none holding { } < or >:
+// each of those in an address is written encoded, so a link to https://e.x/a b reads back whole, not as https://e.x/a.
+const pointer = (url) => url.replace(/[\s{}<>]/g, (ch) => encodeURIComponent(ch));
+// The address to link to: null when safeUrl turns it down. safeUrl reads it with each tab and line end
+// dropped, so java\tscript: is still turned down; the address kept holds them, for pointer to write them
+// %09, %0A and %0D. Only the spaces and controls at its two ends are cut, as fromTei trims a target.
+// When a tab or line end sits in the part safeUrl judges (ht\ttps:, mail\tto:, .\t/), the address with
+// them encoded would no longer pass, and a #fragment is matched to a heading with them dropped: then the
+// address is the one safeUrl gives, as before, so ht\ttps://e.x/a is still a link to https://e.x/a.
+// A walk in from each end, not /[\x00-\x20]+$/, which tries every run of spaces inside the address again.
+function linkUrl(href) {
+  const safe = safeUrl(href);
+  if (safe === null || safe.startsWith('#')) return safe;
+  let start = 0;
+  let end = href.length;
+  while (start < end && href.charCodeAt(start) <= 0x20) start++;
+  while (end > start && href.charCodeAt(end - 1) <= 0x20) end--;
+  const kept = href.slice(start, end);
+  return safeUrl(pointer(kept)) === null ? safe : kept;
+}
+
 function ref(url, label, c) {
   if (url === null) return label;
   const id = url.startsWith('#') ? url.slice(1) : '';
-  const target = c.ids.has(id) ? `#${c.ids.get(id)}` : url;
+  const target = c.ids.has(id) ? `#${c.ids.get(id)}` : pointer(url);
   return `<ref target="${esc(target)}">${label.trim() === '' ? esc(url) : label}</ref>`;
 }
 
@@ -80,7 +110,7 @@ function leaf(n, c, linked) {
     const name = markName(m);
     if (Object.hasOwn(REND, name)) wraps.push(REND[name]);
     else if (name === 'code') code = true;
-    else if (name === 'link') { if (i === firstLink && !linked) url = safeUrl(markAttr(m, 'href')); }
+    else if (name === 'link') { if (i === firstLink && !linked) url = linkUrl(markAttr(m, 'href')); }
     else if (name === 'wikilink') text = markAttr(m, 'alias') || text;
     else if (name === 'blockref') text = `^${markAttr(m, 'anchor')}`;
     else if (name === 'tag') text = `#${markAttr(m, 'name')}`;
@@ -104,7 +134,7 @@ function inline(nodes, c, depth = 0, linked = false) {
   switch (type) {
     case 'text': return leaf(n, c, linked);
     case 'code': return wrap('code', esc(codeValue(n)));
-    case 'link': return linked ? kids() : ref(safeUrl(str(n.href)), kids(true), c);
+    case 'link': return linked ? kids() : ref(linkUrl(str(n.href)), kids(true), c);
     case 'wikilink': return esc((str(n.alias) || inlineText(n.children) || str(n.target)).trim());
     case 'blockref': return esc(`^${str(n.anchor)}`);
     case 'tag': return esc(`#${str(n.name)}`);
@@ -163,7 +193,7 @@ function steps(b, c) {
 
 // <ab type="code" subtype> of the source as written; a carriage return as &#13;, which a parser keeps.
 function code(source, lang) {
-  const src = str(source).replace(/\n+$/, '');
+  const src = trimEndNewlines(str(source));
   if (src.trim() === '') return '';
   const l = str(lang).trim().split(/\s+/)[0].replace(/[^\w+#.-]/g, '');
   return `<ab type="code"${l ? ` subtype="${l}"` : ''}>${esc(src).replace(/\r/g, '&#13;')}</ab>`;
@@ -433,11 +463,9 @@ export const keeps = {
     words: {
       listed: [
         ['tone', "a setting, written as its format's kind, which writers-keep-callouts.test.mjs checks; the schema types it as a plain string, so the test cannot tell its kind"],
-        ['verdict', 'a setting, written as the colour of the digits; the schema types it as a plain string, so the test cannot tell its kind'],
         ['lang', "a setting, written only as a code block's subtype; the schema types it as a plain string, so the test cannot tell its kind"],
         ['kind', "a setting, written as the chart's shape; the schema types it as a plain string, so the test cannot tell its kind"],
         ['align', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
-        ['mode', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
         ['role', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
         ['id', "a block's name; the schema types it as a plain string, so the test cannot tell its kind"],
         ['source', 'a reference, written as an address or a short commit; the schema types it as a plain string, so the test cannot tell its kind'],

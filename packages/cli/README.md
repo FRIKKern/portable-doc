@@ -1918,7 +1918,7 @@ ending, so an AsciiDoc page saved as `words.txt` imports as a `.adoc` file
 does. It takes the id of any format import reads from a file (`import --help`
 lists them); the file is read by that format's reader alone, so a file that is
 not that format fails as that reader says, exit 2. With a folder, `--from`
-takes `github-wiki` or `zettel`.
+takes any folder format listed by `import --help`, such as `confluence-html`.
 
 An `http` or `https` address is fetched and imported as a `.md` file is,
 with the timeout (10 s), redirect limit (5) and user-agent of `links --check
@@ -3867,7 +3867,9 @@ checklist"`), gives the doc that title, and its first h1 too when it read
 the old title, and rewrites each `[[Old title]]`, `[[Old title#Heading]]`
 or `[[Old title|words]]` that names it, as `links --check` resolves one
 (case and outer spaces ignored), to the new title, keeping the `#Heading`
-and the words. It prints `title: old -> new` after the move line. An old
+and any stored alias. Plain links display the new title. Markdown import
+treats `[[Plan|Plan]]` as `[[Plan]]`, so both follow a title change.
+It prints `title: old -> new` after the move line. An old
 title that another doc has too, as its title or file name, is refused
 naming both, as is a new title another doc has: the links could not be told
 apart.
@@ -4306,18 +4308,6 @@ off the file's and `image-upscaled` when the declared width is over twice
 the file's, each naming both sizes. `images --fix` mends the ratio. It runs
 when a doc sets a local image's width, or when `--only` or `--rule` names
 it; `--skip image-size` leaves it out.
-
-A `master-ref` block says a doc is derived from a master doc: `master` its
-relative address inside the doc's folder, `version` the master's version it
-was made from. `master` reads each master and reports `master-missing` when
-it is not there, `master-outside` for an address that leaves the folder
-(`../`, `/`, a URL; never read), and `master-outdated` when the master's
-`meta.version` is newer ("derived from v2.0.0 of ./policy.json, master is now
-v4.1.0"): compared as semver when both parse, else any difference counts. It
-runs when a doc holds a master-ref, or when `--only` or `--rule` names it;
-`--skip master` leaves it out. `render` writes each one as a line "Based on
-Policy template v2.0.0" (the master's title) linking it,
-and `links` and `graph` count it as a link.
 
 ```json
 { "vars": { "product": "Acme", "version": "2.3" } }

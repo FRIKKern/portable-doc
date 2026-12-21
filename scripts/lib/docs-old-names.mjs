@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TABLE } from '../../packages/text/alias-table.js';
+import { readBlockSchema } from '../../packages/validate/spec-schema.js';
 import { oldNameFixtures } from '../playground/examples.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
@@ -93,7 +94,7 @@ export function oldNamesBody(aliases, spellings, tryIt = new Map()) {
 
 /** Writes old-names.html into `staging` with the site's `page` layout and returns its manifest entry. */
 export function writeOldNames(staging, page, stamp) {
-  const { aliases } = JSON.parse(fs.readFileSync(path.join(root, 'spec', 'blocks.schema.json'), 'utf8')).definitions;
+  const { aliases } = readBlockSchema(path.join(root, 'spec')).definitions;
   const spellings = Object.entries(aliases).filter(([, definition]) => typeof definition['x-alias-of'] === 'string');
   fs.writeFileSync(path.join(staging, 'old-names.html'), page('Old names', stamp, oldNamesBody(TABLE.aliases, spellings, tryItFor(TABLE.aliases))));
   return { page: 'old-names.html', fields: Object.keys(TABLE.aliases).length, spellings: spellings.length };

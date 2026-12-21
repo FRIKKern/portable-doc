@@ -15,7 +15,7 @@ const FS = String.raw`['"\x60](?:node:)?fs(?:\/promises)?['"\x60]`;
 const RAW_FS = new RegExp([String.raw`\bfrom\s*${FS}`, String.raw`\brequire\(\s*${FS}`, String.raw`\bimport\(\s*${FS}`, String.raw`\bcreateRequire\([^)]*\)\(\s*${FS}`, String.raw`\bgetBuiltinModule\b`, String.raw`process\.binding\(`, String.raw`\(\s*${FS}\s*\)`].join('|'));
 
 // Reach files a doc, a link or a record names: never node:fs, only inside-folder.js.
-const CONTAINED = ['check-baseline.js', 'check-cache.js', 'commands/book.js', 'commands/publish.js', 'data-images.js', 'links-create-missing.js', 'lint-fix.js', 'lint-image-file.js', 'lsp-cache.js', 'lsp-complete-links.js', 'lsp-heading-rename.js', 'lsp-image-hover.js', 'lsp-link-hover.js', 'lsp-move-section.js', 'lsp-rename-file.js', 'master-ref.js', 'page-theme.js', 'rename-folder.js'];
+const CONTAINED = ['check-baseline.js', 'check-cache.js', 'commands/book.js', 'commands/publish.js', 'data-images.js', 'links-create-missing.js', 'lint-fix.js', 'lint-image-file.js', 'lsp-cache.js', 'lsp-complete-links.js', 'lsp-heading-rename.js', 'lsp-image-hover.js', 'lsp-link-hover.js', 'lsp-move-section.js', 'lsp-rename-file.js', 'page-theme.js', 'rename-folder.js'];
 
 // Modules that keep node:fs to find and stat files (the config search walks up from the working folder) but read
 // no file's contents with it: every read goes through readInside.

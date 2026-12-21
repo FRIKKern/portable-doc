@@ -2,10 +2,12 @@
 // fromBBCode: a forum post in BBCode (phpBB, vBulletin, XenForo, Steam) as a doc, the reader toBBCode
 // (bbcode.js) lacks. One pass over the text reads its tags, whatever their case:
 //   [h1] to [h3]; a line that is only [b]…[/b], in [size=N] or not   a heading, by size
+//   a zero-width space, then a line all in bold    a paragraph, as toBBCode writes one; the space dropped
 //   [b] [i] [u] [s] [strike] [code], [sup] [sub]   strong, em, underline, strikethrough, code; sup and sub as marks
 //   [url=x]words[/url], [url]x[/url]               a link, its address kept when safeUrl keeps it
 //   [list] [list=1] [olist] with [*] items         lists, nested
 //   [quote], [quote="name"], [quote=name;id]       a blockquote, the name its cite (a quote in a quote is read before it)
+//   a last line "— name" in a quote with no name   its cite, as toBBCode writes one
 //   [code] or [code=lang] on its own               a code block
 //   [table] [tr] [th] [td]                         a table, a first row of [th] its head
 //   [img]x[/img]                                   an image, its address kept when safeImageUrl keeps it, never fetched
@@ -42,6 +44,24 @@ function levelOf(size) {
 // A quote's name: "Ana", Ana;123 or Ana post_id=1 time=2 (phpBB 3.2) as Ana.
 const nameOf = (v) => (v.startsWith('"') ? v.slice(1).split('"')[0] : v.split(';')[0].replace(/\s+\w+=.*$/, '')).trim();
 const same = (a, b) => !a.code && !b.code && a.href === b.href && a.sup === b.sup && a.sub === b.sub && WRAPS.every(([k]) => a[k] === b[k]);
+
+// A quote's last line "— name", in plain text at a line's start, which toBBCode writes for a cite: taken
+// off the quote's words as its cite.
+function citeLine(quote) {
+  const nodes = quote.content;
+  const last = nodes.at(-1);
+  if (last?.type !== 'text' || last.marks) return;
+  const k = last.value.lastIndexOf('\n');
+  const tail = last.value.slice(k + 1);
+  const before = nodes.at(-2);
+  const lineStart = k >= 0 || nodes.length === 1 || (before?.type === 'text' && !before.marks && before.value.endsWith('\n'));
+  if (!lineStart || !tail.startsWith('— ') || !tail.slice(2).trim()) return;
+  quote.cite = tail.slice(2).trim();
+  last.value = last.value.slice(0, Math.max(k, 0));
+  // What the line leaves: no empty text, nor a line end at the quote's end.
+  while (nodes.at(-1)?.type === 'text' && !nodes.at(-1).marks && !nodes.at(-1).value.trim()) nodes.pop();
+  if (nodes.at(-1)?.type === 'text') nodes.at(-1).value = nodes.at(-1).value.trimEnd();
+}
 
 // Pieces of text as inline nodes: neighbours with the same marks joined, marks around the text, links
 // around them; with `heading`, bold is left off (the heading is the bold).
@@ -99,16 +119,41 @@ export function fromBBCode(text, limits) {
     if (/\S/.test(s)) {
       blank = false;
       para.worded = true; // the paragraph has words: kept as it grows, so no test reads its pieces again
+      para.words = (para.words ?? 0) + 1;
     }
   };
-  // A line all in bold, one size, no link or code, at the top or in a spoiler: a heading.
-  const boldLine = () => {
-    if (para.lines || !['root', 'spoiler'].includes(box().name)) return false;
-    const words = para.pieces.filter((p) => /\S/.test(p.text));
-    return words.length > 0 && words.every((p) => p.b && !p.code && !p.href && p.size === words[0].size);
+  // A line all in bold, one size, at the top or in a spoiler: a heading. In a [size=] of a level 1 to 3
+  // heading it may hold a link or code, as toBBCode writes a heading's; elsewhere it may not, so a bold
+  // link alone, or in a smaller size, stays a link.
+  const allBold = (words) => {
+    const sized = words[0]?.size != null && levelOf(words[0].size) <= 3;
+    return words.length > 0 && words.every((p) => p.b && (sized || (!p.code && !p.href)) && p.size === words[0].size);
+  };
+  const boldLine = () => !para.lines && ['root', 'spoiler'].includes(box().name) && allBold(para.pieces.filter((p) => /\S/.test(p.text)));
+  // toBBCode's zero-width space before a paragraph whose first line is all in bold, which says it is
+  // no heading: its piece, or none. Only at the top of the post, where toBBCode writes it (in no
+  // [quote], [list] or [spoiler]), and only a run of them as plain text at the line's very start,
+  // right before the bold words. One space is dropped, and the lines under it stay in the paragraph.
+  const marked = () => {
+    if (para.lines || box().name !== 'root') return null;
+    const first = para.pieces[0];
+    if (!first || !/^\u200b+$/.test(first.text)) return null;
+    if (first.b || first.i || first.u || first.s || first.sup || first.sub || first.code || first.href || first.size != null) return null;
+    return allBold(para.pieces.slice(1).filter((p) => /\S/.test(p.text))) ? first : null;
+  };
+  const zwLead = () => {
+    const first = para.pieces[0];
+    if (!first || !/^\u200b+\s*$/.test(first.text)) return null;
+    if (first.b || first.i || first.u || first.s || first.sup || first.sub || first.code || first.href || first.size != null) return null;
+    return first;
+  };
+  const unmark = () => {
+    const first = marked();
+    if (first) first.text = first.text.replace(ZWSP, '');
+    return first !== null;
   };
   function endPara() {
-    const bold = !para.level && boldLine();
+    const bold = !para.level && !unmark() && boldLine();
     const level = para.level || (bold ? levelOf(para.pieces.find((p) => /\S/.test(p.text)).size) : 0);
     const content = inline(para.pieces, bold);
     para = { pieces: [], level: 0 };
@@ -146,6 +191,8 @@ export function fromBBCode(text, limits) {
     if (inCell()) piece('\n');
     else if (blank || (!para.level && boldLine())) endPara();
     else {
+      // A first line toBBCode marked as no heading: its space dropped, the paragraph goes on.
+      if (!para.level) unmark();
       piece('\n');
       para.lines = true;
     }
@@ -190,6 +237,7 @@ export function fromBBCode(text, limits) {
     } else endPara();
     boxes.pop();
     if (entry.name === 'tr' && entry.cells.length) box().rows.push(entry);
+    if (entry.name === 'quote' && entry.last && !entry.last.cite && sink().at(-1) === entry.last) citeLine(entry.last);
     if (entry.name === 'quote' && entry.cite) sink().push({ type: 'blockquote', content: [], cite: entry.cite });
     if (entry.name === 'table' && entry.rows.length) {
       const width = entry.rows.reduce((n, r) => Math.max(n, r.cells.length), 0);
@@ -241,7 +289,17 @@ export function fromBBCode(text, limits) {
       const [body, after] = raw(name, end);
       if (!meter.spend((after - end) * (stack.length + 1))) return -1;
       // On a line of its own, but not on an item's [*] line: there it is the item's words.
-      const alone = !cell && !para.level && !para.worded && !(isList(box()) && box().starLine === line) && /^[ \t]*(?:\n|$)/.test(src.slice(after, after + 200));
+      const lineEnd = /^[ \t]*(?:\n|$)/.test(src.slice(after, after + 200));
+      const placed = !cell && !para.level && !(isList(box()) && box().starLine === line) && lineEnd;
+      // toBBCode's zero-width space before a paragraph whose inline code would read as a code block:
+      // a run of them, in no mark, is the paragraph's only word so far, on this same line. One is
+      // dropped, and the code stays inline. A paragraph is tried once, so a long run is read once.
+      if (name === 'code' && !value && !body.includes('\n') && placed && para.worded && para.words === 1 && !para.lines && !para.zwTried) {
+        para.zwTried = true;
+        const lead = zwLead();
+        if (lead) lead.text = lead.text.replace(ZWSP, '');
+      }
+      const alone = placed && !para.worded;
       if (name === 'url') piece(body.trim(), { href: safeUrl(body.trim()) ?? on.href });
       else if (name === 'img' && !cell) {
         const at = safeImageUrl(body.trim());

@@ -24,18 +24,22 @@ const SUB = charMap('0123456789+-=()aehijklmnoprstuvx', '₀₁₂₃₄₅₆�
 const wrap = (s) => (/[\s+\-=*/<>,±∓×÷·]/.test(s) ? `(${s})` : s);
 
 function script(s, map, mark) {
+  // A control space (\ before a space, a tab or a line break) is one token: its white space is the point.
+  if (/^\\\s$/u.test(s)) return mark + s;
   const tight = s.replace(/\s+/g, '');
   if (tight !== '' && [...tight].every((c) => map[c])) return [...tight].map((c) => map[c]).join('');
   return tight === '' ? '' : [...tight].length === 1 ? mark + tight : `${mark}(${s})`;
 }
 
-const TOKEN = /(\s+)|(\\[a-zA-Z]+)|[\s\S]/uy;
+// A \ before one character that is not a letter is TeX's control symbol, one token kept as written: \{ is a
+// brace to show, not a group to open, and \_ is no subscript, so \{x\} reads \{x\}, not \x\.
+const TOKEN = /(\s+)|(\\[a-zA-Z]+)|(\\[\s\S])|[\s\S]/uy;
 
 function tokenize(tex) {
   const tokens = [];
   TOKEN.lastIndex = 0;
   for (let m; (m = TOKEN.exec(tex)); ) {
-    tokens.push({ v: m[0], at: m.index, kind: m[1] ? 'space' : m[2] ? 'macro' : m[0] });
+    tokens.push({ v: m[0], at: m.index, kind: m[1] ? 'space' : m[2] ? 'macro' : m[3] ? 'symbol' : m[0] });
   }
   return tokens;
 }
@@ -79,14 +83,17 @@ function group(c) {
 }
 
 // Atoms up to a closing brace, each with its ^ and _ written after it, subscript first.
+// Whether out ends in a space is kept as each piece is added: asking out.endsWith(' ') flattened the whole row
+// so far on every atom, a square on a long row of unknown macros.
 function row(c) {
   let out = '';
+  let endsInSpace = false;
   let prev = null;
   while (c.pos < c.tokens.length && c.tokens[c.pos].kind !== '}') {
     const t = c.tokens[c.pos];
     let text = atom(c, prev);
     // An unknown macro keeps a space before a letter, so \unknown{x} does not read \unknownx.
-    if (prev?.kind === 'macro' && !MACROS[prev.v] && !out.endsWith(' ') && /^[a-zA-Z]/.test(text)) text = ` ${text}`;
+    if (prev?.kind === 'macro' && !MACROS[prev.v] && !endsInSpace && /^[a-zA-Z]/.test(text)) text = ` ${text}`;
     let sup = '';
     let sub = '';
     for (let j = c.pos; ; j++) {
@@ -98,7 +105,9 @@ function row(c) {
       else sub = group(c);
       j = c.pos - 1;
     }
-    out += text + script(sub, SUB, '_') + script(sup, SUP, '^');
+    const piece = text + script(sub, SUB, '_') + script(sup, SUP, '^');
+    out += piece;
+    if (piece !== '') endsInSpace = piece.endsWith(' ');
     if (t.kind !== 'space') prev = t;
   }
   return out;

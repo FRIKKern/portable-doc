@@ -80,6 +80,19 @@ test('exporting a chart and importing the file gives identical series and labels
   assert.deepEqual(chartIn(file), block);
 });
 
+test('a label that starts with \' before =, +, - or @ keeps that \' through export and import', async () => {
+  const block = { type: 'chart', id: 'sales', kind: 'bars', axes: { xLabels: ["'=SUM' calls", '=SUM', "''-x", "it's"] }, series: [{ label: "'+tax", points: [1, 2, 3, 4] }] };
+  const file = docWith('apostrophe', block);
+  const out = await call(['get', file, 'sales', '--format', 'csv']);
+  assert.equal(out.status, 0, out.stderr);
+  assert.equal(out.stdout, "label,''+tax\r\n''=SUM' calls,1\r\n'=SUM,2\r\n'''-x,3\r\nit's,4\r\n");
+  const csv = path.join(path.dirname(file), 'out.csv');
+  fs.writeFileSync(csv, out.stdout);
+  const r = await call(['table', file, 'sales', '--from-csv', csv, '--write']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(chartIn(file), block);
+});
+
 test('a cell "n/a" in a series column is refused, naming it, and the doc is not changed', async () => {
   const file = docWith('bad');
   const before = fs.readFileSync(file, 'utf8');

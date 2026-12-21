@@ -10,8 +10,11 @@ import { shown } from './shown.js';
 const isMap = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const list = (v) => (Array.isArray(v) ? v : []);
 const text = (v) => (typeof v === 'string' ? v : typeof v === 'number' ? `${v}` : '');
-// csvField's formula guard undone: a leading ' before =, +, -, @, a tab or a carriage return.
-const unguard = (t) => t.replace(/^'(?=[=+\-@\t\r])/, '');
+// csvField's formula guard, also on a text that already starts with ' and then =, +, -, @, a tab or a carriage
+// return: one more ' leads it, so reading back takes off exactly the ' the guard put on ('=x is written ''=x).
+const guard = (t) => csvField(/^'+[=+\-@\t\r]/.test(t) ? `'${t}` : t);
+// The guard undone: one leading ' before any more ' and then =, +, -, @, a tab or a carriage return.
+const unguard = (t) => t.replace(/^'(?='*[=+\-@\t\r])/, '');
 
 /** Chart `b` as CSV: a head row of the label column (axes.xTitle, else "label") and each series' label, then a row per point, CRLF line ends. */
 export function chartCsv(b) {
@@ -19,9 +22,9 @@ export function chartCsv(b) {
   const labels = list(axes.xLabels);
   const series = list(b.series).filter(isMap);
   const rows = series.reduce((n, s) => Math.max(n, list(s.points).length), labels.length);
-  const head = [text(axes.xTitle) || 'label', ...series.map((s) => text(s.label))].map(csvField);
+  const head = [text(axes.xTitle) || 'label', ...series.map((s) => text(s.label))].map(guard);
   const point = (p) => (typeof p === 'number' && Number.isFinite(p) ? `${p}` : '');
-  const body = Array.from({ length: rows }, (_, i) => [csvField(text(labels[i])), ...series.map((s) => point(list(s.points)[i]))]);
+  const body = Array.from({ length: rows }, (_, i) => [guard(text(labels[i])), ...series.map((s) => point(list(s.points)[i]))]);
   return [head, ...body].map((r) => `${r.join(',')}\r\n`).join('');
 }
 

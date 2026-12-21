@@ -6,7 +6,7 @@
 //   *b* _i_ ~s~ `code`          strong, em, strike, code
 //   ``` ... ```                 a code block
 //   > (&gt;) at a line's start  a blockquote, one level as Slack has; >>> quotes the rest of the message
-//   <url|words> <url>           links when safeUrl keeps them, a token in the address dropped
+//   <url|words> <url>           links when safeUrl keeps them, a token in the address dropped, the words' marks read
 //   <@U1> <#C1|name> <!here>    @name (the export's users, else its label or the id), #name, @here
 //   :emoji: &amp; &lt; &gt;     kept as written; the characters
 // A thread's replies (thread_ts) are blockquotes under their parent, in order; a reply whose parent is no top
@@ -99,7 +99,8 @@ export function fromSlackExport(json, { name, users, thread, limits } = {}) {
     if (target[0] === '#') return text(`#${label || target.slice(1)}`);
     if (target[0] === '!') return text(label || `@${target.slice(1).split('^')[0]}`);
     const href = safeUrl(noToken(decode(target)));
-    return href ? { type: 'link', href, children: [text(label || href)] } : text(label || decode(target));
+    // A link's words are mrkdwn too: toChatMessages writes a mark on them inside the brackets, <url|*words*>.
+    return href ? { type: 'link', href, children: label ? inline(body.slice(bar + 1)) : [text(href)] } : text(label || decode(target));
   }
 
   function inline(s) {

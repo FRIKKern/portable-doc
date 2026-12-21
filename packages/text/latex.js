@@ -19,12 +19,21 @@ import { cellContent, tableParts } from './confluence.js';
 import { parseCitation } from './citations.js';
 
 const SPECIAL = { '\\': '\\textbackslash{}', '#': '\\#', $: '\\$', '%': '\\%', '&': '\\&', _: '\\_', '{': '\\{', '}': '\\}', '~': '\\textasciitilde{}', '^': '\\textasciicircum{}' };
-/** Text with every LaTeX special character escaped. */
-const esc = (s) => str(s).replace(/[\\#$%&_{}~^]/g, (c) => SPECIAL[c]);
+// Pairs T1 fonts set as one glyph: -- and --- dashes, `` and '' quotes, << >> guillemets, ,, a low
+// quote, !` and ?` inverted marks. An empty group between the two keeps each character as written.
+const LIGATURE = /-(?=-)|`(?=`)|'(?=')|<(?=<)|>(?=>)|,(?=,)|[!?](?=`)/g;
+const PAIR = /^(?:--|``|''|<<|>>|,,|[!?]`)$/;
+/** Text with every LaTeX special character escaped and no two characters set as one. */
+const esc = (s) => str(s).replace(/[\\#$%&_{}~^]/g, (c) => SPECIAL[c]).replace(LIGATURE, '$&{}');
+/** Written runs side by side, an empty group where one ends and the next starts a ligature pair; an empty run parts nothing. */
+const seam = (parts) => parts.filter((p) => p !== '').map((p, i, kept) => (i && PAIR.test(kept[i - 1].slice(-1) + p[0]) ? `{}${p}` : p)).join('');
 // An address inside \href or \includegraphics: what would break the argument is percent-encoded.
 const addr = (u) => u.replace(/[\\{}^\s]/g, (c) => encodeURIComponent(c)).replace(/[#%&]/g, (c) => `\\${c}`);
-// TeX ends a line at CR as well as LF, so both fold (an image's alt sits after a % comment).
-const oneLine = (s) => s.replace(/\s*[\n\r\f\v\u0085\u2028\u2029]\s*/g, ' ').trim();
+// TeX ends a line at CR as well as LF, so both fold (an image's alt sits after a % comment): each
+// run of space that holds a line end is one space. The run is found whole, once, so a long run of
+// spaces with no line end in it costs its length, not its length squared.
+const LINE_END = /[\n\r\f\v\u0085\u2028\u2029]/;
+const oneLine = (s) => s.replace(/[\s\u0085]+/g, (run) => (LINE_END.test(run) ? ' ' : run)).trim();
 // Lines of a paragraph as LaTeX: a blank line parts paragraphs, a single break is \newline.
 const lines = (s) => s.split(/\n[ \t]*\n\s*/).map((p) => p.split('\n').map((l) => l.trim()).filter(Boolean).join('\\newline\n')).filter(Boolean).join('\n\n');
 const parasOf = (parts) => parts.filter((p) => p !== '').join('\n\n');
@@ -54,12 +63,16 @@ const LISTINGS = {
 const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');
 const markAttr = (m, k) => (isMap(m) ? str((isMap(m.attrs) ? m.attrs[k] : undefined) ?? m[k]) : '');
 const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.content) && n.content.length ? n.content : [n]));
-const wrap = (cmd, s) => (s.trim() === '' ? s : `${cmd}{${s}}`);
+// A blank line inside a mark's braces would part the paragraph there and leave each half's brace
+// unclosed: inside a mark it is one line break, as toTypst's effect keeps it.
+const PARA_BREAK = /\n[ \t]*\n\s*/g;
+const inMark = (s) => s.replace(PARA_BREAK, '\n');
+const wrap = (cmd, s) => (s.trim() === '' ? s : `${cmd}{${inMark(s)}}`);
 
 function href(url, label) {
   if (url === null) return label;
   if (url.startsWith('#')) return label;
-  return `\\href{${addr(url)}}{${label.trim() === '' ? esc(url) : label}}`;
+  return `\\href{${addr(url)}}{${label.trim() === '' ? esc(url) : inMark(label)}}`;
 }
 
 // Plain words, each [n] that names a note of the doc's footnote block written as that note,
@@ -100,6 +113,7 @@ function leaf(n, c, linked) {
       case 'bold': case 'strong': wraps.push('\\textbf'); break;
       case 'italic': case 'em': wraps.push('\\emph'); break;
       case 'strike': case 's': case 'strikethrough': wraps.push('\\sout'); break;
+      case 'underline': wraps.push('\\uline'); break;
       case 'code': code = true; break;
       case 'link': if (i === firstLink && !linked) url = safeUrl(markAttr(m, 'href')); break;
       case 'wikilink': text = markAttr(m, 'alias') || text; break;
@@ -110,7 +124,9 @@ function leaf(n, c, linked) {
     }
   }
   let out = code ? wrap('\\texttt', esc(text)) : words(text, c);
-  for (const w of wraps) out = wrap(w, out);
+  // Blank words take no wrap; else every wrap at once, the first innermost, so a leaf with many
+  // marks is checked for blankness once and built in one join, not trimmed and copied per mark.
+  if (wraps.length && out.trim() !== '') out = `${wraps.map((w) => `${w}{`).reverse().join('')}${inMark(out)}${'}'.repeat(wraps.length)}`;
   return url === undefined ? out : href(url, out);
 }
 
@@ -127,7 +143,7 @@ function cites(value, c) {
 function inline(nodes, c, depth = 0, linked = false) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
   if (typeof nodes === 'string' || typeof nodes === 'number') return words(str(nodes), c);
-  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, c, depth + 1, linked)).join('');
+  if (Array.isArray(nodes)) return seam(unwrap(nodes).map((n) => inline(n, c, depth + 1, linked)));
   if (!isMap(nodes)) return '';
   const n = nodes;
   const kids = (inLink = linked) => inline(asList(n.children), c, depth + 1, inLink);
@@ -136,7 +152,7 @@ function inline(nodes, c, depth = 0, linked = false) {
     case 'strong': case 'bold': return wrap('\\textbf', kids());
     case 'em': case 'italic': return wrap('\\emph', kids());
     case 'strike': case 's': case 'strikethrough': return wrap('\\sout', kids());
-    case 'underline': return kids();
+    case 'underline': return wrap('\\uline', kids());
     case 'code': return cites(codeValue(n), c) ?? wrap('\\texttt', esc(codeValue(n)));
     case 'link': return linked ? kids() : href(safeUrl(str(n.href)), kids(true));
     case 'wikilink': return words((str(n.alias) || inlineText(n.children) || str(n.target)).trim(), c);
@@ -198,13 +214,22 @@ function callout(b, c) {
   return env('framed', paras(`${label} ${lines(inline(body(b), c))}`.trimEnd(), blocks(isMap(b.slots) ? asList(b.slots.body) : [], { ...c, boxed: true })));
 }
 
+// The source without its trailing line feeds, as /\n+$/ drops them, walked back by hand: that regex
+// retries from each line feed of a long run inside the source, a cost of the run's length squared.
+function dropTrailingBreaks(s) {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end--;
+  return s.slice(0, end);
+}
 // Only a source holding both environments' ends is kept from ending one early, by a space.
-const verbatim = (source, name) => source.replace(/\n+$/, '').replaceAll(`\\end{${name}}`, `\\end {${name}}`);
+const verbatim = (source, name) => dropTrailingBreaks(source).replaceAll(`\\end{${name}}`, `\\end {${name}}`);
 
 function code(b) {
   const source = codeSource(b);
   if (source.trim() === '') return '';
-  const lang = LISTINGS[str(fieldOf(b, 'lang')).trim().toLowerCase()];
+  const key = str(fieldOf(b, 'lang')).trim().toLowerCase();
+  // Only a name LISTINGS holds itself, so a lang of constructor or __proto__ names no language.
+  const lang = Object.hasOwn(LISTINGS, key) ? LISTINGS[key] : undefined;
   // listings reads bytes, so a source past ASCII names no language.
   const named = lang && /^[\x09\x0a\x0d\x20-\x7e]*$/.test(source);
   const ends = (name) => source.includes(`\\end{${name}}`);
@@ -279,7 +304,7 @@ function table(b, c) {
   const { head, cells, n, types } = parts;
   if (n === 0) return '';
   const align = Array.from({ length: n }, (_, j) => {
-    const own = [head[j], ...cells.map((r) => r[j])].map((x) => (isMap(x) ? ALIGN[str(x.align)] : undefined)).find(Boolean);
+    const own = [head[j], ...cells.map((r) => r[j])].map((x) => (isMap(x) && Object.hasOwn(ALIGN, str(x.align)) ? ALIGN[str(x.align)] : undefined)).find(Boolean);
     return own ?? (types[j] === 'num' ? 'r' : 'l');
   });
   const row = (r) => `${guard(Array.from({ length: n }, (_, j) => oneLine(inline(cellContent(r[j] ?? ''), c))).join(' & '))} \\\\`;

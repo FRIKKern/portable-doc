@@ -46,6 +46,12 @@ const MARKS = { b: 'strong', strong: 'strong', i: 'em', em: 'em', s: 'strikethro
 
 const decode = (s) => s.replace(ENTITY, (ref) => parser.utils.unescapeAll(ref));
 const blank = (s) => s.replace(WS, '') === '';
+/** s with its trailing HTML white space cut, read back from the end: /[ \t\n\r\f]+$/ tries every start in a long run (a square). */
+const trimEndWs = (s) => {
+  let end = s.length;
+  for (let c = s.charCodeAt(end - 1); c === 32 || c === 9 || c === 10 || c === 13 || c === 12; c = s.charCodeAt(end - 1)) end -= 1;
+  return s.slice(0, end);
+};
 const add = (out, list) => {
   for (const x of list) out.push(x);
   return out;
@@ -267,7 +273,7 @@ function inlineNode(node, state) {
 function content(nodes) {
   const out = inline(nodes, { space: true, link: false }).map((n) => (n.type === 'text' ? text(n.value.replace(/ \n/g, '\n')) : n));
   const last = out.at(-1);
-  if (last?.type === 'text') out[out.length - 1] = text(last.value.replace(/[ \t\n\r\f]+$/, ''));
+  if (last?.type === 'text') out[out.length - 1] = text(trimEndWs(last.value));
   return merge(out);
 }
 
@@ -278,7 +284,7 @@ function content(nodes) {
 const hollow = (nodes) => nodes.every((n) => (n.type === 'text' ? n.value.trim() === '' : n.type !== 'link' && Array.isArray(n.children) && hollow(n.children)));
 
 // A closed <video> or <iframe> as the Markdown import reads it raw (media-import.js), from its
-// source: [video], [embed] or a captioned figure of one. An iframe that is no YouTube or Vimeo
+// source: [video] or a captioned figure of one. An iframe that is no YouTube or Vimeo
 // player is left out, [] and one IFRAME_NOT_EMBEDDED notice naming its host; nothing is fetched.
 // Anything else (a refused address, an unclosed tag) gives null and reads as before.
 function media(node, ctx) {
@@ -671,7 +677,7 @@ function withPaths(blocks, named) {
 /**
  * An HTML page as { blocks, notices, title? }: headings, paragraphs, lists (a leading checkbox makes
  * a checklist), quotes, code, dividers, images, figures, tables, <details> as expandables and alert
- * boxes as callouts, a <video> or YouTube or Vimeo <iframe> as a video or embed block (media-import.js),
+ * boxes as callouts, a <video> or YouTube or Vimeo <iframe> as a video block (media-import.js),
  * with bold, italic, strikethrough, code and links inline. Headings keep their HTML ids or associated
  * legacy anchors. Only the page's article is read (from-html-content.js), and one PAGE_PARTS_LEFT_OUT
  * notice counts what was left out. `{ wholePage: true }` reads all of it. `title` is the page's <title>, or the article's

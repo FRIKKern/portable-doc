@@ -23,7 +23,9 @@ const CLOSERS = /[*/_\-^]/;
 const WORD = /[\p{L}\p{N}]/u;
 const SPACE = /\s/;
 // A heading, list, quote, definition, footnote, table or rule mark at a line's start, and a tag (@code, .image, |example, #name, +name).
-const LINE_MARK = /^([ \t]*)(?=[*\-~>$^:%_=]+(?:[ \t]|$)|[@.|#+=][^\s])/gm;
+// A mark is one sign repeated (**, ---, >>), as fromNorg reads one: a mixed run such as *~* is a bold ~,
+// not a mark, so it is left as written and reads back bold.
+const LINE_MARK = /^([ \t]*)(?=([*\-~>$^:%_=])\2*(?:[ \t]|$)|[@.|#+=][^\s])/gm;
 const starts = (s) => s.replace(LINE_MARK, '$1\\');
 /**
  * Text as Neorg shows it as written: the one escape every word of the doc goes through. Markup gets a \
@@ -37,8 +39,11 @@ function esc(s, where = 'line') {
     const ch = t[i];
     const prev = t[i - 1] ?? '';
     const next = t[i + 1] ?? '';
-    const opens = MODS.test(ch) && !WORD.test(prev) && next !== '' && !SPACE.test(next);
-    const closes = CLOSERS.test(ch) && prev !== '' && !SPACE.test(prev) && !WORD.test(next);
+    // A piece's last character is followed by whatever the line puts after it (a mark, a link, more
+    // words), so there a modifier is escaped as if it could open or close.
+    const open = where === 'piece' && next === '';
+    const opens = MODS.test(ch) && !WORD.test(prev) && (open || (next !== '' && !SPACE.test(next)));
+    const closes = CLOSERS.test(ch) && prev !== '' && !SPACE.test(prev) && (open || !WORD.test(next));
     out += ALWAYS.test(ch) || (where !== 'meta' && (opens || closes)) ? `\\${ch}` : ch;
   }
   return where === 'line' ? starts(out) : out;
@@ -88,12 +93,21 @@ function link(href, label) {
   if (target === '') return esc(words, 'piece');
   return words === '' ? `{${target}}` : `{${target}}[${esc(words, 'piece')}]`;
 }
-// `code`; with a backtick in it, `|code|`; with both, its words escaped. An empty code mark writes nothing.
+// Whether fromNorg reads `|code|` back in free form: only where the code's first ` closes no plain code
+// (a space before it, or a letter or digit after it), and no odd run of \ at its end escapes the closing |.
+const freeForm = (s) => {
+  const k = s.indexOf('`');
+  let end = s.length;
+  while (end > 0 && s[end - 1] === '\\') end--;
+  return (/\s/.test(k === 0 ? '|' : s[k - 1]) || /[\p{L}\p{N}]/u.test(s[k + 1] ?? '|')) && (s.length - end) % 2 === 0;
+};
+// `code`; with a backtick in it, `|code|`; with |` in it, or a ` that would close it early, its words escaped.
+// An empty code mark writes nothing.
 const mono = (v) => {
   const s = oneLine(v);
   if (s === '') return v === '' ? '' : ' ';
   if (!s.includes('`')) return `\`${s}\``;
-  return s.includes('|`') ? esc(s, 'piece') : `\`|${s}|\``;
+  return s.includes('|`') || !freeForm(s) ? esc(s, 'piece') : `\`|${s}|\``;
 };
 
 const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');
@@ -203,9 +217,14 @@ const inQuote = (c) => ({ ...c, depth: c.depth + 1, quote: (c.quote ?? 0) + 1 })
 const quote = (b, c, cite = nonblank(fieldOf(b, 'cite'))) => quotation([para(inline(body(b))), cite ? `— ${esc(oneLine(cite), 'piece')}` : ''], c);
 const callout = (b, c) => quotation([bold(calloutLabel(b)), para(inline(body(b))), ...asList(isMap(b.slots) ? b.slots.body : []).map((k) => block(k, inQuote(c)))], c);
 
-// @code lang … @end (or @math); a source line that would end the tag gets a \ before it.
+// @code lang … @end (or @math); a source line that would end the tag gets a \ before it. Its last
+// newlines are cut in one pass from the end: /\n+$/ tried each newline of a run as a start, so a long
+// run took quadratic time.
 function ranged(tag, source, lang = '') {
-  const src = str(source).replace(/\n+$/, '');
+  const all = str(source);
+  let end = all.length;
+  while (end > 0 && all[end - 1] === '\n') end--;
+  const src = all.slice(0, end);
   if (src.trim() === '') return '';
   const l = str(lang).trim();
   const kept = src.replace(/^([ \t]*)@end(?=\s|$)/gm, '$1\\@end');
@@ -374,11 +393,9 @@ export const keeps = {
     words: {
       listed: [
         ['tone', "a setting, written as its label or its format's kind, which writers-keep-callouts.test.mjs checks; the schema types it as a plain string, so the test cannot tell its kind"],
-        ['verdict', 'a setting, written as the colour of the digits; the schema types it as a plain string, so the test cannot tell its kind'],
         ['lang', "a setting, written only as a @code block's language; the schema types it as a plain string, so the test cannot tell its kind"],
         ['kind', "a setting, written as the chart's shape; the schema types it as a plain string, so the test cannot tell its kind"],
         ['align', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
-        ['mode', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
         ['role', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
         ['id', "a block's name; the schema types it as a plain string, so the test cannot tell its kind"],
         ['source', 'a reference, written as an address or a short commit; the schema types it as a plain string, so the test cannot tell its kind'],

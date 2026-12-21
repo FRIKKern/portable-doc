@@ -8,6 +8,7 @@ import { underBudget, withinBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { threadCpu, threadMicrosSince } from '../../scripts/lib/thread-cpu.mjs';
 import { MIN_BLOCK_GOLDENS } from '../../scripts/lib/pack.mjs';
 import { CODES, MAX_DEPTH, MAX_ERRORS, MAX_VALUE_DEPTH, compile, validate, walkDepth } from './index.js';
+import { readBlockSchema } from './spec-schema.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..', '..');
@@ -16,7 +17,7 @@ const jsonIn = (dir) => fs.readdirSync(path.join(root, dir)).filter((f) => f.end
 const byPath = (a, b) => `${a.path} ${a.code}`.localeCompare(`${b.path} ${b.code}`);
 
 const broken = jsonIn('fixtures/broken').map((file) => ({ file, ...read(file) }));
-const schema = read('spec/blocks.schema.json');
+const schema = readBlockSchema();
 
 function gaps(codes, fixtures) {
   const used = new Set(fixtures.flatMap((f) => f.expect.map((e) => e.code)));
@@ -252,7 +253,9 @@ test('validate returns a well-formed result for any value put at any node of any
     return copy;
   };
   let runs = 0;
-  for (const file of jsonIn('goldens/blocks')) {
+  const goldens = jsonIn('goldens/blocks');
+  assert.ok(goldens.length >= MIN_BLOCK_GOLDENS, `${goldens.length} block goldens`);
+  for (const file of goldens) {
     const doc = { blocks: [read(file).input] };
     for (const at of nodes(doc)) {
       for (const x of odd) {
@@ -261,7 +264,9 @@ test('validate returns a well-formed result for any value put at any node of any
       }
     }
   }
-  assert.ok(runs > 10000, `${runs} runs`);
+  // At least 125 runs a golden on average (10000 over 80 goldens before Barkpark's split), so a walk that
+  // stops early fails however many goldens the pack has.
+  assert.ok(runs > 125 * goldens.length, `${runs} runs over ${goldens.length} goldens`);
 });
 
 test('validate returns a well-formed result for 2000 seeded random docs that reach every code', () => {
@@ -377,7 +382,7 @@ test('inline wrappers count toward JSON depth, and references past the limit con
 });
 
 test('every type the schema names passes with just its required fields', () => {
-  assert.ok(schema.properties.type.enum.length >= 80);
+  assert.ok(schema.properties.type.enum.length >= MIN_BLOCK_GOLDENS);
   for (const type of schema.properties.type.enum) {
     const block = type === 'field-ref' ? fieldRef : { type };
     assert.deepEqual(validate({ blocks: [block] }), { ok: true }, type);

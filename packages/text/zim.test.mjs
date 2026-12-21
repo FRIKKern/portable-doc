@@ -113,6 +113,62 @@ test('doc text Zim reads as markup stays text: ** and @tag, links, images, marks
   assert.equal(toZim([{ type: 'code', value: "a\n'''\nb" }]), `${HEAD}\n\n{{{code:\na\n'''\nb\n}}}\n`);
 });
 
+test("a mark's own closer in its words, kept in ''verbatim'', is parted, so the mark reads back over all of them", () => {
+  // Zim ends a mark at the next closer, one inside ''verbatim'' too: bold a**b was **a''**''b**, read as bold a''.
+  // The pair is parted by a zero-width space, which fromZim keeps, as it keeps the one in a parted ''; so the words
+  // are compared with it taken out (plain does that), while the marks and the code node are checked as read.
+  const back = (doc) => fromZim(toZim(doc, { body: true })).doc.blocks[0].content;
+  const types = (nodes) => nodes.map((n) => n.type);
+  for (const [mark, words] of [['strong', 'a**b'], ['em', 'a//b'], ['strike', 'a~~b'], ['strong', 'a***b c**']]) {
+    // As a mark on the text, and as a node around it.
+    for (const doc of [[para(t(words, mark))], [para({ type: mark, children: [t(words)] })]]) {
+      const read = back(doc);
+      assert.deepEqual(types(read), [mark], `${mark} ${words}: ${JSON.stringify(read)}`);
+      assert.equal(plain(read[0].children), words);
+    }
+  }
+  // Highlight is a mark on text in Zim, not a node: one highlighted run of the same words.
+  const hi = back([para(t('a__b', 'highlight'))]);
+  assert.deepEqual(hi.map((n) => [n.type, n.value.replaceAll('\u200b', ''), n.marks]), [['text', 'a__b', ['highlight']]]);
+  // Bold and italic both: the inner closer and the outer one are parted, and both marks stay.
+  for (const words of ['a**b', 'a//b']) {
+    const read = back([para(t(words, 'strong', 'em'))]);
+    assert.deepEqual(types(read), ['strong'], `${words}: ${JSON.stringify(read)}`);
+    assert.deepEqual(types(read[0].children), ['em']);
+    assert.equal(plain(read[0].children[0].children), words);
+  }
+  // Code inside bold holding ** is parted too, and stays a code node inside the bold.
+  const code = back([para(t('a**b', 'code', 'strong'))]);
+  assert.deepEqual(types(code), ['strong'], JSON.stringify(code));
+  assert.deepEqual(types(code[0].children), ['code']);
+  assert.equal(code[0].children[0].value.replaceAll('\u200b', ''), 'a**b');
+  // The // of a web address ends no italic, so it is left whole: italic code https://example.com reads back as written.
+  for (const doc of [[para(t('https://example.com', 'code', 'em'))], [para({ type: 'em', children: [t('see https://example.com/a', 'code')] })]]) {
+    const read = back(doc);
+    assert.deepEqual(types(read), ['em'], JSON.stringify(read));
+    assert.deepEqual(types(read[0].children), ['code']);
+    assert.ok(!read[0].children[0].value.includes('\u200b'), JSON.stringify(read));
+  }
+  assert.deepEqual(back([para(t('https://example.com', 'code', 'em'))])[0].children[0].value, 'https://example.com');
+  // A // after a : that is no address's is still parted: italic code a://b reads back as one italic run.
+  const colon = back([para(t('a://b', 'code', 'em'))]);
+  assert.deepEqual(types(colon), ['em'], JSON.stringify(colon));
+  assert.equal(colon[0].children[0].value.replaceAll('\u200b', ''), 'a://b');
+  // Outside a mark, and inside one whose closer the words do not hold, they are written as before.
+  assert.equal(toZim([para(t('a**b'))], { body: true }), "a''**''b\n");
+  assert.equal(toZim([para(t('a**b', 'em'))], { body: true }), "//a''**''b//\n");
+  assert.equal(toZim([para(t('https://example.com', 'code', 'em'))], { body: true }), "//''https://example.com''//\n");
+});
+
+test('a long run of mark closers inside bold italic writes in linear time and reads back as its words', () => {
+  const words = `a${'**//~~__'.repeat(12_500)}b`;
+  const out = underBudget(500, () => toZim([para(t(words, 'strong', 'em', 'strike'))], { body: true }));
+  const read = fromZim(out).doc.blocks[0].content;
+  assert.equal(read.length, 1);
+  const flat = (nodes) => nodes.map((n) => (n.children ? flat(n.children) : n.value)).join('').replaceAll('\u200b', '');
+  assert.equal(flat(read), words);
+});
+
 test('a hostile doc of every markup run, 2,000 blocks, writes in under 1 s', () => {
   const run = "**//__''~~[[{{^{_{@x = * 1. [ ] |\\ ";
   const blocks = Array.from({ length: 2000 }, (_, i) => (i % 3 ? para(t(run.repeat(20)), linked(run, `https://example.com/${i}`)) : { type: 'table', rows: [[[t(run)], [t('|')]]] }));
@@ -141,4 +197,20 @@ test('the Zim import reads every shared case back with each word of it the write
     if (missing.length) lost.push(`${name}: ${missing.slice(0, 5).join(' ')}`);
   }
   assert.deepEqual(lost, []);
+});
+
+test('code, a displayed equation, a diff or a code tab holding a long run of line ends writes in linear time', () => {
+  // /\n+$/ tried each newline of a run as a start: a run inside the code, not at its end, took time squared.
+  const run = '\n'.repeat(50_000);
+  const page = (s) => `${HEAD}\n\n${s}\n`;
+  assert.equal(underBudget(250, () => toZim([{ type: 'code', value: `a${run}b` }])), page(`'''\na${run}b\n'''`));
+  // The line ends at the close are still dropped, and those at the open.
+  assert.equal(underBudget(250, () => toZim([{ type: 'code', lang: 'python', value: `${run}a${run}b${run}` }])), page(`{{{code: lang="python"\na${run}b\n}}}`));
+  assert.equal(underBudget(250, () => toZim([{ type: 'equation', display: true, tex: `x${run}y` }])), page(`'''\nx${run}y\n'''`));
+  assert.equal(underBudget(250, () => toZim([{ type: 'diff', diff: `-a${run}+b` }])), page(`{{{code: lang="diff"\n-a${run}+b\n}}}`));
+  assert.equal(underBudget(250, () => toZim([{ type: 'code-tabs', tabs: [{ label: 'A', language: 'js', value: `a()${run}b()${run}` }] }])), page(`**A**\n\n{{{code: lang="js"\na()${run}b()\n}}}`));
+  // Code of line ends alone, or of \r\n, U+2028 and U+2029 at its close: only \n is dropped, as before.
+  assert.equal(toZim([{ type: 'code', value: run }]), `${HEAD}\n\n`);
+  assert.equal(toZim([{ type: 'code', value: '\n' }]), `${HEAD}\n\n`);
+  assert.equal(toZim([{ type: 'code', value: 'a\r\n  \n\n' }]), page("'''\na\r\n  \n'''"));
 });

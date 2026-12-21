@@ -17,6 +17,8 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { WRITERS } from '../../scripts/lib/writers.mjs';
+import { movedOut } from '../../scripts/lib/app-pack-types.mjs';
+import { readBlockSchema } from '../validate/spec-schema.js';
 import { FORMATS, formatNames, pieceNames } from './formats.js';
 import { TEXT_FORMATS } from './text-formats.js';
 
@@ -157,7 +159,10 @@ test("every format row writes each golden with render's options as it did, and p
 
 test('each pins file is a golden\'s or one of the docs above, so a golden taken out takes its file with it', () => {
   const docs = new Set([...DOCS, LOCAL_IMAGE].map(([name]) => `${name}.txt`));
-  const stale = fs.readdirSync(PINS).filter((f) => !docs.has(f));
+  // A golden of a type Barkpark moved to an app pack (scripts/lib/app-pack-types.mjs) keeps its file while the
+  // writers still know the type; WRITERS_ORDER_PINS=write takes it out with the rest.
+  const spec = readBlockSchema();
+  const stale = fs.readdirSync(PINS).filter((f) => !docs.has(f) && (WRITE_PINS || !movedOut(f.replace(/\.txt$/, ''), spec)));
   if (WRITE_PINS) for (const f of stale) fs.rmSync(new URL(f, PINS));
   else assert.deepEqual(stale, [], `pins with no golden in ${PINS_SHOWN}; a golden was taken out or renamed`);
   // No skip-pass: every doc has its file, and every line in it is one a test above checks.

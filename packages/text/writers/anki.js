@@ -6,9 +6,10 @@
 // term over its definition: Basic, the term as Front), each heading that ends in "?" (Basic, the
 // blocks under it up to the next heading as Back), and each paragraph with a highlight (Cloze, each
 // highlighted run {{c1::…}}, {{c2::…}} in order). The deck is the doc's title, else its slug; the tags
-// are meta.tags, spaces as underscores. Fields are HTML: <b> <i> <code>, <a>, <ul>, <pre>; an image or a
-// table keeps its alt or caption words. Every word of the doc goes through esc, so < > & " ' and { }
-// stay text (only this writer's own {{c1:: opens a cloze) and a tab or a line break never ends a row.
+// are meta.tags, spaces as underscores; both are plain text, as Anki reads them. Fields are HTML: <b>
+// <i> <code>, <a>, <ul>, <pre>; an image or a table keeps its alt or caption words. Every word of a
+// field goes through esc, so < > & " ' and { } stay text (only this writer's own {{c1:: opens a cloze)
+// and a tab or a line break never ends a row.
 // Other blocks make no card and are left out: render-only, since the writers-keep tests hold the
 // registry's writers to every word, and a deck keeps only its cards. Nothing is fetched or read.
 import { toPlainText } from '../index.js';
@@ -21,6 +22,10 @@ const HTML = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39
 /** Doc text as field HTML: on one line, HTML's signs and Anki's cloze braces as entities. */
 const esc = (s) => str(s).replace(/[\t\n\r\v\f\u2028\u2029]+/g, ' ').replace(/[&<>"'{}]/g, (c) => HTML[c]);
 const clean = (s) => str(s).replace(/\s+/g, ' ').trim();
+// The deck and tags columns are plain text, not field HTML: Anki takes them as written, so an entity
+// there would stay in the deck's or tag's name. One holding a " is a quoted CSV field, as Anki's own
+// export writes it, so its quote is never read as the start of one.
+const plain = (s) => (s.includes('"') ? `"${s.replace(/"/g, '""')}"` : s);
 
 const HEADER = ['#separator:tab', '#html:true', '#notetype column:4', '#deck column:5', '#tags column:6'];
 const NO_CARDS = '# No cards in this doc. Cards come from definition lists (a bold term over its definition), headings that end in ? and paragraphs with highlights';
@@ -115,8 +120,8 @@ const term = (it) => esc(clean(inlineText(itemContent(it))));
 function toAnki(doc) {
   const blocks = Array.isArray(doc) ? doc : isMap(doc) ? asList(doc.blocks) : [];
   const meta = isMap(doc) && isMap(doc.meta) ? doc.meta : {};
-  const deck = esc(clean(isMap(doc) ? nonblank(doc.title) || nonblank(meta.title) || nonblank(doc.slug) || nonblank(meta.slug) : '') || 'Default');
-  const tags = asList(meta.tags).map((t) => esc(clean(t).replace(/ /g, '_'))).filter(Boolean).join(' ');
+  const deck = plain(clean(isMap(doc) ? nonblank(doc.title) || nonblank(meta.title) || nonblank(doc.slug) || nonblank(meta.slug) : '') || 'Default');
+  const tags = plain(asList(meta.tags).map((t) => clean(t).replace(/ /g, '_')).filter(Boolean).join(' '));
   const rows = [];
   const path = [];
   const card = (front, back, kind) => {

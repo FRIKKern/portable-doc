@@ -8,6 +8,7 @@ import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { format } from './formats/pandoc-json.js';
 import { fromPandocJson, pandocRoot } from './pandoc-json-import.js';
+import { toPandocJson } from './pandoc-json.js';
 
 // A file in the shape pandoc 3 writes (api 1.23.1), with every node the reader maps; also import's claims sample.
 const FILE = fs.readFileSync(new URL('../cli/fixtures/import-claims/pandoc-json.json', import.meta.url), 'utf8');
@@ -51,6 +52,28 @@ test('a pandoc 3 file reads as its meta and every mapped node: headings, marks, 
     { type: 'footnote', notes: [{ text: 'Check twice.' }] },
   ]);
   assert.deepEqual(notices.map(({ code, path, count }) => ({ code, path, count })), [{ code: 'table_spans_dropped', path: '/blocks/11', count: 1 }]);
+});
+
+test('a callout\'s title attribute is its title: what toPandocJson writes reads back with it, and a title saying only the tone is none', () => {
+  const callouts = [
+    { type: 'callout', tone: 'warning', title: 'Mind the cliff', content: [t('Stay on the path.')] },
+    { type: 'callout', tone: 'success', title: 'Pack light', content: [t('Less is more.')], slots: { body: [{ type: 'paragraph', content: [t('Really.')] }] } },
+    { type: 'callout', tone: 'info', content: [t('No title.')] },
+  ];
+  const { doc, notices } = fromPandocJson(toPandocJson({ blocks: callouts }));
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(doc.blocks, callouts);
+  assert.deepEqual(notices, []);
+  // ::: {.note title="…"} in Pandoc's Markdown is the same attribute; a lead title Div still wins, and a div of no tone stays its blocks.
+  const div = (classes, pairs, ...blocks) => ({ t: 'Div', c: [['', classes, pairs], blocks] });
+  const lead = div(['title'], [], para(s('Lead')));
+  const read = fromPandocJson(ast([div(['note'], [['title', ' Two\n words ']], para(s('a'))), div(['note'], [['title', 'Other']], lead, para(s('b'))), div(['note'], [['title', 'note']], para(s('c'))), div(['box'], [['title', 'Not a callout']], para(s('d')))])).doc;
+  assert.deepEqual(read.blocks, [
+    { type: 'callout', tone: 'info', title: 'Two words', content: [t('a')] },
+    { type: 'callout', tone: 'info', title: 'Lead', content: [t('b')] },
+    { type: 'callout', tone: 'info', content: [t('c')] },
+    { type: 'paragraph', content: [t('d')] },
+  ]);
 });
 
 test('api 1.22 and 1.23 read with no notice; any other version reads with one notice', () => {
@@ -125,4 +148,54 @@ test('anything at all reads without throwing, as a valid doc or a failure', () =
     const { doc, failure } = fromPandocJson(input);
     assert.ok(failure || validate(doc).ok, String(input));
   }
+});
+
+test('a list of ☐ and ☒ items, which toPandocJson writes for a checklist, reads back as that checklist', () => {
+  const blocks = [
+    { type: 'list', ordered: false, task: true, items: [{ content: [t('pack water')], checked: true }, { content: [t('check the stove')], checked: false }] },
+    {
+      type: 'list', ordered: true, start: 4, task: true, items: [
+        { content: [{ type: 'strong', children: [t('bold')] }, t(' first')], checked: true },
+        { content: [], checked: false, children: [{ type: 'list', ordered: false, task: true, items: [{ content: [t('nested')], checked: true }] }] },
+      ],
+    },
+  ];
+  const inside = { type: 'list', ordered: false, task: true, items: [{ content: [t('inside')], checked: false }] };
+  const all = [...blocks, { type: 'callout', tone: 'success', content: [t('tip')], slots: { body: [inside] } }];
+  for (const runs of [false, true]) {
+    const { doc, notices } = fromPandocJson(toPandocJson({ blocks: all }, { runs }));
+    assert.deepEqual(validate(doc), { ok: true });
+    assert.deepEqual(notices, []);
+    assert.deepEqual(doc.blocks, [...blocks, { type: 'callout', tone: 'success', content: [t('tip')], slots: { body: [inside] } }]);
+  }
+  // pandoc's own task list, - [x] done, is the same Plain: ☒, a Space, the words.
+  const box = (c, ...rest) => [{ t: 'Plain', c: [s(c), { t: 'Space' }, ...rest] }];
+  assert.deepEqual(fromPandocJson(ast([{ t: 'BulletList', c: [box('☒', s('done')), box('☐', s('to'), { t: 'Space' }, s('do'))] }])).doc.blocks, [
+    { type: 'list', ordered: false, task: true, items: [{ content: [t('done')], checked: true }, { content: [t('to do')], checked: false }] },
+  ]);
+  // A list where only some items lead with a box is no checklist: its words stay as written.
+  assert.deepEqual(fromPandocJson(ast([{ t: 'BulletList', c: [box('☐', s('a')), [{ t: 'Plain', c: [s('plain')] }]] }])).doc.blocks, [
+    { type: 'list', ordered: false, items: [[t('☐ a')], [t('plain')]] },
+  ]);
+  // A box with no Space after it is a word, not a box; so is a box that is not the item's first node.
+  assert.deepEqual(fromPandocJson(ast([{ t: 'BulletList', c: [[{ t: 'Plain', c: [s('☒done')] }], [{ t: 'Plain', c: [s('☒'), s('x')] }]] }])).doc.blocks, [
+    { type: 'list', ordered: false, items: [[t('☒done')], [t('☒x')]] },
+  ]);
+  assert.deepEqual(fromPandocJson(ast([{ t: 'BulletList', c: [[{ t: 'Plain', c: [{ t: 'Emph', c: [s('☒')] }, { t: 'Space' }, s('x')] }]] }])).doc.blocks, [
+    { type: 'list', ordered: false, items: [[{ type: 'em', children: [t('☒')] }, t(' x')]] },
+  ]);
+});
+
+test('a long checklist and one nested deep read in under 1 s', () => {
+  const item = (c) => [{ t: 'Plain', c: [s(c), { t: 'Space' }, s('item')] }];
+  const long = ast([{ t: 'BulletList', c: Array.from({ length: 100_000 }, (_, k) => item(k % 2 ? '☒' : '☐')) }]);
+  const { doc } = underBudget(1000, () => fromPandocJson(long));
+  assert.equal(validate(doc).ok, true);
+  assert.equal(doc.blocks[0].task, true);
+  assert.equal(doc.blocks[0].items.length, 100_000);
+  let deep = item('☐');
+  for (let k = 0; k < 200; k++) deep = [...item('☒'), { t: 'BulletList', c: [deep] }];
+  const nested = underBudget(1000, () => fromPandocJson(ast([{ t: 'BulletList', c: [deep] }])));
+  assert.equal(validate(nested.doc).ok, true);
+  assert.equal(nested.doc.blocks[0].task, true);
 });

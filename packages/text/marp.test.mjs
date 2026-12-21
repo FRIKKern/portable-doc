@@ -4,7 +4,10 @@
 // No text of the doc becomes a comment or a directive, and the same doc gives the same bytes.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { toMarkdown } from './index.js';
+import { fromMarp } from './marp-import.js';
 import { toMarp } from './marp.js';
 import { keeps, writer } from './writers/marp.js';
 
@@ -107,11 +110,64 @@ test('text starting with <!-- or _class: is escaped, and Notes cannot close thei
   assert.deepEqual(lines.filter((l) => /<!--|-->/.test(l) && !/\\<!--/.test(l)), ['<!--', '-->']);
   assert.ok(!lines.some((l) => /^\s*_class:/.test(l)), out);
   assert.ok(lines.includes('\\_class: invert') && lines.includes('## \\<!-- theme: gaia -->'), out);
-  // Each Notes line that YAML could read as a key is led by a backslash.
+  // No Notes line is a YAML key or flow mapping: the colon that would end the key, or the { that opens it, is escaped.
   const said = out.slice(out.indexOf('<!--\n') + 5, out.lastIndexOf('\n-->'));
-  assert.ok(said.split('\n').every((l) => l === '' || !/:|^[{[]/.test(l) || l.startsWith('\\')), said);
+  assert.deepEqual(said.split('\n').filter((l) => /^\s*[\w"']+\s*:|^\s*[{?]/.test(l)), [], said);
+  assert.ok(said.includes('paginate\\: false') && said.includes('\\{class: invert}'), said);
   // A divider and a --- in the text are no slide break: one break, before the heading.
   assert.equal(lines.filter((l) => l === '---').length, 3, out);
+});
+
+test('Notes read back as written: a colon, a list, code and a quoted key keep their words, and no line becomes a directive', () => {
+  const said = [
+    p('Note: say the date at 10:30.'),
+    p('theme: gaia'),
+    p('_class:lead'),
+    p('"paginate": false'),
+    p('? theme'),
+    { type: 'list', items: [t('first: dig'), t('second')] },
+    { type: 'paragraph', content: [{ type: 'text', value: 'size', marks: ['code'] }, { type: 'text', value: ': 16:9' }] },
+    { type: 'code', lang: 'yaml', value: 'theme: gaia\nsize: 4:3' },
+  ];
+  const out = toMarp({ title: 'Deck', blocks: [h(2, 'One'), p('Body.'), notes(...said)] });
+  const { doc, notices } = fromMarp(out);
+  // The writer's own front matter is the only thing read as a directive.
+  assert.deepEqual(notices.filter((n) => n.code === 'deck_directives_dropped').flatMap((n) => n.keys), ['marp', 'paginate'], out);
+  const back = doc.blocks.find((b) => b.type === 'expandable');
+  assert.equal(back?.summary, 'Notes', out);
+  assert.equal(toMarkdown(back.blocks), toMarkdown(said), out);
+  // The code block is written untouched.
+  assert.ok(out.includes('```yaml\ntheme: gaia\nsize: 4:3\n```'), out);
+});
+
+test('a flow mapping after a YAML anchor, tag or --- in Notes is escaped, holds no directive and reads back as written', () => {
+  const lines = ['&a {1: x, class: invert}', '!!map {1: x, class: invert}', '&a{class: invert}', '--- {class: invert}', '--- &a !!map {class: invert}', '&a !!map ? class'];
+  const said = [...lines.map(p), { type: 'paragraph', content: [...t('&a'), { type: 'code', value: 'b' }, ...t(' {class: invert}')] }];
+  const out = toMarp({ title: 'Deck', blocks: [h(2, 'One'), notes(...said)] });
+  const body = out.slice(out.indexOf('<!--\n') + 5, out.lastIndexOf('\n-->')).split('\n');
+  // Each { or ? that would open a mapping is led by a backslash; the line with code in its anchor is led by one instead.
+  for (const line of lines) {
+    const written = body.find((l) => l.replaceAll('\\', '') === line);
+    assert.equal(written?.[written.search(/[{?]/) - 1], '\\', `${line}\n${out}`);
+  }
+  assert.ok(body.includes('\\&a`b` {class: invert}'), out);
+  const { doc, notices } = fromMarp(out);
+  assert.deepEqual(notices.filter((n) => n.code === 'deck_directives_dropped').flatMap((n) => n.keys), ['marp', 'paginate'], out);
+  assert.equal(toMarkdown(doc.blocks.find((b) => b.type === 'expandable')?.blocks ?? []), toMarkdown(said), out);
+  assert.equal(validate(doc).ok, true, JSON.stringify(validate(doc)));
+});
+
+test('a code span of three backticks opens no fence in Notes, so a key line after it is still escaped', () => {
+  const said = [{ type: 'list', ordered: true, items: [[...t('a: b\n'), { type: 'text', value: 'x``y', marks: ['code'] }]] }, p('class: invert')];
+  const out = toMarp({ title: 'Deck', blocks: [h(2, 'One'), notes(...said)] });
+  const body = out.slice(out.indexOf('<!--\n') + 5, out.lastIndexOf('\n-->')).split('\n');
+  assert.ok(body.includes('   ```x``y```') && body.includes('class\\: invert'), out);
+  const { doc, notices } = fromMarp(out);
+  assert.deepEqual(notices.filter((n) => n.code === 'deck_directives_dropped').flatMap((n) => n.keys), ['marp', 'paginate'], out);
+  assert.equal(toMarkdown(doc.blocks.find((b) => b.type === 'expandable')?.blocks ?? []), toMarkdown(said), out);
+  assert.equal(validate(doc).ok, true, JSON.stringify(validate(doc)));
+  // A real fence still keeps its code as written.
+  assert.ok(toMarp({ blocks: [notes({ type: 'code', lang: 'yaml', value: 'class: invert' })] }).includes('```yaml\nclass: invert\n```'));
 });
 
 test('an empty doc and empty blocks write the front matter alone', () => {
@@ -142,4 +198,28 @@ test('a hostile doc of many slides, lists and notes writes in budget, the same b
   assert.equal(toMarp(doc), out);
   assert.equal(out.match(/^<!--$/gm).length, 400);
   assert.ok(!/^\s*_class:/m.test(out));
+});
+
+test('code holding a long run of blank lines, on a slide or in the notes, is written in linear time', () => {
+  const value = `a${'\n'.repeat(100_000)}b`;
+  const code = { type: 'code', lang: 'js', value };
+  const out = underBudget(250, () => toMarp([h(2, 'One'), code, notes(code)]));
+  assert.equal(out, `---\nmarp: true\npaginate: true\n---\n\n## One\n\n\`\`\`js\n${value}\n\`\`\`\n\n<!--\n\`\`\`js\n${value}\n\`\`\`\n-->\n`);
+});
+
+test('a slide of many notes, then many blocks with no words, is cut in linear time', () => {
+  const said = Array.from({ length: 12_000 }, () => notes(p('Speak slowly.')));
+  const empty = Array.from({ length: 12_000 }, () => ({ type: 'paragraph', content: [] }));
+  const out = underBudget(250, () => toMarp([h(2, 'One'), ...said, ...empty]));
+  assert.equal(out, `---\nmarp: true\npaginate: true\n---\n\n## One\n\n${Array(12_000).fill('<!--\nSpeak slowly.\n-->').join('\n\n')}\n`);
+});
+
+test('a long list holding many other fields is cut into slides in linear time, as the same list without them', () => {
+  const extra = Object.fromEntries(Array.from({ length: 12_000 }, (_, i) => [`k${i}`, 0]));
+  for (const type of ['list', 'ordered-list']) {
+    const items = Array(12_000).fill('x');
+    const out = underBudget(250, () => toMarp([{ type, ...extra, items }]));
+    assert.equal(out, toMarp([{ type, items }]), type);
+  }
+  assert.equal(toMarp([{ type: 'list', ...extra, items: Array(24).fill('x') }]), `---\nmarp: true\npaginate: true\n---\n\n${Array(12).fill('- x').join('\n')}\n\n---\n\n${Array(12).fill('- x').join('\n')}\n`);
 });

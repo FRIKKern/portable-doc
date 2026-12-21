@@ -154,3 +154,60 @@ test('a 2 MB doc of markup, every heading level and footnote markers is written 
   assert.equal(all(topic, 'section').length, Math.ceil((blocks.length - 1) / 12));
   assert.equal(all(topic, 'fn').length, 1);
 });
+
+test('a heading or alt holding a long run of spaces is put on one line in linear time, its words unchanged', () => {
+  // /\s*\n\s*/ tried every start in a run with no line break, quadratic: seconds for these runs on its own.
+  const run = ' '.repeat(100_000);
+  const doc = { title: 'Run', blocks: [{ type: 'h1', text: `a${run}b \n c` }, { type: 'image', src: 'https://example.com/a.png', alt: `x${run}y` }] };
+  const out = underBudget(500, () => toDita(doc));
+  assert.equal(out, [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">',
+    '<topic id="run">',
+    '<title>Run</title>',
+    '<body>',
+    `<section><title>a${run}b c</title>`,
+    `<image href="https://example.com/a.png" placement="break"><alt>x${run}y</alt></image>`,
+    '</section>',
+    '</body>',
+    '</topic>',
+    '',
+  ].join('\n'));
+});
+
+test('code, a code tab or a diff holding a long run of line ends is written in linear time, its lines unchanged', () => {
+  // /\n+$/ tried again from each line end of a run that something follows, quadratic: seconds for these runs on its own.
+  const run = '\n'.repeat(50_000);
+  const doc = {
+    title: 'Run',
+    blocks: [
+      { type: 'code', lang: 'js', code: `a${run}b${run}` },
+      { type: 'code-tabs', tabs: [{ label: 'T', code: `c${run}d\r\n${run}` }] },
+      { type: 'diff', diff: `+e${run}-f${run}` },
+    ],
+  };
+  const out = underBudget(250, () => toDita(doc));
+  assert.equal(out, [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">',
+    '<topic id="run">',
+    '<title>Run</title>',
+    '<body>',
+    `<codeblock outputclass="language-js">a${run}b</codeblock>`,
+    '<p><b>T</b></p>',
+    `<codeblock>c${run}d&#13;</codeblock>`,
+    `<codeblock outputclass="language-diff">+e${run}-f</codeblock>`,
+    '</body>',
+    '</topic>',
+    '',
+  ].join('\n'));
+});
+
+test('code cut of its closing line ends reads as /\\n+$/ cut it: only \\n goes, \\r and line separators stay', () => {
+  const sources = ['', '\n', '\n\n\n', 'x', 'x\n', 'x\n\n', '\r\n', 'x\r\n\r\n', 'x\n\r', 'x \n', 'x ', ' \n', 'a\n\nb'];
+  for (const source of sources) {
+    const old = source.replace(/\n+$/, '');
+    const want = old.trim() === '' ? '<body/>' : `<body>\n<codeblock>${old.replaceAll('\r', '&#13;')}</codeblock>\n</body>`;
+    assert.equal(toDita([{ type: 'code', code: source }]).split('\n').slice(4, -2).join('\n'), want, JSON.stringify(source));
+  }
+});

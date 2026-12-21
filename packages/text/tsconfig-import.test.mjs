@@ -131,6 +131,15 @@ test('a 10,000-deep option, 100,000 paths entries and 5 MB strings end with the 
   assert.match(unclosed.failure.message, /never closed/);
 });
 
+test('a /* note of 200,000 blank lines before its * line reads as the same note, under 1 s', () => {
+  // /^\s*\*+ ?/gm ran from each line start of the blank run to its end, quadratic: about 17 s for this alone.
+  const blank = '\n'.repeat(200_000);
+  const text = `{ "compilerOptions": {\n  /*${blank}   * Catch more mistakes.\n\t\u00a0* Before they ship.${blank}*/\n  "strict": true } }`;
+  const { doc, notices } = underBudget(1000, () => fromTsconfig(text));
+  assert.deepEqual(notices, []);
+  assert.deepEqual(doc.blocks.map(short), ['## Type checking', [HEAD, '`strict` | `true` | Turns on every strict type check | Catch more mistakes. Before they ship.']]);
+});
+
 test('the format file reads its sample as import, convert, MCP and the playground do', () => {
   const { doc, notices } = format.read(format.sample, { name: 'tsconfig.json' });
   assert.deepEqual(notices, []);

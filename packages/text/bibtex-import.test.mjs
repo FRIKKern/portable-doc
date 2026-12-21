@@ -11,6 +11,7 @@ import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { importText } from '../cli/commands/import.js';
 import { main } from '../cli/index.js';
+import { decodeLatex } from './bibtex-import.js';
 import { fromBibtex } from './index.js';
 import { workMeter } from './import-work.js';
 
@@ -67,6 +68,17 @@ test('past three authors the line names the first and et al., a key met again ke
   assert.ok(validate(doc).ok);
 });
 
+test('LaTeX control spaces and line breaks read as spaces and hyphen and italic hints as nothing: no backslash is left and no word is lost', () => {
+  const bib = String.raw`@inproceedings{doe2020,
+  author = {Doe, Jane},
+  title = {Proc.\ of the {\LaTeX}\ Users\\Group: hyph\-ens, 10\,000\/ items\@.},
+  booktitle = {Proc.\ ACM}, year = 2020}`;
+  const { doc, notices } = fromBibtex(bib);
+  assert.deepEqual(notices, []);
+  assert.deepEqual(doc.blocks, [{ type: 'paragraph', id: 'doe2020', content: [t('Doe (2020). Proc. of the LaTeX Users Group: hyphens, 10 000 items. Proc. ACM.')] }]);
+  assert.ok(validate(doc).ok);
+});
+
 test('check with portable-doc.json references resolves [@knuth1984] and names an unknown key', async () => {
   fs.mkdirSync(path.join(tmp, '.git'));
   fs.writeFileSync(path.join(tmp, 'refs.bib'), BIB);
@@ -98,6 +110,19 @@ test('check with portable-doc.json references resolves [@knuth1984] and names an
   const gone = await call(['check', 'paper.json']);
   assert.equal(gone.status, 2);
   assert.match(gone.stderr, /references .*gone\.json/);
+});
+
+test('a text symbol reads as its character, so a title exported as Don{\\textquoteright}t keeps its apostrophe and no dash or ellipsis is lost', () => {
+  const { doc } = fromBibtex(String.raw`@misc{roe2020,
+  author = {Roe, Rita},
+  title = {Don{\textquoteright}t Stop {\textendash} the {\textquotedblleft}Last{\textquotedblright} Mile\ldots{} \S 3},
+  publisher = {Acme{\texttrademark} {\textemdash} \copyright{} 2020},
+  year = 2020
+}`);
+  assert.deepEqual(doc.blocks, [{ type: 'paragraph', id: 'roe2020', content: [t('Roe (2020). Don’t Stop – the “Last” Mile… §3. Acme™ — © 2020.')] }]);
+  // A letter's control word still ends at its {} or eats its spaces, and an unknown one still goes.
+  assert.equal(decodeLatex(String.raw`Stra\ss e, \o{}x, \LaTeX\ is \emph{here}`), 'Straße, øx, LaTeX is here');
+  assert.ok(validate(doc).ok);
 });
 
 test('every character draws on the meter it is handed; 100,000 entries finish under 2 s of CPU, unbalanced braces and doubling @string macros under 1 s', () => {

@@ -120,3 +120,12 @@ test('lists nested 100,000 deep, under 100 KB zipped, are cut by the work meter 
   assert.equal(lists.length, MAX_DEPTH - 1);
   assert.deepEqual(lists.at(-1).items, [{ content: [text('deep')] }]);
 });
+
+test('a tag holding a long run of name characters with no = after them reads its attributes in linear time', () => {
+  // 100,000 letters and 50,000 a: pairs: each start inside the run was tried and scanned to its end, a square in its length.
+  const junk = ` ${'a'.repeat(100_000)} ${'a:'.repeat(50_000)}`;
+  const bytes = odt({ 'content.xml': content(p(`Plain <text:span text:style-name="T1"${junk}>bold</text:span>`), styles) });
+  const got = underBudget(300, () => readOdt(bytes));
+  assert.equal(got.error, undefined);
+  assert.deepEqual(got.doc.blocks, [{ type: 'paragraph', content: [text('Plain '), { type: 'strong', children: [text('bold')] }] }]);
+});

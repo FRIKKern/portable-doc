@@ -41,6 +41,10 @@ export function committedLinks(root) {
 }
 
 function main() {
+  if (process.argv.length > 2) {
+    console.error('usage: node scripts/check-links.mjs');
+    return 2;
+  }
   const root = fs.realpathSync(fileURLToPath(new URL('..', import.meta.url)));
   const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: root, encoding: 'utf8' });
   if (top.status !== 0) {

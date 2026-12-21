@@ -18,8 +18,14 @@ import { MAX_DEPTH, TOO_DEEP, asList, isMap, nonblank, safeImageUrl, safeUrl, st
 import { cellContent, heldText, itemContent, listChildren, tableParts } from '../confluence.js';
 import { slug } from '../heading-anchors.js';
 
+// Code, a TeX formula or an address as written: @ { } become @@ @{ @}, so none is read as a command.
+const escCode = (s) => str(s).replace(/[@{}]/g, '@$&');
+// Pairs makeinfo and TeX set as one mark in running text: -- and --- dashes, `` and '' quotes. An
+// empty @w{} between the two keeps each character as written (code is set as written, unpaired).
+const LIGATURE = /-(?=-)|`(?=`)|'(?=')/g;
+const PAIR = /^(?:--|``|'')$/;
 /** Text as Texinfo shows it as written: the one escape every word of the doc goes through. */
-const esc = (s) => str(s).replace(/[@{}]/g, '@$&');
+const esc = (s) => escCode(s).replace(LIGATURE, '$&@w{}');
 const oneLine = (s) => str(s).replace(/\s+/g, ' ').trim();
 // One argument of a command whose arguments a comma parts (@uref, @image): escaped, its commas @comma{}.
 const arg = (s) => esc(oneLine(s)).replace(/,/g, '@comma{}');
@@ -27,12 +33,25 @@ const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
 // Inline content as one paragraph: its lines trimmed, a blank one (which would end it) dropped.
 const para = (s) => s.split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
 const lines = (s) => join(s.split(/\n[ \t]*\n\s*/).map(para));
-function wrap(cmd, s) {
+
+// Inline Texinfo is built as a piece [lead, core, trail]: the white space before and after (as trim reads
+// it) and the words between; all white space is [s, '', '']. A mark wraps the core and two pieces join
+// without reading either again, so a word deep in nested marks, a long run of white space under many
+// marks and a text with many marks are written in linear time: trimming the whole string at each mark
+// read it all again, a square in the marks.
+// A piece also carries the first and last character of its words, so two pieces that meet with
+// nothing between are parted where they make a pair (a- and -b) without reading the joined words:
+// slicing the grown words at each join made V8 flatten them each time, a square in the runs.
+const piece = (s) => {
   const core = s.trim();
-  if (!cmd || core === '') return s;
+  if (core === '') return [s, '', '', '', ''];
   const lead = s.length - s.trimStart().length;
-  return `${s.slice(0, lead)}@${cmd}{${core}}${s.slice(lead + core.length)}`;
-}
+  return [s.slice(0, lead), core, s.slice(lead + core.length), core[0], core[core.length - 1]];
+};
+const joined = (a, b) => (a[2] + b[0] === '' && PAIR.test(a[4] + b[3]) ? `${a[1]}@w{}${b[1]}` : a[1] + a[2] + b[0] + b[1]);
+const cat = (a, b) => (a[1] === '' ? [a[0] + b[0], b[1], b[2], b[3], b[4]] : b[1] === '' ? [a[0], a[1], a[2] + b[0], a[3], a[4]] : [a[0], joined(a, b), b[2], a[3], b[4]]);
+// A mark around the words, the white space around them left outside; none around white space alone.
+const wrap = (cmd, r) => (!cmd || r[1] === '' ? r : [r[0], `@${cmd}{${r[1]}}`, r[2], '@', '}']);
 const bold = (s) => (nonblank(s) ? `@strong{${esc(oneLine(s))}}` : '');
 
 // The doc's notes, which a [n] after a word writes as @footnote, and the ones written: set for one call.
@@ -58,10 +77,10 @@ function link(href, label) {
   const words = oneLine(label);
   const url = safeUrl(href);
   if (url === null || url.startsWith('#')) return esc(words);
-  const to = esc(url).replace(/,/g, '%2C');
+  const to = escCode(url).replace(/,/g, '%2C');
   return words === '' || words === url ? `@uref{${to}}` : `@uref{${to}, ${arg(words)}}`;
 }
-const mono = (v) => (oneLine(v) === '' ? (v === '' ? '' : ' ') : `@code{${esc(oneLine(v))}}`);
+const mono = (v) => (oneLine(v) === '' ? (v === '' ? '' : ' ') : `@code{${escCode(oneLine(v))}}`);
 
 const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');
 const markAttr = (m, k) => (isMap(m) ? str((isMap(m.attrs) ? m.attrs[k] : undefined) ?? m[k]) : '');
@@ -88,34 +107,38 @@ function leaf(n, linked) {
     else if (name === 'tag') value = `#${markAttr(m, 'name')}`;
     else if (name === 'valueref') value = markAttr(m, 'fallback');
   }
-  let out = url !== undefined ? link(url, value) : code ? mono(value) : text(value);
+  let out = piece(url !== undefined ? link(url, value) : code ? mono(value) : text(value));
   for (const w of wraps) out = wrap(w, out);
   return out;
 }
 
 /** Inline content as Texinfo, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
 function inline(nodes, depth = 0, linked = false) {
-  if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
-  if (typeof nodes === 'string' || typeof nodes === 'number') return text(str(nodes));
-  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, depth + 1, linked)).join('');
-  if (!isMap(nodes)) return '';
+  const [lead, core, trail] = pieces(nodes, depth, linked);
+  return lead + core + trail;
+}
+function pieces(nodes, depth, linked) {
+  if (depth >= MAX_VALUE_DEPTH) return piece(esc(TOO_DEEP));
+  if (typeof nodes === 'string' || typeof nodes === 'number') return piece(text(str(nodes)));
+  if (Array.isArray(nodes)) return unwrap(nodes).reduce((out, n) => cat(out, pieces(n, depth + 1, linked)), piece(''));
+  if (!isMap(nodes)) return piece('');
   const n = nodes;
-  const kids = () => inline(asList(n.children), depth + 1, linked);
+  const kids = () => pieces(asList(n.children), depth + 1, linked);
   const type = str(n.type);
   if (Object.hasOwn(MARK_OF, type)) return wrap(MARK_OF[type], kids());
   switch (type) {
     case 'text': return leaf(n, linked);
-    case 'code': return mono(codeValue(n));
-    case 'link': return linked ? kids() : link(str(n.href), inlineText(asList(n.children)));
-    case 'hardBreak': case 'break': return '@*\n';
-    case 'wikilink': return esc((str(n.alias) || inlineText(n.children) || str(n.target)).trim());
-    case 'blockref': return esc(`^${str(n.anchor)}`);
-    case 'tag': return esc(`#${str(n.name)}`);
-    case 'chip': return esc([str(n.text), str(n.note)].filter(Boolean).join(' — '));
-    case 'valueref': return esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback));
+    case 'code': return piece(mono(codeValue(n)));
+    case 'link': return linked ? kids() : piece(link(str(n.href), inlineText(asList(n.children))));
+    case 'hardBreak': case 'break': return piece('@*\n');
+    case 'wikilink': return piece(esc((str(n.alias) || inlineText(n.children) || str(n.target)).trim()));
+    case 'blockref': return piece(esc(`^${str(n.anchor)}`));
+    case 'tag': return piece(esc(`#${str(n.name)}`));
+    case 'chip': return piece(esc([str(n.text), str(n.note)].filter(Boolean).join(' — ')));
+    case 'valueref': return piece(esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback)));
     default: {
       const run = unknownRun(n);
-      return run ? inline(run, depth + 1, linked) : esc(objectText(n));
+      return run ? pieces(run, depth + 1, linked) : piece(esc(objectText(n)));
     }
   }
 }
@@ -157,14 +180,18 @@ function quotation(type, parts) {
 const quote = (b, cite = nonblank(fieldOf(b, 'cite'))) => quotation('', [para(inline(body(b))), cite ? `@author ${esc(oneLine(cite))}` : '']);
 const callout = (b, c) => quotation(esc(oneLine(calloutLabel(b))), [para(inline(body(b))), ...under(isMap(b.slots) ? b.slots.body : [], c)]);
 
-// The source in @example, its language as a comment line over it.
+// The source in @example, its language as a comment line over it. Its last newlines are cut in one
+// pass from the end: /\n+$/ tried each newline of a run as a start, so a long run took quadratic time.
 function code(source, lang = '') {
-  const src = str(source).replace(/\n+$/, '');
+  const all = str(source);
+  let end = all.length;
+  while (end > 0 && all[end - 1] === '\n') end--;
+  const src = all.slice(0, end);
   if (src.trim() === '') return '';
   const l = str(lang).trim();
-  return join([/^[\w+#.-]{1,40}$/.test(l) ? `@c ${l}` : '', `@example\n${esc(src)}\n@end example`], '\n');
+  return join([/^[\w+#.-]{1,40}$/.test(l) ? `@c ${l}` : '', `@example\n${escCode(src)}\n@end example`], '\n');
 }
-const inlineMath = (tex) => `@math{${esc(oneLine(tex))}}`;
+const inlineMath = (tex) => `@math{${escCode(oneLine(tex))}}`;
 function equation(b) {
   const tex = str(b.tex).trim();
   return tex === '' ? '' : b.display === true ? code(tex) : inlineMath(tex);
@@ -182,7 +209,7 @@ function image(b, caption = '') {
   const ext = cut && !/^[a-z][a-z0-9+.-]*:\/\/[^/]*$/i.test(url) ? cut[1] : '';
   const file = ext ? url.slice(0, -ext.length - 1) : url;
   // The extension with its dot, as makeinfo joins it to the file: @image{rose,,,A rose,.png}.
-  const args = [esc(file).replace(/,/g, '%2C'), '', '', alt && arg(alt), ext && `.${ext}`];
+  const args = [escCode(file).replace(/,/g, '%2C'), '', '', alt && arg(alt), ext && `.${ext}`];
   while (args.at(-1) === '') args.pop();
   return join([`@image{${args.join(',')}}`, cap && `@emph{${esc(cap)}}`]);
 }
@@ -304,10 +331,13 @@ export function toTexinfo(doc, { body: bare = false } = {}) {
     const title = isMap(doc) && !Array.isArray(doc) ? oneLine(doc.title) : '';
     const shown = esc(title || 'Manual');
     const menu = (s) => (bare || !s.kids.length ? '' : `@menu\n${s.kids.map((k) => `* ${k.name}::`).join('\n')}\n@end menu`);
+    // The notes no marker wrote, made once: the doc's footnote block may stand in it many times.
+    let unused;
+    const noted = () => (unused ??= noteLines(notes, (n) => used.has(n)));
     const nodes = sections.map((s) => {
       const node = bare ? '' : `@node ${s === top ? 'Top' : s.name}\n`;
       const head = s !== top ? `${node}@${s.cmd} ${s.title}` : bare ? '' : `@ifnottex\n${node}@top ${shown}\n@end ifnottex`;
-      return join([head, ...s.out.map((x) => (x === null ? noteLines(notes, (n) => used.has(n)) : x)), menu(s)]);
+      return join([head, ...s.out.map((x) => (x === null ? noted() : x)), menu(s)]);
     });
     const out = join(nodes);
     if (bare) return out === '' ? '' : `${out}\n`;
@@ -385,11 +415,9 @@ export const keeps = {
     words: {
       listed: [
         ['tone', "a setting, written as its label or its format's kind, which writers-keep-callouts.test.mjs checks; the schema types it as a plain string, so the test cannot tell its kind"],
-        ['verdict', 'a setting, written as the colour of the digits; the schema types it as a plain string, so the test cannot tell its kind'],
         ['lang', "a setting, written only as a code block's @c line; the schema types it as a plain string, so the test cannot tell its kind"],
         ['kind', "a setting, written as the chart's shape; the schema types it as a plain string, so the test cannot tell its kind"],
         ['align', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
-        ['mode', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
         ['role', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
         ['id', "a block's name; the schema types it as a plain string, so the test cannot tell its kind"],
         ['source', 'a reference, written as an address or a short commit; the schema types it as a plain string, so the test cannot tell its kind'],

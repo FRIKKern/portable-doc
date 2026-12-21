@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { fromCreole } from './creole-import.js';
 import { toCreole } from './creole.js';
 import { writer } from './writers/creole.js';
 
@@ -81,8 +82,8 @@ test('text holding ** // [[ {{ {{{ ~ | and \\\\ is escaped with ~, as is a line 
     '== Ends with ~=',
     // Creole has no anchors: a link to a section of the doc is its words, as an unsafe one is.
     'click top',
-    // Inline code holding }}}, which would end it early, is escaped text.
-    'a ~}~}~} b',
+    // Inline code holding }}}, which would end a {{{ }}} early, is ##mono## with its markup escaped.
+    '##a ~}~}~} b##',
     'Unsafe ~{~{x~}~}',
     '{{maps/a%20b%7Cc.png|Local ~| map}}',
     // A web address in text stays as written, so the wiki links it; a * beside bold is escaped, and so is a
@@ -132,6 +133,38 @@ test('an address in text keeps a mark run that closes nowhere in its block, and 
   ]);
 });
 
+test('a , or ^ ending sub or sup words, or words just before a ,, or ^^, gets its ~ and reads back whole', () => {
+  const para = (...content) => toCreole([p(...content)]);
+  const back = (s) => fromCreole(s).doc.blocks;
+  const cases = [
+    // A , or ^ ending the marked words would join the closing ,, or ^^: ,,a,,, read as a then a stray ,.
+    [[t('a,', ['sub'])], ',,a~,,,\n'],
+    [[t('b^', ['sup'])], '^^b~^^^\n'],
+    // Only a , or ^: ,,,,, has no words between its marks.
+    [[t(',', ['sub'])], ',,~,,,\n'],
+    [[t('^', ['sup'])], '^^~^^^\n'],
+    // Words ending in , or ^ just before the mark: x,,,a,, read as x then ,a in sub.
+    [[t('x,'), t('a', ['sub'])], 'x~,,,a,,\n'],
+    [[t('x^'), t('b', ['sup'])], 'x~^^^b^^\n'],
+    [[t('a,', ['sub']), t('b', ['sub'])], ',,a~,,,,,b,,\n'],
+    // A ~ before the , is escaped on its own: the , keeps its ~.
+    [[t('x~,'), t('a', ['sub'])], 'x~~~,,,a,,\n'],
+    [[t('a~,', ['sub'])], ',,a~~~,,,\n'],
+    // A leading , or ^, an escaped run, a closing mark before a , and a ~ before the mark need nothing more.
+    [[t(',a', ['sub'])], ',,,a,,\n'],
+    [[t('^b', ['sup'])], '^^^b^^\n'],
+    [[t('a,,', ['sub'])], ',,a~,~,,,\n'],
+    [[t('a', ['sub']), t(',x')], ',,a,,,x\n'],
+    [[t('a~', ['sub'])], ',,a~~,,\n'],
+  ];
+  for (const [content, creole] of cases) {
+    assert.equal(para(...content), creole, creole);
+    assert.deepEqual(back(creole), [p(...content)], creole);
+  }
+  // A , or ^ on its own, or before other words, is as written.
+  assert.equal(para(t('a, b^ c,')), 'a, b^ c,\n');
+});
+
 test('a 1 MB doc of Creole markup as words, headings, lists and code is written in under 1 s of CPU, every mark the words made escaped', () => {
   const evil = '**b** //i// [[javascript:x|y]] {{z.png|q}} {{{c}}} }}} ~ | \\\\ = * # ---- ';
   const blocks = [];
@@ -149,4 +182,34 @@ test('a 1 MB doc of Creole markup as words, headings, lists and code is written 
   assert.equal(read.match(/^=+ /gm).length, n, 'one heading line a heading');
   assert.equal(read.match(/^[*#]+ /gm).length, n + 1, 'one line an item and the note');
   assert.equal(read.match(/w\d+\[1\]/g).length, n, 'each footnote marker kept as typed');
+});
+
+// The line ends after code and the = run ending a heading are found by a walk back from the end, not by
+// /\n+$/ and /=+$/, which retry from each break or = of a long run that more text follows: a square.
+const RUN = 100_000;
+const inside = `a${'\n'.repeat(RUN)}b`;
+
+test('code, a displayed equation, a diff or a code tab holding a long run of line ends is written in linear time', () => {
+  assert.equal(underBudget(250, () => toCreole([{ type: 'code', value: `${inside}\n\n\n` }])), `{{{\n${inside}\n}}}\n`);
+  assert.equal(underBudget(250, () => toCreole([{ type: 'equation', display: true, tex: inside }])), `{{{\n${inside}\n}}}\n`);
+  assert.equal(underBudget(250, () => toCreole([{ type: 'diff', diff: `${inside}\n\n` }])), `{{{\n${inside}\n}}}\n`);
+  assert.equal(underBudget(250, () => toCreole([{ type: 'code-tabs', tabs: [{ label: 'sh', value: `${inside}\n` }] }])), `**sh**\n\n{{{\n${inside}\n}}}\n`);
+});
+
+test('a heading holding a long run of = that more words follow is written in linear time', () => {
+  const run = '='.repeat(RUN);
+  assert.equal(underBudget(250, () => toCreole([h(2, `a${run}b`)])), `== a${run}b\n`);
+  assert.equal(underBudget(250, () => toCreole([h(2, `${run}b`)])), `== ~${run}b\n`);
+  assert.equal(underBudget(250, () => toCreole([h(2, `a ${run}`)])), `== a ${'~='.repeat(RUN)}\n`);
+});
+
+test('only the line ends after code go, and only a = opening or ending a heading gets its ~', () => {
+  assert.equal(toCreole([{ type: 'code', value: '\n  x  \n\n' }]), '{{{\n\n  x  \n}}}\n');
+  assert.equal(toCreole([{ type: 'code', value: 'x\r\n' }]), '{{{\nx\r\n}}}\n');
+  assert.equal(toCreole([{ type: 'code', value: 'x \n' }]), '{{{\nx \n}}}\n');
+  assert.equal(toCreole([{ type: 'code', value: '\n\n\n' }]), '');
+  assert.equal(toCreole([h(2, '=a==b==')]), '== ~=a==b~=~=\n');
+  assert.equal(toCreole([h(2, '=')]), '== ~=\n');
+  assert.equal(toCreole([h(2, '===')]), '== ~=~=~=\n');
+  assert.equal(toCreole([h(2, 'a=b')]), '== a=b\n');
 });

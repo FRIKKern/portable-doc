@@ -262,3 +262,79 @@ test('300 kB of addresses beside marks reads in under 1 s', () => {
     assert.equal(validate(doc).ok, true, unit);
   }
 });
+
+test('a mark closes past a {{{ }}}, [[ ]], {{ }} or << >> opened inside it, which inline reads whole', () => {
+  const para = (s) => fromCreole(s).doc.blocks[0].content;
+  const code = (value) => ({ type: 'code', value });
+  const link = (href, ...children) => ({ type: 'link', href, children });
+  const cases = [
+    ['**see {{{a**b}}}**', [{ type: 'strong', children: [t('see '), code('a**b')] }]],
+    ['//{{{x // y}}}// z', [{ type: 'em', children: [code('x // y')] }, t(' z')]],
+    ['__{{{a__b}}}}__', [{ type: 'underline', children: [code('a__b}')] }]],
+    ['^^{{{a^^b}}}^^', [{ type: 'text', value: 'a^^b', marks: ['sup'] }]],
+    ['//[[https://e.co/a//b|w]]//', [{ type: 'em', children: [link('https://e.co/a//b', t('w'))] }]],
+    ['**[[https://e.co/a**b|w]]**', [{ type: 'strong', children: [link('https://e.co/a**b', t('w'))] }]],
+    ['**<<p**>>>**', [{ type: 'strong', children: [t('p**')] }]],
+    // A {{{ or [[ that closes nowhere is as written, and the mark closes at its run after it.
+    ['**a {{{ b** c', [{ type: 'strong', children: [t('a {{{ b')] }, t(' c')]],
+    ['**a [[ b** c', [{ type: 'strong', children: [t('a [[ b')] }, t(' c')]],
+    // No closer past the {{{ }}}: the ** is as written.
+    ['**{{{a**b}}}', [t('**'), code('a**b')]],
+  ];
+  for (const [s, want] of cases) {
+    const { doc } = fromCreole(s);
+    assert.equal(validate(doc).ok, true, s);
+    assert.deepEqual(para(s), want, s);
+  }
+});
+
+test('a mark round code or a link whose address holds its run reads back as toCreole writes it', () => {
+  const docs = [
+    [{ type: 'strong', children: [t('see '), { type: 'code', value: 'a**b' }] }],
+    [{ type: 'em', children: [{ type: 'code', value: 'x // y' }] }, t(' then '), { type: 'em', children: [t('z')] }],
+    [{ type: 'underline', children: [{ type: 'code', value: '__init__' }] }],
+    [{ type: 'em', children: [{ type: 'link', href: 'https://e.co/a//b', children: [t('w')] }] }],
+    [{ type: 'strong', children: [{ type: 'link', href: 'https://e.co/a**b', children: [t('w')] }, t(' and '), { type: 'code', value: '**' }] }],
+  ];
+  for (const content of docs) {
+    const creole = toCreole({ blocks: [{ type: 'paragraph', content }] });
+    const { doc } = fromCreole(creole);
+    assert.equal(validate(doc).ok, true, creole);
+    assert.deepEqual(doc.blocks, [{ type: 'paragraph', content }], creole);
+  }
+});
+
+test('300 kB of marks round {{{ }}} and pairs holding their run reads in under 1 s', () => {
+  for (const unit of ['**{{{a**b}}} ', '** {{{x}}} ', '**[[a ', '**[[x|y**]] ', '//[[http://a//b|c]] ', '** // __ {{{ [[ << ', '//{{{', '**<<a**>> ', '__{{x__|y}}']) {
+    const { doc } = underBudget(1000, () => fromCreole(unit.repeat(Math.ceil(300_000 / unit.length))));
+    assert.equal(validate(doc).ok, true, unit);
+  }
+});
+
+test('a checklist toCreole writes with ☐ and ☒ reads back as that checklist, nested and ordered too', () => {
+  const docs = [
+    [{ type: 'list', ordered: false, task: true, items: [{ content: [t('pack')], checked: true }, { content: [t('go')], checked: false }] }],
+    [{ type: 'list', ordered: true, task: true, items: [{ content: [t('first')], checked: false }, { content: [], checked: true }] }],
+    [{ type: 'list', ordered: false, task: true, items: [{ content: [t('pack')], checked: true, children: [{ type: 'list', ordered: false, task: true, items: [{ content: [t('water')], checked: false }] }] }] }],
+    [{ type: 'list', ordered: false, task: true, items: [{ content: [t('tent')], checked: false, children: [{ type: 'list', ordered: true, items: [[t('poles')], [t('pegs')]] }] }] }],
+  ];
+  for (const blocks of docs) {
+    const creole = toCreole({ blocks });
+    const { doc } = fromCreole(creole);
+    assert.equal(validate(doc).ok, true, creole);
+    assert.deepEqual(doc.blocks, blocks, creole);
+  }
+  // A list with an item that opens with no box is no checklist, and ~☐ is the words ☐.
+  assert.deepEqual(fromCreole('* ☐ a\n* b\n\n* ~☐ c\n').doc.blocks, [
+    { type: 'list', ordered: false, items: [[t('☐ a')], [t('b')]] },
+    { type: 'list', ordered: false, items: [[t('☐ c')]] },
+  ]);
+  assert.deepEqual(fromCreole('* ☐x\n').doc.blocks, [{ type: 'list', ordered: false, items: [[t('☐x')]] }]);
+});
+
+test('300 kB of checklist items, boxed and not, reads in under 1 s', () => {
+  for (const unit of ['* ☐ a\n', '* ☒ a\n** ☐ b\n', '* ☐ a\n* b\n', '# ☒\n', '* ☐ **a\n']) {
+    const { doc } = underBudget(1000, () => fromCreole(unit.repeat(Math.ceil(300_000 / unit.length))));
+    assert.equal(validate(doc).ok, true, unit);
+  }
+});

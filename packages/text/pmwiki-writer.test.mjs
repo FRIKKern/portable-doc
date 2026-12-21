@@ -5,6 +5,7 @@
 // PmWiki markup in it (and { } < >) stays text.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { fromPmWiki } from './pmwiki-import.js';
 import { MAX_DEPTH, TOO_DEEP } from './util.js';
@@ -750,5 +751,43 @@ test('P2-3 (v2): 50k and 100k interior whitespace runs on code, paragraph, diff 
       const out = underBudget(250, () => toPmWiki(doc));
       assert.ok(out.length > N);
     }
+  }
+});
+
+test('the [==] toPmWiki writes between marks reads back as nothing: marks, nested marks, link words and table cells', () => {
+  const s = (...children) => ({ type: 'strong', children });
+  const e = (...children) => ({ type: 'em', children });
+  const docs = [
+    [p(t('a', ['strong']), t('b', ['em']))],
+    [p(t('a', ['strong', 'em']), t('b', ['strong']))],
+    [p(t('x', ['em', 'underline']))],
+    [p(t('x', ['strong', 'strike']))],
+    [p(t('see '), t('x', ['strong', 'em', 'underline']), t(' then'))],
+    [p({ type: 'link', href: 'https://example.com/a', children: [s(t('a')), e(t('b'))] })],
+    [{ type: 'table', head: [[s(t('a')), e(t('b'))], [t('c')]], rows: [[[e(t('x')), s(t('y'))], [{ type: 'underline', children: [e(t('z'))] }]]] }],
+    [{ type: 'heading', level: 2, content: [s(t('a')), e(t('b'))] }],
+  ];
+  const read = [
+    [p(s(t('a')), e(t('b')))],
+    [p(s(e(t('a'))), s(t('b')))],
+    [p({ type: 'underline', children: [e(t('x'))] })],
+    [p({ type: 'strikethrough', children: [s(t('x'))] })],
+    [p(t('see '), { type: 'underline', children: [s(e(t('x')))] }, t(' then'))],
+    [p({ type: 'link', href: 'https://example.com/a', children: [s(t('a')), e(t('b'))] })],
+    [{ type: 'table', head: [[s(t('a')), e(t('b'))], [t('c')]], rows: [[[e(t('x')), s(t('y'))], [{ type: 'underline', children: [e(t('z'))] }]]] }],
+    [{ type: 'heading', level: 2, content: [s(t('a')), e(t('b'))] }],
+  ];
+  docs.forEach((blocks, i) => {
+    const written = toPmWiki(blocks);
+    assert.ok(written.includes('[==]'), written);
+    const { doc } = fromPmWiki(written);
+    assert.equal(validate(doc).ok, true, written);
+    assert.deepEqual(doc.blocks, read[i], written);
+  });
+  // Doc text holding [==] is escaped, and reads back as the words it was.
+  for (const words of ['[==]', 'a[==]b', '[=[==]=]']) {
+    const { doc } = fromPmWiki(toPmWiki([p(t(words))]));
+    assert.equal(validate(doc).ok, true, words);
+    assert.deepEqual(doc.blocks, [p(t(words))], words);
   }
 });

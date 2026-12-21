@@ -3,6 +3,14 @@ export const MAX_HTML_BYTES = 8 * 1024 * 1024;
 // The reader route refuses a body over 2 MiB (decision 0006); refuse it here, before the round trip.
 export const MAX_BODY_BYTES = 2 * 1024 * 1024;
 
+// Drop a path's trailing slashes by walking back from its end: /\/+$/ tries every slash run from each start, so
+// a long run of / before a last letter cost a square of its length.
+function trimTrailingSlashes(path) {
+  let end = path.length;
+  while (end > 0 && path.charCodeAt(end - 1) === 47) end--;
+  return path.slice(0, end);
+}
+
 export function readerUrl(base) {
   if (!base) return { error: 'render needs BARKPARK_URL, the Barkpark base URL whose reader renders the doc' };
   if (typeof base !== 'string' || base.includes('\0')) return { error: 'BARKPARK_URL is not a URL' };
@@ -14,7 +22,7 @@ export function readerUrl(base) {
   }
   if (url.username || url.password) return { error: 'BARKPARK_URL must not carry a user or password; put the credential in BARKPARK_TOKEN' };
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return { error: `BARKPARK_URL must be http or https, got ${url.protocol}` };
-  return { url: `${url.origin}${url.pathname.replace(/\/+$/, '')}${RENDER_PATH}` };
+  return { url: `${url.origin}${trimTrailingSlashes(url.pathname)}${RENDER_PATH}` };
 }
 
 async function readCapped(response) {

@@ -58,7 +58,14 @@ export function sessionParts(source) {
     if (promptOf(line) === prompt || !parts.length) parts.push([line]);
     else parts[parts.length - 1].push(line);
   }
-  return parts.map((p) => p.join('\n').replace(/\n+$/, '')).filter((p) => p.trim() !== '');
+  return parts.map((p) => trimNewlines(p.join('\n'))).filter((p) => p.trim() !== '');
+}
+
+/** A text without its trailing newlines, in one pass from its end (a /\n+$/ retries at every newline of a run). */
+function trimNewlines(text) {
+  let end = text.length;
+  while (end > 0 && text.charCodeAt(end - 1) === 10) end--;
+  return text.slice(0, end);
 }
 
 /** A terminal block of a session: one console code block per command, the fence's title its title. */

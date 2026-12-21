@@ -38,9 +38,14 @@ const CODE = new Set(['code-block', 'code', 'sourcecode']);
 const INCLUDE = new Set(['include', 'literalinclude']);
 
 const MYST = /^ {0,3}(?:`{3,}|~{3,}|:{3,})\{[A-Za-z]|\{(?:ref|doc|math)\}`|^ {0,3}\([^()\s]+\)=[ \t]*$/m;
-const DIRECTIVE = /^ {0,3}(`{3,}|~{3,}|:{3,})\{([A-Za-z][\w:.+-]*)\}[ \t]*(.*)$/;
-const FENCE = /^[ \t]*(`{3,}|~{3,})(.*)$/;
-const OPTION = /^[ \t]*:([\w-]+):(?:[ \t]+(.*?))?[ \t]*$/;
+// A line holding U+2028 or U+2029 (which . and $ do not pass) is none of these. Each first asks that once,
+// with (?=.*$) at its start, so a match that cannot reach the end fails there instead of trying every split
+// of a long run before it: the run of a fence's marker, the spaces before an argument, or an option's value.
+const DIRECTIVE = /^(?=.*$) {0,3}(`{3,}|~{3,}|:{3,})\{([A-Za-z][\w:.+-]*)\}[ \t]*(.*)$/;
+const FENCE = /^(?=.*$)[ \t]*(`{3,}|~{3,})(.*)$/;
+// The value ends at its last character that is not a space or tab: one try, where a lazy value tried the
+// trailing [ \t]* once per character.
+const OPTION = /^(?=.*$)[ \t]*:([\w-]+):(?:[ \t]+((?:.*[^ \t])?))?[ \t]*$/;
 const TARGET = /^ {0,3}\(([^()\s{}<>`]+)\)=[ \t]*$/;
 const HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
 const ROLE = /\{(ref|doc|math)\}`([^`]+)`/g;
@@ -59,10 +64,15 @@ function closes(line, f) {
   return true;
 }
 
-/** A role's text as { words, target }: `words <target>`, or the target alone. */
+/**
+ * A role's text as { words, target }: `words <target>`, or the target alone. Read from its last <, in
+ * one pass: a lazy match of the words before an optional run of spaces tries that run once per space.
+ */
 function roleParts(s) {
-  const m = /^([\s\S]*?)\s*<([^<>]+)>$/.exec(s);
-  return m && m[1].trim() ? { words: m[1].trim(), target: m[2].trim() } : { words: s.trim(), target: s.trim() };
+  const open = s.lastIndexOf('<');
+  const words = open > 0 ? s.slice(0, open).trim() : '';
+  const target = s.endsWith('>') ? s.slice(open + 1, -1) : '';
+  return words && target && !target.includes('>') ? { words, target: target.trim() } : { words: s.trim(), target: s.trim() };
 }
 
 /** One role as Markdown, or null to keep it as written. */
@@ -169,9 +179,12 @@ export function mystToMarkdown(md, meter = null) {
       if (!m) break;
       opts.set(m[1].toLowerCase(), oneLine(m[2]));
     }
-    const body = raw.slice(k);
-    while (body.length && body[0].s.trim() === '') body.shift();
-    while (body.length && body.at(-1).s.trim() === '') body.pop();
+    // Without its blank lines at either end, found by index: a shift per blank line moved the rest each time.
+    let first = k;
+    let last = raw.length;
+    while (first < last && raw[first].s.trim() === '') first++;
+    while (last > first && raw[last - 1].s.trim() === '') last--;
+    const body = raw.slice(first, last);
     if (CODE.has(name)) {
       const lang = /^[\w+#.-]+$/.exec(arg.trim().split(/\s+/)[0] ?? '')?.[0] ?? '';
       const caption = (opts.get('caption') ?? '').replaceAll('"', "'");

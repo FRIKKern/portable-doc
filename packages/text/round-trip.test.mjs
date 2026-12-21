@@ -10,6 +10,7 @@ import { READ_ALIASES } from './golden-reads.mjs';
 import { fromMarkdown, toMarkdown } from './index.js';
 import { keptTypes, readme } from './scripts/write-readme.mjs';
 import { quote } from './util.js';
+import { MIN_BLOCK_GOLDENS } from '../../scripts/lib/pack.mjs';
 
 // The rule: a block the author made survives a round trip, empty or not. In round-trip mode,
 // toMarkdown then fromMarkdown gives back exactly the block (ids, inline shapes, every
@@ -134,7 +135,12 @@ const ITEM = 'in a list item';
 
 test('round-trip mode keeps a block in a list item by a fence of the whole list, and a block in a callout inside the callout\'s own > [!tone] quote', () => {
   const contextual = FORMS.filter(([name]) => Object.keys(contexts).some((where) => name.endsWith(` ${where}`)));
-  assert.equal(contextual.length, 604, 'every base form in each context');
+  // Every base form allForms puts in a context (all but the value and id forms) is there in each one,
+  // so a wrap that stops validating drops no row unseen, however many types the spec has.
+  const form = (name) => name.slice(name.indexOf(' ') + 1);
+  const wrapped = FORMS.filter(([name]) => !Object.keys(contexts).some((where) => name.endsWith(` ${where}`)) && !form(name).startsWith('value ') && form(name) !== 'id');
+  assert.ok(wrapped.length >= MIN_BLOCK_GOLDENS, `${wrapped.length} base forms to put in a context`);
+  assert.deepEqual(contextual.map(([name]) => name), wrapped.flatMap(([name]) => Object.keys(contexts).map((where) => `${name} ${where}`)), 'every base form in each context');
   const native = [];
   let fenced = 0;
   let quoted = 0;
@@ -163,8 +169,9 @@ test('round-trip mode keeps a block in a list item by a fence of the whole list,
     fenced++;
   }
   assert.deepEqual(native, NATIVE_IN_ITEM);
-  assert.equal(fenced, 58, 'list-item rows kept by a fence of the whole list');
-  assert.equal(quoted, 62, 'callout rows kept in the callout\'s own Markdown');
+  // Blanking the stats golden's verdict is invalid, so there is no stats whitespace form in either context.
+  assert.equal(fenced, 57, 'list-item rows kept by a fence of the whole list');
+  assert.equal(quoted, 61, 'callout rows kept in the callout\'s own Markdown');
 });
 
 test('round-trip mode keeps a whole doc of every keepable form, in order, and fences a block its neighbour would change', () => {

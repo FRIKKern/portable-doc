@@ -2,15 +2,17 @@
 // fromZim: a Zim desktop wiki page (a notebook's .txt led by Content-Type: text/x-zim-wiki) as a doc. Read line by line:
 //   Key: value lines up to the first blank   the header; Creation-Date the doc's meta.date
 //   ====== Title ====== to == Five ==        headings, six = level 1, two level 5; the first level 1 the title
-//   **b** //i// __h__ ~~s~~ ''mono''        strong, em, highlight, strike, code; ^{sup} and _{sub} marks
+//   **b** //i// __h__ ~~s~~ ''mono''        strong, em, highlight, strike, code; ^{sup} and _{sub} marks; the
+//                                            // of a web address in //i// is no closer, so the address stays in it
 //   [[Page:Sub#part|words]] [[+Child]]       a link to that page's doc beside this one, ./Page/Sub.json#part and
 //                                            ./<page>/Child.json, as the folder import names them; [[https://x]]
 //                                            kept when safeUrl keeps it, never fetched
 //   {{./image.png?width=200}}                an image as written, with its width and height; never read
-//   * item, 1. item, [ ] [*] [x] [>] item    lists nested by tab; boxes a checklist, [*] checked, [x] struck out,
-//                                            [>] moved kept unchecked with one notice
+//   * item, 1. item, [ ] [*] [x] [>] item    lists nested by tab, a first number other than 1 its start; boxes a
+//                                            checklist, [*] checked, [x] struck out, [>] moved kept unchecked with
+//                                            one notice
 //   ''' … ''' and {{{code: lang="python" … }}}   code; any other {{{object keeps its words, one notice per kind
-//   a tab-indented run                       a blockquote
+//   a tab-indented run                       a blockquote; a last line "— name" under its words its cite
 //   @tag                                     a tag, and the doc's meta.tags
 // A path with a .. step, or led by / or ~, keeps only its words: nothing outside the page's folder is named.
 // Every line is charged to the import's work meter (import-work.js) before it is read, and every inline run as it
@@ -31,6 +33,16 @@ const CLOSE = { '[[': ']]', '{{': '}}', '**': '**', '//': '//', __: '__', '~~': 
 const NODE = { '**': 'strong', '//': 'em', '~~': 'strike' };
 const LEAF = { __: 'highlight', '^{': 'sup', '_{': 'sub' };
 const IMAGE = /\.(?:png|jpe?g|gif|svg|webp|avif|bmp)$/i;
+// The // of a web address the scan links (https://x) closes no //em//: Zim's own rule leaves a // after a : open.
+const SCHEME = /(?:https?|ftp):$/;
+const ADDRESS_CHAR = /[^\s[\]{}|<>"']/;
+const inAddress = (s, i) => SCHEME.test(s.slice(Math.max(0, i - 6), i)) && ADDRESS_CHAR.test(s[i + 2] ?? '\n');
+// Where the closer of `tok` opened before `from` stands in s, or -1.
+function closeOf(s, tok, from) {
+  let end = s.indexOf(CLOSE[tok], from);
+  if (tok === '//') while (end !== -1 && inAddress(s, end)) end = s.indexOf('//', end + 1);
+  return end;
+}
 const MOST_TABS = 8;
 
 function merge(nodes) {
@@ -66,7 +78,7 @@ export function fromZim(zim, limits, { page } = {}) {
   const blocks = [];
   const starts = [];
   const notices = [];
-  const tags = [];
+  const tags = new Set();
   const kinds = new Set();
   const meta = {};
   let title;
@@ -113,13 +125,13 @@ export function fromZim(zim, limits, { page } = {}) {
       const tok = m[0];
       if (!(tok in CLOSE)) {
         const tag = tok.startsWith('@') ? tok.slice(1) : null;
-        if (tag && !tags.includes(tag)) tags.push(tag);
+        if (tag) tags.add(tag);
         const href = tag || linked ? null : safeUrl(tok);
         out.push(text(s.slice(at, m.index)), tag ? { type: 'tag', name: tag } : href ? { type: 'link', href, children: [text(tok)] } : text(tok));
         at = re.lastIndex;
         continue;
       }
-      const end = missing.has(tok) ? -1 : s.indexOf(CLOSE[tok], re.lastIndex);
+      const end = missing.has(tok) ? -1 : closeOf(s, tok, re.lastIndex);
       if (end === -1 || end === re.lastIndex) {
         if (end === -1) missing.add(tok);
         re.lastIndex = m.index + 1;
@@ -222,7 +234,9 @@ export function fromZim(zim, limits, { page } = {}) {
         while (stack.length && stack.at(-1).tabs > tabs) stack.pop();
         let top = stack.at(-1);
         if (!top || top.tabs < tabs || top.list.ordered !== ordered) {
-          const list = { type: 'list', ordered, items: [] };
+          // A first number other than 1 is the list's start, as toZim writes it.
+          const start = /^\d+\.$/.test(m[2] ?? '') ? Number(m[2].slice(0, -1)) : 1;
+          const list = { type: 'list', ordered, ...(Number.isSafeInteger(start) && start !== 1 ? { start } : {}), items: [] };
           if (top && top.tabs === tabs) stack.pop();
           const parent = stack.at(-1)?.list.items;
           if (!parent) lists.push(list);
@@ -246,8 +260,11 @@ export function fromZim(zim, limits, { page } = {}) {
     } else if (l.startsWith('\t')) {
       const words = [];
       for (; k < all.length && pay(k) && all[k].startsWith('\t') && !ITEM.test(all[k]); k++) words.push(all[k].slice(1));
+      // A last line "— name" under the quote's words is its cite, as toZim writes it.
+      const said = words.length > 1 && /^— +\S/.test(words.at(-1)) ? words.pop().slice(2) : '';
       const content = trim(inline(words.join('\n')));
-      if (content.length) own({ type: 'blockquote', content }, line);
+      const cite = said && plain(trim(inline(said))).trim();
+      if (content.length) own({ type: 'blockquote', content, ...(cite ? { cite } : {}) }, line);
     } else {
       const words = [l];
       for (k++; k < all.length && pay(k) && !starter(all[k]); k++) words.push(all[k]);
@@ -269,7 +286,7 @@ export function fromZim(zim, limits, { page } = {}) {
     }
   }
   if (cut) notices.push(cut);
-  if (tags.length) meta.tags = tags;
+  if (tags.size) meta.tags = [...tags];
   const doc = importMeta({ ...(title ? { title } : {}), ...(Object.keys(meta).length ? { meta } : {}), blocks });
   return { doc, notices };
 }

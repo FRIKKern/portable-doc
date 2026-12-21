@@ -27,6 +27,15 @@ import { safeImageUrl, safeUrl } from './util.js';
 const text = (value) => ({ type: 'text', value });
 const BLANK = /^[ \t]*$/;
 // A block signature: its name, attributes led by ( { [ < > or =, and one dot or two.
+// A heading's or a note's line breaks, tabs and spaces, each run read as one space. Not \s: a no-break
+// space (U+00A0, U+202F) or another Unicode space is a character of the words and is kept as written.
+const LINE_SPACE = /[ \t\n\v\f\r\u2028\u2029]+/g;
+// trim, trimStart and trimEnd for those characters, walked by hand: a no-break space at an edge, or alone,
+// is the words too. /[…]+$/ would try again from each space of a long run inside: a square.
+const SPACE = new Set([' ', '\t', '\n', '\v', '\f', '\r', '\u2028', '\u2029']);
+const lineStart = (s) => { let i = 0; while (i < s.length && SPACE.has(s[i])) i++; return s.slice(i); };
+const lineEnd = (s) => { let j = s.length; while (j > 0 && SPACE.has(s[j - 1])) j--; return s.slice(0, j); };
+const lineTrim = (s) => lineEnd(lineStart(s));
 const SIG = /^(h[1-6]|p|bq|bc|pre|notextile|fn\d{1,4}\^?)((?:[({[<>=][^\s.]*)?)(\.\.?)(?:[ \t]+|$)/;
 const LIST = /^[ \t]*([*#]+)[ \t]+/;
 const ROW = /^[ \t]*\|/;
@@ -47,6 +56,13 @@ const decode = (s) => (s.includes('&') ? s.replace(REFS, (_, d, x, name) => (nam
 const OUTSIDE = /^[/\\]|(?:^|[/\\])\.\.(?:[/\\]|$)/;
 // The most list levels built; a deeper item is an item of the last one.
 const MOST_MARKS = 8;
+// A link's words without the (title) that ends them, and the white space before it. Cut at the last (
+// rather than by a /\s*\(…\)$/ search, which tries again from each space of a long run: one pass.
+function untitled(words) {
+  if (!words.endsWith(')')) return words;
+  const paren = words.lastIndexOf('(');
+  return paren === -1 || words.indexOf(')', paren) !== words.length - 1 ? words : words.slice(0, paren).trimEnd();
+}
 
 function merge(nodes) {
   const out = [];
@@ -60,8 +76,8 @@ function merge(nodes) {
 const unfile = (nodes) => merge(nodes.map((n) => (n.type === 'file' ? text(n.image.alt ?? n.image.src) : n)));
 function flat(nodes) {
   const out = unfile(nodes);
-  if (out[0]?.type === 'text' && !out[0].marks) out[0] = text(out[0].value.trimStart());
-  if (out.at(-1)?.type === 'text' && !out.at(-1).marks) out[out.length - 1] = text(out.at(-1).value.trimEnd());
+  if (out[0]?.type === 'text' && !out[0].marks) out[0] = text(lineStart(out[0].value));
+  if (out.at(-1)?.type === 'text' && !out.at(-1).marks) out[out.length - 1] = text(lineEnd(out.at(-1).value));
   return out.filter((n) => n.type !== 'text' || n.value !== '');
 }
 const plain = (nodes) => nodes.map((n) => (n.type === 'text' || n.type === 'code' ? n.value : plain(n.children ?? []))).join('');
@@ -80,15 +96,129 @@ export function fromTextile(textile, limits) {
   function inline(s, linked = false, depth = 0) {
     if (!meter.spend(s.length + 1) || depth >= MAX_VALUE_DEPTH) return [text(decode(s))];
     const found = new Map();
-    // The first place from `from` on where `key` closes and `ok` takes it. `from` only grows, so each place is looked at once.
-    const closer = (key, from, ok = () => true) => {
+    // The first place from `from` on where `key` closes and `ok` takes it; with `past`, not inside a
+    // code span. `from` only grows, so each place is looked at once.
+    const closer = (key, from, ok = () => true, past = false) => {
       let at = found.get(key);
       if (at === undefined || (at !== -1 && at < from)) {
         at = s.indexOf(key, from);
-        while (at !== -1 && !ok(at)) at = s.indexOf(key, at + 1);
+        for (let end; at !== -1; ) {
+          if (past && (end = codeEnd(at)) !== -1) at = s.indexOf(key, end);
+          else if (!ok(at)) at = s.indexOf(key, at + 1);
+          else break;
+        }
         found.set(key, at);
       }
       return at;
+    };
+    // "words":url at `i`, the url to `stop` (a ]) or to white space: [where the words end, the url] or null.
+    // What follows the words depends on where they end alone, so it is read once for each end.
+    const links = new Map();
+    const linkAt = (i, bracketed) => {
+      const end = closer('":', i + 1);
+      if (end === -1 || end === i + 1) return null;
+      const key = bracketed ? -1 - end : end;
+      if (!links.has(key)) links.set(key, linkTail(end, bracketed));
+      return links.get(key);
+    };
+    const linkTail = (end, bracketed) => {
+      let to = end + 2;
+      while (to < s.length && !/[\s<>"\]]/.test(s[to])) to++;
+      // Out of brackets, a stop at the end is no part of the address, nor a ) when it holds no (: cut in one slice.
+      if (!bracketed) {
+        const paired = s.slice(end + 2, to).includes('(');
+        while (to > end + 2 && '.,;:!?)\''.includes(s[to - 1]) && !(s[to - 1] === ')' && paired)) to--;
+      }
+      const url = s.slice(end + 2, to);
+      return url === '' || (bracketed && s[to] !== ']') ? null : [end, url];
+    };
+    // !src(alt)! or !src!:url at `i`: [its closing !, its src, its alt, where it ends] or null.
+    const imageAt = (i) => {
+      const end = closer('!', i + 1);
+      if (end === -1) return null;
+      let inner = s.slice(i + 1, end);
+      inner = inner.slice(/^(?:[<>=]|\{[^}]*\})*/.exec(inner)[0].length);
+      let alt = '';
+      const paren = inner.endsWith(')') ? inner.lastIndexOf('(') : -1;
+      if (paren > 0) {
+        alt = lineTrim(decode(inner.slice(paren + 1, -1)));
+        inner = inner.slice(0, paren);
+      }
+      if (inner === '' || /\s/.test(inner)) return null;
+      // !src!:url: the url to the next white space, when it holds anything.
+      let after = end + 1;
+      if (s[after] === ':' && spaceAt(end + 2) > end + 2) after = spaceAt(end + 2);
+      return [end, inner, alt, after];
+    };
+    // The first white space from `p` on, else the end. Asked from places that only grow, each scan
+    // starts where the last stopped, so each place is looked at once.
+    let spaceFrom = Infinity;
+    let space = -1;
+    const spaceAt = (p) => {
+      if (p < spaceFrom || space < p) {
+        spaceFrom = p;
+        for (space = p; space < s.length && !/\s/.test(s[space]); ) space++;
+      }
+      return space;
+    };
+    // A code closer: it hugs the code and stands before a stop, a space or the end, and is no @@.
+    const codeCloses = (at) => /\S/.test(s[at - 1]) && s[at - 1] !== '@' && (at + 1 >= s.length || (AFTER.test(s[at + 1]) && s[at + 1] !== '@'));
+    // Where a link, an image or @code@ may open: after what may stand before an opener, or after mark
+    // openers that stand there, as a mark's own words begin with them. Each looks back over its own
+    // run of mark characters only, so the runs looked at never overlap.
+    const mayOpen = (i) => {
+      let r = i;
+      while (r > 0 && '*_-+^~'.includes(s[r - 1])) r--;
+      return BEFORE.test(s[r - 1] ?? ' ');
+    };
+    // The code spans [@code@] and <code>…</code>, start and end in turn: Textile reads code first, so a
+    // mark's closer inside one is the code's, not the mark's. Neither asks what stands before it, so one
+    // is read as code wherever the loop, or a mark's words, come to it. A span counts only where nothing
+    // before it may hold its start: a link, an image, @code@ or code that may open there, as loosely as
+    // anything may. Where in doubt, a closer reads as before.
+    const spans = [];
+    if (s.includes('[@') || s.includes('<code>')) {
+      let reach = 0;
+      for (let i = 0; i < s.length; i++) {
+        let end = -1;
+        let to = -1;
+        if (s[i] === '[' && s[i + 1] === '@') {
+          const at = closer('@]', i + 2);
+          if (at > i + 2) end = at + 2;
+        } else if (s.startsWith('<code>', i)) {
+          const at = closer('</code>', i + 6);
+          if (at !== -1) end = at + 7;
+        } else if (s[i] === '[' && s[i + 1] === '"') {
+          const got = linkAt(i + 1, true);
+          if (got) to = got[0] + 3 + got[1].length;
+        } else if (s[i] === '"' && mayOpen(i)) {
+          const got = linkAt(i, false);
+          if (got) to = got[0] + 2 + got[1].length;
+        } else if (s[i] === '!' && /\S/.test(s[i + 1] ?? ' ') && mayOpen(i)) {
+          to = imageAt(i)?.[3] ?? -1;
+        } else if (s[i] === '@' && /\S/.test(s[i + 1] ?? ' ') && s[i + 1] !== '@' && mayOpen(i)) {
+          const at = closer('@', i + 1, codeCloses);
+          if (at !== -1) to = at + 1;
+        }
+        if (end !== -1 && i >= reach) {
+          spans.push(i, end);
+          reach = end;
+          i = end - 1;
+        } else reach = Math.max(reach, end, to);
+      }
+      // The loop below searches from the start again.
+      found.clear();
+    }
+    // The end of the code span `at` stands inside, past its first character; else -1.
+    const codeEnd = (at) => {
+      let lo = 0;
+      let hi = spans.length / 2;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (spans[2 * mid] < at) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo > 0 && at < spans[2 * lo - 1] ? spans[2 * lo - 1] : -1;
     };
     const out = [];
     let from = 0;
@@ -104,22 +234,12 @@ export function fromTextile(textile, limits) {
       const kids = flat(inline(inner, linked, depth + 1));
       return mark === 'sup' || mark === 'sub' ? { type: 'text', value: plain(kids), marks: [mark] } : { type: mark, children: unfile(kids) };
     };
-    // "words":url at `i`, the url to `stop` (a ]) or to white space; [end, nodes] or null.
-    const ends = new Map();
+    // A link at `i` as [end, nodes], or null.
     const link = (i, bracketed) => {
-      const end = closer('":', i + 1);
-      if (end === -1 || end === i + 1) return null;
-      // Where the address after `end` stops, scanned once for each `end`.
-      let to = ends.get(end);
-      if (to === undefined) {
-        to = end + 2;
-        while (to < s.length && !/[\s<>"\]]/.test(s[to])) to++;
-        ends.set(end, to);
-      }
-      let url = s.slice(end + 2, to);
-      if (!bracketed) while (url && '.,;:!?)\''.includes(url.at(-1)) && !(url.at(-1) === ')' && url.includes('('))) url = url.slice(0, -1);
-      if (url === '' || (bracketed && s[to] !== ']')) return null;
-      const words = s.slice(i + 1, end).replace(/\s*\([^()]*\)$/, '');
+      const got = linkAt(i, bracketed);
+      if (got === null) return null;
+      const [end, url] = got;
+      const words = untitled(s.slice(i + 1, end));
       const kids = flat(inline(words, true, depth + 1));
       const href = linked ? null : safeUrl(url);
       return [end + 2 + url.length + (bracketed ? 1 : 0), href === null ? kids : [{ type: 'link', href, children: kids }]];
@@ -136,26 +256,15 @@ export function fromTextile(textile, limits) {
           continue;
         }
         const m = MARKS[s.slice(i + 1, i + 3)] ? s.slice(i + 1, i + 3) : s[i + 1];
-        const end = closer(`${m}]`, i + 1 + m.length);
+        const end = closer(`${m}]`, i + 1 + m.length, undefined, m !== '@');
         if (end > i + 1 + m.length) i = put(i, end + m.length + 1, [marked(m, s.slice(i + 1 + m.length, end))]);
       } else if (c === '"' && open) {
         const got = link(i, false);
         if (got) i = put(i, got[0], got[1]);
       } else if (c === '!' && open && /\S/.test(s[i + 1] ?? ' ')) {
-        const end = closer('!', i + 1);
-        if (end === -1) continue;
-        let inner = s.slice(i + 1, end);
-        inner = inner.slice(/^(?:[<>=]|\{[^}]*\})*/.exec(inner)[0].length);
-        let alt = '';
-        const paren = inner.endsWith(')') ? inner.lastIndexOf('(') : -1;
-        if (paren > 0) {
-          alt = decode(inner.slice(paren + 1, -1)).trim();
-          inner = inner.slice(0, paren);
-        }
-        if (inner === '' || /\s/.test(inner)) continue;
-        let after = end + 1;
-        if (s[after] === ':') while (after + 1 < s.length && !/\s/.test(s[after + 1])) after++;
-        if (after > end + 1) after++;
+        const got = imageAt(i);
+        if (got === null) continue;
+        const [, inner, alt, after] = got;
         const src = /^https?:/i.test(inner) || !OUTSIDE.test(inner) ? safeImageUrl(inner) : null;
         i = put(i, after, [src === null || linked ? text(alt || inner) : { type: 'file', image: { type: 'image', src, ...(alt ? { alt } : {}) } }]);
       } else if (s.startsWith('<code>', i)) {
@@ -165,7 +274,7 @@ export function fromTextile(textile, limits) {
         const m = MARKS[two] && /\S/.test(s[i + 2] ?? ' ') ? two : c;
         if (s[i + m.length] === c) continue;
         // A closer hugs the words and stands before a stop, a space or the end, and is not part of a longer run.
-        const end = closer(m, i + m.length, (at) => /\S/.test(s[at - 1]) && s[at - 1] !== c && (at + m.length >= s.length || (AFTER.test(s[at + m.length]) && s[at + m.length] !== c)));
+        const end = closer(m, i + m.length, (at) => /\S/.test(s[at - 1]) && s[at - 1] !== c && (at + m.length >= s.length || (AFTER.test(s[at + m.length]) && s[at + m.length] !== c)), m !== '@');
         if (end === -1 || end === i + m.length) continue;
         i = put(i, end + m.length, [marked(m, s.slice(i + m.length, end))]);
       }
@@ -262,11 +371,11 @@ export function fromTextile(textile, limits) {
         if (content.length) own({ type: 'blockquote', content });
       } else if (name[0] === 'h') {
         const id = /\([^()#]*#([A-Za-z][\w-]*)\)/.exec(attrs)?.[1];
-        const content = flat(unfile(inline(words.replace(/\s+/g, ' '))));
+        const content = flat(unfile(inline(words.replace(LINE_SPACE, ' '))));
         if (content.length) own({ type: 'heading', level: Number(name[1]), ...(id ? { id } : {}), content });
       } else if (name.startsWith('fn')) {
         const n = name.replace(/\D/g, '');
-        notes.push({ text: plain(unfile(inline(words.replace(/\s+/g, ' ')))).trim() });
+        notes.push({ text: lineTrim(plain(unfile(inline(words.replace(LINE_SPACE, ' '))))) });
         if (!numbers.has(n)) numbers.set(n, notes.length);
       } else paragraph(words);
     } else if (RULE.test(l)) {

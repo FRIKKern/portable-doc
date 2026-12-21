@@ -63,14 +63,83 @@ export function withoutTypes(doc, types) {
   const paths = [];
   eachBlock(copy.blocks, (b, path) => omit.has(b.type) && paths.push(path));
   // Last first, so an earlier sibling's index and a parent's path still hold when it is cut.
-  for (const path of paths.reverse()) {
-    const keys = path.slice(1).split('/').map(unescape);
-    const last = keys.pop();
+  paths.reverse();
+  if (!cutAtOnce(copy, paths)) cutOneByOne(copy, paths);
+  return Array.isArray(doc) ? copy.blocks : copy;
+}
+
+/** One path's keys read back: its parent's keys and its own last key. */
+function stepsOf(path) {
+  const keys = path.slice(1).split('/').map(unescape);
+  const last = keys.pop();
+  return { keys, last };
+}
+
+// Each path cut in turn, the last first: an array loses its item, an object its key.
+function cutOneByOne(copy, paths) {
+  for (const path of paths) {
+    const { keys, last } = stepsOf(path);
     const parent = keys.reduce((n, k) => (n === null || typeof n !== 'object' ? undefined : n[k]), copy);
     if (Array.isArray(parent)) parent.splice(Number(last), 1);
     else if (parent !== null && typeof parent === 'object') delete parent[last];
   }
-  return Array.isArray(doc) ? copy.blocks : copy;
+}
+
+/**
+ * The same cuts as cutOneByOne, each array's items left out in one pass instead of one splice each (a splice moves
+ * every later item, so a long array losing many blocks was cut in square time). It holds when the parents read
+ * through form a tree, as any JSON doc does: a later path's parent is then the one it was before any cut, and each
+ * array's cuts come with their indices falling. When they do not (a value shared or looped in a doc built in code,
+ * an array with holes), nothing is cut and false says so, for cutOneByOne.
+ */
+function cutAtOnce(copy, paths) {
+  const from = new Map([[copy, null]]);
+  // Whether `child` is reached only through `parent` at `key`, so the parents read form a tree.
+  const once = (child, parent, key) => {
+    if (child === null || typeof child !== 'object') return true;
+    const seen = from.get(child);
+    if (seen !== undefined) return seen !== null && seen.parent === parent && seen.key === key;
+    from.set(child, { parent, key });
+    return true;
+  };
+  const arrays = new Map();
+  const objects = [];
+  for (const path of paths) {
+    const { keys, last } = stepsOf(path);
+    let parent = copy;
+    for (const k of keys) {
+      if (parent === null || typeof parent !== 'object') {
+        parent = undefined;
+        break;
+      }
+      const next = parent[k];
+      if (!once(next, parent, k)) return false;
+      parent = next;
+    }
+    if (Array.isArray(parent)) {
+      const at = Number(last);
+      const cuts = arrays.get(parent);
+      if (!(Number.isInteger(at) && at >= 0 && at < parent.length && String(at) === last)) return false;
+      if (cuts && cuts[cuts.length - 1] <= at) return false;
+      if (cuts) cuts.push(at);
+      else arrays.set(parent, [at]);
+    } else if (parent !== null && typeof parent === 'object') {
+      if (!once(parent[last], parent, last)) return false;
+      objects.push({ parent, last });
+    }
+  }
+  for (const array of arrays.keys()) for (let i = 0; i < array.length; i++) if (!(i in array)) return false;
+  for (const { parent, last } of objects) delete parent[last];
+  for (const [array, cuts] of arrays) {
+    let kept = 0;
+    let next = cuts.length - 1;
+    for (let i = 0; i < array.length; i++) {
+      if (next >= 0 && cuts[next] === i) next--;
+      else array[kept++] = array[i];
+    }
+    array.length = kept;
+  }
+  return true;
 }
 
 export async function renderLocal(doc, format, mode = 'readable', standalone = false, width = undefined, options = {}) {

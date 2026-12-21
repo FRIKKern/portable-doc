@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { ErrorCode } from '@modelcontextprotocol/sdk/types.js';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { main } from '../cli/index.js';
 import { TOOLS, callTool } from './tools.js';
 
@@ -101,4 +102,41 @@ test('a file for another doc, or one that is not XLIFF 2.0 or PO, is refused', a
   await assert.rejects(callTool({}, 'strings', { action: 'import', doc, file: 'id,source,target\n' }), invalid(/not XLIFF 2\.0 or PO/));
   await assert.rejects(callTool({}, 'strings', { action: 'import', doc, file: '<?xml version="1.0"?><xliff version="1.2"></xliff>' }), invalid(/not XLIFF 2\.0/));
   await assert.rejects(callTool({}, 'strings', { action: 'export', doc, to: 'not a tag' }), invalid(/language tag/));
+});
+
+// The import's message for `file`, or null when it imports: what the XLIFF 2.0 check decides. A file it
+// takes names no text of `doc`, so it goes on to the another-doc refusal.
+const NOT_XLIFF = 'MCP error -32602: file is XML but not XLIFF 2.0; export again with format xliff';
+const OTHER_DOC = 'MCP error -32602: file has no unit that names a text of this doc; it was exported from another doc, so export this one again';
+const importError = (file) => callTool({}, 'strings', { action: 'import', doc, file }).then(() => null, (e) => e.message);
+
+test('a file is XLIFF 2.0 when some <xliff tag holds version 2.x before its >', async () => {
+  const cases = [
+    ['<xliff version="2.0">', OTHER_DOC],
+    ["<xliff srcLang=\"en\"\n  version = '2.10\">", OTHER_DOC],
+    ['<xliff\u2028version="2.0">', OTHER_DOC],
+    ['<xliff <xliff version="2.1"', OTHER_DOC],
+    ['<xliff> <xliff\tversion="2.0"><x>', OTHER_DOC],
+    ['<?xml?><xliff>\r\n<xliff version="2.0">', OTHER_DOC],
+    ['<xliff\ud800 version="2.0">', OTHER_DOC],
+    ['<xliff>version="2.0"', NOT_XLIFF],
+    ['<xliff version="1.2"> version="2.0"', NOT_XLIFF],
+    ['<xliffa version="2.0">', NOT_XLIFF],
+    ['<xliff_ version="2.0">', NOT_XLIFF],
+    ['<xliff version="2.">', NOT_XLIFF],
+    ['<xliffversion="2.0">', NOT_XLIFF],
+    ['<xliff><xliff><xliff> version="2.0"', NOT_XLIFF],
+    ['<xliff', NOT_XLIFF],
+  ];
+  assert.deepEqual(await Promise.all(cases.map(([file]) => importError(file))), cases.map(([, want]) => want));
+});
+
+test('the XLIFF 2.0 check reads many <xliff tags in linear time', async () => {
+  // Each <xliff was read to the next > or the file's end: a square for these, seconds at 240 KB.
+  for (const file of ['<xliff'.repeat(40_000), '<xliff '.repeat(40_000), `<xliff>${'<xliff\n'.repeat(40_000)}`, `${'<xliff version="1.2" '.repeat(12_000)}`]) {
+    assert.equal(await underBudget(250, () => importError(file)), NOT_XLIFF);
+  }
+  for (const file of [`${'<xliff '.repeat(40_000)}version="2.0">`, `${'<xliff>'.repeat(40_000)}<xliff version="2.0">`]) {
+    assert.equal(await underBudget(250, () => importError(file)), OTHER_DOC);
+  }
 });

@@ -7,6 +7,7 @@ import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { format } from './formats/pmwiki.js';
 import { fromPmWiki } from './pmwiki-import.js';
+import { toPmWiki } from './writers/pmwiki.js';
 
 const t = (value) => ({ type: 'text', value });
 const link = (href, words) => ({ type: 'link', href, children: [t(words)] });
@@ -242,8 +243,93 @@ test('hostile inputs end with the budget notice in under 1 s, every word kept', 
   }
 });
 
+test('a line of many [= =] and [@ @] reads in linear time, its words and its notice lines as before', () => {
+  // Each literal counts the line breaks it holds; a search for \n that ran on past it read the rest of the
+  // line once per literal, and 2 MB of [=a=] took seconds.
+  const many = 400_000;
+  const { doc } = underBudget(500, () => fromPmWiki('[=a=]'.repeat(many)));
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [t('a'.repeat(many))] }]);
+  const code = underBudget(500, () => fromPmWiki('[@a@]'.repeat(many))).doc;
+  assert.equal(validate(code).ok, true);
+  assert.deepEqual(code.blocks, [{ type: 'paragraph', content: Array.from({ length: many }, () => ({ type: 'code', value: 'a' })) }]);
+  // toPmWiki escapes each run of marks in [= =]: its page of punctuation reads back as written.
+  const words = '-,>'.repeat(300_000);
+  const written = toPmWiki({ blocks: [{ type: 'paragraph', content: [t(words)] }] });
+  const back = underBudget(500, () => fromPmWiki(written)).doc;
+  assert.equal(validate(back).ok, true);
+  assert.deepEqual(back.blocks, [{ type: 'paragraph', content: [t(words)] }]);
+  // The breaks inside a literal still count: the directive after them is on line 4.
+  const { notices } = fromPmWiki(`${'[=a=]'.repeat(many)}[=b\nc=] [@d\ne@]\n(:x:)\n`);
+  assert.deepEqual(notices.map((n) => [n.name, n.line]), [['x', 4]]);
+});
+
 test('anything at all reads without throwing, as a valid doc', () => {
   for (const s of [undefined, '', '!', '!!!!!!!', '*', '#', ':', '::', '||', '||||', '||!||', '[@', '@]', '[[]]', '[[|]]', '[[->]]', '(::)', '(:title:)', '----', '->', ' ', "''", "'''''", 'http://', '[[#]]', 'Attach:', 'Attach:x.png""', '\\', '\\\\', '\\\n', '\\\\\n', '* \\\\\n', '||\\\\\n||']) {
     assert.equal(validate(fromPmWiki(s).doc).ok, true, JSON.stringify(s) ?? 'undefined');
+  }
+});
+
+test('[==] is the empty separator: read as nothing between marks, in links, tables and lines, never in a literal', () => {
+  const p = (...content) => ({ type: 'paragraph', content });
+  const strong = (...children) => ({ type: 'strong', children });
+  const em = (...children) => ({ type: 'em', children });
+  const cases = [
+    ["'''a'''[==]''b''", [p(strong(t('a')), em(t('b')))]],
+    ["'''''a'''''[==]'''b'''", [p(strong(em(t('a'))), strong(t('b')))]],
+    ['@@a@@[==]@@b@@', [p({ type: 'code', value: 'a' }, { type: 'code', value: 'b' })]],
+    ["{+[==]''x''[==]+}", [p({ type: 'underline', children: [em(t('x'))] })]],
+    ["{-[==]'''x'''[==]-}", [p({ type: 'strikethrough', children: [strong(t('x'))] })]],
+    ['a[==]b', [p(t('ab'))]],
+    ['a [==] b', [p(t('a  b'))]],
+    ['[==]', []],
+    ['[==]\n\nnext', [p(t('next'))]],
+    ['[==]* not an item', [p(t('* not an item'))]],
+    ["! '''a'''[==]''b''", [{ type: 'heading', level: 1, content: [strong(t('a')), em(t('b'))] }]],
+    ["[[https://example.com/x|'''a'''[==]''b'']]", [p({ type: 'link', href: 'https://example.com/x', children: [strong(t('a')), em(t('b'))] })]],
+    ['[[https://example.com/a[==]b]]', [p(link('https://example.com/ab', 'https://example.com/ab'))]],
+    ['[[https://example.com/a[==]b | go]]', [p(link('https://example.com/ab', 'go'))]],
+    ['[[Camp[==]Site]]', [p(link('./campsite.json', 'CampSite'))]],
+    ["||'''a'''[==]''b''||c[==]d||", [{ type: 'table', rows: [[[strong(t('a')), em(t('b'))], [t('cd')]]] }]],
+    // Inside a literal it is the literal's words: [=[= then =], and [@[==]@] code as written.
+    ['[=[==]=]', [p(t('[==]'))]],
+    ['[@[==]@]', [p({ type: 'code', value: '[==]' })]],
+    ['[@a [==] b@]', [p({ type: 'code', value: 'a [==] b' })]],
+    ['[[https://example.com/x|[@[==]@]]]', [p({ type: 'link', href: 'https://example.com/x', children: [{ type: 'code', value: '[==]' }] })]],
+    ['[@\n[==]\n@]', [{ type: 'code', value: '[==]' }]],
+    // An empty [@@] or @@@@ is no separator: its characters stay.
+    ['a[@@]b', [p(t('a[@@]b'))]],
+    ['a@@@@b', [p(t('a@@@@b'))]],
+  ];
+  for (const [source, blocks] of cases) {
+    const { doc } = fromPmWiki(source);
+    assert.equal(validate(doc).ok, true, source);
+    assert.deepEqual(doc.blocks, blocks, source);
+  }
+  // [[words -> target]]: the words read [==] as nothing, the target too.
+  const arrow = fromPmWiki("[[''a''[==]'''b''' -> https://example.com/a[==]b]]").doc;
+  assert.equal(validate(arrow).ok, true);
+  assert.deepEqual(arrow.blocks, [p({ type: 'link', href: 'https://example.com/ab', children: [em(t('a')), strong(t('b'))] })]);
+  // Outside a literal no [==], and no stand-in for one, is left in any address or word.
+  for (const [source] of cases.filter(([s]) => !s.includes('[@') && !s.startsWith('[=['))) {
+    for (const s of strings(fromPmWiki(source).doc)) assert.ok(!s.includes('[==]') && !/[\x00-\x09\x0b-\x1f]/.test(s), `${source}: ${JSON.stringify(s)}`);
+  }
+});
+
+test('[==] runs read in linear time', () => {
+  const many = 200_000;
+  const runs = [
+    ['[==]'.repeat(many), []],
+    [`a${'[==]'.repeat(many)}b`, [{ type: 'paragraph', content: [t('ab')] }]],
+    ["'''a'''[==]".repeat(many), null],
+    [`[[https://example.com/${'[==]'.repeat(many)}x]]`, [{ type: 'paragraph', content: [link('https://example.com/x', 'https://example.com/x')] }]],
+    [`||${'[==]'.repeat(many)}||`, null],
+    [`{+${'[==]'.repeat(many)}x+}`, [{ type: 'paragraph', content: [{ type: 'underline', children: [t('x')] }] }]],
+  ];
+  for (const [source, blocks] of runs) {
+    const { doc } = underBudget(500, () => fromPmWiki(source));
+    assert.equal(validate(doc).ok, true, source.slice(0, 20));
+    if (blocks) assert.deepEqual(doc.blocks, blocks, source.slice(0, 20));
+    for (const s of strings(doc)) assert.ok(!s.includes('[==]'), source.slice(0, 20));
   }
 });

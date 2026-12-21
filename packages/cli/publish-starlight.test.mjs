@@ -7,7 +7,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { toMarkdown } from '@portable-doc/text';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { main } from './index.js';
+import { starlightMdx } from './publish-starlight.js';
 
 const t = (value, href) => ({ type: 'text', value, ...(href ? { marks: [{ type: 'link', href }] } : {}) });
 const para = (...content) => ({ type: 'paragraph', content });
@@ -206,4 +208,57 @@ test('--to starlight keeps a <br> in a code tab as written inside its fence, whi
   assert.ok(mdx.includes('```html\n<p>a<br>b</p>\n```'), mdx);
   assert.doesNotMatch(mdx, /a<br \/>b/);
   assert.ok(mdx.includes('| line one<br />line two |'), mdx);
+});
+
+// Components inside components: each written once, indented as its line was, and a callout's colons outnumbering
+// every aside or colon line inside it, at any depth (a line starting after U+2028 too, as a /m regex reads it).
+const FRONT = '---\ntitle: "T"\nsidebar:\n  order: 1\n---\n';
+const tabsOf = (label, blocks) => ({ type: 'tabs', tabs: [{ label, blocks }] });
+const calloutOf = (text, body, extra = {}) => ({ type: 'callout', content: [t(text)], slots: { body }, ...extra });
+
+test('starlightMdx writes components nested in components, in list items and steps, exactly', () => {
+  const pages = [
+    [{ type: 'list', items: [{ content: [t('Pack')], children: [calloutOf('a', [calloutOf('b', [{ type: 'code', value: 'x\n\ny' }])], { tone: 'tip', title: 'Outer' })] }] }],
+    [tabsOf('One', [calloutOf('c', [tabsOf('Two', [para(t('d {e}'))])])])],
+    [{ type: 'steps', steps: [{ title: 'Go', blocks: [{ type: 'cards', items: [{ title: 'K', text: 'f <g>' }] }, { type: 'code-tabs', tabs: [{ label: 'sh', language: 'sh', value: 'a\n\nb' }] }] }] }],
+    [calloutOf('o', [{ type: 'list', items: [{ content: [t('i')], children: [calloutOf('a\u2028:::::::::::b', [{ type: 'code', value: ':::::::\n\n:::' }])] }] }])],
+  ];
+  assert.deepEqual(
+    pages.map((blocks) => starlightMdx({ blocks }, 'T', 1)),
+    [
+      `${FRONT}- Pack\n  ::::tip[Outer]\n\n  a\n\n  :::note\n\n  b\n\n  \`\`\`\n  x\n\n  y\n  \`\`\`\n\n  :::\n\n  ::::\n`,
+      `${FRONT}import { TabItem, Tabs } from '@astrojs/starlight/components';\n\n<Tabs>\n<TabItem label="One">\n\n:::note\n\nc\n\n<Tabs>\n<TabItem label="Two">\n\nd \\{e\\}\n\n</TabItem>\n</Tabs>\n\n:::\n\n</TabItem>\n</Tabs>\n`,
+      `${FRONT}import { Card, CardGrid, Steps, TabItem, Tabs } from '@astrojs/starlight/components';\n\n<Steps>\n\n1. **Go**\n\n   <CardGrid>\n   <Card title="K">\n\n   f \\<g\\>\n\n   </Card>\n   </CardGrid>\n\n   <Tabs>\n   <TabItem label="sh">\n\n   \`\`\`sh\n   a\n\n   b\n   \`\`\`\n\n   </TabItem>\n   </Tabs>\n\n</Steps>\n`,
+      `${FRONT}:::::::::::::note\n\no\n\n- i\n  ::::::::::::note\n\n  a\u2028:::::::::::b\n\n  \`\`\`\n  :::::::\n\n  :::\n  \`\`\`\n\n  ::::::::::::\n\n:::::::::::::\n`,
+    ],
+  );
+});
+
+// Each component was copied, split and joined again by every component around it (and each callout read all of its
+// text again for colons): 300 deep around 400,000 lines of code took 2.5 s; written once it takes tens of ms.
+const DEPTH = 300;
+const LINES = 400000;
+const deep = (wrap) => {
+  let block = { type: 'code', value: 'x\n'.repeat(LINES) };
+  for (let i = 0; i < DEPTH; i++) block = wrap(block);
+  return { blocks: [block] };
+};
+const CODE = `\`\`\`\n${'x\n'.repeat(LINES)}\`\`\`\n`;
+
+test('starlightMdx writes tabs 300 deep around 400,000 lines in linear time', () => {
+  const doc = deep((b) => tabsOf('a', [b]));
+  const mdx = underBudget(250, () => starlightMdx(doc, 'T', 1));
+  const want = `${FRONT}import { TabItem, Tabs } from '@astrojs/starlight/components';\n\n${'<Tabs>\n<TabItem label="a">\n\n'.repeat(DEPTH)}${CODE}${'\n</TabItem>\n</Tabs>\n'.repeat(DEPTH)}`;
+  assert.equal(mdx.length, want.length);
+  assert.ok(mdx === want);
+});
+
+test('starlightMdx writes callouts 300 deep around 400,000 lines in linear time, each with one colon more', () => {
+  const doc = deep((b) => calloutOf('c', [b]));
+  const mdx = underBudget(250, () => starlightMdx(doc, 'T', 1));
+  const opens = Array.from({ length: DEPTH }, (_, i) => `${':'.repeat(DEPTH + 2 - i)}note\n\nc\n\n`).join('');
+  const closes = Array.from({ length: DEPTH }, (_, i) => `\n${':'.repeat(3 + i)}\n`).join('');
+  const want = `${FRONT}${opens}${CODE}${closes}`;
+  assert.equal(mdx.length, want.length);
+  assert.ok(mdx === want);
 });

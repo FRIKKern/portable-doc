@@ -7,6 +7,7 @@ import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { format } from './formats/txt2tags.js';
 import { fromTxt2tags } from './txt2tags-import.js';
+import { toTxt2tags } from './writers/txt2tags.js';
 
 const t = (value) => ({ type: 'text', value });
 /** Every string a value holds but a node's type. */
@@ -333,6 +334,43 @@ test('the format file reads its sample as import, convert, MCP and the playgroun
   assert.deepEqual(format.ends, ['t2t']);
 });
 
+test('a list of ""[ ]"" and ""[X]"" items, which toTxt2tags writes for a checklist, reads back as that checklist', () => {
+  const box = (words, checked, children) => ({ content: words ? [t(words)] : [], checked, ...(children ? { children } : {}) });
+  const blocks = [
+    { type: 'list', ordered: false, task: true, items: [box('Pack', false), box('Map', true, [{ type: 'list', ordered: false, task: true, items: [box('Fold it', true), box('', false)] }]), box('**not bold** [ ] x', false)] },
+    { type: 'list', ordered: true, task: true, items: [box('First', true), box('Then', false)] },
+  ];
+  const written = toTxt2tags({ blocks }, { body: true });
+  assert.equal(written.includes('- ""[X]"" Map\n  - ""[X]"" Fold it\n  - ""[ ]""\n  -\n'), true);
+  const { doc, notices } = fromTxt2tags(`\n${written}`);
+  assert.deepEqual(notices, []);
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(doc.blocks, blocks);
+});
+
+test('a box is read only when every item of its list has one; else, and in text or a definition, it stays words', () => {
+  const { doc } = fromTxt2tags('\n- ""[X]"" Pack\n- Map\n-\n\n: ""[X]"" Term\n:\n\n- [X] bare\n- [ ] bare\n-\n\n- ""[X]""Glued\n-\n');
+  assert.deepEqual(doc.blocks, [
+    { type: 'list', ordered: false, items: [[t('[X] Pack')], [t('Map')]] },
+    { type: 'list', ordered: false, items: [[{ type: 'strong', children: [t('[X] Term')] }]] },
+    { type: 'list', ordered: false, items: [[t('[X] bare')], [t('[ ] bare')]] },
+    { type: 'list', ordered: false, items: [[t('[X]Glued')]] },
+  ]);
+  // Words that only look like a box, written by toTxt2tags in an ordinary list, read back as those words.
+  const plain = [{ type: 'list', ordered: false, items: [[t('[X] done')], [t('[ ] open')]] }];
+  assert.deepEqual(fromTxt2tags(`\n${toTxt2tags({ blocks: plain }, { body: true })}`).doc.blocks, plain);
+});
+
+test('50,000 checklist items in one list read in under 1 s', () => {
+  const input = `\n${'- ""[X]"" word\n- ""[ ]"" word\n'.repeat(25_000)}-\n`;
+  const { doc, notices } = underBudget(1000, () => fromTxt2tags(input));
+  assert.deepEqual(notices, []);
+  assert.equal(doc.blocks.length, 1);
+  assert.equal(doc.blocks[0].task, true);
+  assert.equal(doc.blocks[0].items.length, 50_000);
+  assert.deepEqual(doc.blocks[0].items.slice(0, 2), [{ content: [t('word')], checked: true }, { content: [t('word')], checked: false }]);
+});
+
 test('hostile inputs end with the budget notice in under 1 s, every word kept', () => {
   const hostile = [
     ['60,000 nested list indents', `\n${' '.repeat(60_000)}- top\n${Array.from({ length: 60_000 }, (_, i) => `${' '.repeat(1 + (i % 100))}- word`).join('\n')}`, { budget: 2_000_000 }, 'word'],
@@ -365,4 +403,53 @@ test('anything at all reads without throwing, as a valid doc', () => {
     assert.equal(validate(fromTxt2tags(s).doc).ok, true, JSON.stringify(s) ?? 'undefined');
     assert.equal(validate(fromTxt2tags(`\n${s ?? ''}\n`).doc).ok, true, JSON.stringify(s) ?? 'undefined');
   }
+});
+
+test('a mark around a link toTxt2tags writes reads back whole: a // -- or ** in its address or words closes no mark', () => {
+  const link = (href, value) => ({ type: 'link', href, children: [t(value)] });
+  for (const content of [
+    [{ type: 'em', children: [link('https://example.com/a', 'site')] }],
+    [{ type: 'em', children: [link('https://example.com/a', 'https://example.com/a')] }],
+    [{ type: 'em', children: [t('see '), link('https://example.com/a', 'site'), t(' now')] }],
+    [{ type: 'strikethrough', children: [link('https://example.com/a--b', 'site')] }],
+    [{ type: 'strong', children: [link('https://example.com/a**b', 'site')] }],
+    [{ type: 'underline', children: [link('https://example.com/a__b', 'site')] }],
+    [{ type: 'em', children: [link('https://example.com/a', 'site')] }, t(' and '), { type: 'em', children: [t('b')] }],
+  ]) {
+    const doc = { type: 'doc', blocks: [{ type: 'paragraph', content }] };
+    assert.deepEqual(fromTxt2tags(toTxt2tags(doc)).doc.blocks, doc.blocks, JSON.stringify(content));
+  }
+  // The // after a bare address's scheme closes no italic either.
+  assert.deepEqual(fromTxt2tags('\n//see https://example.com/a now//\n').doc.blocks, [
+    { type: 'paragraph', content: [{ type: 'em', children: [t('see '), link('https://example.com/a', 'https://example.com/a'), t(' now')] }] },
+  ]);
+  // A [ ] that is no link still holds a closer, and a closer outside a link still closes.
+  assert.deepEqual(fromTxt2tags('\n//a [b// c//\n').doc.blocks, [{ type: 'paragraph', content: [{ type: 'em', children: [t('a [b')] }, t(' c//')] }]);
+  assert.deepEqual(fromTxt2tags('\n//a//b// x\n').doc.blocks, [{ type: 'paragraph', content: [{ type: 'em', children: [t('a')] }, t('b// x')] }]);
+  // 300 kB of links under one italic, and of [ before one ], read in under 1 s.
+  for (const s of [`//${'[a https://x.com/b//c] '.repeat(12_500)}//`, `//${'[a '.repeat(100_000)}]//`, `//x${' https://a.b//'.repeat(20_000)}`]) {
+    assert.equal(validate(underBudget(1000, () => fromTxt2tags(`\n${s}\n`)).doc).ok, true);
+  }
+});
+
+test('a ""raw"", \'\'tagged\'\' or ``code`` span holds its [ and ]: a [ in one opens no link that hides its closer', () => {
+  assert.deepEqual(fromTxt2tags('\n""[a"" https://e.com]\n').doc.blocks, [
+    { type: 'paragraph', content: [t('[a '), { type: 'link', href: 'https://e.com', children: [t('https://e.com')] }, t(']')] },
+  ]);
+  assert.deepEqual(fromTxt2tags("\n''[a'' https://e.com]\n").doc.blocks, [
+    { type: 'paragraph', content: [t('[a '), { type: 'link', href: 'https://e.com', children: [t('https://e.com')] }, t(']')] },
+  ]);
+  assert.deepEqual(fromTxt2tags('\n``[a`` https://e.com]\n').doc.blocks, [
+    { type: 'paragraph', content: [{ type: 'code', value: '[a' }, t(' '), { type: 'link', href: 'https://e.com', children: [t('https://e.com')] }, t(']')] },
+  ]);
+  // A link after a raw span still holds a mark's closer.
+  assert.deepEqual(fromTxt2tags('\n//a ""[x"" [b https://e.com/c//d]//\n').doc.blocks, [
+    { type: 'paragraph', content: [{ type: 'em', children: [t('a [x '), { type: 'link', href: 'https://e.com/c//d', children: [t('b')] }] }] },
+  ]);
+});
+
+test('italic around 20,000 bare addresses back to back reads in linear time, as one italic link', () => {
+  const words = `${'https://a/'.repeat(20_000)}z`;
+  const { doc } = underBudget(100, () => fromTxt2tags(`\n//${words}//\n`));
+  assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [{ type: 'em', children: [{ type: 'link', href: words, children: [t(words)] }] }] }]);
 });

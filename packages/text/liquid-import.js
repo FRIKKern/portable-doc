@@ -6,7 +6,7 @@
 //   {% tabs %}{% tab title="npm" %} … {% endtab %}…    `=== "npm"` each, the body four columns in: a tabs block
 //   {% code title="a.js" %} a fence {% endcode %}     the fence with title="a.js": its block's filename
 //   {% embed url="…" %}                                a YouTube or Vimeo address as {{< youtube id >}}
-//                                                      or {{< vimeo id >}} (an embed, never fetched), else <url>
+//                                                      or {{< vimeo id >}} (a video, never fetched), else <url>
 //   {% include image.html src= alt= caption= %}        {{< figure … >}}: an image, in a figure when captioned
 //   a quote with {: .note } on the line after or before   `> [!note]`: a callout of that tone
 //   a # heading with {: #id } on the line under it    the heading with ` {#id}`: its id
@@ -23,9 +23,24 @@ export const LIQUID_TAG_KEPT_AS_TEXT = 'liquid_tag_kept_as_text';
 const MAX_TAG = 1024;
 // Bodies open at once (hint, tab); one past it stays as written, so the indent stays small.
 const MAX_OPEN = 64;
-const TAG = /^\{%-?\s*([A-Za-z_][\w.-]*)([\s\S]*?)\s*-?%\}$/;
+// A tag's head: its name. Its arguments run to the closing %}, less the spaces and `-` before it, cut
+// by hand: a lazy match against a trailing `\s*` costs the square of a run of spaces in the tag.
+const TAG_HEAD = /^\{%-?\s*([A-Za-z_][\w.-]*)/;
+const SPACE = /\s/;
+// The tag that ends a raw run, wherever it stands on the line.
+const ENDRAW = /\{%-?\s*endraw\s*-?%\}/gi;
 const ARG = /([A-Za-z_][\w-]*)\s*=\s*("[^"]*"|'[^']*'|[^\s"']+)|("[^"]*"|'[^']*'|[^\s"'=]+)/g;
-const FENCE = /^[ \t]*(`{3,}|~{3,})(.*)$/;
+// A fence line: its run and the rest, as [line, run, rest], or null. The rest may hold no line
+// break (U+2028, U+2029: a line keeps them), as `(.*)$` would ask; a regex asking it backtracks
+// the run one mark at a time and rescans the rest each time, the square of the line.
+const FENCE_RUN = /^[ \t]*(`{3,}|~{3,})/;
+const BREAK = /[\n\r\u2028\u2029]/;
+const fenceOf = (line) => {
+  const m = FENCE_RUN.exec(line);
+  if (!m) return null;
+  const rest = line.slice(m[0].length);
+  return BREAK.test(rest) ? null : [line, m[1], rest];
+};
 const IAL = /^[ \t]*\{:\s*\.(note|warning|important|highlight)\s*\}[ \t]*$/i;
 const QUOTE = /^[ \t]{0,3}>/;
 const HEADING_ID = /^[ \t]*\{:\s*#([\w-]+)\s*\}[ \t]*$/;
@@ -69,27 +84,35 @@ export function codeSpans(s) {
   return spans;
 }
 
-/** The tags in a line as { start, end, name, args }, none in inline code, after a backslash or in a Hugo {{% … %}}. */
+/**
+ * A line's tags, one at a time: next(from) is the first tag at or past `from` as { start, end, name, args },
+ * none in inline code, after a backslash or in a Hugo {{% … %}}; null when there is none. `from` only
+ * grows from call to call, so a line costs one pass however its tags are taken.
+ */
 function tagsOf(s) {
   const spans = codeSpans(s);
-  const tags = [];
   let close = -1;
   let span = 0;
-  for (let i = s.indexOf('{%'); i !== -1; i = s.indexOf('{%', i + 2)) {
-    while (span < spans.length && spans[span][1] <= i) span++;
-    if ((span < spans.length && spans[span][0] <= i) || s[i - 1] === '{' || s[i - 1] === '\\') continue;
-    if (close < i + 2) close = s.indexOf('%}', i + 2);
-    if (close < 0) break;
-    if (close - i > MAX_TAG) continue;
-    const m = TAG.exec(s.slice(i, close + 2));
-    if (!m) continue;
-    tags.push({ start: i, end: close + 2, name: m[1].toLowerCase(), args: m[2] });
-    i = close;
-  }
-  return tags;
+  return (from) => {
+    for (let i = s.indexOf('{%', from); i !== -1; i = s.indexOf('{%', i + 2)) {
+      while (span < spans.length && spans[span][1] <= i) span++;
+      if ((span < spans.length && spans[span][0] <= i) || s[i - 1] === '{' || s[i - 1] === '\\') continue;
+      if (close < i + 2) close = s.indexOf('%}', i + 2);
+      if (close < 0) return null;
+      if (close - i > MAX_TAG) continue;
+      const m = TAG_HEAD.exec(s.slice(i, close));
+      if (!m) continue;
+      const head = i + m[0].length;
+      let end = close;
+      if (end > head && s[end - 1] === '-') end--;
+      while (end > head && SPACE.test(s[end - 1])) end--;
+      return { start: i, end: close + 2, name: m[1].toLowerCase(), args: s.slice(head, end) };
+    }
+    return null;
+  };
 }
 
-/** A YouTube or Vimeo address as the Hugo shortcode the import reads as an embed, else null. */
+/** A YouTube or Vimeo address as the Hugo shortcode the import reads as a video, else null. */
 function player(url) {
   let u;
   try {
@@ -137,8 +160,18 @@ export function liquidToMarkdown(md, meter = null) {
     from.push(at + 1);
     if (pad) meter?.spend(pad);
   };
+  // Whether the last line written has words, kept for the line it was asked of: a long line of spaces
+  // is read once, not once per tag after it.
+  let asked = null;
+  let words = false;
   const blank = (at) => {
-    if (out.length && out.at(-1).trim() !== '') emit('', at);
+    if (!out.length) return;
+    const last = out.at(-1);
+    if (last !== asked) words = last.trim() !== '';
+    // Kept even when equal: a line of the same spaces from another source line is another string,
+    // and comparing it again on each tag would read it again.
+    asked = last;
+    if (words) emit('', at);
   };
   const notice = (name, at) => {
     if (named.has(name) || (name.startsWith('end') && named.has(name.slice(3)))) return;
@@ -170,23 +203,35 @@ export function liquidToMarkdown(md, meter = null) {
 
   // One line's text and tags, in a highlight, a raw run or Markdown. Whether a tag made structure.
   const read = (line, at) => {
+    const next = tagsOf(line);
     let buf = '';
-    let i = 0;
+    let i = 0; // the line's text is taken up to here
+    let from = 0; // and its tags looked for from here
     let made = false;
     const flush = () => {
       if (buf.trim() !== '') emit(buf, at);
       buf = '';
     };
-    for (const t of tagsOf(line)) {
+    for (;;) {
+      if (raw) {
+        // As Liquid reads it, raw runs to the first endraw tag, whatever the words before it hold:
+        // in `{% x{% endraw %}` the {% x is words, not a tag that takes the endraw's %} as its own.
+        ENDRAW.lastIndex = from;
+        const e = ENDRAW.exec(line);
+        if (!e) break;
+        buf += line.slice(i, e.index);
+        raw = false;
+        i = from = e.index + e[0].length;
+        continue;
+      }
+      const t = next(from);
+      if (!t) break;
+      from = t.end;
       if (code) {
         if (t.name !== 'endhighlight') continue;
         if (line.slice(i, t.start).trim() !== '') code.lines.push({ s: line.slice(i, t.start), at });
         code.end = at;
         highlight();
-      } else if (raw) {
-        if (t.name !== 'endraw') continue;
-        buf += line.slice(i, t.start);
-        raw = false;
       } else {
         buf += line.slice(i, t.start);
         if (!tag(t, at, flush)) {
@@ -274,7 +319,7 @@ export function liquidToMarkdown(md, meter = null) {
     const line = lines[at];
     if (fence) {
       emit(line, at);
-      const m = FENCE.exec(line);
+      const m = fenceOf(line);
       if (m && m[1][0] === fence.char && m[1].length >= fence.len && m[2].trim() === '') fence = null;
       continue;
     }
@@ -283,7 +328,7 @@ export function liquidToMarkdown(md, meter = null) {
       emit(ial.text, ial.at);
       ial = null;
     }
-    const f = plain ? FENCE.exec(line) : null;
+    const f = plain ? fenceOf(line) : null;
     if (f && !(f[1][0] === '`' && f[2].includes('`'))) {
       fence = { char: f[1][0], len: f[1].length };
       emit(title === null ? line : `${line}${f[2].trim() ? ' ' : ''}title="${title}"`, at);

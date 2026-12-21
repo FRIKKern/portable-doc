@@ -5,6 +5,7 @@
 // become @@ @{ @} and < > stay text.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { keeps, toTexinfo, writer } from './writers/texinfo.js';
 
 const t = (value, marks) => (marks ? { type: 'text', value, marks } : { type: 'text', value });
@@ -163,4 +164,46 @@ test('a heading with no words writes no node: the doc reads as if it were not th
   const empty = { type: 'heading', level: 2, content: [] };
   assert.equal(toTexinfo([empty]), toTexinfo([]));
   assert.equal(toTexinfo([h(1, 'One'), empty, p(t('Body'))]), toTexinfo([h(1, 'One'), p(t('Body'))]));
+});
+
+test('code holding a long run of blank lines is written in linear time, each line kept', () => {
+  // 100,000 newlines between two lines of code. Cutting the last newlines with /\n+$/ tried each one as a start.
+  const value = `first${'\n'.repeat(100_000)}last\n\n`;
+  const out = underBudget(250, () => toTexinfo([{ type: 'code', lang: 'text', value }]));
+  assert.equal(out.split('\n\n@bye')[0].split('@end ifnottex\n\n')[1], `@c text\n@example\nfirst${'\n'.repeat(100_000)}last\n@end example`);
+});
+
+test('a text under many marks is written in linear time, each mark around the words', () => {
+  // 60,000 strong marks on one word. Each mark trimmed the whole string written so far again: a square.
+  const out = underBudget(250, () => toTexinfo([p(t('w', Array(60_000).fill('strong')))], { body: true }));
+  assert.equal(out, `${'@strong{'.repeat(60_000)}w${'}'.repeat(60_000)}\n`);
+});
+
+test('a long run of white space under many marks is written in linear time, the white space outside them', () => {
+  // 400,000 spaces before a word under 4,000 em marks: each mark read the run again to find where the words start.
+  const out = underBudget(250, () => toTexinfo([p(t('a'), t(`${' '.repeat(400_000)}w`, Array(4_000).fill('em')), t('b'))], { body: true }));
+  assert.equal(out, `a${' '.repeat(400_000)}${'@emph{'.repeat(4_000)}w${'}'.repeat(4_000)}b\n`);
+  assert.equal(toTexinfo([p(t('a'), t('   x\r\n ', ['strong', 'em', 'underline']), t('b'))], { body: true }), 'a   @strong{@emph{x}}\nb\n');
+  assert.equal(toTexinfo([p(t('a'), t(' \t ', ['strong']), t('b'))], { body: true }), 'a \t b\n');
+});
+
+test('words deep in nested marks are written in linear time, the white space around them outside every mark', () => {
+  // 490 em nodes, one in another, over 4,000,000 spaces and a word: each level trimmed all it held again.
+  let deep = t(`${' '.repeat(4_000_000)}w`);
+  for (let i = 0; i < 490; i++) deep = { type: 'em', children: [deep] };
+  const out = underBudget(250, () => toTexinfo([p(t('a'), deep)], { body: true }));
+  assert.equal(out, `a${' '.repeat(4_000_000)}${'@emph{'.repeat(490)}w${'}'.repeat(490)}\n`);
+  const mixed = { type: 'strong', children: [t(' x '), { type: 'em', children: [t(' '), t('y', ['sup']), t(' ')] }, [t(' z')], ' '] };
+  assert.equal(toTexinfo([p(t('a'), mixed, t('b'))], { body: true }), 'a @strong{x  @emph{@sup{y}}  z} b\n');
+  assert.equal(toTexinfo([p(t('a'), { type: 'em', children: [t(' '), { type: 'strong', children: ['\t'] }] }, t('b'))], { body: true }), 'a \tb\n');
+});
+
+test('a doc whose footnote block stands in it many times writes the notes no marker wrote once each time, in linear time', () => {
+  // The same footnote block 14,000 times, each of its 14,000 notes written by a marker: each time read every note again.
+  const notes = { type: 'footnote', notes: Array.from({ length: 14_000 }, (_, i) => ({ text: `n${i}` })) };
+  const words = p(t(Array.from({ length: 14_000 }, (_, i) => `a[${i + 1}]`).join(' ')));
+  const out = underBudget(250, () => toTexinfo([words, ...Array(14_000).fill(notes)], { body: true }));
+  assert.equal(out, `${Array.from({ length: 14_000 }, (_, i) => `a@footnote{n${i}}`).join(' ')}\n`);
+  const two = { type: 'footnote', notes: [{ text: 'one' }, { text: 'two' }] };
+  assert.equal(toTexinfo([p(t('a[1]')), two, p(t('b')), two], { body: true }), 'a@footnote{one}\n\n[2] two\n\nb\n\n[2] two\n');
 });

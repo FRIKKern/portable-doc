@@ -990,8 +990,8 @@ its `src`, else its first `<source>` the import takes, its `poster`, `loop`,
 and each captions or subtitles `<track>` as `{ lang, src }` in `captions`; the
 block has no field for `controls` or a track's `label`. One `<iframe>` whose
 `src` is a YouTube or youtube-nocookie `/embed/<id>` or a Vimeo
-`player.vimeo.com/video/<id>` address is an `embed` block, that address its
-`target`, in a `figure` captioned with its `title` when it has one. Any other
+`player.vimeo.com/video/<id>` address is a `video` block, that address its
+`src`, in a `figure` captioned with its `title` when it has one. Any other
 `<iframe>` with a web address reads as before, with one notice
 `{ code: 'iframe_not_embedded', path, line, lines, host }`
 (`IFRAME_NOT_EMBEDDED`) naming its host. Every address goes through the
@@ -1028,7 +1028,7 @@ Hugo shortcodes, `{{< name args >}}` or `{{% name args %}}` with quoted or
 bare, positional or named arguments, are read too. A paragraph that is one
 `figure` is an `image` of its `src` (a bare `a.png` as `./a.png`), `alt`,
 `width` and `height`, in a `figure` captioned with its `title` and `caption`
-when it has either; one `youtube` or `vimeo` (its id, or `id=`) is an `embed`
+when it has either; one `youtube` or `vimeo` (its id, or `id=`) is a `video`
 of the player's address, in a figure captioned with its `title` when given.
 `{{< highlight go "opts" >}}` up to `{{< /highlight >}}` is a `code` block of
 the lines between, as typed. `notice`, `alert`, `hint`, `callout` and
@@ -1047,8 +1047,8 @@ inline code: `{% highlight ruby linenos %}` up to `{% endhighlight %}` is a
 `{% endhint %}` a callout of that tone; `{% tabs %}` with `{% tab title="npm" %}`
 up to `{% endtab %}` a `tabs` block, each tab's Markdown its blocks;
 `{% code title="a.js" %}` around a fence gives its `code` block
-`filename: 'a.js'`, as a fence's own `title="a.js"` does; `{% embed url %}` an
-`embed` for a YouTube or Vimeo address (never fetched), else a link;
+`filename: 'a.js'`, as a fence's own `title="a.js"` does; `{% embed url %}` a
+`video` of the player for a YouTube or Vimeo address (never fetched), else a link;
 `{% include image.html src alt caption %}` (an include named image, img,
 figure or picture) an `image`, in a `figure` when captioned. A quote with
 kramdown's `{: .note }` (`.warning`, `.important`, `.highlight`) on the line
@@ -1595,7 +1595,7 @@ same limits as `readMarkdown`, with the same budget notice past them.
 `title`, `\author` and `\date` under `meta`. `\section` to `\subparagraph` are headings,
 a `\label` after one its `id`; `\textbf`, `\emph`, `\textit`, `\texttt`, `\sout` and
 `\underline` marks; `\href`, `\url` links and `\ref{label}` a `#label` link. itemize,
-enumerate and description are lists, equation, align and `\[ \]` display equations that
+enumerate and description are lists (an enumerate's `\setcounter{enumi}` its `start`), equation, align and `\[ \]` display equations that
 keep their TeX, and a paragraph of one `$…$` an equation. tabular is a table (the first row
 its head when `\hline` or `\midrule` follows it), verbatim and lstlisting code, a figure
 with `\includegraphics` an image under its `\caption`, and `\footnote` a `[n]` marker with
@@ -1619,11 +1619,12 @@ and `[start=N]` or `1.` sets an ordered list's start. `[source,lang]` with `----
 and an indented paragraph code too. `|===` is a table, `[cols]` its column count, its first row
 the head with `options="header"` (or `%header`) or when a blank line follows it. `NOTE:`,
 `TIP:`, `IMPORTANT:`, `WARNING:` and `CAUTION:` paragraphs and `[NOTE]` `====` blocks are
-callouts in the tones `> [!type]` uses, a `.Title` their title, and `'''` is a divider. `*bold*`, `_italic_` and `` `code` `` are marks; `link:url[words]`,
+callouts in the tones `> [!type]` uses, a `.Title` their title, a `____` block a blockquote
+(`[quote, name, title]` its cite), and `'''` is a divider. `*bold*`, `_italic_` and `` `code` `` are marks; `link:url[words]`,
 `https://url[words]` and `<<id,words>>` links (`xref:other.adoc[]` as `./other.adoc`), and
 `image::src[alt,width,height]` an image. Anything else keeps its words: a block macro or
-directive (`ifdef::`, `include::`) and a description list as a paragraph, an example, sidebar,
-quote or passthrough block its blocks, one `asciidoc_kept_as_text` notice per kind.
+directive (`ifdef::`, `include::`) and a description list as a paragraph, an example, sidebar
+or passthrough block its blocks, one `asciidoc_kept_as_text` notice per kind.
 An attribute's value, its references replaced, is cut at `MAX_ATTRIBUTE` (65,536)
 characters, with one such notice of kind `attribute value`; each value pasted is
 charged on the import's meter, so references past the budget stay as written.
@@ -2023,6 +2024,7 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `redirects` | _redirects file | `.redirects` | `formats/redirects.js` | yes |
 | `vercel` | Vercel vercel.json | `.vercel`, `.json` | `formats/vercel.js` | yes |
 | `gemfile` | Ruby Gemfile | `.gemfile` | `formats/gemfile.js` | yes |
+| `podfile` | CocoaPods Podfile | `.podfile` | `formats/podfile.js` | yes |
 | `renovate` | Renovate config | `.renovaterc`, `.json` | `formats/renovate.js` | yes |
 | `tsconfig` | TypeScript tsconfig.json | `.tsconfig`, `.json` | `formats/tsconfig.js` | yes |
 | `turbo` | Turborepo turbo.json | `.turbo`, `.json` | `formats/turbo.js` | yes |

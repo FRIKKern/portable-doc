@@ -72,12 +72,56 @@ function parsed(href) {
   }
 }
 
+// `s` with its trailing dots left off, in one walk back from the end: /\.+$/ tries again from every dot of a run
+// that ends before the end, so a host or entry holding a long run of dots in its middle took a square.
+const undotted = (s) => {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 46) end -= 1;
+  return end === s.length ? s : s.slice(0, end);
+};
+
 // A host or allowHosts entry with IPv6 brackets and trailing dots left off.
-const bare = (host) => host.replace(/^\[(.*)\]$/, '$1').replace(/\.+$/, '');
+const bare = (host) => undotted(host.replace(/^\[(.*)\]$/, '$1'));
+
+/**
+ * isAllowedHost (lint-domains.js) over `allowed` as one lookup built once, so each local link costs its host's
+ * length, not that times the entries: every entry's base (lower case, a leading *. left off) for an equal host,
+ * and the bases written with *. as a tree of their characters from the end, walked back along the host, for a
+ * host under one. An entry that is not text keeps isAllowedHost itself.
+ */
+function allowedHost(allowed) {
+  if (!allowed.every((entry) => typeof entry === 'string')) return (host) => isAllowedHost(host, allowed);
+  const equal = new Set();
+  const under = new Map();
+  allowed.forEach((entry) => {
+    const base = entry.toLowerCase().replace(/^\*\./, '');
+    equal.add(base);
+    if (!entry.startsWith('*.')) return;
+    let node = under;
+    for (let i = base.length - 1; i >= 0; i--) {
+      const c = base.charCodeAt(i);
+      if (!node.has(c)) node.set(c, new Map());
+      node = node.get(c);
+    }
+    node.end = true;
+  });
+  return (host) => {
+    if (equal.has(host)) return true;
+    // host ends with .base for a *. entry: a . just before a whole base read back from the end.
+    let node = under;
+    for (let i = host.length - 1; i >= 0 && node; i--) {
+      const c = host.charCodeAt(i);
+      if (c === 46 && node.end) return true;
+      node = node.get(c);
+    }
+    return false;
+  };
+}
 
 /** link-local's problems in `blocks`, with `allowHosts` the hosts portable-doc.json's lint.allowHosts exempts: { rule, path, message }, in document order. */
 export function localProblems(blocks, allowHosts, show = String) {
   const allowed = Array.isArray(allowHosts) ? allowHosts.map(bare) : [];
+  let allows;
   const out = [];
   for (const l of links(blocks)) {
     const url = parsed(l.href);
@@ -86,9 +130,9 @@ export function localProblems(blocks, allowHosts, show = String) {
       out.push({ rule: 'link-local', path: l.path, message: `the address ${show(l.href)} is a file on the writer's machine, which no reader can open; link to a published copy` });
       continue;
     }
-    const host = url.hostname.replace(/\.+$/, '');
+    const host = undotted(url.hostname);
     const why = host === '' ? null : localHost(host);
-    if (!why || isAllowedHost(bare(host), allowed)) continue;
+    if (!why || (allows ??= allowedHost(allowed))(bare(host))) continue;
     out.push({ rule: 'link-local', path: l.path, message: `the address ${show(l.href)} goes to ${show(host)}, ${why}, which works on the writer's machine and nowhere else; link to a public address, or add the host to lint.allowHosts` });
   }
   return out;

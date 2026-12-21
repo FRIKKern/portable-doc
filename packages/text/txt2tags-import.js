@@ -10,6 +10,7 @@
 //   [image.png]                                        an image through safeImageUrl, never read
 //   - + : items                                        bullet, numbered and definition lists nested by
 //                                                      indent; an empty item closes its list
+//   - ""[ ]"" and - ""[X]"" items                       a checklist, when every item of its list has a box
 //   | and || rows                                      a table, a first || row its head
 //   ``` lines around an area, ``` text                 code
 //   """ and ''' areas, """ text                        their lines kept as plain text, one notice each kind
@@ -29,6 +30,8 @@ const BLANK = /^[ \t]*$/;
 const RULE = /^[ \t]*[-=_]{20,}[ \t]*$/;
 const ITEM = /^([ \t]*)([-+:])[ \t]+(?=\S)/;
 const CLOSE = /^([ \t]*)[-+:][ \t]*$/;
+// The box toTxt2tags writes first in a checklist item, in "" raw marks so txt2tags shows it as written.
+const BOX = /^""\[([ Xx])\]""(?:[ \t]+|$)/;
 const ROW = /^[ \t]*\|\|?(?:[ \t]|$)/;
 const AREA = /^(```|"""|'''|%%%)[ \t]*$/;
 const ONE = /^(```|"""|''')[ \t]+(\S.*)$/;
@@ -171,15 +174,84 @@ export function fromTxt2tags(source, limits) {
   function inline(s, linked = false, depth = 0) {
     if (!meter.spend(s.length + 1) || depth >= MAX_VALUE_DEPTH) return [text(s)];
     const found = new Map();
-    // The first place from `from` on where `m` closes: a mark pair with no space before it and no more of
-    // its sign after it. `from` only grows, so each closer is searched for once.
-    const closer = (m, from) => {
-      let at = found.get(m);
+    // The first place from `from` on where the pair `m` closes, in `cache`: no space before it and no more of
+    // its sign after it. Each caller's `from` only grows, so each closer is searched for once.
+    const pair = (cache, m, from, skip) => {
+      let at = cache.get(m);
       if (at === undefined || (at !== -1 && at < from)) {
         at = s.indexOf(m, from);
-        if (m.length === 2) while (at !== -1 && (/\s/.test(s[at - 1]) || s[at + 2] === m[0])) at = s.indexOf(m, at + 1);
-        found.set(m, at);
+        for (;;) {
+          if (at === -1) break;
+          const end = skip ? linkEnd(m, at) : -1;
+          if (end !== -1) at = s.indexOf(m, end + 1);
+          else if (/\s/.test(s[at - 1]) || s[at + 2] === m[0] || (skip && m === '//' && schemeAt(at))) at = s.indexOf(m, at + 1);
+          else break;
+        }
+        cache.set(m, at);
       }
+      return at;
+    };
+    // Where each [label address] link of `s` starts and ends, found once, left to right as the run is read:
+    // a ""raw"", ''tagged'' or ``code`` span first holds its [ and ]. A mark's closer inside a link is the
+    // link's, so a mark around a link toTxt2tags writes closes after it, not in its address or words.
+    let links = null;
+    const ahead = new Map();
+    const next = (ch, from) => {
+      let at = ahead.get(ch);
+      if (at === undefined || (at !== -1 && at < from)) ahead.set(ch, (at = s.indexOf(ch, from)));
+      return at;
+    };
+    const findLinks = () => {
+      links = [];
+      if (linked) return;
+      const spans = new Map();
+      for (let k = 0; k < s.length; k++) {
+        const ch = s[k];
+        if ((ch === '"' || ch === "'" || ch === '`') && s[k + 1] === ch) {
+          let run = 2;
+          while (s[k + run] === ch) run++;
+          if (run > 2 || /\s/.test(s[k + 2] ?? ' ')) {
+            k += run - 1;
+            continue;
+          }
+          const end = pair(spans, ch + ch, k + 2, false);
+          k = end === -1 ? k + 1 : end + 1;
+        } else if (ch === '[') {
+          const c = next(']', k + 1);
+          if (c === -1) break;
+          const open = next('[', k + 1);
+          if (open !== -1 && open < c) continue;
+          const inner = s.slice(k + 1, c);
+          const sp = Math.max(inner.lastIndexOf(' '), inner.lastIndexOf('\t'));
+          if (sp < 0 || !inner.trim() || address(inner.slice(sp + 1)) === null) continue;
+          links.push(k, c);
+          k = c;
+        }
+      }
+    };
+    // The end of the link holding `at`, or -1; each mark's places only grow, so its cursor only moves on.
+    const cursor = new Map();
+    const linkEnd = (m, at) => {
+      if (!links) findLinks();
+      let k = cursor.get(m) ?? 0;
+      while (k < links.length && links[k + 1] < at) k += 2;
+      cursor.set(m, k);
+      return k < links.length && links[k] < at ? links[k + 1] : -1;
+    };
+    // Whether the // at `at` is the one after a bare address's scheme, as in https://x: at most 33 signs back
+    // and one ahead are read.
+    const schemeAt = (at) => {
+      if (s[at - 1] !== ':' || !/[^\s<>"'[\]{}|]/.test(s[at + 2] ?? ' ')) return false;
+      let b = at - 1;
+      while (b > 0 && at - b <= 33 && /[a-z0-9+.-]/i.test(s[b - 1])) b--;
+      return /[a-z]/i.test(s[b] ?? '') && !WORD.test(s[b - 1] ?? '');
+    };
+    // The first place from `from` on where `m` closes; a mark's closer skips links and a bare address's ://,
+    // a raw, tagged or code closer does not.
+    const closer = (m, from) => {
+      if (m.length === 2) return pair(found, m, from, !'"\'`'.includes(m[0]));
+      let at = found.get(m);
+      if (at === undefined || (at !== -1 && at < from)) found.set(m, (at = s.indexOf(m, from)));
       return at;
     };
     const out = [];
@@ -383,7 +455,18 @@ export function fromTxt2tags(source, limits) {
         }
         const item = [];
         last.list.items.push(item);
-        items.push({ item, words: row.slice(m[0].length), def: kind === ':', body: '' });
+        items.push({ item, list: last.list, at: last.list.items.length - 1, words: row.slice(m[0].length), def: kind === ':', body: '' });
+      }
+      // A list whose every item opens with a box is a checklist: each box read off as the item's checked.
+      const unboxed = new Set();
+      for (const it of items) if (!(it.box = it.def ? null : BOX.exec(it.words))) unboxed.add(it.list);
+      for (const it of items) {
+        if (!it.box || unboxed.has(it.list)) continue;
+        it.words = it.words.slice(it.box[0].length);
+        const was = it.list.items[it.at];
+        const checked = it.box[1] !== ' ';
+        it.list.items[it.at] = Array.isArray(was) ? { content: was, checked } : Object.assign(was, { checked });
+        it.list.task = true;
       }
       for (const { item, words, def, body } of items) {
         const head = flat(inline(words));

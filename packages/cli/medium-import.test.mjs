@@ -109,3 +109,22 @@ test('a post of 100,000 nested spans is cut by the meter under 1 s, its words ke
   assert.ok(got.notices.some((n) => n.code === 'import_work_spent'), 'the meter cut the post');
   assert.match(JSON.stringify(got.blocks), /deep words.*after/);
 });
+
+// A post whose body is `body` alone, after a title.
+const bare = (body) => `<html><body><section data-field="body"><h3 class="graf graf--title">T</h3>${body}</section><footer></footer></body></html>`;
+const para = (value) => ({ type: 'paragraph', content: [t(value)] });
+
+test("only the body's first <hr> naming section-divider and closed by > is left out", () => {
+  const read = (body) => readMediumPost(bare(body));
+  assert.deepEqual(read('<hr class="section-divider"><p>one</p><hr class="section-divider"><p>two</p>'), { title: 'T', meta: {}, blocks: [para('one'), { type: 'divider' }, para('two')], notices: [] });
+  assert.deepEqual(read('<hr class="rule"><hr class="x section-divider"><p>one</p>'), { title: 'T', meta: {}, blocks: [{ type: 'divider' }, para('one')], notices: [] });
+  assert.deepEqual(read('<hr class="section-divider"<p>one</p><hr class="section-divider">'), { title: 'T', meta: {}, blocks: [{ type: 'divider' }, para('one')], notices: [] });
+  assert.deepEqual(read('<hr class="section-dividers"><p>one</p>'), { title: 'T', meta: {}, blocks: [{ type: 'divider' }, para('one')], notices: [] });
+  assert.deepEqual(read('<HR CLASS="SECTION-DIVIDER"><p>one</p>'), { title: 'T', meta: {}, blocks: [para('one')], notices: [] });
+});
+
+test('an <hr holding 40,000 section-dividers and no > is read under 250 ms', () => {
+  const html = bare(`<p>before</p><hr ${'section-divider '.repeat(40_000)}`);
+  const got = underBudget(250, () => readMediumPost(html));
+  assert.deepEqual(got, { title: 'T', meta: {}, blocks: [para('before'), { type: 'divider' }], notices: [] });
+});

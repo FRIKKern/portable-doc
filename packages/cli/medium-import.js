@@ -69,6 +69,23 @@ function element(s, cls, from = 0) {
   return { tag: s.slice(lt, gt + 1), inner: close === -1 ? '' : s.slice(gt + 1, close), from: lt, to: end };
 }
 
+// `body` with its first <hr> whose tag names section-divider taken out, as
+// body.replace(/<hr\b[^<>]*\bsection-divider\b[^<>]*>/i, '') takes it, in linear time: that pattern
+// goes back over a tag's every section-divider when no > closes it, so an <hr holding many is a square.
+// Here each <hr's tag is scanned once, to the first < or > after it, and the tags never overlap.
+function withoutDivider(body) {
+  const hr = /<hr\b/gi;
+  const edge = /[<>]/g;
+  for (let m; (m = hr.exec(body)); ) {
+    edge.lastIndex = m.index + 3;
+    const end = edge.exec(body);
+    if (!end) break;
+    if (end[0] === '>' && /\bsection-divider\b/i.test(body.slice(m.index + 3, end.index))) return body.slice(0, m.index) + body.slice(end.index + 1);
+    hr.lastIndex = end.index;
+  }
+  return body;
+}
+
 // An ISO 8601 stamp, whole seconds without .000.
 function iso(said) {
   const ms = Date.parse(said);
@@ -92,7 +109,7 @@ export function readMediumPost(html, limits) {
   const subtitle = element(body, 'graf--subtitle') ?? element(s, 'p-summary');
   // The title and subtitle out of the body (the subtitle first, as it follows the title).
   for (const part of [element(body, 'graf--subtitle'), element(body, 'graf--title')]) if (part) body = body.slice(0, part.from) + body.slice(part.to);
-  body = body.replace(/<hr\b[^<>]*\bsection-divider\b[^<>]*>/i, '').replace(/<(\/?)h([34])(?=[\s/>])/gi, (m, close, n) => `<${close}h${Number(n) - 1}`);
+  body = withoutDivider(body).replace(/<(\/?)h([34])(?=[\s/>])/gi, (m, close, n) => `<${close}h${Number(n) - 1}`);
   const read = readHtml(body, { wholePage: true, limits: meter });
   const time = element(s, 'dt-published', Math.max(0, footer));
   const link = element(s, 'p-canonical', Math.max(0, footer));

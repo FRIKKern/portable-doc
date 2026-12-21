@@ -121,7 +121,14 @@ export function toPptx(doc, { base = '.', files = true } = {}) {
       default: return plain(b);
     }
   }
-  const code = (b) => pick(b.value, b.code, b.content, b.text).replace(/\n+$/, '');
+  // The code without its closing line ends, cut by a walk back from the end: /\n+$/ tries a run of line ends from
+  // each of its starts, so code holding a long run of blank lines took time in the square of it.
+  const code = (b) => {
+    const value = pick(b.value, b.code, b.content, b.text);
+    let end = value.length;
+    while (end > 0 && value[end - 1] === '\n') end--;
+    return value.slice(0, end);
+  };
   const label = (b) => str(b.title).trim() || str(b.tone).replace(/^./, (c) => c.toUpperCase()) || 'Note';
 
   // A table's head and rows, read as the Word writer reads them.

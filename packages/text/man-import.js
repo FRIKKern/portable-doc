@@ -6,7 +6,9 @@
 //   .PP .P .LP .HP (.Pp .Lp), blank  paragraph breaks
 //   .TP tag / .IP tag / .TQ         a run of tagged paragraphs is a two-column table of tag and meaning;
 //                                   an .IP tag that is a bullet or a number is a list item instead
-//   .RS .RE                         nesting: words inside an item stay the item's, else they are a quote
+//   .RS .RE                         nesting: words inside an item stay the item's, else they are a quote;
+//                                   a bullet or number inside an item's .RS is a list in that item; a
+//                                   quote's next paragraph that is one plain run "\(em name" is its cite
 //   .EX .EE .nf .fi (.Bd -literal .Ed .Dl)  code, its lines as written
 //   .B .I .BR .IR ... \fB \fI \fR .ft  strong and em
 //   \- \(em \[aq] \[u00E9] ...        named escapes as characters; strings and registers (\*x \nx) dropped
@@ -19,11 +21,14 @@
 // work meter (import-work.js), every item and tbl cell CELL_WORK; where the work passes the budget the
 // rest is one plain paragraph with the budget's notice. Every scan is linear: no loop outside the meter.
 
+import { MAX_DEPTH } from '@portable-doc/validate';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { safeUrl } from './util.js';
 
 const text = (value) => ({ type: 'text', value });
+// Blank in roff's eyes: only its own white space. A no-break space is a character, not blank.
+const blank = (s) => !/[^ \t\n\r\f\v]/.test(s);
 // Fonts inside a decoded string: one private-use mark each, roman, bold, italic, bold italic.
 const MARK = ['\uE000', '\uE001', '\uE002', '\uE003'];
 const MARKS = /[\uE000-\uE003]/g;
@@ -33,6 +38,8 @@ const GLYPHS = {
   hy: '-', mi: '-', ga: '`', ti: '~', ha: '^', rs: '\\', sl: '/', ba: '|', bv: '|', de: '\u00B0', mu: '\u00D7', di: '\u00F7', '->': '\u2192', '<-': '\u2190',
   '<=': '\u2264', '>=': '\u2265', '!=': '\u2260', Fo: '\u00AB', Fc: '\u00BB', at: '@', sh: '#', Do: '$', lB: '[', rB: ']', lC: '{', rC: '}', ss: '\u00DF',
 };
+// Own names only: an escape named like an Object.prototype member (\[constructor]) is unknown, not a function.
+const own = (table, key) => (Object.hasOwn(table, key) ? table[key] : undefined);
 const ONE = { e: '\\', '-': '-', ' ': '\u00A0', '~': '\u00A0', 0: ' ', t: '\t', '&': '', '|': '', '^': '', ')': '', '%': '', ':': '', c: '', '/': '', ',': '', '{': '', '}': '' };
 // One escape at a backslash (sticky); each part bounded, so a line of them reads in one pass.
 const ESC = /\\(?:f(?:\[([^\]\n]{0,8})\]|\((..)|(.))|(["#])|\((..)|\[([^\]\n]{1,40})\]|[*n](?:\(..|\[[^\]\n]{0,40}\]|[^([])|s(?:[+-]?\d{1,2}|\[[^\]\n]{0,10}\])|[hvwlLXDobxNSRZ]'[^'\n]{0,200}'|(.))/y;
@@ -40,13 +47,13 @@ const ESC = /\\(?:f(?:\[([^\]\n]{0,8})\]|\((..)|(.))|(["#])|\((..)|\[([^\]\n]{1,
 function escape(m) {
   const f = m[1] ?? m[2] ?? m[3];
   if (f !== undefined) return MARK[fontOf(f)];
-  if (m[5] !== undefined) return GLYPHS[m[5]] ?? '';
+  if (m[5] !== undefined) return own(GLYPHS, m[5]) ?? '';
   if (m[6] !== undefined) {
     const u = /^u([0-9A-Fa-f]{4,6})$/.exec(m[6]);
     const n = u ? parseInt(u[1], 16) : -1;
-    return n > 0 && n <= 0x10ffff && (n < 0xd800 || n > 0xdfff) ? String.fromCodePoint(n) : (GLYPHS[m[6]] ?? '');
+    return n > 0 && n <= 0x10ffff && (n < 0xd800 || n > 0xdfff) ? String.fromCodePoint(n) : (own(GLYPHS, m[6]) ?? '');
   }
-  return m[7] === undefined ? '' : (ONE[m[7]] ?? m[7]);
+  return m[7] === undefined ? '' : (own(ONE, m[7]) ?? m[7]);
 }
 
 /** A line's text with its escapes read: characters, and a mark where the font changes. */
@@ -97,7 +104,7 @@ function runs(s) {
   let from = 0;
   const put = (to) => {
     const v = s.slice(from, to);
-    if (v) out.push(font === 0 || !v.trim() ? text(v) : fontNode(font, v));
+    if (v) out.push(font === 0 || blank(v) ? text(v) : fontNode(font, v));
   };
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i) - 0xe000;
@@ -116,7 +123,8 @@ function tidy(nodes, top = true) {
   const out = [];
   for (const n of nodes) {
     if (n.type === 'text') {
-      const value = n.value.replace(/\s+/g, ' ');
+      // roff's white space only: a no-break space (\~, \ ) is a character, kept.
+      const value = n.value.replace(/[ \t\n\r\f\v]+/g, ' ');
       if (out.at(-1)?.type === 'text') out.at(-1).value += value;
       else if (value) out.push(text(value));
     } else if (n.children) {
@@ -124,8 +132,19 @@ function tidy(nodes, top = true) {
       if (children.length) out.push({ ...n, children });
     } else out.push(n);
   }
-  if (top && out[0]?.type === 'text') out[0].value = out[0].value.trimStart();
-  if (top && out.at(-1)?.type === 'text') out.at(-1).value = out.at(-1).value.trimEnd();
+  // Every plain space at the ends, by a walk in from each edge: runs glued above can leave more than one there.
+  if (top && out[0]?.type === 'text') {
+    const v = out[0].value;
+    let i = 0;
+    while (v[i] === ' ') i++;
+    out[0].value = v.slice(i);
+  }
+  if (top && out.at(-1)?.type === 'text') {
+    const v = out.at(-1).value;
+    let end = v.length;
+    while (end > 0 && v[end - 1] === ' ') end--;
+    out.at(-1).value = v.slice(0, end);
+  }
   return out.filter((n) => n.type !== 'text' || n.value !== '');
 }
 
@@ -191,11 +210,12 @@ export function fromMan(src, limits, { beside } = {}) {
   let headNext = 0; // a heading's level, its words on the next line
   let tagNext = false; // .TP: the next line is a tag; 'more' after .TQ
   let fontNext = 0;
-  let group = null; // the open table or list: { kind, block, depth }
+  let group = null; // the open table or list: { kind, block, depth, up, lists }; up: the list it sits in
   let into = null; // the cell or item words go to
   let code = null; // { end, lines }
   let tbl = null;
   let skip = null; // the name of the line that ends a definition
+  let quote = null; // the quote this .RS run last added, while its cite may still follow
   let line = 0;
 
   const note = (kind, code = 'markup_kept_as_text', fix = 'a macro with no doc form keeps its words') => {
@@ -236,7 +256,12 @@ export function fromMan(src, limits, { beside } = {}) {
     if (into?.at(-1)?.type === 'text' && nodes[0].type === 'text') into[into.length - 1] = text(`${into.at(-1).value} ${nodes.shift().value}`);
     else if (into?.length) into.push(text(' '));
     if (into) for (const n of nodes) into.push(n);
-    else blocks.push(depth > 0 ? { type: 'blockquote', content: nodes } : { type: 'paragraph', content: nodes });
+    else if (depth === 0) blocks.push({ type: 'paragraph', content: nodes });
+    // toMan writes a quote's cite as the paragraph after its words: "\[em] name", plain.
+    else if (quote !== null && quote === blocks.at(-1) && nodes.length === 1 && nodes[0].type === 'text' && /^\u2014 \S/.test(nodes[0].value)) {
+      quote.cite = nodes[0].value.slice(2);
+      quote = null;
+    } else blocks.push((quote = { type: 'blockquote', content: nodes }));
   }
   function endGroup() {
     flush();
@@ -249,17 +274,34 @@ export function fromMan(src, limits, { beside } = {}) {
     section = plain(nodes).trim().toUpperCase();
     if (nodes.length) blocks.push({ type: 'heading', level, content: nodes });
   }
-  // A tagged paragraph: a row of the open table, or an item of the open list.
+  // Back out of a nested list to the item it sits in: words go to that item again.
+  function rise() {
+    flush();
+    group = group.up;
+    const last = group.block.items.at(-1);
+    into = Array.isArray(last) ? last : last.content;
+  }
+  // A tagged paragraph: a row of the open table, or an item of the open list. A bullet or number
+  // inside an item's .RS opens a list in that item, as many lists deep as validate's MAX_DEPTH;
+  // deeper, it is one more item of the deepest list, of whichever kind.
   function item(tag) {
     flush();
     const t = plain(tag).trim();
     const kind = /^[\u2022*o\u00B7-]$/.test(t) ? 'ul' : /^\d{1,9}[.)]$/.test(t) ? 'ol' : 'table';
-    if (group?.kind !== kind) {
-      endGroup();
+    while (group?.up && (depth < group.depth || (depth === group.depth && group.kind !== kind))) rise();
+    const inside = kind !== 'table' && group !== null && group.kind !== 'table' && depth > group.depth;
+    const nest = inside && group.lists < MAX_DEPTH;
+    if (nest || (!inside && group?.kind !== kind)) {
+      const up = nest ? group : null;
+      if (!nest) endGroup();
       const start = kind === 'ol' ? parseInt(t, 10) : 1;
       const block = kind === 'table' ? { type: 'table', rows: [] } : { type: 'list', ordered: kind === 'ol', ...(start !== 1 ? { start } : {}), items: [] };
-      group = { kind, block, depth };
-      blocks.push(block);
+      if (up) {
+        const items = up.block.items;
+        if (Array.isArray(items.at(-1))) items[items.length - 1] = { content: items.at(-1), children: [] };
+        items.at(-1).children.push(block);
+      } else blocks.push(block);
+      group = { kind, block, depth, up, lists: up ? up.lists + 1 : 1 };
     }
     meter.spend(2 * CELL_WORK);
     into = [];
@@ -285,7 +327,7 @@ export function fromMan(src, limits, { beside } = {}) {
     else pend.push(s);
   }
   function endCode() {
-    if (code.lines.some((l) => l.trim())) blocks.push({ type: 'code', value: code.lines.join('\n') });
+    if (code.lines.some((l) => !blank(l))) blocks.push({ type: 'code', value: code.lines.join('\n') });
     code = null;
   }
   function startCode(end) {
@@ -352,12 +394,14 @@ export function fromMan(src, limits, { beside } = {}) {
       case 'TQ': flush(); tagNext = 'more'; return;
       case 'IP': {
         const tag = decode(args[0] ?? '');
-        return tag.replace(MARKS, '').trim() ? item(nodesOf([tag])) : flush();
+        return !blank(tag.replace(MARKS, '')) ? item(nodesOf([tag])) : flush();
       }
-      case 'RS': flush(); depth++; return;
+      case 'RS': flush(); depth++; quote = null; return;
       case 'RE':
         flush();
+        quote = null;
         depth = Math.max(0, depth - 1);
+        while (group?.up && depth < group.depth) rise();
         if (group && depth < group.depth) endGroup();
         return;
       case 'EX': return startCode('EE');
@@ -384,13 +428,14 @@ export function fromMan(src, limits, { beside } = {}) {
       case 'UE': case 'ME': return void pend.push({ after: words(args) });
       case 'TS':
         endGroup();
-        tbl = { tab: '\t', format: true, first: true, bold: null, rows: [] };
+        tbl = { tab: '\t', format: true, first: true, bold: null, width: 0, rows: [] };
         return;
       default:
         break;
     }
     if (BREAKS.has(name)) {
       flush();
+      while (group?.up && depth <= group.depth) rise();
       if (group && depth <= group.depth) endGroup();
     } else if (FONTS.has(name)) {
       const f = name === 'I' ? 2 : name === 'SM' ? 0 : 1;
@@ -401,14 +446,15 @@ export function fromMan(src, limits, { beside } = {}) {
     } else if (name !== '' && !QUIET.has(name)) {
       note(name);
       const w = mdoc ? mdocWords(name === 'Fl' || name === 'Xr' ? [name, ...args] : args) : words(args);
-      if (w.replace(MARKS, '').trim()) say(w);
+      if (!blank(w.replace(MARKS, ''))) say(w);
     }
   }
 
   function tableLine(raw) {
     const name = /^[.'][ \t]*(\S*)/.exec(raw)?.[1];
-    if (name === 'TE') return endTable();
-    if (name === 'T&') return void (tbl.format = true);
+    if (name === 'TE') endTable();
+    else if (name === 'T&') tbl.format = true;
+    if (name === 'TE' || name === 'T&') return true;
     if (tbl.format) {
       if (tbl.first && /;[ \t]*$/.test(raw)) tbl.tab = /tab[ \t]*\((.)\)/.exec(raw)?.[1] ?? '\t';
       else {
@@ -416,12 +462,17 @@ export function fromMan(src, limits, { beside } = {}) {
         if (/\.[ \t]*$/.test(raw)) tbl.format = false;
       }
       tbl.first = false;
-      return;
+      return true;
     }
-    if (name !== undefined || /^[ \t]*[_=][ \t]*$/.test(raw)) return;
+    if (name !== undefined || /^[ \t]*[_=][ \t]*$/.test(raw)) return true;
     const cells = raw.split(tbl.tab);
-    meter.spend(cells.length * CELL_WORK);
+    // endTable makes every row as wide as the widest, so each row is charged that width: a row wider
+    // than the ones before pays for their padding too. Past the budget the line is cut, not read.
+    const wider = Math.max(0, cells.length - tbl.width);
+    if (!meter.spend((tbl.width + wider * (tbl.rows.length + 1)) * CELL_WORK)) return false;
+    tbl.width += wider;
     tbl.rows.push(cells.map((c) => tidy(runs(decode(uncomment(c).replace(/^T[{}]/, ''))))));
+    return true;
   }
 
   let cut = null;
@@ -436,14 +487,18 @@ export function fromMan(src, limits, { beside } = {}) {
     const name = req?.[1] ?? null;
     if (skip !== null) {
       if (name === skip || (skip === '.' && name?.startsWith('.'))) skip = null;
-    } else if (tbl) tableLine(raw);
-    else if (name !== null) {
+    } else if (tbl) {
+      if (!tableLine(raw)) {
+        cut = i;
+        break;
+      }
+    } else if (name !== null) {
       if (!name.startsWith('\\')) request(name, argsOf(uncomment(req[2])));
     } else if (code) code.lines.push(decode(uncomment(raw)).replace(MARKS, ''));
-    else if (raw.trim() === '') flush();
+    else if (blank(raw)) flush();
     else {
       const s = decode(uncomment(raw));
-      if (s.replace(MARKS, '').trim()) say(s);
+      if (!blank(s.replace(MARKS, ''))) say(s);
     }
   }
   if (tbl) endTable();

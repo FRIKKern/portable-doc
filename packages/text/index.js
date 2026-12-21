@@ -145,6 +145,14 @@ function separateList(prev, cur) {
 // The blocks whose lines plain text writes as they are.
 const AS_WRITTEN = new Set(['code', 'code-tabs', 'diff']);
 
+/** `s` without the line ends that close it, scanned back from its end: /\n+$/ retries at each
+ * line end of a run not at the end, so a long one inside the block cost quadratic time. */
+function dropLineEnds(s) {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end--;
+  return end === s.length ? s : s.slice(0, end);
+}
+
 function renderBlocks(list, ctx) {
   if (!Array.isArray(list)) return '';
   const chunks = [];
@@ -153,7 +161,7 @@ function renderBlocks(list, ctx) {
     if (ctx.state.omit && isMap(b) && ctx.state.omit.has(b.type)) continue;
     const raw = renderBlock(b, ctx);
     // Plain text writes code as it is, so only the line ends after it go, never its last line's spaces or its first blank lines.
-    const out = !ctx.md && isMap(b) && AS_WRITTEN.has(b.type) ? raw.replace(/\n+$/, '') : raw.trimEnd().replace(/^\n+/, '');
+    const out = !ctx.md && isMap(b) && AS_WRITTEN.has(b.type) ? dropLineEnds(raw) : raw.trimEnd().replace(/^\n+/, '');
     if (out === '') continue;
     chunks.push(ctx.md && chunks.length ? separateList(chunks.at(-1), out) : out);
   }
@@ -458,7 +466,7 @@ export { OFFICE_HTML_READ } from './from-html-office.js';
  * With `{ flavor: 'gitlab' }` the Markdown is GitLab Flavored Markdown (gitlab-flavor.js): a toc block
  * [[_TOC_]], a callout > [!note] Title (tip, important, caution or warning by tone), an equation
  * $`tex`$ or ```math, and an expandable <details><summary>, its summary HTML-escaped. $, ::include and
- * line-start ;;; and +++ in the words are escaped. fromMarkdown reads the callout, maths and
+ * line-start ;;; and +++ in the words are escaped. fromMarkdown reads the toc, callout, maths and
  * expandable back. It takes no `callouts`; round-trip mode refuses it.
  * With `{ flavor: 'notion' }` the Markdown pastes into Notion as blocks (notion-flavor.js): a callout
  * > 💡 **Title** (✅ ⚠️ 🛑 by tone), an expandable - ▸ summary with its body indented under it, an
@@ -496,7 +504,7 @@ export const toMarkdown = (doc, options) => {
     const front = flavor === 'jekyll' ? jekyllFront(doc, options.jekyllLayout) : doc;
     return withFront ? frontMatterOf(front, withFront === true ? undefined : withFront).text + out : out;
   }
-  // Import reads the shortcodes back, but not as every block (a video comes back an embed).
+  // Import reads the shortcodes back, but not as every block (a video's watch address comes back as its player's).
   if (flavor) throw new TypeError(`toMarkdown: round-trip mode cannot take flavor: '${flavor}'`);
   // Deeper headings would not read back as the same levels.
   if (offset) throw new TypeError('toMarkdown: round-trip mode cannot take a headingOffset');

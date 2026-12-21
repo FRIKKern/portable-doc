@@ -4,8 +4,8 @@ import { threadCpu, threadMicrosSince } from './thread-cpu.mjs';
 
 // A budget here guards against a square or a missing cut: a quadratic walk, or a hostile input read to its end,
 // takes tens to thousands of times its budget. It is not a benchmark. Time is this thread's CPU (thread-cpu.mjs),
-// so V8's compiler and collector threads do not count. Budgets are set on the owner's Mac Studio, where main's
-// check runs, in that machine's milliseconds. A run passes under its budget times HEADROOM. Past that, the
+// so V8's compiler and collector threads do not count. Budgets are set on the owner's Mac Studio,
+// in that machine's milliseconds. A run passes under its budget times HEADROOM. Past that, the
 // machine's speed is measured on the spot, on REFERENCE (cpu-reference.mjs: fixed work of the same kind as the
 // code under test), and the budget is scaled by how much slower than the Studio's REFERENCE_MS the machine is
 // now, by at most MAX_SLOWDOWN. So every machine gets the same budget in units of its own REFERENCE time, and a

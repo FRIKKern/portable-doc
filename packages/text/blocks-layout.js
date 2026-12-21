@@ -42,6 +42,16 @@ function tabs(b, ctx) {
   return parasOf(list.map((t) => paras(titled(ctx, str(t.label)), ctx.blocks(asList(t.blocks)))));
 }
 
+/**
+ * `s` without its last line ends, as /\n+$/ cut them, in one pass from the end: the regex tried each
+ * newline of a run as a start, so a long run of blank lines inside a source took quadratic time.
+ */
+function cutLineEnds(s) {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end--;
+  return s.slice(0, end);
+}
+
 function codeTabs(b, ctx) {
   if (flavorOf(ctx)) {
     const list = asList(b.tabs).filter(isMap);
@@ -55,7 +65,7 @@ function codeTabs(b, ctx) {
       .filter(isMap)
       .map((t) => {
         const source = str(itemOf(t, 'code-tabs.tabs[]', 'value'));
-        const src = source.trim() === '' ? '' : ctx.md ? ctx.fence(source, str(t.language)) : source.replace(/\n+$/, '');
+        const src = source.trim() === '' ? '' : ctx.md ? ctx.fence(source, str(t.language)) : cutLineEnds(source);
         return paras(titled(ctx, str(t.label)), src);
       }),
   );
@@ -209,7 +219,7 @@ function paperLinks(b, ctx) {
 
 /* ── verbatim: file trees and diffs ── */
 
-const verbatim = (ctx, source, lang) => (source.trim() === '' ? '' : ctx.md ? ctx.fence(source, lang) : source.replace(/\n+$/, ''));
+const verbatim = (ctx, source, lang) => (source.trim() === '' ? '' : ctx.md ? ctx.fence(source, lang) : cutLineEnds(source));
 
 /** A title a fence's title="…" can hold: no quote, backtick or line break. */
 const fenceTitle = (title) => !/["`\r\n]/.test(title);
@@ -230,7 +240,7 @@ function sessionFence(b, ctx) {
   if (!children.every((c) => isMap(c) && c.type === 'code' && str(fieldOf(c, 'lang')) === 'console' && codeSource(c).trim() !== '')) return '';
   const title = str(b.title);
   if (!fenceTitle(title)) return '';
-  const sources = children.map((c) => codeSource(c).replace(/\n+$/, ''));
+  const sources = children.map((c) => cutLineEnds(codeSource(c)));
   const source = sources.join('\n');
   const parts = sessionParts(source);
   if (!parts || parts.length !== sources.length || parts.some((part, i) => part !== sources[i])) return '';

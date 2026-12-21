@@ -7,6 +7,7 @@ import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { format } from './formats/vimwiki.js';
 import { fromVimwiki } from './vimwiki-import.js';
+import { toVimwiki } from './writers/vimwiki.js';
 
 const t = (value) => ({ type: 'text', value });
 const strong = (value) => ({ type: 'strong', children: [t(value)] });
@@ -126,6 +127,113 @@ test('the format file reads its sample as import, convert, MCP and the playgroun
   assert.deepEqual(format.ends, ['vimwiki'], 'the .wiki ending stays with the wiki formats that share it');
 });
 
+test("a mark's closer inside `code`, {{{code}}}, a [[link]] or an {{image}} never ends the mark, so marked words toVimwiki escapes read back whole", () => {
+  const code = (value) => ({ type: 'code', value });
+  const read = (s) => fromVimwiki(s).doc.blocks[0].content;
+  const cases = [
+    [[{ type: 'text', value: 'a*b', marks: ['strong'] }], '*a`*`b*\n', [{ type: 'strong', children: [t('a'), code('*'), t('b')] }]],
+    [[{ type: 'text', value: 'snake_case', marks: ['em'] }], '_snake`_`case_\n', [{ type: 'em', children: [t('snake'), code('_'), t('case')] }]],
+    [[{ type: 'text', value: 'a~~b', marks: ['strike'] }], '~~a`~~`b~~\n', [{ type: 'strikethrough', children: [t('a'), code('~~'), t('b')] }]],
+    [[{ type: 'text', value: 'a^b', marks: ['sup'] }], '^a`^`b^\n', [{ type: 'text', value: 'a^b', marks: ['sup'] }]],
+    [[{ type: 'text', value: '*', marks: ['strong'] }], '*`*`*\n', [{ type: 'strong', children: [code('*')] }]],
+    [[{ type: 'text', value: 'code*', marks: ['code', 'strong'] }], '*`code*`*\n', [{ type: 'strong', children: [code('code*')] }]],
+    [[{ type: 'text', value: 'go*', marks: [{ type: 'link', href: 'https://example.com/a' }, 'strong'] }], '*[[https://example.com/a|go*]]*\n', [{ type: 'strong', children: [{ type: 'link', href: 'https://example.com/a', children: [t('go*')] }] }]],
+  ];
+  for (const [content, page, back] of cases) {
+    assert.equal(toVimwiki({ blocks: [{ type: 'paragraph', content }] }), page);
+    assert.deepEqual(read(page), back, page);
+    assert.equal(validate(fromVimwiki(page).doc).ok, true, page);
+  }
+  // Written by hand: an image's words and a {{{code}}} run hold the closer; a * after the span still closes.
+  assert.deepEqual(read('*see {{a.png|x*}} now*'), [{ type: 'strong', children: [t('see x* now')] }]);
+  assert.deepEqual(read('_a {{{b_}}} c_ d'), [{ type: 'em', children: [t('a '), code('b_'), t(' c')] }, t(' d')]);
+  // A closer outside the span still closes, and an unclosed ` holds nothing: the * after it closes the mark.
+  assert.deepEqual(read('*a* `*`'), [strong('a'), t(' '), code('*')]);
+  assert.deepEqual(read('*a ` b*'), [{ type: 'strong', children: [t('a ` b')] }]);
+});
+
+test('a | inside `code` or {{{code}}} stays in its cell, so a cell toVimwiki writes with a | reads back whole', () => {
+  const code = (value) => ({ type: 'code', value });
+  const table = (s) => {
+    const { doc } = fromVimwiki(s);
+    assert.equal(validate(doc).ok, true, s);
+    assert.equal(doc.blocks.length, 1, s);
+    return doc.blocks[0];
+  };
+  // toVimwiki writes a | in a cell's words as `|`: the row keeps its two cells.
+  const written = toVimwiki({ blocks: [{ type: 'table', head: [[t('Op')], [t('Means')]], rows: [[[t('a|b')], [t('or')]], [[t('x || y')], [t('')]]] }] });
+  assert.equal(written, '| Op | Means |\n|---|---|\n| a`|`b | or |\n| x `||` y |  |\n');
+  assert.deepEqual(table(written), { type: 'table', head: [[t('Op')], [t('Means')]], rows: [[[t('a'), code('|'), t('b')], [t('or')]], [[t('x '), code('||'), t(' y')], []]] });
+  // Written by hand: pipes in `code` and {{{code}}}, beside a [[link|words]], an {{image|alt}} and an empty cell.
+  assert.deepEqual(table('| `x|y|z` | [[Pack|4]] | {{a.png|A map}} | | {{{p|q}}} |\n').rows, [[
+    [code('x|y|z')],
+    [{ type: 'link', href: './pack.json', children: [t('4')] }],
+    [t('A map')],
+    [],
+    [code('p|q')],
+  ]]);
+  // An unclosed ` or {{{, or an empty ``, holds nothing: the | after it still parts the cells.
+  assert.deepEqual(table('| `a | b |\n').rows, [[[t('`a')], [t('b')]]]);
+  assert.deepEqual(table('| {{{a | b |\n').rows, [[[t('{{{a')], [t('b')]]]);
+  assert.deepEqual(table('| a `` b | c |\n').rows, [[[t('a `` b')], [t('c')]]]);
+});
+
+test('a bare address ends at a `, so `code` written right after it stays code', () => {
+  const code = (value) => ({ type: 'code', value });
+  const link = (href) => ({ type: 'link', href, children: [t(href)] });
+  const read = (s) => {
+    const { doc } = fromVimwiki(s);
+    assert.equal(validate(doc).ok, true, s);
+    return doc.blocks[0];
+  };
+  const written = toVimwiki({ blocks: [{ type: 'paragraph', content: [t('see https://example.com/a'), code('x')] }] });
+  assert.equal(written, 'see https://example.com/a`x`\n');
+  assert.deepEqual(read(written).content, [t('see '), link('https://example.com/a'), code('x')]);
+  assert.deepEqual(read('go http://a.com/`b` now.').content, [t('go '), link('http://a.com/'), code('b'), t(' now.')]);
+  // An unclosed ` after an address stays a character.
+  assert.deepEqual(read('go http://a.com/x`y').content, [t('go '), link('http://a.com/x'), t('`y')]);
+  assert.deepEqual(read('| http://a.com`q` | r |\n').rows, [[[link('http://a.com'), code('q')], [t('r')]]]);
+});
+
+test('a quote\'s last line "— name", which toVimwiki writes for its cite, reads back as that cite', () => {
+  const quote = (content, cite) => ({ type: 'blockquote', content, ...(cite ? { cite } : {}) });
+  const read = (s) => {
+    const { doc } = fromVimwiki(s);
+    assert.equal(validate(doc).ok, true, s);
+    return doc.blocks;
+  };
+  // Round trip: one quote, its cite, written and read back whole.
+  const written = toVimwiki({ blocks: [quote([t('Leave no trace.')], 'Ranger Ada')] });
+  assert.equal(written, '    Leave no trace.\n\n    — Ranger Ada\n');
+  assert.deepEqual(read(written), [quote([t('Leave no trace.')], 'Ranger Ada')]);
+  // A cite holding markup toVimwiki escapes as `code` reads back as its words; a > quote and more blank lines too.
+  const marked = toVimwiki({ blocks: [quote([t('Two lines\nof words')], 'A*B & [co]'), { type: 'paragraph', content: [t('After.')] }] });
+  assert.equal(marked, '    Two lines<br>\n    of words\n\n    — A`*`B & `[`co`]`\n\nAfter.\n');
+  assert.deepEqual(read(marked), [quote([t('Two lines\nof words')], 'A*B & [co]'), { type: 'paragraph', content: [t('After.')] }]);
+  assert.deepEqual(read('> Words.\n\n\n> — Ada\n'), [quote([t('Words.')], 'Ada')]);
+  // Not a cite: a "—" line in the quote itself, one with more quoted lines under it, an unquoted one, or a lone dash.
+  assert.deepEqual(read('    Words.\n    — Ada\n'), [quote([t('Words. — Ada')])]);
+  assert.deepEqual(read('    Words.\n\n    — Ada\n    more\n'), [quote([t('Words.')]), quote([t('— Ada more')])]);
+  assert.deepEqual(read('    Words.\n\n— Ada\n'), [quote([t('Words.')]), { type: 'paragraph', content: [t('— Ada')] }]);
+  assert.deepEqual(read('    Words.\n\n    —\n'), [quote([t('Words.')]), quote([t('—')])]);
+  // Blank lines after a quote, spaces in them or not, with no cite after them, part it from what follows as before.
+  assert.deepEqual(read('> a\n    \nx\n'), [quote([t('a')]), { type: 'paragraph', content: [t('x')] }]);
+  assert.deepEqual(read('    a\n\n \t\n\n- b\n'), [quote([t('a')]), { type: 'list', ordered: false, items: [[t('b')]] }]);
+  assert.deepEqual(read('> a\n\n'), [quote([t('a')])]);
+});
+
+test('blank lines after a quote, looked at for a cite, read in linear time', () => {
+  for (const input of [
+    `> a\n${'\n'.repeat(300_000)}> — b\n`,
+    `> a\n${'\n'.repeat(300_000)}x\n`,
+    '> a\n\n> — b\n\n'.repeat(30_000),
+    '> a\n\n> — b\n> c\n\n'.repeat(30_000),
+  ]) {
+    const { doc } = underBudget(1000, () => fromVimwiki(input));
+    assert.equal(validate(doc).ok, true);
+  }
+});
+
 test('hostile inputs end with the budget notice in under 1 s, every word kept', () => {
   const hostile = [
     ['60,000 nested list indents', `${' '.repeat(60_000)}- top\n${Array.from({ length: 60_000 }, (_, i) => `${' '.repeat(1 + (i % 100))}- word`).join('\n')}`, { budget: 2_000_000 }, 'word'],
@@ -140,7 +248,7 @@ test('hostile inputs end with the budget notice in under 1 s, every word kept', 
     assert.ok(strings(doc).join(' ').includes(word), what);
   }
   // Unclosed openers, each closer searched for once: 300 kB of each reads in under 1 s.
-  for (const unit of ['*a ', '_a ', '~~a ', '^a ', ',,a ', '`a ', '[[a ', '{{a ', '{{{a ', 'http:// ', '|[[', '|-', '{{{\n', '- *a\n', 'a:: ', '> *a\n', ':a', '=']) {
+  for (const unit of ['*a ', '_a ', '~~a ', '^a ', ',,a ', '`a ', '[[a ', '{{a ', '{{{a ', 'http:// ', '|[[', '|`', '|{{{', 'http://a`', '|-', '*a`*', '*[[a*', '_`_', '{{{\n', '- *a\n', 'a:: ', '> *a\n', ':a', '=']) {
     const { doc } = underBudget(1000, () => fromVimwiki(unit.repeat(Math.ceil(300_000 / unit.length))));
     assert.equal(validate(doc).ok, true, unit);
   }

@@ -4,13 +4,16 @@
 //   = to ======, the closing = optional   headings; a lone first level 1 of plain words is the title
 //   **b** //i// __u__ ##mono## {{{c}}}    strong, em, underline, code; ^^sup^^ and ,,sub,, text marked sup or
 //                                         sub; the // after an address's : (http://) is never italic, after ~: it is
+//                                         a mark closes past a {{{ }}}, [[ ]], {{ }} or << >> in it (**{{{a**b}}}**)
 //   [[target|words]] [[target]]           links: an address when safeUrl keeps it; a page name a link to its
 //                                         doc beside this one, ./name.json; never fetched
 //   http:// and https:// addresses        links, the sentence's stop left out; an address ends before a mark
 //                                         run that inline reads as a mark (http://x.io//em//), and keeps one
 //                                         that closes nowhere (http://x.io/a//b)
 //   {{src|alt}}                           images, never read; a path out of the page's folder is its words
-//   * # ** #*                             lists, nested by the length of the marker run
+//   * # ** #*                             lists, nested by the length of the marker run; a list each of whose
+//                                         items opens with ☐ or ☒, as toCreole writes a checklist, is that
+//                                         checklist, ☒ checked (~☐ is the words ☐)
 //   |= head | cell                        table rows, a first row of |= cells the head
 //   {{{ and }}} on lines of their own     a code block, as written
 //   \\ ---- ~                             a line break, a divider, the escape of the next character
@@ -38,10 +41,14 @@ const URL_CHAR = /[^\s<>"'[\]{}|~\\*]/;
 const WORD = /[\p{L}\p{N}]/u;
 const MARKS = { '**': 'strong', '//': 'em', __: 'underline', '^^': 'sup', ',,': 'sub', '##': 'code' };
 const PAIRS = { '[[': ']]', '{{': '}}', '<<': '>>' };
+// For each mark run: it, or what opens a {{{ }}} or a pair, whichever comes first.
+const MARK_SCAN = Object.fromEntries(Object.keys(MARKS).map((m) => [m, new RegExp(`${m.replace(/./g, '\\$&')}|\\{\\{\\{|\\[\\[|\\{\\{|<<`, 'g')]));
 // A path that leaves the page's folder: a .. step, or led by / or \.
 const OUTSIDE = /^[/\\]|(?:^|[/\\])\.\.(?:[/\\]|$)/;
 // The most list levels built; a deeper item is an item of the last one.
 const MOST_MARKS = 8;
+// A checklist item's box, as toCreole writes it: ☐ or ☒ and a space, or the box alone for an empty item.
+const BOX = /^([☐☒])(?:[ \t]+|$)/;
 // Whether the ~ run that ends at `at` (from `from` on) escapes it: an odd run does, an even one is only
 // escaped ~ (so //a~~// is a~ in italics). Each run is looked back over once for the place it ends at.
 function escaped(s, at, from = 0) {
@@ -104,14 +111,46 @@ export function fromCreole(creole, limits) {
     const found = new Map();
     // A // after a : is an address's (http://), unless a ~ escapes the :.
     const addressed = (at, from) => s[at - 1] === ':' && !escaped(s, at - 1, from);
-    // The first place from `from` on where `m` closes; an escaping ~ before it keeps it open (but never
-    // for the }}} of {{{ }}}, whose words are as written), and so does an address's //. `from` only
-    // grows, so each place is looked at once.
-    const closer = (m, from) => {
-      let at = found.get(m);
+    // The first place from `from` on where `m` closes, kept under `key`; an escaping ~ before it keeps it
+    // open (but never for the }}} of {{{ }}}, whose words are as written), and so does an address's //.
+    // Each key is asked with a growing `from`, so each place is looked at once.
+    const search = (key, m, from) => {
+      let at = found.get(key);
       if (at === undefined || (at !== -1 && at < from)) {
         at = s.indexOf(m, from);
         while (at !== -1 && ((m !== '}}}' && escaped(s, at, from)) || (m === '//' && addressed(at, from)))) at = s.indexOf(m, at + 1);
+        found.set(key, at);
+      }
+      return at;
+    };
+    // Where a mark run closes: as search does, but past each {{{ }}}, [[ ]], {{ }} and << >> opened before
+    // it, which inline reads whole before any mark in them (**{{{a**b}}}** is a**b as code in bold). Each
+    // mark asks with a growing `from` and keeps its own pair closers, so each place is looked at once a mark.
+    const closer = (m, from) => {
+      if (!MARKS[m]) return search(m, m, from);
+      let at = found.get(m);
+      if (at === undefined || (at !== -1 && at < from)) {
+        const re = MARK_SCAN[m];
+        re.lastIndex = from;
+        at = -1;
+        for (let hit = re.exec(s); hit; hit = re.exec(s)) {
+          const p = hit.index;
+          const h = hit[0];
+          if (escaped(s, p, from) || (h === '//' && addressed(p, from))) re.lastIndex = p + 1;
+          else if (h === m) {
+            at = p;
+            break;
+          } else {
+            const close = h === '{{{' ? '}}}' : PAIRS[h];
+            let end = search(`${m}${close}`, close, p + h.length);
+            // No closer after it: inline reads the {{{ as written, all three { at once, a pair's first character alone.
+            if (end === -1) re.lastIndex = p + (h === '{{{' ? 3 : 1);
+            else {
+              if (h === '{{{' || h === '<<') while (s[end + close.length] === close[0]) end++;
+              re.lastIndex = end + close.length;
+            }
+          }
+        }
         found.set(m, at);
       }
       return at;
@@ -137,9 +176,10 @@ export function fromCreole(creole, limits) {
       if (c === '~') {
         WEB.lastIndex = i + 1;
         const url = WEB.exec(s);
-        // An escaped address stays as written; a ~ at the very end is itself.
+        // An escaped address stays as written; a ~ at the very end, or before a space, tab or line break,
+        // escapes nothing and is itself (costs ~ 5 keeps its ~).
         if (url) i = put(i, i + 1 + url[0].length, [text(url[0])]);
-        else if (i + 1 < s.length) {
+        else if (i + 1 < s.length && !/\s/.test(s[i + 1])) {
           const kept = String.fromCodePoint(s.codePointAt(i + 1));
           i = put(i, i + 1 + kept.length, [text(kept)]);
         }
@@ -330,10 +370,22 @@ export function fromCreole(creole, limits) {
         }
         const item = [];
         top.list.items.push(item);
-        items.push({ item, words: all[k].slice(m[0].length) });
+        items.push({ item, words: all[k].slice(m[0].length), list: top.list, at: top.list.items.length - 1 });
       }
-      // Each item read once its lines are all in: an item holding a list keeps its words in `content`.
-      for (const { item, words } of items) for (const n of flat(inline(words))) item.push(n);
+      // A list with an item that opens with no box is no checklist: its items keep their words as written.
+      const unboxed = new Set();
+      for (const e of items) if (!BOX.test(e.words)) unboxed.add(e.list);
+      // Each item read once its lines are all in: an item holding a list keeps its words in `content`. A
+      // checklist's item loses its box and is checked when it is ☒.
+      for (const { item, words, list, at } of items) {
+        const box = unboxed.has(list) ? null : BOX.exec(words);
+        for (const n of flat(inline(box ? words.slice(box[0].length) : words))) item.push(n);
+        if (box) {
+          list.task = true;
+          const it = list.items[at];
+          list.items[at] = { ...(Array.isArray(it) ? { content: it } : it), checked: box[1] === '☒' };
+        }
+      }
       for (const list of lists) own(list);
     } else if (ROW.test(l)) {
       const rows = [];

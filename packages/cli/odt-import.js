@@ -28,8 +28,9 @@ const ENTITY = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 const point = (n) => (Number.isInteger(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '\ufffd');
 // The five entities and character references; any other &name; stays as written, never expanded.
 const decode = (s) => s.replace(/&(?:#[xX]([0-9a-fA-F]{1,8})|#(\d{1,8})|(amp|lt|gt|quot|apos));/g, (_, hex, dec, name) => (hex ? point(parseInt(hex, 16)) : dec ? point(Number(dec)) : ENTITY[name]));
-// A tag's attributes by local name (text:style-name as style-name, xlink:href as href).
-const attrsOf = (s) => Object.fromEntries([...s.matchAll(/([\w.-]+:)?([\w.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map(([, , k, d, q]) => [k, decode(d ?? q)]));
+// A tag's attributes by local name (text:style-name as style-name, xlink:href as href). A name starts where no name
+// character comes before it: a start inside a run of them, scanned to its end each time, made the read a square in its length.
+const attrsOf = (s) => Object.fromEntries([...s.matchAll(/(?<![\w.-])([\w.-]+:)?([\w.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map(([, , k, d, q]) => [k, decode(d ?? q)]));
 const safeHref = (href) => (/^(?:https?:|mailto:)/i.test(href ?? '') ? href.trim() : null);
 const px = (v) => {
   const m = /^([\d.]+)(in|cm|mm|pt|pc|px)$/.exec(v ?? '');

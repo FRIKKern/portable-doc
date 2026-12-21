@@ -38,15 +38,31 @@ export function hugoText(md) {
   return out.replaceAll(MARK, '');
 }
 
+// s.indexOf(needle, from) for a `from` that never goes back: a find not yet passed is kept, and a
+// miss stays a miss, so all the searches for one needle read s once, not once per opener.
+function finder(s, needle) {
+  let hit;
+  return (from) => {
+    if (hit === undefined || (hit !== -1 && hit < from)) hit = s.indexOf(needle, from);
+    return hit;
+  };
+}
+
 // Text holding none of the writer's own shortcodes: each {{< or {{% in it as Hugo shows it.
 function escapeShortcodes(s) {
+  const find = { '{{<': finder(s, '{{<'), '{{%': finder(s, '{{%'), '>}}': finder(s, '>}}'), '%}}': finder(s, '%}}') };
+  const nextOpen = (from) => {
+    const a = find['{{<'](from);
+    const b = find['{{%'](from);
+    return a === -1 ? b : b === -1 ? a : Math.min(a, b);
+  };
   let out = '';
   let i = 0;
-  for (let at = s.search(/\{\{[<%]/); at !== -1; at = nextOpen(s, i)) {
+  for (let at = nextOpen(0); at !== -1; at = nextOpen(i)) {
     const d = s[at + 2];
     // Its closer, before any other opener: Hugo would read one inside the words as their end.
-    const close = s.indexOf(`${d === '<' ? '>' : '%'}}}`, at + 3);
-    const next = nextOpen(s, at + 3);
+    const close = find[`${d === '<' ? '>' : '%'}}}`](at + 3);
+    const next = nextOpen(at + 3);
     if (close === -1 || (next !== -1 && next < close)) {
       out += `${s.slice(i, at)}{{\u200b${d}`;
       i = at + 3;
@@ -57,11 +73,6 @@ function escapeShortcodes(s) {
   }
   return out + s.slice(i);
 }
-const nextOpen = (s, from) => {
-  const a = s.indexOf('{{<', from);
-  const b = s.indexOf('{{%', from);
-  return a === -1 ? b : b === -1 ? a : Math.min(a, b);
-};
 
 /** The paired shortcodes hugoNotice may name: each one import reads back as a callout. */
 export const HUGO_NOTICES = Object.freeze(['notice', 'alert', 'hint', 'admonition', 'callout']);
@@ -79,7 +90,16 @@ function arg(v) {
   const t = str(v).replace(/\s+/g, ' ').trim().replace(/(?<=\{\{)(?=[<%])|(?<=[>%])(?=\}\})/g, '\u200b');
   if (!t.includes('\\')) return `"${t.replace(/"/g, '\\"')}"`;
   if (!t.includes('`')) return `\`${t}\``;
-  return `"${t.replace(/\\+(?=["`]|$)/g, '').replace(/"/g, '\\"')}"`;
+  return `"${dropQuotingSlashes(t).replace(/"/g, '\\"')}"`;
+}
+
+// t with each run of \ before a ", a ` or the end dropped, as t.replace(/\\+(?=["`]|$)/g, '') gives it, each run
+// read once: that regex tried each \ of a run that something else follows as a start, a square in its length.
+function dropQuotingSlashes(t) {
+  return t.replace(/\\+/g, (run, at) => {
+    const next = t[at + run.length];
+    return next === undefined || next === '"' || next === '`' ? '' : run;
+  });
 }
 
 // Each tone's notice type, as Hugo themes name them; neutral and peace are note, loss is danger.
@@ -142,7 +162,26 @@ export function hugoHighlight(b, ctx, source, lang) {
   const file = nonblank(b.filename);
   if (ctx.options.hugoHighlight !== true || file === '' || /\{\{[<%]\s*\/\s*highlight\b/i.test(source)) return null;
   const word = /^[\w+#.-]+$/.test(lang) ? lang : 'text';
-  return `${sc(`highlight ${word} ${arg(`title=${file}`)}`)}\n${source.replace(/\n+$/, '')}\n${sc('/highlight')}`;
+  return `${sc(`highlight ${word} ${arg(`title=${file}`)}`)}\n${withoutTrailingBreaks(source)}\n${sc('/highlight')}`;
+}
+
+// source.replace(/\n+$/, ''), its replace read once as that call reads it. The built-in replace (a string, a String
+// object) cuts the breaks of source's text by dropTrailingBreaks; any other is called as before, so an object's
+// own replace gets the same regex and a source with none throws the same TypeError.
+function withoutTrailingBreaks(source) {
+  if (typeof source === 'string') return dropTrailingBreaks(source);
+  const replace = source.replace;
+  if (replace === String.prototype.replace) return dropTrailingBreaks(`${source}`);
+  if (typeof replace !== 'function') throw new TypeError('source.replace is not a function');
+  return Reflect.apply(replace, source, [/\n+$/, '']);
+}
+
+// s without its trailing line breaks, as s.replace(/\n+$/, '') gives it, by one walk back from the end: that
+// regex tried again from each break of a long run something follows, a square in its length.
+function dropTrailingBreaks(s) {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end--;
+  return s.slice(0, end);
 }
 
 /** A relative link to a .json doc as Hugo's {{< ref "x.md" >}}, its #anchor kept; else null. */

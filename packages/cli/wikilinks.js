@@ -30,7 +30,18 @@ export function wikilinks(blocks) {
         const text = (typeof v.alias === 'string' && v.alias.trim() !== '' ? v.alias : words(v.children)).trim();
         // `set` (not enumerable, so lists and JSON leave it out) writes a new target in place, for rename.
         const found = { href: `[[${v.target}]]`, text, path: at, kind: 'wikilink', target: v.target };
-        return void out.push(Object.defineProperty(found, 'set', { value: (target) => void (v.target = target) }));
+        const set = (target, { retitle = false } = {}) => {
+          // Markdown stores a plain label as a copy of the target, including
+          // any #heading. Different words or an explicit alias belong to the author.
+          const label = Array.isArray(v.children) && v.children.length === 1 ? v.children[0] : null;
+          if (retitle && v.alias == null && label?.type === 'text' && typeof label.value === 'string') {
+            if (label.value === v.target) label.value = target;
+            // Record authored words before a new title can make them look like a plain label.
+            else if (label.value.trim()) v.alias = label.value;
+          }
+          v.target = target;
+        };
+        return void out.push(Object.defineProperty(found, 'set', { value: set }));
       }
       for (const [k, x] of Object.entries(v)) walk(x, `${p}/${step(k)}`, depth + 1);
     };
@@ -39,22 +50,11 @@ export function wikilinks(blocks) {
   return out;
 }
 
-/** The master each master-ref block under `blocks` names, as a link: { href, text, path }. */
-export function masterLinks(blocks) {
-  const out = [];
-  eachBlock(blocks, (b, at) => {
-    const href = b.type === 'master-ref' && typeof b.master === 'string' ? b.master.trim() : '';
-    const version = typeof b.version === 'string' ? b.version.trim() : '';
-    if (href !== '') out.push({ href, text: version ? `master v${version.replace(/^v(?=\d)/i, '')}` : 'master', path: at });
-  });
-  return out;
-}
-
-/** The links of `blocks` (link-list.js), their wikilinks and their master-refs' masters, together in block order. */
+/** The links of `blocks` (link-list.js) and their wikilinks, together in block order. */
 export function allLinks(blocks) {
   const rank = new Map();
   eachBlock(blocks, (_, at) => rank.set(at, rank.size));
-  return [...links(blocks), ...wikilinks(blocks), ...masterLinks(blocks)].sort((a, b) => (rank.get(a.path) ?? 0) - (rank.get(b.path) ?? 0));
+  return [...links(blocks), ...wikilinks(blocks)].sort((a, b) => (rank.get(a.path) ?? 0) - (rank.get(b.path) ?? 0));
 }
 
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : []);

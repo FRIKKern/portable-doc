@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // import --from <format> with one file: any file row of the table (import-formats.js) reads the file
 // whatever its ending, by that row's reader alone, so a file that is not that format fails as the
-// reader says; the two folder meanings stay; an unknown id is a usage error listing the ids.
+// reader says; folder rows take folders; an unknown id is a usage error listing the ids.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -56,7 +56,21 @@ test('--from docbook on a Markdown file fails with the reader\'s message and exi
 test('--from nosuch is a usage error listing every id', () => {
   const r = run(['import', put('nosuch/notes.md', NOTE), '--from', 'nosuch']);
   assert.equal(r.status, 2);
-  for (const id of [...FILE_IDS, 'github-wiki', 'zettel']) assert.ok(r.stderr.includes(id), `${id} in: ${r.stderr}`);
+  for (const { id } of INPUT_FORMATS) assert.ok(r.stderr.includes(id), `${id} in: ${r.stderr}`);
+});
+
+test('each folder --from id reaches the output folder check, an unknown id fails first', () => {
+  const folder = path.join(tmp, 'empty');
+  fs.mkdirSync(folder);
+  for (const { id, folder: isFolder } of INPUT_FORMATS) {
+    if (!isFolder) continue;
+    const r = run(['import', folder, '--from', id]);
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /needs -o naming a folder/, id);
+  }
+  const unknown = run(['import', folder, '--from', 'nosuch']);
+  assert.equal(unknown.status, 2);
+  assert.match(unknown.stderr, /--from takes .*not "nosuch"/);
 });
 
 test('a file id with a folder, and a folder id with a file, are usage errors; --from github-wiki on a folder still works', () => {
@@ -72,7 +86,24 @@ test('a file id with a folder, and a folder id with a file, are usage errors; --
 });
 
 test('the usage lists every file row id under --from <format>', () => {
-  const part = usage.slice(usage.indexOf('  --from <format>'), usage.indexOf('  --from github-wiki'));
+  const part = usage.slice(usage.indexOf('  --from <format>'), usage.indexOf('  --from <folder-format>'));
   const listed = part.slice(part.indexOf('the formats:') + 'the formats:'.length).split(/[\s,]+/).filter(Boolean);
   assert.deepEqual(listed, FILE_IDS);
+});
+
+test('--from notion reads CSV even when the folder looks like a wiki', () => {
+  const folder = path.join(tmp, 'mixed');
+  put('mixed/Home.md', NOTE);
+  put('mixed/_Sidebar.md', NOTE);
+  put('mixed/Tasks.csv', 'Name,Status\nWrite,Done\n');
+  const out = path.join(tmp, 'mixed-out');
+  const r = run(['import', folder, '--from', 'notion', '-o', out]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(fs.existsSync(path.join(out, 'Tasks.json')));
+});
+
+test('the usage lists every folder row under --from <folder-format>', () => {
+  const part = usage.slice(usage.indexOf('  --from <folder-format>'), usage.indexOf('  --from github-wiki'));
+  const listed = part.slice(part.indexOf(':') + 1).split(/[\s,]+/).filter(Boolean);
+  assert.deepEqual(listed, INPUT_FORMATS.filter((row) => row.folder).map((row) => row.id));
 });

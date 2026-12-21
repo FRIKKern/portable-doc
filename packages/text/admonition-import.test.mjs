@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
-import { fromMarkdown, readMarkdown } from './index.js';
+import { fromMarkdown, readMarkdown, toMarkdown } from './index.js';
 import { parsedWork } from './from-markdown.js';
 import { planText } from './import-work.js';
 
@@ -85,5 +85,18 @@ test("the text's count stays above markdown-it's for nested and unclosed admonit
   const indented = Array.from({ length: 20 }, (_, i) => `${'    '.repeat(i)}!!! note "${i}"`).concat(`${'    '.repeat(20)}deep`);
   for (const md of [nested.join('\n'), ':::a\n'.repeat(200), indented.join('\n'), `${DOC}\n${DOC.replace(/^/gm, '> ')}`]) {
     assert.ok(planText(md, NO_LIMIT).work >= parsedWork(md), md.slice(0, 80));
+  }
+});
+
+test('a ::: or !!! title reads its backslash escapes as the characters, so a title toMarkdown escapes reads back exact', () => {
+  assert.deepEqual(read(':::note[My \\[title\\] \\*x\\* C:\\\\dir]\nBody.\n:::'), [
+    { type: 'callout', tone: 'info', title: 'My [title] *x* C:\\dir', content: [t('Body.')] },
+  ]);
+  assert.deepEqual(read('!!! tip "a\\_b\\_ \\`c\\`"\n    Body.'), [{ type: 'callout', tone: 'success', title: 'a_b_ `c`', content: [t('Body.')] }]);
+  // A backslash before what is no punctuation stays.
+  assert.equal(read(':::note[C:\\Users]\nBody.\n:::')[0].title, 'C:\\Users');
+  for (const title of ['My [title]', 'a*b* x_y_', 'a] b', 'use `x`', 'a\\*b', 'C:\\Users']) {
+    const blocks = [{ type: 'callout', tone: 'warning', title, content: [t('Body.')] }];
+    for (const callouts of ['docusaurus', 'mkdocs']) assert.deepEqual(read(toMarkdown(blocks, { callouts })), blocks, `${callouts} ${title}`);
   }
 });

@@ -8,6 +8,7 @@ import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { format } from './formats/tei.js';
 import { fromTei } from './tei-import.js';
+import { toTei } from './writers/tei.js';
 
 const t = (value) => ({ type: 'text', value });
 const strong = (...children) => ({ type: 'strong', children });
@@ -78,6 +79,72 @@ test('a TEI file reads to its meta, sections, marks, links, breaks, lists, quote
   assert.equal(doc.blocks.length, 16);
 });
 
+test('a code block toTei writes reads back as code: its lines, indent, < & and language kept', () => {
+  const value = 'if (a < b && c) {\n  run("x");\n}';
+  const { doc, notices } = fromTei(toTei({ title: 'T', blocks: [{ type: 'code', lang: 'js', value: `${value}\n` }, { type: 'list', items: [{ content: [t('step')], children: [{ type: 'code', value: 'ls -l\ncd ..' }] }] }] }));
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(notices, []);
+  assert.deepEqual(doc.blocks, [
+    { type: 'code', value, lang: 'js' },
+    { type: 'list', items: [{ content: [t('step')], children: [{ type: 'code', value: 'ls -l\ncd ..' }] }] },
+  ]);
+  // A pretty-printed file's first line break is no line of the code, a subtype that is no language is left
+  // out, an <ab> of another type is a paragraph, and a note holding code keeps its words.
+  const read = fromTei(tei('<ab type="code" subtype="&quot;&gt;&lt;x">\n  a\n  b\n</ab><ab>plain\n words</ab><note type="info"><ab type="code">x = 1</ab></note>'));
+  assert.equal(validate(read.doc).ok, true);
+  assert.deepEqual(read.doc.blocks, [{ type: 'code', value: '  a\n  b' }, { type: 'paragraph', content: [t('plain words')] }, { type: 'callout', tone: 'info', content: [t('x = 1')] }]);
+});
+
+test('a footnote marker toTei writes twice reads back as its [n] both times, not a link to #fn-n', () => {
+  const doc = { title: 'T', blocks: [{ type: 'paragraph', content: [t('Once[1], twice[1] and[2] again[2].')] }, { type: 'footnote', notes: [{ text: 'First.' }, { text: 'Second.' }] }] };
+  const xml = toTei(doc);
+  assert.ok(xml.includes('<ptr target="#fn-1"/>') && xml.includes('<ptr target="#fn-2"/>'), xml);
+  const { doc: back, notices } = fromTei(xml);
+  assert.deepEqual(back.blocks, doc.blocks);
+  assert.deepEqual(notices, []);
+  // A ptr to anything but a footnote read already stays a link: a section, an id no note has.
+  const other = fromTei(tei('<div xml:id="s"><head>S</head><p>See <ptr target="#s"/> and <ptr target="#nope"/>.</p></div>'));
+  assert.deepEqual(other.doc.blocks[1].content, [t('See '), { type: 'link', href: '#s', children: [t('#s')] }, t(' and '), { type: 'link', href: '#nope', children: [t('#nope')] }, t('.')]);
+});
+
+test('an ordered list toTei numbers from its start reads back at that start', () => {
+  for (const start of [3, 0, -2, 1]) {
+    const doc = { title: 'T', blocks: [{ type: 'list', ordered: true, ...(start !== 1 ? { start } : {}), items: [[t('one')], [t('two')]] }] };
+    const xml = toTei(doc);
+    assert.ok(xml.includes(`<item n="${start}">one</item><item n="${start + 1}">two</item>`), xml);
+    const { doc: back, notices } = fromTei(xml);
+    assert.equal(validate(back).ok, true);
+    assert.deepEqual(notices, []);
+    assert.deepEqual(back.blocks, doc.blocks, String(start));
+  }
+  // Only an ordered list's first item counts; an n that is no whole number, or on a bulleted list, is no start.
+  const read = (body) => fromTei(tei(body)).doc.blocks[0];
+  assert.deepEqual(read('<list type="ordered"><item n=" 5 ">a</item><item n="9">b</item></list>'), { type: 'list', ordered: true, start: 5, items: [[t('a')], [t('b')]] });
+  assert.deepEqual(read('<list type="ordered"><item>a</item><item n="9">b</item></list>'), { type: 'list', ordered: true, items: [[t('a')], [t('b')]] });
+  assert.deepEqual(read('<list rend="numbered"><item n="iv">a</item></list>'), { type: 'list', ordered: true, items: [[t('a')]] });
+  assert.deepEqual(read('<list rend="bulleted"><item n="4">a</item></list>'), { type: 'list', items: [[t('a')]] });
+  // Every safe integer is a start, 16 digits too; one past Number.MAX_SAFE_INTEGER is none.
+  assert.equal(read('<list rend="numbered"><item n="1000000000000000">a</item></list>').start, 1_000_000_000_000_000);
+  assert.equal(read('<list rend="numbered"><item n="9007199254740991">a</item></list>').start, Number.MAX_SAFE_INTEGER);
+  assert.equal(read('<list rend="numbered"><item n="-9007199254740991">a</item></list>').start, -Number.MAX_SAFE_INTEGER);
+  assert.equal('start' in read('<list rend="numbered"><item n="9007199254740992">a</item></list>'), false);
+  assert.equal('start' in read(`<list rend="numbered"><item n="${'9'.repeat(400)}">a</item></list>`), false);
+});
+
+test('a numbered list of 20,000 items, each with its n, reads in under 1 s at its start', () => {
+  const items = Array.from({ length: 20_000 }, (_, k) => `<item n="${k + 7}">w</item>`).join('');
+  const { doc } = underBudget(1000, () => fromTei(tei(`<list rend="numbered">${items}</list>`)));
+  assert.equal(validate(doc).ok, true);
+  assert.equal(doc.blocks[0].start, 7);
+  assert.equal(doc.blocks[0].items.length, 20_000);
+});
+
+test('a code block of 100,000 spaces before its last character reads in under 1 s, every character kept', () => {
+  const { doc } = underBudget(1000, () => fromTei(`<TEI><text><body><ab type="code">${' '.repeat(100_000)}x</ab></body></text></TEI>`));
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(doc.blocks, [{ type: 'code', value: `${' '.repeat(100_000)}x` }]);
+});
+
 test('a DOCTYPE entity is never expanded: a billion laughs is kept as written, one notice, in under 1 s', () => {
   const ents = ['<!ENTITY lol0 "lol">', ...Array.from({ length: 9 }, (_, k) => `<!ENTITY lol${k + 1} "${`&lol${k};`.repeat(10)}">`)].join('\n');
   const { doc, notices } = underBudget(1000, () => fromTei(`<!DOCTYPE TEI [\n${ents}\n]>\n${tei('<p>&lol9; &amp; &#65;</p>')}`));
@@ -91,6 +158,30 @@ test('addresses pass safeUrl and safeImageUrl; an image out of the folder is nev
   assert.equal(JSON.stringify(doc).includes('"href"'), false);
   assert.equal(JSON.stringify(doc).includes('"src"'), false);
   assert.deepEqual(notices.map((n) => n.code), ['tei_image_dropped', 'tei_image_dropped', 'tei_image_dropped']);
+});
+
+test('a <ref> or <ptr> inside a <ref> is its words, never a link in a link; a link after it is its own', () => {
+  const link = (href, ...children) => ({ type: 'link', href, children });
+  const { doc, notices } = fromTei(tei('<p><ref target="https://a.example/">x <ref target="https://b.example/">y</ref> <hi rend="bold"><ref target="https://c.example/"/></hi> <ptr target="https://d.example/"/> <ref target="javascript:x">w</ref> z</ref> <ref target="https://e.example/">e</ref></p>'));
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(notices, []);
+  assert.deepEqual(doc.blocks[0].content, [
+    link('https://a.example/', t('x y '), strong(t('https://c.example/')), t(' https://d.example/ w z')),
+    t(' '),
+    link('https://e.example/', t('e')),
+  ]);
+});
+
+test('tens of thousands of links inside one link read as its words in under 300 ms, each word kept once', () => {
+  for (const [what, piece, word, count] of [
+    ['60,000 ptr', '<ptr target="https://b.example/"/>', 'https://b.example/', 60_000],
+    ['80,000 ptr and lb', '<ptr target="#x"/><lb/>', '#x\n', 80_000],
+  ]) {
+    const { doc, notices } = underBudget(300, () => fromTei(tei(`<p><ref target="https://a.example/">${piece.repeat(count)}</ref></p>`)));
+    assert.equal(validate(doc).ok, true, what);
+    assert.deepEqual(notices, [], what);
+    assert.deepEqual(doc.blocks[0].content, [{ type: 'link', href: 'https://a.example/', children: [t(word.repeat(count))] }], what);
+  }
 });
 
 test('{ } < > in the text stay text, as written', () => {

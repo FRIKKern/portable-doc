@@ -4,18 +4,22 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { BLOCK_TYPES, FENCE_TYPES, fromMarkdown, toMarkdown, toPlainText } from './index.js';
+import { readBlockSchema } from '../validate/spec-schema.js';
+import { MIN_BLOCK_GOLDENS } from '../../scripts/lib/pack.mjs';
+import { movedOut } from '../../scripts/lib/app-pack-types.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..', '..');
 const read = (file) => JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'));
 const jsonIn = (dir) => fs.readdirSync(path.join(root, dir)).filter((f) => f.endsWith('.json')).sort().map((f) => `${dir}/${f}`);
-const spec = read('spec/blocks.schema.json');
+const spec = readBlockSchema();
 const asDoc = (input) => (Array.isArray(input) || Array.isArray(input?.blocks) ? input : [input]);
 
 test('every block type and alias in the spec has its own text handler', () => {
   const specTypes = [...Object.keys(spec.definitions.blocks), ...Object.keys(spec.definitions.aliases)].sort();
   assert.deepEqual(specTypes.filter((t) => !BLOCK_TYPES.includes(t)), [], 'spec types with no handler');
-  assert.deepEqual(BLOCK_TYPES.filter((t) => !specTypes.includes(t)), [], 'handlers for types the spec does not name');
+  // A handler for a type Barkpark moved to an app pack (scripts/lib/app-pack-types.mjs) stays while docs may hold it.
+  assert.deepEqual(BLOCK_TYPES.filter((t) => !specTypes.includes(t) && !movedOut(t, spec)), [], 'handlers for types the spec does not name');
   // An alias renders exactly as its type with the fields the spelling forces.
   for (const [alias, def] of Object.entries(spec.definitions.aliases)) {
     const target = def['x-alias-of'];
@@ -46,7 +50,11 @@ const docs = [
 ];
 
 test('every golden and valid doc renders to clean, non-empty, deterministic text', () => {
-  assert.ok(docs.length >= 140, `only ${docs.length} docs`);
+  // Every block golden, at least MIN_BLOCK_GOLDENS of them, and at least 60 other docs (140 with 80 goldens
+  // before Barkpark's split).
+  const goldens = jsonIn('goldens/blocks').length;
+  assert.ok(goldens >= MIN_BLOCK_GOLDENS, `only ${goldens} block goldens`);
+  assert.ok(docs.length >= goldens + 60, `only ${docs.length} docs`);
   for (const { file, doc } of docs) {
     for (const render of [toMarkdown, toPlainText]) {
       const out = render(doc);
@@ -118,6 +126,19 @@ test('nested lists keep their numbering and indentation', () => {
   assert.equal(toMarkdown(doc), '3. Plan\n   - Draft\n   - **Review**\n4. Ship\n\n- [x] Done\n- [ ] Next\n');
   assert.equal(toPlainText(doc), '3. Plan\n   - Draft\n   - Review\n4. Ship\n\n- [x] Done\n- [ ] Next\n');
 });
+
+for (const start of [-3, 12345678901, 0, 999999999]) {
+  for (const preset of ['commonmark', 'default']) {
+    test(`ordered list starting at ${start} keeps both items under markdown-it (${preset})`, async () => {
+      const { default: MarkdownIt } = await import('markdown-it');
+      const doc = [{ type: 'list', ordered: true, start, items: ['Plan', 'Ship'] }];
+      const md = toMarkdown(doc);
+      const open = start === 0 || start === 999999999 ? `<ol start="${start}">` : '<ol>';
+      assert.equal(new MarkdownIt(preset).render(md), `${open}\n<li>Plan</li>\n<li>Ship</li>\n</ol>\n`, md);
+      assert.equal(toPlainText(doc), `${start}. Plan\n${start + 1}. Ship\n`);
+    });
+  }
+}
 
 test('a table becomes a GFM table, with a pipe in a cell escaped', () => {
   const doc = [{ type: 'table', head: [[text('Key')], [text('Value')]], rows: [[[text('a|b')], [text('1')]], [[text('long key')], [text('22')]]] }];
@@ -438,4 +459,24 @@ test('a diff names its file and +N −M tally in plain text, not counting header
 test('a delta cell writes every digit after its glyph, as the renderer does', () => {
   const out = toPlainText([{ type: 'table', cols: [{ type: 'delta' }], rows: [[0.12345678]] }]);
   assert.ok(out.includes('▲ 0.12345678'), out);
+});
+
+// A closing ** after punctuation, right before a letter, is not right-flanking: CommonMark and
+// markdown-it leave it literal. The letter after it is written as a character reference.
+test('a strong span ending in punctuation directly before a letter is <strong> under commonmark and markdown-it', async () => {
+  const { default: MarkdownIt } = await import('markdown-it');
+  const cases = [
+    [[text('Note:', [{ type: 'strong' }]), text('next')], '<strong>Note:</strong>next'],
+    [[text('Wait!', [{ type: 'strong' }]), text('ålen')], '<strong>Wait!</strong>ålen'],
+    [[text('see (a)', [{ type: 'italic' }]), text('b')], '<em>see (a)</em>b'],
+  ];
+  for (const [children, html] of cases) {
+    const doc = [{ type: 'paragraph', content: children }];
+    const md = toMarkdown(doc);
+    for (const parser of [new MarkdownIt('commonmark'), new MarkdownIt()]) {
+      assert.equal(parser.render(md), `<p>${html}</p>\n`, md);
+    }
+    assert.equal(toMarkdown(fromMarkdown(md)), md, `${md} round-trips`);
+  }
+  assert.equal(toPlainText([{ type: 'paragraph', content: cases[0][0] }]), 'Note:next\n');
 });

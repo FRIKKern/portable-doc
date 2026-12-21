@@ -5,12 +5,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { BARKPARK_PACK, BARKPARK_REPO, VSCODE_SCHEMA, hashes, sha256 } from './lib/pack.mjs';
-import { BARKPARK_EDITOR, EDITOR_DIR, editorHashes } from './lib/editor.mjs';
+import { BARKPARK_PACK, BARKPARK_REPO, MIN_BLOCK_GOLDENS, VSCODE_SCHEMA, hashes, sha256 } from './lib/pack.mjs';
+import { BARKPARK_EDITOR, EDITOR_DIR, copyEditor, editorHashes } from './lib/editor.mjs';
 import { RENDERERS, editor, pack, report, stamp, syncScripts, write } from './lib/synthetic.mjs';
 
 const scripts = path.dirname(fileURLToPath(import.meta.url));
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pack test-'));
+// The sync refuses symlink ancestors, including macOS's /var alias in editor roots.
+const tmp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'pack test-'));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 fs.symlinkSync(path.join(scripts, '..', 'node_modules'), path.join(tmp, 'node_modules'), 'junction');
 let n = 0;
@@ -87,7 +88,7 @@ function barkpark(opts) {
 function node(file, args, env = process.env) {
   assert.ok(file.startsWith(tmp + path.sep), `refusing to run ${file}: outside the test dir`);
   const r = spawnSync(process.execPath, [file, ...args], { cwd: tmp, encoding: 'utf8', env });
-  return { code: r.status, stdout: r.stdout, out: r.stdout + r.stderr };
+  return { code: r.status, stdout: r.stdout, stderr: r.stderr, out: r.stdout + r.stderr };
 }
 
 const run = (root, script, ...args) => node(path.join(root, 'scripts', script), args);
@@ -106,7 +107,7 @@ const mutants = {
   'a golden the stamp does not list': [(root) => write(path.join(root, 'goldens/blocks/extra.golden.json'), '{}\n'), /goldens\/blocks\/extra.golden.json: not in the stamp/],
   'no stamp': [(root) => fs.rmSync(path.join(root, 'goldens/stamp.json')), /goldens\/stamp.json: missing/],
   'no schema': [(root) => fs.rmSync(path.join(root, 'spec/blocks.schema.json')), /spec\/blocks.schema.json: missing/],
-  'an empty pack': [(root) => fs.rmSync(path.join(root, 'goldens'), { recursive: true }), /goldens\/blocks: 0 block goldens, need at least 80/],
+  'an empty pack': [(root) => fs.rmSync(path.join(root, 'goldens'), { recursive: true }), new RegExp(`goldens/blocks: 0 block goldens, need at least ${MIN_BLOCK_GOLDENS}$`, 'm')],
   'a spec edited by hand': [(root) => write(path.join(root, 'spec/blocks.schema.json'), '{}\n'), /spec\/blocks.schema.json: edited by hand/],
   'no SOURCE.json': [(root) => fs.rmSync(path.join(root, 'SOURCE.json')), /SOURCE.json: missing/],
   'a null stamp that SOURCE.json agrees with': [(root) => { write(path.join(root, 'goldens/stamp.json'), 'null\n'); source(root); }, /goldens\/stamp.json: not an object with a files object/],
@@ -179,10 +180,16 @@ for (const [name, renderers, message] of [
   });
 }
 
-test('check fails on fewer than 80 block goldens, even when the stamp agrees', () => {
-  const r = check(repo({ blocks: 79 }));
+test(`check fails on fewer than ${MIN_BLOCK_GOLDENS} block goldens, even when the stamp agrees`, () => {
+  const r = check(repo({ blocks: MIN_BLOCK_GOLDENS - 1 }));
   assert.equal(r.code, 1, r.out);
-  assert.match(r.out, /goldens\/blocks: 79 block goldens, need at least 80/);
+  assert.match(r.out, new RegExp(`goldens/blocks: ${MIN_BLOCK_GOLDENS - 1} block goldens, need at least ${MIN_BLOCK_GOLDENS}$`, 'm'));
+});
+
+test(`check passes on exactly ${MIN_BLOCK_GOLDENS} block goldens`, () => {
+  const r = check(repo({ blocks: MIN_BLOCK_GOLDENS }));
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /^pack ok: stamp [0-9a-f]{12}, /);
 });
 
 test('empty and malformed JSON do not count toward the block golden minimum', () => {
@@ -192,7 +199,7 @@ test('empty and malformed JSON do not count toward the block golden minimum', ()
   restampGoldens(root);
   const r = check(root);
   assert.equal(r.code, 1, r.out);
-  assert.match(r.out, /goldens\/blocks: 1 block goldens, need at least 80/);
+  assert.match(r.out, new RegExp(`goldens/blocks: 1 block goldens, need at least ${MIN_BLOCK_GOLDENS}$`, 'm'));
   assert.match(r.out, /goldens\/blocks\/b1\.golden\.json: invalid JSON/);
   assert.match(r.out, /goldens\/blocks\/b79\.golden\.json: invalid JSON/);
 });
@@ -205,14 +212,14 @@ for (const json of ['null', '{}', '[]', '""']) {
     const r = check(root);
     assert.equal(r.code, 1, r.out);
     const lines = r.out.trim().split('\n');
-    assert.equal(lines.pop(), 'goldens/blocks: 0 block goldens, need at least 80');
+    assert.equal(lines.pop(), `goldens/blocks: 0 block goldens, need at least ${MIN_BLOCK_GOLDENS}`);
     assert.equal(lines.length, 80, r.out);
     assert.ok(lines.every((line) => /^goldens\/blocks\/b\d+\.golden\.json: invalid block golden/.test(line)), r.out);
   });
 }
 
 test('each required block golden field must be present', () => {
-  const root = repo();
+  const root = repo({ blocks: MIN_BLOCK_GOLDENS });
   const fields = ['type', 'input', 'expectedHtml', 'shape'];
   for (const [i, field] of fields.entries()) {
     const file = path.join(root, `goldens/blocks/b${i}.golden.json`);
@@ -223,7 +230,7 @@ test('each required block golden field must be present', () => {
   restampGoldens(root);
   const r = check(root);
   assert.equal(r.code, 1, r.out);
-  assert.match(r.out, /goldens\/blocks: 76 block goldens, need at least 80/);
+  assert.match(r.out, new RegExp(`goldens/blocks: ${MIN_BLOCK_GOLDENS - fields.length} block goldens, need at least ${MIN_BLOCK_GOLDENS}$`, 'm'));
   for (const i of fields.keys()) assert.match(r.out, new RegExp(`goldens/blocks/b${i}\\.golden\\.json: invalid block golden`));
 });
 
@@ -263,13 +270,13 @@ test('the stamp may name only files under goldens', () => {
 
 test('other files under blocks cannot stand in for block goldens', () => {
   const root = repo({ blocks: 1 });
-  for (let i = 0; i < 79; i++) write(path.join(root, `goldens/blocks/note-${i}.txt`), 'synthetic\n');
+  for (let i = 0; i < MIN_BLOCK_GOLDENS; i++) write(path.join(root, `goldens/blocks/note-${i}.txt`), 'synthetic\n');
   stamp(root);
   for (const renderer of RENDERERS) report(root, renderer, ['b0'], () => ({ status: 'pass' }));
   source(root);
   const r = check(root);
   assert.equal(r.code, 1, r.out);
-  assert.match(r.out, /goldens\/blocks: 1 block goldens, need at least 80/);
+  assert.match(r.out, new RegExp(`goldens/blocks: 1 block goldens, need at least ${MIN_BLOCK_GOLDENS}$`, 'm'));
 });
 
 test('a synced directory replaced with a symlink fails even when the bytes match', () => {
@@ -288,16 +295,16 @@ test('sync copies Barkpark, records the commit, and names old and new stamp', ()
   const bp = barkpark({ tag: 'b', blocks: 81, locale: false });
   const commit = execFileSync('git', ['-C', bp, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   const oldStamp = sha256(path.join(root, 'goldens/stamp.json')).slice(0, 12);
-  const body = path.join(tmp, `body-${n++}.md`);
-  const r = run(root, 'sync-from-barkpark.mjs', bp, '--pr-body', body);
+  const r = run(root, 'sync-from-barkpark.mjs', bp, '--pr-body', '-');
   assert.equal(r.code, 0, r.out);
   const newStamp = sha256(path.join(root, 'goldens/stamp.json')).slice(0, 12);
   assert.notEqual(newStamp, oldStamp);
-  assert.equal(r.out.trim(), `Sync from Barkpark ${commit.slice(0, 12)}: stamp ${oldStamp} → ${newStamp}`);
+  assert.equal(r.stderr.trim(), `Sync from Barkpark ${commit.slice(0, 12)}: stamp ${oldStamp} → ${newStamp}`);
   assert.deepEqual(hashes(root), hashes(path.join(bp, BARKPARK_PACK)));
   assert.ok('conformance/ref.json' in JSON.parse(fs.readFileSync(path.join(root, 'SOURCE.json'), 'utf8')).files);
   assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'SOURCE.json'), 'utf8')).commit, commit);
-  const text = fs.readFileSync(body, 'utf8');
+  const text = r.stdout;
+  assert.ok(text.startsWith('| | |\n'));
   assert.match(text, new RegExp(`Old stamp \\| \`${oldStamp}\``));
   assert.match(text, new RegExp(`New stamp \\| \`${newStamp}\``));
   assert.match(text, /### Added\n- `goldens\/blocks\/b80.golden.json`\n- `examples\/vscode\/portable-doc.schema.json`\n\n### Changed/);
@@ -305,6 +312,274 @@ test('sync copies Barkpark, records the commit, and names old and new stamp', ()
   assert.match(text, /### Removed\n- `goldens\/locales\/nb.golden.json`\n/);
   assert.equal(fs.existsSync(path.join(root, 'goldens/locales/nb.golden.json')), false);
   assert.equal(check(root, '--against', bp).code, 0);
+});
+
+// Z9. Run the full sync CLI on different synthetic packs. A second read of
+// the third editor file used to fail after all three pack directories changed.
+// Count source reads and destination writes, then independently run check-pack.
+// This covers source I/O, not a destination failure during replacement.
+for (const [file, failAt] of [
+  ['api/assets/paper-editor/src/index.js', 2],
+  ['api/assets/paper-editor/src/index.js', 1],
+  ['api/priv/portable_doc/spec/extra.txt', 1],
+  ['api/priv/portable_doc/goldens/locales/nb.golden.json', 1],
+  ['api/priv/portable_doc/conformance/extra.txt', 1],
+]) {
+  test(`Z9 full sync with a read fault at ${file} on pass ${failAt}`, { timeout: 10000 }, () => {
+    const root = repo();
+    const bp = barkpark({ tag: 'b', editorTag: 'b' });
+    if (file.endsWith('.txt')) write(path.join(bp, file), 'extra');
+    const state = () => ({
+      pack: hashes(root), editor: editorHashes(root), source: sha256(path.join(root, 'SOURCE.json')),
+      schema: fs.existsSync(path.join(root, VSCODE_SCHEMA)),
+    });
+    const before = state();
+    const hook = `
+      import fs from 'node:fs';
+      let reads = 0, writes = 0;
+      const read = fs.readFileSync;
+      fs.readFileSync = (name, ...args) => {
+        if (name === ${JSON.stringify(path.join(bp, file))} && ++reads === ${failAt}) {
+          throw Object.assign(new Error('injected read error ' + name), { code: 'EIO' });
+        }
+        return read(name, ...args);
+      };
+      for (const method of ['rmSync', 'mkdirSync', 'cpSync', 'copyFileSync', 'writeFileSync']) {
+        const original = fs[method];
+        fs[method] = (...args) => { writes++; return original(...args); };
+      }
+      process.on('exit', () => console.error('reads', reads, 'writes', writes));
+    `;
+    const r = node(path.join(root, 'scripts/sync-from-barkpark.mjs'), [bp], {
+      ...process.env, NODE_OPTIONS: '--import=data:text/javascript,' + encodeURIComponent(hook),
+    });
+    if (failAt === 1) {
+      assert.equal(r.code, 1, r.out);
+      assert.ok(r.out.includes(file), r.out);
+      assert.match(r.out, /reads 1 writes 0/);
+      assert.deepEqual(state(), before);
+    } else {
+      // Pass two must never happen. The first read supplies the complete sync.
+      assert.equal(r.code, 0, r.out);
+      assert.match(r.out, /reads 1 writes [1-9]/);
+      assert.deepEqual(hashes(root), hashes(path.join(bp, BARKPARK_PACK)));
+      assert.equal(fs.readFileSync(path.join(root, 'packages/editor/src/index.js'), 'utf8'), "export const tag = 'b';\n");
+    }
+    const checked = check(root);
+    assert.equal(checked.code, 0, checked.out);
+  });
+}
+
+// Z9. A failed parent lookup must never turn packages/ into an install target.
+for (const fault of ['false exists', 'lstat error', 'symlink']) {
+  test(`Z9 refuses an unsafe packages parent before staging (${fault})`, { timeout: 5000 }, () => {
+    const root = repo();
+    const bp = barkpark({ tag: 'b', editorTag: 'b' });
+    const parent = path.join(fs.realpathSync(root), 'packages');
+    write(path.join(parent, 'react', 'keep.js'), 'unrelated');
+    if (fault === 'symlink') {
+      const other = path.join(tmp, `outside-${n++}`);
+      fs.renameSync(parent, other);
+      fs.symlinkSync(other, parent, 'dir');
+    }
+    const state = () => ({
+      pack: hashes(root), source: sha256(path.join(root, 'SOURCE.json')),
+      files: fs.readdirSync(parent, { recursive: true }).sort().map((name) => {
+        const file = path.join(parent, name);
+        return [name, fs.statSync(file).isFile() ? sha256(file) : null];
+      }),
+    });
+    const before = state();
+    const hook = `
+      import fs from 'node:fs';
+      const parent = ${JSON.stringify(parent)}, fault = ${JSON.stringify(fault)};
+      let writes = 0;
+      for (const method of ['mkdtempSync', 'mkdirSync', 'renameSync', 'writeFileSync', 'rmSync']) {
+        const original = fs[method];
+        fs[method] = (...args) => { writes++; return original(...args); };
+      }
+      const exists = fs.existsSync, stat = fs.lstatSync;
+      fs.existsSync = p => p === parent && fault === 'false exists' ? false : exists(p);
+      fs.lstatSync = (p, ...args) => {
+        if (p === parent && fault === 'lstat error') throw Object.assign(new Error('EIO ' + p), { code: 'EIO' });
+        return stat(p, ...args);
+      };
+      process.on('exit', () => console.error('writes', writes));
+    `;
+    const r = node(path.join(root, 'scripts/sync-from-barkpark.mjs'), [bp], {
+      ...process.env, NODE_OPTIONS: '--import=data:text/javascript,' + encodeURIComponent(hook),
+    });
+    assert.deepEqual(state(), before);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /packages/);
+    assert.match(r.out, /writes 0\b/);
+  });
+}
+
+for (const committed of [false, true]) {
+  test(`Z9 reports cleanup failure separately (committed=${committed})`, { timeout: 5000 }, () => {
+    const root = repo();
+    const bp = barkpark({ tag: 'b', editorTag: 'b' });
+    const original = sha256(path.join(root, 'SOURCE.json'));
+    const hook = `
+      import fs from 'node:fs';
+      const write = fs.writeFileSync;
+      fs.writeFileSync = (file, ...args) => {
+        if (!${committed} && file.endsWith('/SOURCE.json')) throw new Error('original ENOSPC');
+        return write(file, ...args);
+      };
+      fs.rmSync = () => { throw new Error('cleanup EACCES'); };
+    `;
+    const r = node(path.join(root, 'scripts/sync-from-barkpark.mjs'), [bp], {
+      ...process.env, NODE_OPTIONS: '--import=data:text/javascript,' + encodeURIComponent(hook),
+    });
+    assert.equal(r.code, 1, r.out);
+    assert.ok(r.out.includes(`cleanup failed (installation ${committed ? 'committed' : 'not committed'})`), r.out);
+    assert.match(r.out, /cleanup EACCES/);
+    if (!committed) assert.match(r.out, /Error: original ENOSPC/);
+    assert.equal(sha256(path.join(root, 'SOURCE.json')) !== original, committed);
+    assert.equal(fs.readdirSync(root).filter((name) => name.startsWith('.sync-')).length, 1);
+    const verified = check(root);
+    assert.equal(verified.code, 0, verified.out);
+  });
+}
+
+test('Z9 workflow invocation without --pr-body prints only the title', { timeout: 5000 }, () => {
+  const root = repo();
+  const bp = barkpark({ tag: 'b' });
+  const before = sha256(path.join(root, 'SOURCE.json'));
+  const repeated = run(root, 'sync-from-barkpark.mjs', bp, '--pr-body', 'other.md', '--pr-body', '-');
+  assert.equal(repeated.code, 2);
+  assert.equal(sha256(path.join(root, 'SOURCE.json')), before);
+  const result = run(root, 'sync-from-barkpark.mjs', bp);
+  assert.equal(result.code, 0, result.out);
+  assert.match(result.stdout, /^Sync from Barkpark [0-9a-f]{12}: stamp [0-9a-f]{12} → [0-9a-f]{12}\n$/);
+  assert.equal(result.stderr, '');
+  assert.equal(check(root, '--against', bp).code, 0);
+});
+
+// A report path must be refused before staging, independent of filesystem
+// case folding, Git pathspec settings, or a parent changing after preflight.
+for (const [file, kind] of [
+  ['ſPEC.md', 'Unicode alias'], ['README.md', 'literal Git pathspecs'],
+  ['reports/body.md', 'parent swap'], ['packages/cli/out/../keep.js', 'traversal'],
+  ['.git/report', 'Git metadata'], [VSCODE_SCHEMA, 'schema'], ['new.md', 'new file'],
+]) {
+  test('Z9 refuses report paths before staging: ' + kind, { timeout: 5000 }, () => {
+    const root = repo();
+    const bp = barkpark({ tag: 'b', editorTag: 'b' });
+    const parent = path.join(root, 'reports');
+    const outside = path.join(tmp, `outside-${n++}`);
+    fs.mkdirSync(parent);
+    fs.mkdirSync(outside);
+    for (const file of ['SPEC.md', 'README.md']) write(path.join(root, file), 'tracked');
+    execFileSync('git', ['init', '-q', root]);
+    execFileSync('git', ['-C', root, 'add', 'SPEC.md', 'README.md']);
+    const before = sha256(path.join(root, 'SOURCE.json'));
+    const hook = `
+      import fs from 'node:fs';
+      const start = fs.mkdtempSync;
+      fs.mkdtempSync = (...args) => {
+        const parent = ${JSON.stringify(parent)};
+        fs.renameSync(parent, parent + '-old');
+        fs.symlinkSync(${JSON.stringify(outside)}, parent, 'dir');
+        return start(...args);
+      };
+    `;
+    const body = root + '/' + file;
+    const result = node(path.join(root, 'scripts/sync-from-barkpark.mjs'), [bp, '--pr-body', body], {
+      ...process.env,
+      ...(kind === 'literal Git pathspecs' ? { GIT_LITERAL_PATHSPECS: '1' } : {}),
+      ...(kind === 'parent swap' ? { NODE_OPTIONS: '--import=data:text/javascript,' + encodeURIComponent(hook) } : {}),
+    });
+    assert.equal(result.code, 2, body + ': ' + result.out);
+    assert.match(result.stderr, /--pr-body -/);
+    assert.equal(result.stdout, '');
+    assert.equal(sha256(path.join(root, 'SOURCE.json')), before);
+    assert.ok(fs.lstatSync(parent).isDirectory(), 'refused before the parent swap');
+    assert.deepEqual(fs.readdirSync(outside), []);
+    for (const name of ['SPEC.md', 'README.md']) assert.equal(fs.readFileSync(path.join(root, name), 'utf8'), 'tracked');
+    assert.equal(check(root).code, 0);
+  });
+}
+
+test('Z9 copyEditor refuses a symlinked destination root', { timeout: 5000 }, () => {
+  const root = repo();
+  const alias = path.join(tmp, `alias-${n++}`);
+  fs.symlinkSync(root, alias, 'dir');
+  const before = editorHashes(root);
+  const bp = barkpark({ editorTag: 'b' });
+  assert.throws(() => copyEditor(bp, alias), /unsafe sync path/);
+  const sourceAlias = path.join(tmp, `bp-alias-${n++}`);
+  fs.symlinkSync(bp, sourceAlias, 'dir');
+  assert.throws(() => copyEditor(sourceAlias, root), /unsafe sync path/);
+  assert.deepEqual(editorHashes(root), before);
+});
+
+// Z9. Fail a real sync with different old and incoming bytes. A write may
+// leave a partial file, and a rename may fail after earlier swaps. Compare
+// the whole synthetic tree, including empty directories and unrelated files.
+test('Z9 ENOSPC leaves all original sync outputs and no staging debris', { timeout: 20000 }, () => {
+  const root = repo();
+  const bp = barkpark({ tag: 'b', editorTag: 'b' });
+  write(path.join(root, 'body.md'), 'previous report');
+  write(path.join(root, VSCODE_SCHEMA), '{}');
+  write(path.join(root, '.sync-keep', 'mine'), 'unrelated');
+  const state = (root) => fs.readdirSync(root, { recursive: true }).sort().map((file) => {
+    const at = path.join(root, file);
+    return [file, fs.statSync(at).isFile() ? sha256(at) : null];
+  });
+  const before = state(root);
+  for (const [method, suffix] of [
+    ['writeFileSync', 'blocks.schema.json'], ['writeFileSync', 'b40.golden.json'],
+    ['writeFileSync', 'ref.json'], ['writeFileSync', 'index.js'],
+    ['writeFileSync', 'portable-doc.schema.json'],
+    ['writeFileSync', 'SOURCE.json'], ['renameSync', 'spec'], ['renameSync', 'packages/editor'],
+    ['renameSync', 'examples/vscode/portable-doc.schema.json'], ['renameSync', 'SOURCE.json'],
+  ]) {
+    const hook = `
+      import fs from 'node:fs';
+      const method = ${JSON.stringify(method)}, original = fs[method];
+      let hit = false;
+      fs[method] = (...args) => {
+        const target = method === 'renameSync' ? args[1] : args[0];
+        if (!hit && (method === 'renameSync' ? target === ${JSON.stringify(path.join(fs.realpathSync(root), suffix))}
+            : target.endsWith(${JSON.stringify('/' + suffix)}))) {
+          hit = true;
+          if (method === 'writeFileSync') original(target, 'partial');
+          throw Object.assign(new Error('injected ENOSPC at ' + target), { code: 'ENOSPC' });
+        }
+        return original(...args);
+      };
+    `;
+    const r = node(path.join(root, 'scripts/sync-from-barkpark.mjs'), [bp, '--pr-body', '-'], {
+      ...process.env, NODE_OPTIONS: '--import=data:text/javascript,' + encodeURIComponent(hook),
+    });
+    assert.equal(r.code, 1, method + ' ' + suffix + ': ' + r.out);
+    assert.match(r.out, /injected ENOSPC at/);
+    assert.equal(r.stdout, '', 'no report before commit');
+    assert.deepEqual(state(root), before, method + ' ' + suffix);
+    const verified = check(root);
+    assert.equal(verified.code, 0, verified.out);
+  }
+
+  // A first sync has no backups. Unwind new trees too, including examples/.
+  const empty = syncScripts(path.join(tmp, `first-${n++}`));
+  const initial = state(empty);
+  const hook = `
+    import fs from 'node:fs';
+    const rename = fs.renameSync;
+    fs.renameSync = (from, to) => {
+      if (to.endsWith('/SOURCE.json')) throw new Error('ENOSPC installing first stamp');
+      return rename(from, to);
+    };
+  `;
+  const r = node(path.join(empty, 'scripts/sync-from-barkpark.mjs'), [bp], {
+    ...process.env, NODE_OPTIONS: '--import=data:text/javascript,' + encodeURIComponent(hook),
+  });
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /ENOSPC installing first stamp/);
+  assert.deepEqual(state(empty), initial);
 });
 
 test('sync refuses a broken Barkpark pack and leaves the repo as it was', () => {
@@ -323,21 +598,20 @@ test('sync refreshes the VS Code schema from the incoming block schema and leave
   const bp = barkpark({ spec: { $comment: 'source', definitions: { inline: { type: 'string' } }, items: { $ref: '#' } } });
   const file = path.join(root, VSCODE_SCHEMA);
   write(file, '{}\n');
-  const body = path.join(tmp, `body-${n++}.md`);
-  const runSync = () => run(root, 'sync-from-barkpark.mjs', bp, '--pr-body', body);
+  const runSync = () => run(root, 'sync-from-barkpark.mjs', bp, '--pr-body', '-');
   const first = runSync();
   assert.equal(first.code, 0, first.out);
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).definitions, {
     inline: { type: 'string' },
     block: { items: { $ref: '#/definitions/block' } },
   });
-  assert.ok(fs.readFileSync(body, 'utf8').includes(`- \`${VSCODE_SCHEMA}\`\n`));
+  assert.ok(first.stdout.includes(`- \`${VSCODE_SCHEMA}\`\n`));
   const oldTime = new Date('2020-01-01T00:00:00Z');
   fs.utimesSync(file, oldTime, oldTime);
   const second = runSync();
   assert.equal(second.code, 0, second.out);
   assert.equal(fs.statSync(file).mtimeMs, oldTime.getTime());
-  assert.match(fs.readFileSync(body, 'utf8'), /### Changed\n- none/);
+  assert.match(second.stdout, /### Changed\n- none/);
 });
 
 test('sync refuses a Barkpark pack whose reports are stale or short, and leaves the repo as it was', () => {
@@ -356,11 +630,10 @@ test('sync refuses a Barkpark pack whose reports are stale or short, and leaves 
 
 test('a first sync into an empty repo says none for what did not change', () => {
   const root = syncScripts(path.join(tmp, `empty-${n++}`));
-  const body = path.join(tmp, `body-${n++}.md`);
-  const r = run(root, 'sync-from-barkpark.mjs', barkpark(), '--pr-body', body);
+  const r = run(root, 'sync-from-barkpark.mjs', barkpark(), '--pr-body', '-');
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /: stamp none → [0-9a-f]{12}\n$/);
-  assert.match(fs.readFileSync(body, 'utf8'), /### Added\n(- `.+`\n){89}\n### Changed\n- none\n\n### Removed\n- none\n$/);
+  assert.match(r.stdout, /### Added\n(- `.+`\n){89}\n### Changed\n- none\n\n### Removed\n- none\n$/);
   assert.equal(check(root).code, 0);
 });
 
@@ -435,10 +708,11 @@ function workflowRun(c, bp, gh, flags = []) {
   c.git('clean', '-fdq');
   const title = path.join(tmp, `title-${n++}`);
   const body = path.join(tmp, `body-${n++}.md`);
-  const sync = run(c.work, 'sync-from-barkpark.mjs', bp, '--pr-body', body);
+  const sync = run(c.work, 'sync-from-barkpark.mjs', bp, '--pr-body', '-');
   assert.equal(sync.code, 0, sync.out);
-  fs.writeFileSync(title, sync.stdout);
-  return { title: sync.stdout.trim(), ...node(path.join(c.work, 'scripts/sync-pr.mjs'), [...flags, title, body], gh.env) };
+  fs.writeFileSync(title, sync.stderr);
+  fs.writeFileSync(body, sync.stdout);
+  return { title: sync.stderr.trim(), ...node(path.join(c.work, 'scripts/sync-pr.mjs'), [...flags, title, body], gh.env) };
 }
 
 test('sync-pr opens one PR on main, and pushes and updates it on every run, so the merged commit is the one just checked', () => {

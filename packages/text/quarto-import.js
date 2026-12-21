@@ -24,10 +24,18 @@ const CELL = /^([ \t]*)(`{3,}|~{3,})[ \t]*\{([A-Za-z][\w+.-]*)[^}\n]*\}[ \t]*$/;
 const OPEN = /^[ \t]*(`{3,}|~{3,})(.*)$/;
 const CLOSE = /^[ \t]*(`{3,}|~{3,})[ \t]*$/;
 const OPTION_LINE = /^[ \t]*#\|/;
-const OPTION = /^[ \t]*#\|[ \t]*([\w-]+)[ \t]*:[ \t]*(.*?)[ \t]*$/;
-const KEY = /^([A-Za-z][\w-]*)[ \t]*:[ \t]*(.*?)[ \t]*$/;
-const ITEM = /^([ \t]+)-[ \t]+(?:name[ \t]*:[ \t]*)?([^:\n]+?)[ \t]*$/;
-const HEADING = /^[ ]{0,3}#{1,6}[ \t]+(.*?)[ \t]+\{[^{}\n]*#([^\s{}]+)[^{}\n]*\}[ \t]*$/;
+// The lines below are read in one pass each: a lazy group before trailing spaces, as in /(.*?)[ \t]*$/, tries
+// every space of a run once per character before it, a square on a long line. Each regex here only reads up to
+// a fixed mark (the colon, the dash, the hashes); the rest of the line is cut by hand (trimSpaces).
+const OPTION = /^[ \t]*#\|[ \t]*([\w-]+)[ \t]*:/;
+const KEY = /^([A-Za-z][\w-]*)[ \t]*:/;
+const ITEM = /^([ \t]+)-([ \t]+)/;
+const NAME = /^name[ \t]*:([ \t]*)/;
+const HASHES = /^ {0,3}#{1,6}(?=[ \t])/;
+const ID_START = /[^\s{}]/;
+const ID = /^[^\s{}]+/;
+// What `.` never matches, past the \n the lines were split at.
+const BREAK = /[\r\u2028\u2029]/;
 const REF = /(?<![\w@.\\[-])@((?:fig|tbl|sec|lst|eq|thm|lem|cor|prp|def|exm|exr)-[\w-]*\w)/g;
 const FRONT_KEYS = new Set(['title', 'author', 'date', 'lang']);
 
@@ -36,6 +44,63 @@ const listOrText = (s) => (/^\[.*\]$/.test(s) ? s.slice(1, -1).split(',').map((x
 const keyOf = (lang, value) => `${lang.toLowerCase()}\n${value.split('\n').map((l) => l.trim()).join('\n').trim()}`;
 // Charge `n` on the meter only when it fits, so the text before where it ran out is still read.
 const charge = (meter, n) => meter.spent + n <= meter.limits.budget && meter.spend(n);
+
+const isSpace = (c) => c === ' ' || c === '\t';
+// `s` without the spaces and tabs at its start (from 'start') or end, never shorter than `keep`. Only spaces and
+// tabs, as [ \t] reads them: trim() takes every Unicode space.
+function trimSpaces(s, from = 'end', keep = 0) {
+  if (from === 'start') {
+    let i = 0;
+    while (i < s.length && isSpace(s[i])) i++;
+    return s.slice(i);
+  }
+  let e = s.length;
+  while (e > keep && isSpace(s[e - 1])) e--;
+  return s.slice(0, e);
+}
+
+// `key: value` (KEY) or `#| key: value` (OPTION) as [line, key, value]: the value without the spaces and tabs
+// around it. Null when the line is not one.
+function keyed(re, line) {
+  const m = re.exec(line);
+  if (!m) return null;
+  const rest = line.slice(m[0].length);
+  return BREAK.test(rest) ? null : [line, m[1], trimSpaces(trimSpaces(rest, 'start'))];
+}
+
+// An author item, `- Name` or `- name: Name`, as [line, indent, name]: the name holds no colon and keeps no
+// spaces or tabs after it. Null when the line is not one.
+function itemOf(line) {
+  const m = ITEM.exec(line);
+  if (!m) return null;
+  const rest = line.slice(m[0].length);
+  const named = NAME.exec(rest);
+  // A `name:` with nothing after it but spaces is that last space, as the item read it before.
+  const value = named ? rest.slice(named[0].length) : rest;
+  const spaces = named ? named[1] : m[2];
+  if (value) return value.includes(':') ? null : [line, m[1], trimSpaces(value, 'end', 1)];
+  return spaces.length > (named ? 0 : 1) ? [line, m[1], spaces.at(-1)] : null;
+}
+
+// A heading with an id, `## Words {#id .class}`, as [line, words, id]: the id is the last #name in the braces
+// at the line's end, the words what comes before them. Null when the line is not one.
+function headingOf(line) {
+  const h = HASHES.exec(line);
+  if (!h) return null;
+  const end = trimSpaces(line);
+  const open = end.lastIndexOf('{');
+  if (!end.endsWith('}') || open < h[0].length) return null;
+  const attrs = end.slice(open + 1, -1);
+  if (attrs.includes('}')) return null;
+  let at = attrs.length - 2;
+  while (at >= 0 && !(attrs[at] === '#' && ID_START.test(attrs[at + 1]))) at--;
+  if (at < 0) return null;
+  const before = line.slice(h[0].length, open);
+  if (!isSpace(before.at(-1))) return null;
+  const words = trimSpaces(trimSpaces(before, 'start'));
+  if (words ? BREAK.test(words) : before.length < 2) return null;
+  return [line, words, ID.exec(attrs.slice(at + 1))[0]];
+}
 
 // The front matter from lines[1] on into `front`: its title, author, date and lang, and the other keys'
 // names. The index after its closing line, or 0 when there is none (or the meter ran out in it).
@@ -46,7 +111,7 @@ function frontOf(lines, meter, front) {
     const line = lines[i];
     if (!charge(meter, line.length + 2)) return 0;
     if (/^(?:---|\.\.\.)[ \t]*$/.test(line)) return i + 1;
-    const top = KEY.exec(line);
+    const top = keyed(KEY, line);
     if (top) {
       key = top[1] === 'authors' ? 'author' : top[1];
       indent = null;
@@ -57,7 +122,7 @@ function frontOf(lines, meter, front) {
       continue;
     }
     // An author list: `- Name` or `- name: Name` items, not what is nested under them (affiliations).
-    const item = key === 'author' && ITEM.exec(line);
+    const item = key === 'author' && itemOf(line);
     if (item && (indent ?? item[1]) === item[1]) {
       indent = item[1];
       front.meta.author = [front.meta.author ?? []].flat().concat(unquote(item[2]));
@@ -94,7 +159,7 @@ export function fromQuarto(text, limits) {
     const line = lines[n];
     if (!charge(meter, line.length + 2)) break;
     if (options && OPTION_LINE.test(line)) {
-      const o = OPTION.exec(line);
+      const o = keyed(OPTION, line);
       const value = o && unquote(o[2]);
       if (o?.[1] === 'label' && value) {
         options.label = value;
@@ -120,7 +185,7 @@ export function fromQuarto(text, limits) {
     }
     const open = OPEN.exec(line);
     if (open && !(open[1][0] === '`' && open[2].includes('`'))) fence = { char: open[1][0], len: open[1].length, cell: null };
-    const heading = !open && HEADING.exec(line);
+    const heading = !open && headingOf(line);
     if (heading && !targets.has(heading[2])) targets.set(heading[2], { caption: heading[1] });
     if (!open && line.includes('@')) refs.push(out.length);
     out.push({ md: line, at: n + 1 });

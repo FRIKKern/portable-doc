@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // toCreole: a PortableDoc document as WikiCreole 1.0, the common markup many wikis take. = to ======
-// headings, **bold**, //italic//, {{{code}}}, __underline__ ^^sup^^ ,,sub,, where the doc has them,
-// [[url|words]] links and [[page]] for another doc, {{src|alt}} images, * and # lists, |= head cells,
+// headings, **bold**, //italic//, {{{code}}} (##code## when it holds }}}), __underline__ ^^sup^^ ,,sub,,
+// where the doc has them, [[url|words]] links and [[page]] for another doc, {{src|alt}} images, * and # lists, |= head cells,
 // {{{ }}} code blocks, \\ breaks, ---- and the doc's notes as a numbered list at the end. Each field is
 // read as the plain-text writer reads it, as toTextile does, so the word test holds this writer to the
 // same words. Text Creole would read as markup gets its ~ escape: every ~, | and \, each character of a
 // run of two or more markup characters (** // [[ {{ }}} ,, and so on), one at either end of a run of
-// text, a line opening with = * # | or ----, a = ending a heading, and a : just before a // mark, which
-// Creole would read as an address's (http://). Nothing is fetched or read.
+// text, a line opening with = * # | or ----, a = ending a heading, a : just before a // mark, which
+// Creole would read as an address's (http://), and a lone , or ^ just before a , or ^ (a ,, or ^^ mark's),
+// which would join it. Nothing is fetched or read.
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { codeValue, inlineText, leafValue, objectText, unknownRun } from './inline.js';
@@ -77,8 +78,8 @@ function settled(write) {
   }
 }
 // A line that would open a heading, a list, a table or a rule shows its first character as written.
-// A ** there is this writer's bold: the doc's own ** is escaped already.
-const atStart = (l) => l.replace(/^(?:[=#|]|\*(?!\*)|-{4})/, '~$&');
+// A ** or ## there is this writer's bold or code: the doc's own ** and ## are escaped already.
+const atStart = (l) => l.replace(/^(?:[=|]|#(?!#)|\*(?!\*)|-{4})/, '~$&');
 const oneLine = (s) => s.replace(/\s+/g, ' ').trim();
 const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
 // Inline content as one paragraph: each line guarded, a blank one dropped, \\ breaking them.
@@ -88,12 +89,26 @@ const lines = (s) => join(s.split(/\n[ \t]*\n\s*/).map(para));
 // A : just before a // mark, which Creole would read as an address's (http://), gets its ~. The : this
 // writer leaves at the end of written words is never escaped already: esc doubles every ~ before it.
 const colon = (s) => (s.endsWith(':') ? `${s.slice(0, -1)}~:` : s);
-// A text effect: its marks hug the words, the spaces around them stay outside.
+// A lone `c` ending written words, just before a `c` that follows, would join it into a mark run: it gets
+// its ~. One a ~ escapes already, or ending a mark run (a mark this writer wrote inside), stays.
+function edge(s, c) {
+  if (!s.endsWith(c) || s.endsWith(c + c)) return s;
+  let k = s.length - 1;
+  while (k > 0 && s[k - 1] === '~') k--;
+  return (s.length - 1 - k) % 2 === 1 ? s : `${s.slice(0, -1)}~${c}`;
+}
+// A lone , ^ or # ending written words, just before a , ^ or # that follows (a ,, ^^ or ## mark's, or the
+// words after), would join it into a mark run: it gets its ~.
+const lone = (s, c) => (c === ',' || c === '^' || c === '#' ? edge(s, c) : s);
+// A text effect: its marks hug the words, the spaces around them stay outside. The words' last
+// character, once the spaces are off, can be the closer's own (italic a/ then a space, bold a* then a
+// space): esc saw a space after it, so it is escaped here, or ** // __ would read one character early.
 function effect(m, s, end = m) {
   const core = s.trim();
   if (core === '') return s;
   const lead = s.length - s.trimStart().length;
-  return `${s.slice(0, lead)}${m}${end === '//' ? colon(core) : core}${end}${s.slice(lead + core.length)}`;
+  const words = edge(core, end[0]);
+  return `${s.slice(0, lead)}${m}${end === '//' ? colon(words) : words}${end}${s.slice(lead + core.length)}`;
 }
 const bold = (s) => (nonblank(s) ? effect('**', esc(oneLine(str(s)))) : '');
 
@@ -124,11 +139,19 @@ const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.cont
 const MARKS = { strong: '**', em: '//', u: '__', sup: '^^', sub: ',,' };
 const MARK_OF = { bold: 'strong', strong: 'strong', italic: 'em', em: 'em', underline: 'u', sup: 'sup', superscript: 'sup', sub: 'sub', subscript: 'sub' };
 // Inline code on one line in {{{ }}}, as written; code holding }}}, which would end it early, is
-// escaped text. Code of only spaces is a space, so the words beside it stay apart.
+// ##mono## with its markup escaped, a # at either end too, so it reads back as code, not plain words.
+// Its spaces and tabs stay as written, each line break a space. In {{{ }}}, which the import reads as
+// written, the white space at either end stays inside too; in ##mono##, which the import trims as a
+// mark, it goes outside, as an effect's does. Code of only spaces is a space, so the words beside it
+// stay apart.
 function mono(v) {
-  const s = oneLine(str(v));
-  if (s === '') return v === '' ? '' : ' ';
-  return s.includes('}}}') ? esc(s) : `{{{${s}}}}`;
+  const line = str(v).replace(/\r\n?|\n/g, ' ');
+  if (line.trim() === '') return v === '' ? '' : ' ';
+  if (!line.includes('}}}')) return `{{{${line}}}}`;
+  const core = line.trim();
+  const lead = line.length - line.trimStart().length;
+  const words = edge(escRun(core), '#');
+  return `${line.slice(0, lead)}##${words.startsWith('#') ? '~' : ''}${words}##${line.slice(lead + core.length)}`;
 }
 
 function leaf(n, linked) {
@@ -162,11 +185,12 @@ function inline(nodes, depth = 0, linked = false) {
   if (typeof nodes === 'string' || typeof nodes === 'number') return esc(str(nodes));
   if (Array.isArray(nodes)) {
     const parts = unwrap(nodes).map((n) => inline(n, depth + 1, linked));
-    // Words ending in : before a // that opens italics: the : gets its ~.
+    // Words ending in : before a // that opens italics: the : gets its ~; one ending in a lone , or ^
+    // before a , or ^ (a ,, or ^^ that opens sub or sup), its ~.
     let last = -1;
     for (let i = 0; i < parts.length; i++) {
       if (parts[i] === '') continue;
-      if (last >= 0 && parts[i].startsWith('//')) parts[last] = colon(parts[last]);
+      if (last >= 0) parts[last] = parts[i].startsWith('//') ? colon(parts[last]) : lone(parts[last], parts[i][0]);
       last = i;
     }
     return parts.join('');
@@ -204,9 +228,19 @@ function levelOf(b) {
 }
 const isHeading = (b) => isMap(b) && (b.type === 'heading' || Object.hasOwn(LEVELS, b.type));
 
-// = to ======; a = that opens or ends the words, which Creole would take as a heading's mark, is escaped.
+// A = that opens the words, and each of the run that ends them, which Creole would take as a heading's
+// mark, gets its ~. A walk back from the end finds the run: /=+$/ retries from each = of a long run
+// that more words follow, a square.
+function headingEnds(t) {
+  let k = t.length;
+  while (k > 0 && t.charCodeAt(k - 1) === 61) k--;
+  const head = k > 0 && t[0] === '=' ? `~${t.slice(0, k)}` : t.slice(0, k);
+  return head + '~='.repeat(t.length - k);
+}
+
+// = to ======; a = that opens or ends the words is escaped.
 function heading(b) {
-  const t = oneLine(inline(body(b))).replace(/^=|=+$/g, (m) => m.replace(/=/g, '~='));
+  const t = headingEnds(oneLine(inline(body(b))));
   return t === '' ? '' : `${'='.repeat(levelOf(b))} ${t}`;
 }
 
@@ -244,8 +278,13 @@ const callout = (b, c) => join([bold(calloutLabel(b)), para(inline(body(b))), bl
 
 // The source as written between {{{ and }}} on lines of their own. A line opening with }}} would close
 // it early: it gets one more space before it, which Creole takes away again.
+// The line ends after it go by a walk back from its end: /\n+$/ retries from each break of a long run
+// inside the source, a square.
 function code(source) {
-  const src = str(source).replace(/\n+$/, '');
+  const s = str(source);
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end--;
+  const src = s.slice(0, end);
   return src.trim() === '' ? '' : `{{{\n${src.replace(/^(?=[ \t]*\}\}\})/gm, ' ')}\n}}}`;
 }
 

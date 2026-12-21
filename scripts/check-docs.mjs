@@ -1,5 +1,6 @@
 // Doc rules from QUALITY.md: README stays at or under 80 lines, and every relative
-// link in a tracked Markdown file points at a file that exists. packages/editor is left out:
+// link in a tracked Markdown file resolves, including fragments in Markdown files.
+// packages/editor is left out:
 // it is Barkpark's text, copied by the sync, and its links are Barkpark's to keep.
 // The README timeline block is written only by the housekeeping job, which commits it onto the
 // day's routine/<date> batch branch (docs/decisions/0017): a branch whose block differs from
@@ -61,15 +62,16 @@ else if (!fromJob && oneBlock && !ROUTINE.test(branchName() ?? '')) {
 }
 
 const md = new MarkdownIt({ html: true });
+const anchors = new Map();
 for (const file of files) {
   const text = file === 'README.md' ? readme : readMarkdown(file);
   if (text === null) continue;
   for (const block of md.parse(text, {})) for (const token of block.children ?? []) {
     const target = token.type === 'link_open' ? token.attrGet('href') : token.type === 'image' ? token.attrGet('src') : null;
-    if (!target || /^(?:[a-z][a-z\d+.-]*:|#|\/\/)/i.test(target)) continue;
+    if (!target || /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(target)) continue;
     if (!localLinkExists(file, target)) {
       errors.push(`${file}: broken link ${target}`);
-      fixes.add("Fix: point each link at a file that exists, written relative to the Markdown file's own folder, or use a full https:// address");
+      fixes.add("Fix: use an existing relative path or a full https:// address. Match Markdown fragments to headings or explicit anchors");
     }
   }
 }
@@ -102,18 +104,50 @@ function readMarkdown(file) {
   return null;
 }
 
+function markdownAnchors(text) {
+  const headings = new Set();
+  const explicit = new Set();
+  const blocks = md.parse(text, {});
+  for (const [i, block] of blocks.entries()) {
+    if (block.type === 'heading_open') {
+      // Use visible inline text, excluding markup and link destinations.
+      const title = blocks[i + 1].children
+        .filter((token) => token.type === 'text' || token.type === 'code_inline')
+        .map((token) => token.content).join('');
+      const base = title.toLowerCase().replace(/[^\p{L}\p{M}\p{N}_ -]/gu, '').replaceAll(' ', '-');
+      let slug = base;
+      for (let n = 1; headings.has(slug); n++) slug = `${base}-${n}`;
+      headings.add(slug);
+    }
+    for (const token of block.children ?? [block]) {
+      if (token.type !== 'html_inline' && token.type !== 'html_block') continue;
+      const html = token.content.replace(/<!--[\s\S]*?-->/g, '');
+      for (const [tag] of html.matchAll(/<a\s[^>]*>/gi)) {
+        for (const match of tag.matchAll(/\s(?:id|name)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi)) {
+          explicit.add(match[1] ?? match[2] ?? match[3]);
+        }
+      }
+    }
+  }
+  return new Set([...headings, ...explicit]);
+}
+
 function localLinkExists(file, target) {
   try {
     // Split the URL first: an encoded # or ? can be part of the filename.
     const urlPath = target.split(/[?#]/, 1)[0];
-    if (!urlPath) return true;
-    const name = decodeURIComponent(urlPath);
+    const name = urlPath ? decodeURIComponent(urlPath) : path.basename(file);
     if (name.includes('\\') || name.includes('\0')) return false;
     const at = name.startsWith('/') ? path.resolve(root, `.${name}`) : path.resolve(root, path.dirname(file), name);
     const real = realPathInside(at);
     if (!real) return false;
     const stat = fs.statSync(real);
-    return stat.isFile() || stat.isDirectory();
+    if (!stat.isFile()) return stat.isDirectory();
+    const hash = target.indexOf('#');
+    if (hash < 0 || hash === target.length - 1 || !/\.md$/i.test(at)) return true;
+    const fragment = decodeURIComponent(target.slice(hash + 1));
+    if (!anchors.has(real)) anchors.set(real, markdownAnchors(fs.readFileSync(real, 'utf8')));
+    return anchors.get(real).has(fragment);
   } catch (error) {
     if (error instanceof URIError || ['ENOENT', 'ENOTDIR', 'ELOOP'].includes(error.code)) return false;
     throw error;
@@ -200,6 +234,7 @@ function markdownOnDisk() {
     const rel = stack.pop();
     for (const e of fs.readdirSync(path.join(root, rel), { withFileTypes: true })) {
       const name = rel ? `${rel}/${e.name}` : e.name;
+      if (!rel && e.isDirectory() && e.name.startsWith('.sync-')) continue; // retained sync backups
       if (anywhere.has(e.name) || fromRoot.has(name)) continue;
       if (e.isDirectory()) stack.push(name);
       else if (e.isFile() && name.endsWith('.md')) out.push(name);
