@@ -12,10 +12,13 @@
 //   verbatim, lstlisting                           code, lstlisting's language= as lang
 //   figure and table floats                        a figure: \includegraphics an image, \caption the caption
 //   \footnote                                      [n] in the text and one footnote block at the end
+//   framed                                         a callout; a bold Warning: or Warning — Title: first, as
+//                                                  toLatex writes it, its tone and title
 // A % comment is dropped. Any other command keeps its arguments' words, and any other environment
 // its blocks, with one notice per name; \input and \include are not followed, a notice each.
 
 import { MAX_DEPTH } from '@portable-doc/validate';
+import { TONE_LABELS } from './callout-tone.js';
 import { inlineText } from './inline.js';
 import { importMeta } from './import-meta.js';
 import { budgetNotice, meterFor } from './import-work.js';
@@ -625,10 +628,33 @@ function environment(s, i, name, base, c, depth, at$) {
   }
   if (name === 'framed') {
     const lead = inner[0]?.type === 'paragraph' ? inner.shift().content : [];
-    return blocks([{ type: 'callout', tone: 'info', content: lead, ...(inner.length ? { slots: { body: inner } } : {}) }]);
+    const { tone, title, content } = calloutLead(lead);
+    return blocks([{ type: 'callout', tone, ...(title ? { title } : {}), content, ...(inner.length ? { slots: { body: inner } } : {}) }]);
   }
   if (!FLAT.has(name)) notice(c, 'markup_kept_as_text', base + i, `env ${name}`, `\\begin{${name}} has no doc block; its contents are kept`);
   return blocks(inner);
+}
+
+// The tone a label names, as toLatex writes it from callout-tone.js: Warning for warning.
+const LABEL_TONE = new Map(Object.entries(TONE_LABELS).map(([tone, label]) => [label, tone]));
+const CALLOUT_LABEL = /^(\w+)(?: — (.+))?:$/;
+/**
+ * A framed box's first words as a callout: a bold label first, Warning: or Warning — Title: as
+ * toLatex writes it, gives the tone and the title, and the space after it goes with it. Any other
+ * lead keeps its words, an info callout as before.
+ */
+function calloutLead(lead) {
+  const first = lead[0];
+  const label = first?.type === 'strong' && first.children?.length === 1 && first.children[0].type === 'text' ? CALLOUT_LABEL.exec(first.children[0].value) : null;
+  const tone = label ? LABEL_TONE.get(label[1]) : undefined;
+  if (tone === undefined) return { tone: 'info', content: lead };
+  const content = lead.slice(1);
+  if (content[0]?.type === 'text') {
+    const rest = content[0].value.replace(/^[ \t\n]+/, '');
+    if (rest === '') content.shift();
+    else content[0] = { ...content[0], value: rest };
+  }
+  return { tone, title: label[2]?.trim() ?? '', content };
 }
 
 /** The source of the last paragraph of `s`: what follows its last blank line, each line looked at once from the end. */
