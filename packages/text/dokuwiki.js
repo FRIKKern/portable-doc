@@ -32,29 +32,57 @@ const wrap = (s) => (s.includes('%') ? `<nowiki>${s}</nowiki>` : `%%${s}%%`);
 // A mark's first character ending a run is wrapped too, so it cannot pair with the next run's start:
 // a < and php>, a ~ and ~NOTOC~~, a ( and (note)) from two text nodes would be markup again.
 const END = /[*/_'[\]{}()~\\%<]$/;
-function escRun(s, last = false) {
+// `closer`: the first character of the closer written after this run, when the run ends a mark's words. The
+// spaces ending such a run go outside the mark (effect), so its last other character meets the closer: a bare
+// one of the closer's own character is wrapped too, or __a_ __ would be written __a___ and read one early.
+function escRun(s, last = false, closer = '') {
+  const core = closer ? s.trimEnd() : s;
+  const rest = s.slice(core.length);
   let covered = false;
-  const out = s.replace(inCell ? CELL_RISK : RISK, (m, at) => {
-    if (at + m.length === s.length) covered = true;
+  const out = core.replace(inCell ? CELL_RISK : RISK, (m, at) => {
+    if (at + m.length === core.length) covered = true;
     return wrap(m);
   });
-  return last && !covered && END.test(s) ? out.slice(0, -1) + wrap(s.at(-1)) : out;
+  const edge = rest === '' ? END.test(core) : core.at(-1) === closer;
+  return (last && !covered && core !== '' && edge ? out.slice(0, -1) + wrap(core.at(-1)) : out) + rest;
 }
 // A web address in text stays as written, so DokuWiki links it, unless it holds markup of its own.
 const URL_RUN = /https?:\/\/[^\s<>()[\]{}|"'\\*^~%]+/g;
 const plainUrl = (u) => !/\/\/.*\/\/|__|''/.test(u);
-function escText(t) {
+// What is written after a run of text: `close`, the closers of the marks it ends inside (innermost first), then
+// the first two characters of `next`, what follows them. A bare address is read on through // and __ closers
+// (each mark gives back the one at its very end) and through any character an address holds, so an address
+// that ends a run with such a character after its closers would take it: https://a.b/c//x// is one address,
+// the italic gone. Such an address is written [[address]] instead, which reads back as the same link.
+const NOTHING = { close: '', next: '' };
+const GOES_ON = /^(?:[^\s[\]{}|<>"'%*]|%(?!%)|\*(?!\*))/;
+const swallows = (after) => !/[^/_]/.test(after.close) && GOES_ON.test(after.next);
+// `after` for what comes before a run written as `out` that `after` follows.
+const before = (out, after) => (out === '' ? after : { close: '', next: out.length >= 2 ? out.slice(0, 2) : out + `${after.close}${after.next}`.slice(0, 1) });
+// An address ending a run that would take what follows, as import reads it bare: its trailing . , : ; ! ? stay
+// words after [[address]] (import leaves them out of a bare one too); one of punctuation only past the scheme,
+// which import reads as words, is wrapped whole instead, so its // opens no italic and it stays words.
+// A [ just before it is wrapped, so it and the [[ never read as [[[.
+function heldAddress(u, pre) {
+  let end = u.length;
+  while (end > 0 && /[.,:;!?]/.test(u[end - 1])) end--;
+  if (end <= u.indexOf('://') + 3) return `${pre}${wrap(u)}`;
+  return `${pre.endsWith('[') ? `${pre.slice(0, -1)}${wrap('[')}` : pre}[[${u.slice(0, end)}]]${u.slice(end)}`;
+}
+function escText(t, after = NOTHING) {
   let out = '';
   let at = 0;
   for (const m of t.matchAll(URL_RUN)) {
     if (!plainUrl(m[0])) continue;
-    out += escRun(t.slice(at, m.index)) + m[0];
-    at = m.index + m[0].length;
+    const end = m.index + m[0].length;
+    const pre = escRun(t.slice(at, m.index));
+    out += end === t.length && swallows(after) ? heldAddress(m[0], pre) : pre + m[0];
+    at = end;
   }
-  return out + escRun(t.slice(at), true);
+  return out + escRun(t.slice(at), true, /^[*/_]/.test(after.close) ? after.close[0] : '');
 }
-/** Text as DokuWiki shows it as written; a [n] after a word that names a note is that note, ((note)). */
-function esc(s) {
+/** Text as DokuWiki shows it as written; a [n] after a word that names a note is that note, ((note)). `after`: what follows it, as escText reads it. */
+function esc(s, after = NOTHING) {
   const parts = str(s).split(/(\[\d+\])/);
   let out = '';
   let last = '';
@@ -66,7 +94,7 @@ function esc(s) {
       inCell = false;
       out += `((${escText(notes[n - 1])}))`;
       inCell = cell;
-    } else out += escText(parts[i]);
+    } else out += escText(parts[i], i === parts.length - 1 ? after : { close: '', next: '[' });
     if (parts[i] !== '') last = parts[i].at(-1);
   }
   return out;
@@ -111,13 +139,19 @@ function pageId(href) {
   const parts = [...m[2].split('/').filter(Boolean), m[3]].map(idPart);
   return `${up ? '..:'.repeat(up) : parts.length > 1 ? '.:' : ''}${parts.join(':')}${m[4] ? `#${idPart(m[4])}` : ''}`;
 }
-/** [[target|words]]: a web or mail address as written, a doc link as its page id, a section as #id; else the words. */
+/**
+ * [[target|words]]: a web or mail address as written, a doc link as its page id, a section as #id; else the words.
+ * A space at either edge of the words is written beside the link, as import trims the words in [[ ]]: a, a link
+ * to " b " and c reads back as a b c, not abc.
+ */
 function link(href, words) {
   const url = safeUrl(str(href).trim());
   const id = url === null ? pageId(str(href).trim()) : /^https?:/i.test(url) ? urlEsc(url) : /^mailto:[^\s@|\]]+@[^\s@|\]?]+$/i.test(url) ? url.slice(7) : pageId(url) ?? (/^#[\w-]+$/.test(url) ? url : null);
   const w = shown(words, ']]');
   if (id === null) return esc(words);
-  return w === '' ? (id.startsWith('#') ? '' : `[[${id}]]`) : `[[${id}|${w}]]`;
+  if (w === '') return id.startsWith('#') ? '' : `[[${id}]]`;
+  const s = str(words);
+  return `${/^\s/.test(s) ? ' ' : ''}[[${id}|${w}]]${/\s$/.test(s) ? ' ' : ''}`;
 }
 
 const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');
@@ -125,15 +159,21 @@ const markAttr = (m, k) => (isMap(m) ? str((isMap(m.attrs) ? m.attrs[k] : undefi
 const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.content) && n.content.length ? n.content : [n]));
 const MARKS = { strong: ['**'], em: ['//'], s: ['<del>', '</del>'], u: ['__'], sup: ['<sup>', '</sup>'], sub: ['<sub>', '</sub>'] };
 const wrapMark = (w, s) => effect(MARKS[w][0], s, MARKS[w][1]);
-// Code on one line, its words as written: ''%%code%%'', or in <nowiki> when it holds a %%.
+// `after` inside mark `w`: its closer first.
+const inside = (w, after) => ({ close: (MARKS[w][1] ?? MARKS[w][0]) + after.close, next: after.next });
+// Code on one line, its words as written: ''%%code%%'', or in <nowiki> when it holds a %%. A space at either
+// edge stays in it, as import reads ''%% b %%'' as " b ": a, code " b " and c reads back as a b c, not abc.
+// Import reads \\ before a space as a line break even in code, so the literal span ends after such a \\ and
+// opens again: ''%%b\\%%%% %%'' reads back as b\\ and the space, not as b and two spaces.
+const BREAK = /\\\\(?= )/g;
 function mono(v) {
-  const s = oneLine(str(v));
-  if (s === '') return v === '' ? '' : ' ';
-  if (!s.includes('%%')) return `''%%${s}%%''`;
-  return s.includes('</nowiki>') ? `''${escRun(s)}''` : `''<nowiki>${s}</nowiki>''`;
+  const s = str(v).replace(/\s+/g, ' ');
+  if (s.trim() === '') return v === '' ? '' : ' ';
+  if (!s.includes('%%')) return `''%%${s.replace(BREAK, '$&%%%%')}%%''`;
+  return s.includes('</nowiki>') ? `''${escRun(s)}''` : `''<nowiki>${s.replace(BREAK, '$&</nowiki><nowiki>')}</nowiki>''`;
 }
 
-function leaf(n, linked) {
+function leaf(n, linked, after) {
   let text = leafValue(n);
   let code = false;
   const wraps = [];
@@ -159,36 +199,42 @@ function leaf(n, linked) {
       default: break;
     }
   }
-  let out = href !== undefined ? link(href, text) : code ? mono(text) : esc(text);
+  let out = href !== undefined ? link(href, text) : code ? mono(text) : esc(text, wraps.reduceRight((a, w) => inside(w, a), after));
   for (const w of wraps) out = wrapMark(w, out);
   return out;
 }
 
-/** Inline content as DokuWiki, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
-function inline(nodes, depth = 0, linked = false) {
-  if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
-  if (typeof nodes === 'string' || typeof nodes === 'number') return esc(str(nodes));
-  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, depth + 1, linked)).join('');
+/** Inline content as DokuWiki, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. `after`: what
+ * is written after it (see NOTHING); a run's pieces are written last to first, so each knows what follows it. */
+function inline(nodes, depth = 0, linked = false, after = NOTHING) {
+  if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP, after);
+  if (typeof nodes === 'string' || typeof nodes === 'number') return esc(str(nodes), after);
+  if (Array.isArray(nodes)) {
+    const run = unwrap(nodes);
+    const out = new Array(run.length);
+    for (let i = run.length - 1, next = after; i >= 0; i--) next = before((out[i] = inline(run[i], depth + 1, linked, next)), next);
+    return out.join('');
+  }
   if (!isMap(nodes)) return '';
   const n = nodes;
-  const kids = () => inline(asList(n.children), depth + 1, linked);
+  const kids = (w) => inline(asList(n.children), depth + 1, linked, w ? inside(w, after) : after);
   switch (str(n.type)) {
-    case 'text': return leaf(n, linked);
-    case 'strong': case 'bold': return wrapMark('strong', kids());
-    case 'em': case 'italic': return wrapMark('em', kids());
-    case 'strike': case 's': case 'strikethrough': return wrapMark('s', kids());
-    case 'underline': return wrapMark('u', kids());
+    case 'text': return leaf(n, linked, after);
+    case 'strong': case 'bold': return wrapMark('strong', kids('strong'));
+    case 'em': case 'italic': return wrapMark('em', kids('em'));
+    case 'strike': case 's': case 'strikethrough': return wrapMark('s', kids('s'));
+    case 'underline': return wrapMark('u', kids('u'));
     case 'code': return mono(codeValue(n));
     case 'link': return linked ? kids() : link(n.href, inlineText(asList(n.children)));
-    case 'wikilink': return esc((str(n.alias) || inlineText(n.children) || str(n.target)).trim());
-    case 'blockref': return esc(`^${str(n.anchor)}`);
-    case 'tag': return esc(`#${str(n.name)}`);
-    case 'chip': return esc([str(n.text), str(n.note)].filter(Boolean).join(' — '));
-    case 'valueref': return esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback));
+    case 'wikilink': return esc((str(n.alias) || inlineText(n.children) || str(n.target)).trim(), after);
+    case 'blockref': return esc(`^${str(n.anchor)}`, after);
+    case 'tag': return esc(`#${str(n.name)}`, after);
+    case 'chip': return esc([str(n.text), str(n.note)].filter(Boolean).join(' — '), after);
+    case 'valueref': return esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback), after);
     default: {
       // A node of a type no writer knows: every word it holds, read as the plain-text writer reads it.
       const run = unknownRun(n);
-      return run ? inline(run, depth + 1, linked) : esc(objectText(n));
+      return run ? inline(run, depth + 1, linked, after) : esc(objectText(n), after);
     }
   }
 }
@@ -224,7 +270,7 @@ function list(b, c, ordered = b.ordered === true) {
       if (nested && /^ +[*-] /.test(s)) {
         if (line !== '') out.push(line);
         line = s;
-      } else if (!/\n|^(?:<|[>^|]|={2,}|-{4,}|\{\{)/.test(s)) line += ` ${s}`;
+      } else if (!/\n|^(?:<|[>^|]|={2,}|-{4,}|\{\{| )/.test(s)) line += ` ${s}`;
       else {
         out.push(line, `\n${s}\n`);
         line = '';
@@ -252,8 +298,21 @@ function callout(b, c) {
   return join(out);
 }
 
+// DokuWiki's other code: each line two spaces in, which it reads as written. Only when every line reads
+// back so: no ~~macro~~ (import leaves those out), no line DokuWiki reads as a list item, and a first line
+// that opens no other block (a blank, a heading, a divider, <code>, a table row or a quote), tested trimmed
+// of every space (\u00a0, \f and the rest) as import tests a heading.
+const PRE_UNSAFE = /~~[A-Z][A-Z_]*(?::[^~\n]*)?~~|^[ \t]*[*-](?:[ \t]|$)/m;
+const PRE_FIRST_UNSAFE = /^[ \t]*(?:$|[\^|>]|==|<(?:code|file)\b|-{4,}[ \t]*$)/i;
+function preformatted(src) {
+  const rows = src.split(/\r\n?|\n/);
+  if (PRE_FIRST_UNSAFE.test(rows[0].trim()) || rows.some((l) => PRE_UNSAFE.test(l))) return null;
+  return rows.map((l) => `  ${l}`).join('\n');
+}
+
 // <code lang> (a terminal's <file lang>), the source as written; the other tag when it holds this one's
-// closer, so it cannot close early; its escaped lines when it holds both.
+// closer, so it cannot close early; when it holds both, its lines two spaces in (preformatted), else its
+// escaped lines.
 function code(source, lang, file = false) {
   // Its line ends at both ends dropped, walked by hand: /\n+$/ would try every run of them inside the code.
   const text = str(source);
@@ -266,7 +325,7 @@ function code(source, lang, file = false) {
   const l = str(lang).trim().toLowerCase();
   const tags = file ? ['file', 'code'] : ['code', 'file'];
   const tag = tags.find((t) => !src.toLowerCase().includes(`</${t}`));
-  if (tag === undefined) return lines(esc(src));
+  if (tag === undefined) return preformatted(src) ?? lines(esc(src));
   return `<${tag}${/^[a-z0-9][\w+#.-]*$/.test(l) ? ` ${l}` : ''}>\n${src}\n</${tag}>`;
 }
 

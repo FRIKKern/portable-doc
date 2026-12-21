@@ -139,17 +139,18 @@ test('the writer file is render --format djot and the Djot registry writer, with
 // A text run's marks wrap it in one pass. Each mark used to trim the whole run again, so a long run under
 // many marks took their product: 50,000 spaces under 50,000 marks took seconds.
 const RUN = 50_000;
-test('a long run under many marks is written in linear time, each mark round the words and the spaces outside', () => {
+// One mark set many times wraps the words once: __x__ would read back as words and marks, not the em.
+test('a long run under many marks is written in linear time, the mark once round the words and the spaces outside', () => {
   const lead = ' '.repeat(RUN);
   const run = (value, mark) => [p(t(value, ...Array(RUN).fill(mark)))];
-  assert.equal(underBudget(250, () => toDjot(run(`${lead}x `, 'em'))), `${'_'.repeat(RUN)}x${'_'.repeat(RUN)}\n`);
-  assert.equal(underBudget(250, () => toDjot(run(`a${lead}b`, 'strong'))), `${'*'.repeat(RUN)}a${lead}b${'*'.repeat(RUN)}\n`);
+  assert.equal(underBudget(250, () => toDjot(run(`${lead}x `, 'em'))), '_x_\n');
+  assert.equal(underBudget(250, () => toDjot(run(`a${lead}b`, 'strong'))), `*a${lead}b*\n`);
   assert.equal(underBudget(250, () => toDjot(run(`${lead}\t${lead}`, 'underline'))), '');
 });
 
 test('marks on one run nest as written: the first outermost, the white space round the words outside them all', () => {
   assert.equal(toDjot([p(t('a'), t(' \t b c\u00a0', 'strong', 'em', 'sup', { type: 'mark' }, 'underline'), t('z'))]), 'a \t *_^{={+b c+}=}^_*\u00a0z\n');
-  assert.equal(toDjot([p(t('see '), t(' docs ', 'em', { type: 'link', attrs: { href: 'https://example.com' } }, 'strong'))]), 'see _*[docs](https://example.com)*_\n');
+  assert.equal(toDjot([p(t('see '), t(' docs ', 'em', { type: 'link', attrs: { href: 'https://example.com' } }, 'strong'))]), 'see  _*[docs](https://example.com)*_\n');
   assert.equal(toDjot([p(t('a'), t(' \n ', 'strong', 'em'), t('b'))]), 'a\nb\n');
   assert.equal(toDjot([p(t('x'), t('😀\ud83d', 'strong', 'sub'), t('y'))]), 'x*~😀\ud83d~*y\n');
 });
