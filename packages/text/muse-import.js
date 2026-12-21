@@ -10,6 +10,7 @@
 //   term :: definition                         a list of strong terms, each with its definition
 //   a || b, a | b, |+ caption +|               a table, a first || row its head; a caption makes it a figure
 //   <example> <src lang="x"> <quote> <verse>   code with no language, code with that language, a quote, lines
+//   <quote> … — name </quote>                  a quote whose last paragraph "— name" is its cite
 //   <literal> <lisp>                           their bodies kept as plain text, never run
 //   [1] marks, [1] words at line start         the doc's notes, the markers numbered to match
 //   ----                                       a divider
@@ -80,7 +81,10 @@ export function fromMuse(muse, limits) {
   const numbers = new Map();
   const kept = new Map();
   const own = (b) => blocks.push(b);
+  // While a read may be undone, the kinds it noted, so undoing takes them back.
+  let trial = null;
   const note = (kind) => {
+    trial?.push(kind);
     const seen = kept.get(kind);
     if (seen) seen.count++;
     else kept.set(kind, { line, path: `/blocks/${blocks.length}`, count: 1 });
@@ -298,8 +302,25 @@ export function fromMuse(muse, limits) {
       const lang = name === 'src' ? /lang="([\w+-]+)"/.exec(attrs)?.[1] : null;
       if (name === 'example' || name === 'src') own({ type: 'code', value: body, ...(lang ? { lang } : {}) });
       else if (name === 'quote') {
-        const content = flat(inline(body.trim().replace(/\s+/g, ' ')));
-        if (content.length) own({ type: 'blockquote', content });
+        // toMuse writes a quote's source as its last paragraph, "— name": with words before it, that is its cite.
+        const paras = body.split(/\n[ \t]*\n/).map((p) => p.trim()).filter(Boolean);
+        // Read once as a trial; when it is no cite, its work and notices are undone, so the quote reads as one run.
+        let cite = '';
+        if (paras.length > 1 && paras.at(-1).startsWith('\u2014 ')) {
+          const before = meter.mark();
+          trial = [];
+          const said = flat(inline(paras.at(-1).replace(/\s+/g, ' ')));
+          // Past the budget inline gives its words unread, so they are no cite.
+          if (!meter.over && said.length === 1 && said[0].type === 'text' && said[0].value.startsWith('\u2014 ')) cite = said[0].value.slice(2).trim();
+          if (cite) paras.pop();
+          else {
+            meter.undo(before);
+            for (const kind of trial) if (--kept.get(kind).count === 0) kept.delete(kind);
+          }
+          trial = null;
+        }
+        const content = flat(inline(paras.join(' ').replace(/\s+/g, ' ')));
+        if (content.length || cite) own({ type: 'blockquote', content, ...(cite ? { cite } : {}) });
       } else if (name === 'verse') paragraph(body.split('\n').map((v) => v.trim()).join('\n'));
       else if (body.trim()) own({ type: 'paragraph', content: [text(body.trim())] });
       if (after) paragraph(after);

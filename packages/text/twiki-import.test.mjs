@@ -156,6 +156,20 @@ test('hostile inputs end with the budget notice in under 1 s, every word kept', 
   }
 });
 
+test("a mark's words are read beside the mark, so a run of _ or *_ is one mark or words, read in linear time", () => {
+  // As TWiki reads them: a mark right inside a mark has the mark, not a space, before it, so it opens nothing.
+  assert.deepEqual(fromTWiki('____x____').doc.blocks, [{ type: 'paragraph', content: [{ type: 'strong', children: [{ type: 'em', children: [t('__x__')] }] }] }]);
+  assert.deepEqual(fromTWiki('*_a_*').doc.blocks, [{ type: 'paragraph', content: [{ type: 'strong', children: [t('_a_')] }] }]);
+  assert.deepEqual(fromTWiki('*a _b_ c*').doc.blocks, [{ type: 'paragraph', content: [{ type: 'strong', children: [t('a '), { type: 'em', children: [t('b')] }, t(' c')] }] }]);
+  // Read again at each level, a run nested a mark per level to the depth limit and cost a square.
+  for (const [input, mark] of [['_'.repeat(200_000), '__'], [`${'*_'.repeat(100_000)}*`, '*'], [`${'__*'.repeat(60_000)}__`, '__']]) {
+    const { doc, notices } = underBudget(200, () => fromTWiki(input, { budget: 1e9 }));
+    assert.deepEqual(notices, [], input.slice(0, 4));
+    assert.equal(validate(doc).ok, true, input.slice(0, 4));
+    assert.equal(strings(doc).join(''), input.slice(mark.length, -mark.length), input.slice(0, 4));
+  }
+});
+
 test('anything at all reads without throwing, as a valid doc', () => {
   for (const s of [undefined, '', '---+', '---++++++++', '---', '*', '**', '***', '_', '=', '==', '|', '||', '| * |', '[[]]', '[[][]]', '%', '%%', '%A{', '%A{}%', '%META:X{}%', '%TOC%', '<verbatim>', '<pre></pre>', '   *', '   $ :', '!', 'http://']) {
     assert.equal(validate(fromTWiki(s).doc).ok, true, JSON.stringify(s) ?? 'undefined');

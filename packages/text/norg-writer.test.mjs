@@ -50,7 +50,7 @@ version: 1.1.1
 
 * Setup
 
-Bring *water*, /cold/, _new_, -old-, \`pd go\`, x^2^ and H,2,O{^ 1}.
+Bring *water*, /cold/, _new_, -old-, \`pd go\`, x:^2^ and H,2,O{^ 1}.
 
 See {https://example.com/trail}[the trail], {:rules:}[the rules], {:sites/camp:# water}[camp] and {# packing}[packing].
 

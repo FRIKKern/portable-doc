@@ -262,8 +262,10 @@ export function fromRst(rst, limits) {
   // /``(.+?)``|\*\*(.+?)\*\*|\*([^*\s](?:.*?[^*\s\\])?)\*|:([\w.+-]+(?::[\w.+-]+)?):`([^`]+)`|`([^`]+)`(__?)?|(https?:\/\/[^\s<>`]*[^\s<>`.,;:!?)'"])|\b([A-Za-z0-9][\w.-]*)_(?!\w)|\|([^|\s][^|]*)\|/g,
   // found by inlineMatches without that regex's scans to the end of the run for a closer that never comes,
   // with no ** or * closer that a backslash escapes (*a\\* is a\ in em and *x\** is x* in em) and no * closer
-  // before a letter or digit (*a*b* is a*b in em).
-  function inline(s, line) {
+  // before a letter or digit (*a*b* is a*b in em). In a link's words (`inLink`) a link holds no link: a bare
+  // URL or name_ stays its text, a phrase link or :ref: its words, so `https://a.example/ <https://a.example/>`__
+  // reads back as one link; a :ref: there takes no heading's words, so a heading that :ref:s itself reads once.
+  function inline(s, line, inLink = false) {
     if (!meter.spend(s.length + 1)) return s ? [text(s)] : [];
     const out = [];
     let at = 0;
@@ -278,13 +280,16 @@ export function fromRst(rst, limits) {
       out.push(text(unescape(s.slice(at, m.index))));
       at = r.end;
       from = r.end;
-      const link = (href, words) => out.push(href === null ? text(words) : { type: 'link', href, children: inline(words, line) });
+      const link = (href, words) => {
+        if (!inLink) return out.push(href === null ? text(words) : { type: 'link', href, children: inline(words, line, true) });
+        for (const n of inline(words, line, true)) out.push(n);
+      };
       if (m[1] !== undefined) out.push({ type: 'code', value: m[1] });
-      else if (m[2] !== undefined) out.push({ type: 'strong', children: inline(m[2], line) });
-      else if (m[3] !== undefined) out.push({ type: 'em', children: inline(m[3], line) });
+      else if (m[2] !== undefined) out.push({ type: 'strong', children: inline(m[2], line, inLink) });
+      else if (m[3] !== undefined) out.push({ type: 'em', children: inline(m[3], line, inLink) });
       else if (m[4] !== undefined) {
         const [, words, label] = /^(.*?)\s*<([^<>]+)>$/s.exec(m[5]) ?? [, '', m[5]];
-        if (m[4] === 'ref') link(`#${labels.get(norm(label))?.id ?? norm(label)}`, words || labels.get(norm(label))?.words || label);
+        if (m[4] === 'ref') link(`#${labels.get(norm(label))?.id ?? norm(label)}`, words || (!inLink && labels.get(norm(label))?.words) || label);
         else if (ROLE_CODE.has(m[4])) out.push({ type: 'code', value: m[5] });
         else if (m[4] === 'strong' || m[4] === 'emphasis') out.push({ type: m[4] === 'strong' ? 'strong' : 'em', children: [text(m[5])] });
         else {
@@ -295,8 +300,8 @@ export function fromRst(rst, limits) {
         const [, words, to] = /^(.*?)\s*<([^<>]+)>$/s.exec(m[6]) ?? [, m[6], ''];
         link(to ? (to.endsWith('_') ? named(to.slice(0, -1)) : address(to.replace(/\s+/g, ''))) : named(words), words || to);
       } else if (m[6] !== undefined) out.push({ type: 'em', children: [text(m[6])] });
-      else if (m[8] !== undefined) out.push({ type: 'link', href: m[8], children: [text(m[8])] });
-      else if (m[9] !== undefined) out.push(named(m[9]) === null ? text(m[0]) : { type: 'link', href: named(m[9]), children: [text(m[9])] });
+      else if (m[8] !== undefined) out.push(inLink ? text(m[8]) : { type: 'link', href: m[8], children: [text(m[8])] });
+      else if (m[9] !== undefined) out.push(inLink || named(m[9]) === null ? text(m[0]) : { type: 'link', href: named(m[9]), children: [text(m[9])] });
       else {
         kept('substitution', line, `|${m[10]}| substitutions are not replaced; the reference is kept`);
         out.push(text(m[0]));
