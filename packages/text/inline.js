@@ -427,7 +427,10 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, mys
 // and written once, `ab`, in one walk over the leaves. The same marks are the same set, as emit keeps
 // a mark open across leaves that both hold it: in any order, a mark held twice counting once. An
 // empty leaf, code or not and under any marks, writes nothing, so it parts no two runs and is left out.
-const markSet = (marks) => new Set(marks.map((m) => `${m.key}\u0000${m.url ?? ''}`));
+// A mark's key names it whole (a link's holds its URL), as emit compares them, so the set holds the
+// keys themselves: building a new string per run cost each run inside a link the length of its URL.
+// Runs inside one node share one list of marks, which is the same set with nothing to compare.
+const markSet = (marks) => new Set(marks.map((m) => m.key));
 const sameMarks = (a, b) => a.size === b.size && [...a].every((k) => b.has(k));
 function joinCode(leaves) {
   const out = [];
@@ -435,11 +438,10 @@ function joinCode(leaves) {
   for (const leaf of leaves) {
     if (leaf.text === '') continue;
     const prev = out.at(-1);
-    const set = leaf.code ? markSet(leaf.marks) : null;
-    if (leaf.code && prev?.code && sameMarks(prevSet, set)) prev.text += leaf.text;
+    if (leaf.code && prev?.code && (leaf.marks === prev.marks || sameMarks(prevSet, markSet(leaf.marks)))) prev.text += leaf.text;
     else {
       out.push(leaf.code ? { ...leaf } : leaf);
-      prevSet = set;
+      prevSet = leaf.code ? markSet(leaf.marks) : null;
     }
   }
   return out;

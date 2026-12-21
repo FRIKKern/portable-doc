@@ -65,3 +65,26 @@ test('an empty run under its own marks between two code runs writes nothing, so 
   assert.equal(toMarkdown(blocks), '`ab`\n');
   assert.deepEqual(read(blocks), [code('ab')]);
 });
+
+const link = (href, children) => ({ type: 'link', href, children });
+
+test('two code runs inside one link read back as one span in that link', () => {
+  const blocks = para([link('https://example.com/a', [code('a'), code('b')])]);
+  assert.equal(toMarkdown(blocks), '[`ab`](https://example.com/a)\n');
+  assert.deepEqual(read(blocks), [link('https://example.com/a', [code('ab')])]);
+  const marked = (value) => ({ type: 'text', value, marks: ['code', { type: 'link', attrs: { href: 'https://example.com/a' } }] });
+  assert.equal(toMarkdown(para([marked('a'), marked('b')])), '[`ab`](https://example.com/a)\n');
+});
+
+test('code runs in two links stay apart, as their links part them', () => {
+  const blocks = para([link('https://example.com/a', [code('a')]), link('https://example.com/b', [code('b')])]);
+  assert.equal(toMarkdown(blocks), '[`a`](https://example.com/a)[`b`](https://example.com/b)\n');
+  assert.deepEqual(read(blocks), [link('https://example.com/a', [code('a')]), link('https://example.com/b', [code('b')])]);
+});
+
+test('many code runs inside one link with a long address are written in linear time', () => {
+  const href = `https://example.com/${'x'.repeat(200_000)}`;
+  const runs = Array.from({ length: 50_000 }, () => code('a'));
+  const out = underBudget(1000, () => toMarkdown(para([link(href, runs)])));
+  assert.equal(out, `[\`${'a'.repeat(50_000)}\`](${href})\n`);
+});
