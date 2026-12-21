@@ -45,8 +45,8 @@ const esc = (s, inHeading = false, trailHazard = false) => {
   }
   return out + t.slice(at).replace(re, tilde);
 };
-// A line that would open a heading, a list item or a definition shows its first character as written.
-const atStart = (l) => l.replace(/^(?:[=*;:]|(?=[*1]*(?:\*\.?|\.)(?:[ \t]|$))1)/, '~$&');
+// A line that would open a heading, a list item or a definition escapes the marker after any indentation.
+const atStart = (l) => l.replace(/^([ \t]*)([=*;:]|(?=[*1]*(?:\*\.?|\.)(?:[ \t]|$))1)/, '$1~$2');
 const oneLine = (s) => norm(s).replace(/\s+/g, ' ').trim();
 const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
 // A parameter's value between quotes in [[...||k="v"]]: ~, \, ", ], { and } escaped with ~ as XWiki 2.1 reads them,
