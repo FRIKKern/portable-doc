@@ -37,13 +37,22 @@ const fail = (message) => ({ doc: null, notices: [], failure: { kind: 'usage', m
 // the authority reads as a host: a dotted name, localhost or an [IPv6], with at most a :port. Anything else
 // (alice:p?ss@host, TOKEN?x@host) may be a user part holding ? or #, and is left to hideSecrets to hide.
 const AUTHORITY = /\/\/([^\s/?#"'`<>\\]*)([?#][^\s/@]*@)?/g;
-const HOST = /^(?:\[[0-9A-Fa-f:.]*\]|localhost|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)(?::\d*)?$/i;
-// The stand-in: \ue000 then a run of \ue001 not in `s`, made only when a // is shielded. It never wraps into ASCII,
-// it cannot overlap itself, and its run doubles until free, so it takes O(log |s|) scans.
+const HOST = /^(?:\[[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*\]|localhost|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)(?::\d{1,5})?$/i;
+// The stand-in: \ue000\ue001 when that is not in `s`, else \ue000 and the first three code units of \ue001-\uf000
+// that follow no \ue000 in `s` (4096^3 choices, more than any string's length). It is made only when a // is
+// shielded, takes one scan, never wraps into ASCII, holds \ue000 only at its start so it cannot overlap itself,
+// and is at most four code units, so the shielded text is at most twice as long as `s`.
+const PUA = (c) => c >= 0xe001 && c <= 0xf000;
 function standIn(s) {
-  let run = 1;
-  while (s.includes(`\ue000${'\ue001'.repeat(run)}`)) run *= 2;
-  return `\ue000${'\ue001'.repeat(run)}`;
+  if (!s.includes('\ue000\ue001')) return '\ue000\ue001';
+  const used = new Set();
+  for (let i = s.indexOf('\ue000'); i !== -1; i = s.indexOf('\ue000', i + 1)) {
+    if (PUA(s.charCodeAt(i + 1)) && PUA(s.charCodeAt(i + 2)) && PUA(s.charCodeAt(i + 3))) used.add(s.slice(i + 1, i + 4));
+  }
+  for (let n = 0; ; n++) {
+    const tail = String.fromCharCode(0xe001 + Math.floor(n / 0x1000000), 0xe001 + (Math.floor(n / 0x1000) % 0x1000), 0xe001 + (n % 0x1000));
+    if (!used.has(tail)) return `\ue000${tail}`;
+  }
 }
 function hide(s, opts) {
   let stand = '';

@@ -73,7 +73,7 @@ test('ordinary addresses read as before: IPv6, a port, a registry tarball, a sco
   }
 });
 
-// The stand-in hide uses for a shielded // is made only when needed and grows until it is not in the text, so text
+// The stand-in hide uses for a shielded // is made only when needed and is never in the text, so text
 // holding every code unit (the private-use ones too) ends quickly and keeps every ( and / as written.
 test('text holding every code unit still ends, and a hidden password reads (hidden)', () => {
   let all = '';
@@ -100,5 +100,23 @@ test('an @ in the query of a host with a port, or of an IPv6 host, is no user pa
     const text = shown(url);
     assert.doesNotMatch(text, /\(hidden\)/, url);
     assert.ok(text.split(url).length - 1 >= 4, `${url}: ${text}`);
+  }
+});
+
+// The stand-in stays at most four code units however long a run of private-use units the text holds, so a long
+// run beside many shielded // ends quickly, throws nothing and keeps every // as written.
+test('a long private-use run beside many shielded // ends quickly and keeps them', () => {
+  const value = `\ue000${'\ue001'.repeat(65536)}${' //a.b?@'.repeat(5000)}`;
+  const text = underBudget(400, () => shown(value));
+  assert.equal(text.split(' //a.b?@').length - 1, 4 * 5000, text.slice(0, 200));
+  assert.doesNotMatch(text, /\(hidden\)/);
+});
+
+test('an empty port or an empty [] is no host: a ? or # password after it is hidden and makes no link', () => {
+  for (const url of ['https://alice.bob:?s3cret@registry.example.com/demo', 'https://localhost:?s3cret@registry.example.com/demo', 'https://localhost:#s3cret@registry.example.com/demo', 'https://[]?s3cret@registry.example.com/demo']) {
+    const doc = read({ name: 'demo', version: '1.0.0', description: url, homepage: url, repository: { url }, scripts: { fetch: `curl ${url}` } });
+    const text = JSON.stringify(doc);
+    assert.doesNotMatch(text, SECRETS, `${url}: ${text}`);
+    assert.doesNotMatch(text, /"type":"link"/, `${url}: ${text}`);
   }
 });
