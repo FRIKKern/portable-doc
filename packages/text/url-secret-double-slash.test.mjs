@@ -65,6 +65,8 @@ test('a port before a // is not a password, so host:port//path/@handle is left a
 });
 
 test('a user part with no // never grows over the next URL of a list', () => {
-  assert.equal(hideUrlPassword('https://u:ab@h;password=x@Synth9|https://docs.example/guide'), 'https://u:(hidden)@Synth9|https://docs.example/guide');
-  assert.equal(hideUrlPassword('https://u:ab@h;password=x@Synth9,https://docs.example/guide'), 'https://u:(hidden)@Synth9,https://docs.example/guide');
+  // The pair that starts inside the user part is hidden up to the next URL and its | or , separator, never into them
+  // (url-secret-pair-tail.test.mjs).
+  assert.equal(hideUrlPassword('https://u:ab@h;password=x@Synth9|https://docs.example/guide'), 'https://u:(hidden)|https://docs.example/guide');
+  assert.equal(hideUrlPassword('https://u:ab@h;password=x@Synth9,https://docs.example/guide'), 'https://u:(hidden),https://docs.example/guide');
 });
