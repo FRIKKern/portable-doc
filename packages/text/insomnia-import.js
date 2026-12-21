@@ -108,7 +108,7 @@ export function fromInsomnia(text, limits, { title } = {}) {
       const kids = byParent.get(str(r.parentId)) ?? [];
       if (!kids.length) byParent.set(str(r.parentId), kids);
       kids.push(r);
-    } else if (LEFT_OUT[r._type]) others.set(r._type, (others.get(r._type) ?? 0) + 1);
+    } else if (typeof r._type === 'string' && Object.hasOwn(LEFT_OUT, r._type)) others.set(r._type, (others.get(r._type) ?? 0) + 1);
   }
   // Siblings in Insomnia's own order (metaSortKey, then as written).
   const sortKey = (r) => (typeof r.metaSortKey === 'number' && Number.isFinite(r.metaSortKey) ? r.metaSortKey : 0);

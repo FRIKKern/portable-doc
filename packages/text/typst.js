@@ -176,11 +176,16 @@ function words(s, c) {
 }
 
 // A web or mail address is #link("url")[words]; a section of this doc #link(<id>)[words] when one
-// heading has that id (Typst stops on a label it cannot find), else its words.
+// heading has that id (Typst stops on a label it cannot find), else its words. As a text effect's
+// marks do, the link hugs its words: a space at their edge stays outside, so a, a link to " b" and c
+// reads back as a b c, not abc.
 function link(url, label, c) {
   if (url === null) return label;
-  if (url.startsWith('#')) return c.labels.has(url.slice(1)) ? `#link(<${url.slice(1)}>)[${line(label)}]` : label;
-  return `#link(${string(url)})${label.trim() === '' ? '' : `[${line(label)}]`}`;
+  const core = label.trim();
+  const lead = label.length - label.trimStart().length;
+  const around = (s) => (core === '' ? s : `${label.slice(0, lead)}${s}${label.slice(lead + core.length)}`);
+  if (url.startsWith('#')) return c.labels.has(url.slice(1)) ? around(`#link(<${url.slice(1)}>)[${line(core)}]`) : label;
+  return core === '' ? `#link(${string(url)})` : around(`#link(${string(url)})[${line(core)}]`);
 }
 
 const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');
@@ -188,14 +193,20 @@ const markAttr = (m, k) => (isMap(m) ? str((isMap(m.attrs) ? m.attrs[k] : undefi
 const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.content) && n.content.length ? n.content : [n]));
 const MARKS = { strong: ['*', '*'], em: ['_', '_'], s: ['#strike[', ']'], u: ['#underline[', ']'], sup: ['#super[', ']'], sub: ['#sub[', ']'] };
 // Inline code on one line in backticks, or #raw("…") when it holds one; code of only spaces is a space.
+// Only ASCII white space and line ends fold: \s takes a no-break space too, which made one inside the code
+// a plain space.
 function mono(v) {
-  const s = str(v).replace(/\s+/g, ' ');
+  const s = str(v).replace(/[ \t\n\r\f\v\u2028\u2029]+/g, ' ');
   const core = s.trim();
   if (core === '') return s === '' ? '' : ' ';
   return s.replace(core, () => (core.includes('`') ? `#raw(${string(core)})` : `\`${core}\``));
 }
 
-function leaf(n, c, linked) {
+// A * or _ only toggles in Typst: *a *b* c* reads back as a strong "a ", the words b and a strong " c". So a
+// run under a strong or an em open around it, or marked one twice (strong and bold), is written in it once.
+const BIT = { strong: 1, em: 2 };
+
+function leaf(n, c, linked, inside = 0) {
   let text = leafValue(n);
   let code = false;
   const wraps = [];
@@ -222,22 +233,29 @@ function leaf(n, c, linked) {
     }
   }
   let out = code ? mono(text) : words(text, c);
-  for (const w of wraps) out = effect(MARKS[w][0], out, MARKS[w][1]);
+  let seen = inside;
+  for (const w of wraps) {
+    const bit = BIT[w] ?? 0;
+    if (seen & bit) continue;
+    seen |= bit;
+    out = effect(MARKS[w][0], out, MARKS[w][1]);
+  }
   return url === undefined ? out : link(url, out, c);
 }
 
 /** Inline content as Typst markup, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
-function inline(nodes, c, depth = 0, linked = false) {
+function inline(nodes, c, depth = 0, linked = false, inside = 0) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
   if (typeof nodes === 'string' || typeof nodes === 'number') return words(str(nodes), c);
-  if (Array.isArray(nodes)) return runs(unwrap(nodes).map((n) => inline(n, c, depth + 1, linked)));
+  if (Array.isArray(nodes)) return runs(unwrap(nodes).map((n) => inline(n, c, depth + 1, linked, inside)));
   if (!isMap(nodes)) return '';
   const n = nodes;
-  const kids = (inLink = linked) => inline(asList(n.children), c, depth + 1, inLink);
+  const kids = (inLink = linked, bits = inside) => inline(asList(n.children), c, depth + 1, inLink, bits);
+  const toggle = (open, bit) => (inside & bit ? kids(linked, inside) : effect(open, kids(linked, inside | bit)));
   switch (str(n.type)) {
-    case 'text': return leaf(n, c, linked);
-    case 'strong': case 'bold': return effect('*', kids());
-    case 'em': case 'italic': return effect('_', kids());
+    case 'text': return leaf(n, c, linked, inside);
+    case 'strong': case 'bold': return toggle('*', BIT.strong);
+    case 'em': case 'italic': return toggle('_', BIT.em);
     case 'strike': case 's': case 'strikethrough': return effect('#strike[', kids(), ']');
     case 'underline': return effect('#underline[', kids(), ']');
     case 'sup': case 'superscript': return effect('#super[', kids(), ']');
@@ -252,7 +270,7 @@ function inline(nodes, c, depth = 0, linked = false) {
     default: {
       // A node of a type no writer knows: every word it holds, read as the plain-text writer reads it.
       const run = unknownRun(n);
-      return run ? inline(run, c, depth + 1, linked) : esc(objectText(n));
+      return run ? inline(run, c, depth + 1, linked, inside) : esc(objectText(n));
     }
   }
 }
@@ -365,7 +383,7 @@ function fieldImage(b, c) {
 function card(b, c) {
   const slot = (name) => (isMap(b.slots) ? asList(b.slots[name]) : []);
   const media = slot('media').map((el) => (isMap(el) && !('type' in el) ? { ...el, type: 'image' } : el));
-  const title = slot('title').map((el) => (isHeading(el) ? effect('*', line(inline(body(el), c))) : blocks([el], c)));
+  const title = slot('title').map((el) => (isHeading(el) ? effect('*', line(inline(body(el), c, 0, false, BIT.strong))) : blocks([el], c)));
   const inner = join([blocks(media, c), ...title, blocks([...slot('body'), ...slot('action')], c)]);
   return inner === '' ? '' : `#block(stroke: 0.5pt, inset: 8pt, radius: 4pt, width: 100%)[\n${inner}\n]`;
 }

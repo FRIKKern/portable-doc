@@ -82,8 +82,8 @@ test('text holding ** // [[ {{ {{{ ~ | and \\\\ is escaped with ~, as is a line 
     '== Ends with ~=',
     // Creole has no anchors: a link to a section of the doc is its words, as an unsafe one is.
     'click top',
-    // Inline code holding }}}, which would end it early, is escaped text.
-    'a ~}~}~} b',
+    // Inline code holding }}}, which would end a {{{ }}} early, is ##mono## with its markup escaped.
+    '##a ~}~}~} b##',
     'Unsafe ~{~{x~}~}',
     '{{maps/a%20b%7Cc.png|Local ~| map}}',
     // A web address in text stays as written, so the wiki links it; a * beside bold is escaped, and so is a

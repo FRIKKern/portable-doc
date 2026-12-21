@@ -495,10 +495,10 @@ export function renumberMarkers(blocks: unknown, renumber: ReadonlyMap<number, n
 /** The address cleaned when the renderer would link it (http, https, mailto, tel, a root-relative /path, #, ?, ./ or ../), else null. */
 export function safeUrl(href: unknown): string | null;
 
-/** `text` with the password of each URL in it (scheme://user:password@host…, any scheme) shown as (hidden), all else kept as written; a non-string is returned as is. */
+/** URL credentials and secret fields shown as (hidden). Non-strings pass through. Throws MaskingRefused when a size, depth or work limit is exceeded (0022). */
 export function hideUrlPassword<T>(text: T): T;
 
-/** Where the passwords of the URLs in `text` sit, in order: the characters between user: and @. A password shown as (hidden) or [redacted …] already is left out. */
+/** Ordered half-open UTF-16 spans for hideUrlPassword. Throws MaskingRefused when a size, depth or work limit is exceeded (0022). */
 export function urlPasswords(text: unknown): { start: number; end: number }[];
 
 /**

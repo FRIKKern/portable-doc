@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { fromMarkdown, toMarkdown } from '@portable-doc/text';
 import { main } from './index.js';
 
 async function call(args) {
@@ -50,13 +51,50 @@ test('rename --title sets the title and h1 and rewrites [[Old title]] and [[old 
     const doc = read(at('notes/release.json'));
     assert.equal(doc.title, 'Launch checklist');
     assert.equal(doc.blocks[0].content[0].value, 'Launch checklist');
-    assert.equal(read(at('notes/monday.json')).blocks[0].content[0].target, 'Launch checklist');
+    assert.deepEqual(read(at('notes/monday.json')).blocks[0], wiki('Launch checklist'));
     assert.equal(read(at('notes/monday.json')).blocks[1].content[0].target, 'Other note');
     const friday = read(at('notes/friday.json')).blocks[0].content[0];
     assert.equal(friday.target, 'Launch checklist#Steps');
     assert.equal(friday.alias, 'steps');
     // A wikilink by file name still names the doc, so it is left.
     assert.equal(read(at('notes/other.json')).blocks[0].content[0].target, 'release');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('rename --title --json updates plain and anchored labels but keeps authored words', async () => {
+  const { dir, at } = folder();
+  try {
+    const note = at('notes/monday.json');
+    const blocks = fromMarkdown('[[Release checklist]] and [[Release checklist|read this]] and [[Release checklist#Steps]]');
+    // An explicit alias can even have the same spelling as the old title.
+    blocks.push(wiki('Release checklist', 'Release checklist'));
+    fs.writeFileSync(note, JSON.stringify({ blocks }));
+    const r = await call(['rename', at('notes/release.json'), '--title', 'Launch checklist', '--root', dir, '--json']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(JSON.parse(r.stdout).retitled, { from: 'Release checklist', to: 'Launch checklist' });
+    const saved = read(note).blocks;
+    assert.equal(toMarkdown([saved[0]]), '[[Launch checklist]] and [[Launch checklist|read this]] and [[Launch checklist#Steps]]\n');
+    assert.deepEqual(saved[1], wiki('Launch checklist', 'Release checklist'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('rename --title --json keeps an alias matching the intermediate title across two writes', async () => {
+  const { dir, at } = folder();
+  try {
+    const file = at('notes/release.json');
+    const note = at('notes/monday.json');
+    fs.writeFileSync(file, JSON.stringify({ title: 'Plan', blocks: [] }));
+    fs.writeFileSync(note, JSON.stringify({ blocks: fromMarkdown('[[Plan]] and [[Plan|Roadmap]]') }));
+    for (const title of ['Roadmap', 'Timeline']) {
+      const r = await call(['rename', file, '--title', title, '--root', dir, '--json']);
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(JSON.parse(r.stdout).retitled.to, title);
+    }
+    assert.equal(toMarkdown(read(note).blocks), '[[Timeline]] and [[Timeline|Roadmap]]\n');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

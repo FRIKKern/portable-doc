@@ -19,10 +19,12 @@ let used = new Set();
 /**
  * Text as Djot shows it as written: each markup character and a block-opening line start led by a backslash.
  * A $ the text ends in is led by one too: a code span may come next, and $`x` reads as maths, $ and all.
+ * A : right after a ] is led by one too: a line opening [words\]: reads as a reference definition, the
+ * paragraph lost.
  */
 function esc(s) {
   const raw = str(s);
-  const out = raw.replace(/[\\`*_{}[\]^~<>|]|:(?=[\w+-]+:)/g, '\\$&');
+  const out = raw.replace(/[\\`*_{}[\]^~<>|]|(?<=\]):|:(?=[\w+-]+:)/g, '\\$&');
   return (raw.at(-1) === '$' ? `${out.slice(0, -1)}\\$` : out).replace(/(^|\n)([ \t]*)(?:([#+:(-])|(\d{1,9}|[A-Za-z]|[ivxlcdmIVXLCDM]+)([.)])(?=[ \t\n]|$))/g, (m, nl, sp, mark, n, dot) => `${nl}${sp}${mark ? `\\${mark}` : `${n}\\${dot}`}`);
 }
 const quoted = (s) => `"${str(s).replace(/\s+/g, ' ').trim().replace(/[\\"]/g, '\\$&')}"`;
@@ -39,21 +41,37 @@ const oneLine = (s) => s.replace(/\s+/g, ' ').trim();
 const tidy = (s) => s.replace(/^(?:[ \t]*\n)+/, '').trimEnd();
 const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
 const para = (s) => s.split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
+// A {- that opens on a key's characters and an = ({-a=b-}, {-_a=b_-}) reads as { } attributes when it is
+// alone on its line, a paragraph's whole words lost; its words' first such = is \=, which reads as =.
+const KEY = /[\w-]*=/y;
+function unkeyed(open, core) {
+  const k = open.lastIndexOf('{-');
+  if (k === -1) return core;
+  const rest = open.length - k - 2;
+  KEY.lastIndex = 0;
+  const m = KEY.exec(open.slice(k + 2) + core);
+  if (!m) return core;
+  const at = m[0].length - 1 - rest;
+  return `${core.slice(0, at)}\\${core.slice(at)}`;
+}
 function effect(open, s, close = open) {
   const core = s.trim();
   if (core === '') return s;
   const lead = s.length - s.trimStart().length;
-  return `${s.slice(0, lead)}${open}${core}${close}${s.slice(lead + core.length)}`;
+  return `${s.slice(0, lead)}${open}${unkeyed(open, core)}${close}${s.slice(lead + core.length)}`;
 }
 const strong = (s) => (nonblank(s) ? effect('*', esc(oneLine(str(s)))) : '');
 
 /* ── inline ── */
 
 const urlEsc = (u) => u.replace(/[\s()<>[\]{}"]/g, (c) => encodeURIComponent(c));
+// A space at either edge of a link's or a code's words goes beside it: [ b ](x) and ` b ` read back as b
+// alone, so a, then " b ", then c read abc. Words all spaces that write nothing still part the words around them.
+const beside = (raw, out) => (out === '' ? (/\s/.test(raw) ? ' ' : '') : `${/^\s/.test(raw) ? ' ' : ''}${out}${/\s$/.test(raw) ? ' ' : ''}`);
 function link(href, words) {
   const url = safeUrl(str(href).trim());
   const w = esc(oneLine(str(words)));
-  return url === null ? w : `[${w || esc(url)}](${urlEsc(url)})`;
+  return beside(str(words), url === null ? w : `[${w || esc(url)}](${urlEsc(url)})`);
 }
 const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');
 const markAttr = (m, k) => (isMap(m) ? str((isMap(m.attrs) ? m.attrs[k] : undefined) ?? m[k]) : '');
@@ -71,9 +89,9 @@ function wrapAll(ws, s) {
   const lead = s.length - s.trimStart().length;
   const open = ws.map((w) => MARKS[w][0]).reverse().join('');
   const close = ws.map((w) => MARKS[w][1]).join('');
-  return `${s.slice(0, lead)}${open}${core}${close}${s.slice(lead + core.length)}`;
+  return `${s.slice(0, lead)}${open}${unkeyed(open, core)}${close}${s.slice(lead + core.length)}`;
 }
-const mono = (v) => (oneLine(str(v)) === '' ? (str(v) === '' ? '' : ' ') : codeSpan(oneLine(str(v))));
+const mono = (v) => (oneLine(str(v)) === '' ? (str(v) === '' ? '' : ' ') : beside(str(v), codeSpan(oneLine(str(v)))));
 
 // A text leaf's words and what its marks make of them.
 function leafParts(n, linked) {
@@ -96,8 +114,19 @@ function leafParts(n, linked) {
   return { words, code, href, wraps };
 }
 
-function leaf(n, linked) {
-  const { words, code, href, wraps } = leafParts(n, linked);
+// Each wrap's bit: a run under a mark open around it, or under one mark twice (strong and bold), is written
+// in it once, since *a *b* c* reads back as a strong "a *b" and the words " c*".
+const BIT = { strong: 1, em: 2, s: 4, u: 8, mark: 16, sup: 32, sub: 64 };
+
+function leaf(n, linked, inside) {
+  const { words, code, href, wraps: all } = leafParts(n, linked);
+  const wraps = [];
+  let seen = inside;
+  for (const w of all) {
+    if (seen & BIT[w]) continue;
+    seen |= BIT[w];
+    wraps.push(w);
+  }
   return wrapAll(wraps, href !== undefined ? link(href, words) : code ? mono(words) : text(words));
 }
 
@@ -112,18 +141,21 @@ function bareCode(n, linked) {
 
 // A run of nodes as Djot. Two code spans side by side, `a``b`, read back as one span holding a``b: the
 // closer and the next opener make one longer run of backticks. So bare code spans in a row, and any node
-// that writes nothing between them, go out as one span of their words.
-function run(nodes, depth, linked) {
+// that writes nothing between them, go out as one span of their words. Words that end in ! just before a
+// link end in \!: ![words](address) reads as an image, the ! and the link lost ("Wow!" then a link).
+function run(nodes, depth, linked, inside) {
   const out = [];
+  // Where in `out` the last piece that wrote something is, -1 before one.
+  let last = -1;
+  const put = (s) => {
+    if (s === '') return void out.push(s);
+    if (s[0] === '[' && last !== -1 && out[last].at(-1) === '!') out[last] = `${out[last].slice(0, -1)}\\!`;
+    last = out.push(s) - 1;
+  };
   let code = null;
   const flush = () => {
-    // One span is as before; a merged one keeps a space its words start or end with, as its own spans did.
-    if (code !== null && code.length === 1) out.push(mono(code[0]));
-    else if (code !== null) {
-      const all = code.join('');
-      const core = mono(all);
-      out.push(core.trim() === '' ? core : `${/^\s/.test(all) ? ' ' : ''}${core}${/\s$/.test(all) ? ' ' : ''}`);
-    }
+    // One span of all their words; mono keeps a space they start or end with beside it, as their own spans did.
+    if (code !== null) put(mono(code.join('')));
     code = null;
   };
   for (const n of nodes) {
@@ -132,28 +164,32 @@ function run(nodes, depth, linked) {
       (code ??= []).push(words);
       continue;
     }
-    const s = inline(n, depth, linked);
+    const s = inline(n, depth, linked, inside);
     if (s === '' && code !== null) continue;
     flush();
-    out.push(s);
+    put(s);
   }
   flush();
   return out.join('');
 }
 
 /** Inline content as Djot, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
-function inline(nodes, depth = 0, linked = false) {
+function inline(nodes, depth = 0, linked = false, inside = 0) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
   if (typeof nodes === 'string' || typeof nodes === 'number') return text(str(nodes));
-  if (Array.isArray(nodes)) return run(unwrap(nodes), depth + 1, linked);
+  if (Array.isArray(nodes)) return run(unwrap(nodes), depth + 1, linked, inside);
   if (!isMap(nodes)) return '';
   const n = nodes;
   const type = str(n.type);
-  if (Object.hasOwn(WRAPS, type) && !['sup', 'superscript', 'sub', 'subscript'].includes(type)) return wrap(WRAPS[type], inline(asList(n.children), depth + 1, linked));
+  if (Object.hasOwn(WRAPS, type) && !['sup', 'superscript', 'sub', 'subscript'].includes(type)) {
+    const bit = BIT[WRAPS[type]];
+    const words = inline(asList(n.children), depth + 1, linked, inside | bit);
+    return inside & bit ? words : wrap(WRAPS[type], words);
+  }
   switch (type) {
-    case 'text': return leaf(n, linked);
+    case 'text': return leaf(n, linked, inside);
     case 'code': return mono(codeValue(n));
-    case 'link': return linked ? inline(asList(n.children), depth + 1, linked) : link(n.href, inlineText(asList(n.children)));
+    case 'link': return linked ? inline(asList(n.children), depth + 1, linked, inside) : link(n.href, inlineText(asList(n.children)));
     case 'wikilink': return esc((str(n.alias) || inlineText(n.children) || str(n.target)).trim());
     case 'blockref': return esc(`^${str(n.anchor)}`);
     case 'tag': return esc(`#${str(n.name)}`);
@@ -161,7 +197,7 @@ function inline(nodes, depth = 0, linked = false) {
     case 'valueref': return esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback));
     default: {
       const run = unknownRun(n);
-      return run ? inline(run, depth + 1, linked) : esc(objectText(n));
+      return run ? inline(run, depth + 1, linked, inside) : esc(objectText(n));
     }
   }
 }
@@ -346,11 +382,9 @@ export const keeps = {
     words: {
       listed: [
         ['tone', "a setting, written as its label or its format's kind, which writers-keep-callouts.test.mjs checks; the schema types it as a plain string, so the test cannot tell its kind"],
-        ['verdict', 'a setting, written as the colour of the digits; the schema types it as a plain string, so the test cannot tell its kind'],
         ['lang', "a setting, written only as a fence's first word; the schema types it as a plain string, so the test cannot tell its kind"],
         ['kind', "a setting, written as the chart's shape; the schema types it as a plain string, so the test cannot tell its kind"],
         ['align', SETTING],
-        ['mode', SETTING],
         ['role', SETTING],
         ['id', "a block's name; the schema types it as a plain string, so the test cannot tell its kind"],
         ['source', 'a reference, written as an address or a short commit; the schema types it as a plain string, so the test cannot tell its kind'],
