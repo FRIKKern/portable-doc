@@ -18,8 +18,14 @@ import { MAX_DEPTH, TOO_DEEP, asList, isMap, nonblank, safeImageUrl, safeUrl, st
 import { cellContent, heldText, itemContent, listChildren, tableParts } from '../confluence.js';
 import { slug } from '../heading-anchors.js';
 
+// Code, a TeX formula or an address as written: @ { } become @@ @{ @}, so none is read as a command.
+const escCode = (s) => str(s).replace(/[@{}]/g, '@$&');
+// Pairs makeinfo and TeX set as one mark in running text: -- and --- dashes, `` and '' quotes. An
+// empty @w{} between the two keeps each character as written (code is set as written, unpaired).
+const LIGATURE = /-(?=-)|`(?=`)|'(?=')/g;
+const PAIR = /^(?:--|``|'')$/;
 /** Text as Texinfo shows it as written: the one escape every word of the doc goes through. */
-const esc = (s) => str(s).replace(/[@{}]/g, '@$&');
+const esc = (s) => escCode(s).replace(LIGATURE, '$&@w{}');
 const oneLine = (s) => str(s).replace(/\s+/g, ' ').trim();
 // One argument of a command whose arguments a comma parts (@uref, @image): escaped, its commas @comma{}.
 const arg = (s) => esc(oneLine(s)).replace(/,/g, '@comma{}');
@@ -33,15 +39,19 @@ const lines = (s) => join(s.split(/\n[ \t]*\n\s*/).map(para));
 // without reading either again, so a word deep in nested marks, a long run of white space under many
 // marks and a text with many marks are written in linear time: trimming the whole string at each mark
 // read it all again, a square in the marks.
+// A piece also carries the first and last character of its words, so two pieces that meet with
+// nothing between are parted where they make a pair (a- and -b) without reading the joined words:
+// slicing the grown words at each join made V8 flatten them each time, a square in the runs.
 const piece = (s) => {
   const core = s.trim();
-  if (core === '') return [s, '', ''];
+  if (core === '') return [s, '', '', '', ''];
   const lead = s.length - s.trimStart().length;
-  return [s.slice(0, lead), core, s.slice(lead + core.length)];
+  return [s.slice(0, lead), core, s.slice(lead + core.length), core[0], core[core.length - 1]];
 };
-const cat = (a, b) => (a[1] === '' ? [a[0] + b[0], b[1], b[2]] : b[1] === '' ? [a[0], a[1], a[2] + b[0]] : [a[0], a[1] + a[2] + b[0] + b[1], b[2]]);
+const joined = (a, b) => (a[2] + b[0] === '' && PAIR.test(a[4] + b[3]) ? `${a[1]}@w{}${b[1]}` : a[1] + a[2] + b[0] + b[1]);
+const cat = (a, b) => (a[1] === '' ? [a[0] + b[0], b[1], b[2], b[3], b[4]] : b[1] === '' ? [a[0], a[1], a[2] + b[0], a[3], a[4]] : [a[0], joined(a, b), b[2], a[3], b[4]]);
 // A mark around the words, the white space around them left outside; none around white space alone.
-const wrap = (cmd, r) => (!cmd || r[1] === '' ? r : [r[0], `@${cmd}{${r[1]}}`, r[2]]);
+const wrap = (cmd, r) => (!cmd || r[1] === '' ? r : [r[0], `@${cmd}{${r[1]}}`, r[2], '@', '}']);
 const bold = (s) => (nonblank(s) ? `@strong{${esc(oneLine(s))}}` : '');
 
 // The doc's notes, which a [n] after a word writes as @footnote, and the ones written: set for one call.
@@ -67,10 +77,10 @@ function link(href, label) {
   const words = oneLine(label);
   const url = safeUrl(href);
   if (url === null || url.startsWith('#')) return esc(words);
-  const to = esc(url).replace(/,/g, '%2C');
+  const to = escCode(url).replace(/,/g, '%2C');
   return words === '' || words === url ? `@uref{${to}}` : `@uref{${to}, ${arg(words)}}`;
 }
-const mono = (v) => (oneLine(v) === '' ? (v === '' ? '' : ' ') : `@code{${esc(oneLine(v))}}`);
+const mono = (v) => (oneLine(v) === '' ? (v === '' ? '' : ' ') : `@code{${escCode(oneLine(v))}}`);
 
 const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');
 const markAttr = (m, k) => (isMap(m) ? str((isMap(m.attrs) ? m.attrs[k] : undefined) ?? m[k]) : '');
@@ -110,8 +120,8 @@ function inline(nodes, depth = 0, linked = false) {
 function pieces(nodes, depth, linked) {
   if (depth >= MAX_VALUE_DEPTH) return piece(esc(TOO_DEEP));
   if (typeof nodes === 'string' || typeof nodes === 'number') return piece(text(str(nodes)));
-  if (Array.isArray(nodes)) return unwrap(nodes).reduce((out, n) => cat(out, pieces(n, depth + 1, linked)), ['', '', '']);
-  if (!isMap(nodes)) return ['', '', ''];
+  if (Array.isArray(nodes)) return unwrap(nodes).reduce((out, n) => cat(out, pieces(n, depth + 1, linked)), piece(''));
+  if (!isMap(nodes)) return piece('');
   const n = nodes;
   const kids = () => pieces(asList(n.children), depth + 1, linked);
   const type = str(n.type);
@@ -179,9 +189,9 @@ function code(source, lang = '') {
   const src = all.slice(0, end);
   if (src.trim() === '') return '';
   const l = str(lang).trim();
-  return join([/^[\w+#.-]{1,40}$/.test(l) ? `@c ${l}` : '', `@example\n${esc(src)}\n@end example`], '\n');
+  return join([/^[\w+#.-]{1,40}$/.test(l) ? `@c ${l}` : '', `@example\n${escCode(src)}\n@end example`], '\n');
 }
-const inlineMath = (tex) => `@math{${esc(oneLine(tex))}}`;
+const inlineMath = (tex) => `@math{${escCode(oneLine(tex))}}`;
 function equation(b) {
   const tex = str(b.tex).trim();
   return tex === '' ? '' : b.display === true ? code(tex) : inlineMath(tex);
@@ -199,7 +209,7 @@ function image(b, caption = '') {
   const ext = cut && !/^[a-z][a-z0-9+.-]*:\/\/[^/]*$/i.test(url) ? cut[1] : '';
   const file = ext ? url.slice(0, -ext.length - 1) : url;
   // The extension with its dot, as makeinfo joins it to the file: @image{rose,,,A rose,.png}.
-  const args = [esc(file).replace(/,/g, '%2C'), '', '', alt && arg(alt), ext && `.${ext}`];
+  const args = [escCode(file).replace(/,/g, '%2C'), '', '', alt && arg(alt), ext && `.${ext}`];
   while (args.at(-1) === '') args.pop();
   return join([`@image{${args.join(',')}}`, cap && `@emph{${esc(cap)}}`]);
 }
@@ -405,11 +415,9 @@ export const keeps = {
     words: {
       listed: [
         ['tone', "a setting, written as its label or its format's kind, which writers-keep-callouts.test.mjs checks; the schema types it as a plain string, so the test cannot tell its kind"],
-        ['verdict', 'a setting, written as the colour of the digits; the schema types it as a plain string, so the test cannot tell its kind'],
         ['lang', "a setting, written only as a code block's @c line; the schema types it as a plain string, so the test cannot tell its kind"],
         ['kind', "a setting, written as the chart's shape; the schema types it as a plain string, so the test cannot tell its kind"],
         ['align', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
-        ['mode', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
         ['role', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
         ['id', "a block's name; the schema types it as a plain string, so the test cannot tell its kind"],
         ['source', 'a reference, written as an address or a short commit; the schema types it as a plain string, so the test cannot tell its kind'],

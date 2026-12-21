@@ -263,3 +263,38 @@ test('quotes with a cite read in linear time', () => {
     assert.equal(validate(doc).ok, true);
   }
 });
+
+test("a * or _ in a link's address or in code ends no mark, so a marked link toDjot writes reads back whole", () => {
+  const para = (...content) => ({ type: 'paragraph', content });
+  const link = (href, words) => ({ type: 'link', href, children: [t(words)] });
+  const read = (s) => fromDjot(s).doc.blocks;
+  for (const [kind, href] of [['strong', 'https://example.com/a*b'], ['em', 'https://example.com/a_b'], ['strong', 'https://example.com/w/A*_(b*c)']]) {
+    const one = para({ type: kind, children: [t('see '), link(href, 'the page'), t(' now')] });
+    assert.deepEqual(read(toDjot({ blocks: [one] })), [one]);
+    const alone = para({ type: kind, children: [link(href, 'page')] });
+    assert.deepEqual(read(toDjot({ blocks: [alone] })), [alone]);
+  }
+  // {* *} and a mark around code holding its end mark read the same way.
+  assert.deepEqual(read('{*a [l](https://example.com/a*}b) c*}\n'), [para({ type: 'strong', children: [t('a '), link('https://example.com/a*}b', 'l'), t(' c')] })]);
+  assert.deepEqual(read('*a `b*` c*\n'), [para({ type: 'strong', children: [t('a '), { type: 'code', value: 'b*' }, t(' c')] })]);
+  // A ( ) with no [ ] before it is words, and a * in it still ends the mark.
+  assert.deepEqual(read('*a](b*c) d*\n'), [para({ type: 'strong', children: [t('a](b')] }, t('c) d*'))]);
+  assert.deepEqual(read('*a [x] (b*c) d*\n'), [para({ type: 'strong', children: [t('a [x] (b')] }, t('c) d*'))]);
+  // A note's [^ ] opens no link, so a ( ) after it is words; a ` in attributes opens no code span.
+  assert.deepEqual(read('*a[^1](b*c)\n\n[^1]: Note\n')[0], para({ type: 'strong', children: [t('a[1](b')] }, t('c)')));
+  assert.deepEqual(read('word{title="`"} *bold*\n'), [para(t('word '), { type: 'strong', children: [t('bold')] })]);
+  // Attributes whose quoted value holds a { are skipped whole too, as the loop reads them.
+  assert.deepEqual(read('w{title="{`"} *bold*\n'), [para(t('w '), { type: 'strong', children: [t('bold')] })]);
+  assert.deepEqual(read('w{#a .b k=v %c%} `*` *bold*\n'), [para(t('w '), { type: 'code', value: '*' }, t(' '), { type: 'strong', children: [t('bold')] })]);
+});
+
+test('marks around many links and code spans read in linear time', () => {
+  for (const unit of ['*a [l](https://x.org/b*c) ', '_`a_` ', '[x](y*', '*[', '`*` ', '*[^1](', '{a="`*', '*{#a{.b `', '*{%" a=% b=" x* ', '{%" a=% b=" x ', '{a=" ', '{#a ', '{k=v %c', '{.b{"']) {
+    const { doc } = underBudget(1000, () => fromDjot(unit.repeat(Math.ceil(200_000 / unit.length))));
+    assert.equal(validate(doc).ok, true);
+  }
+  // A { } early on whose quoted value holds a { and a ` hides no mark's end after it, in linear time.
+  const { doc } = underBudget(1000, () => fromDjot(`w{title="{\`"} ${'*{%" a=% b=" x* '.repeat(12_500)}`));
+  assert.equal(validate(doc).ok, true);
+  assert.equal(doc.blocks[0].content.filter((n) => n.type === 'strong').length, 12_500);
+});

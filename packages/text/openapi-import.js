@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // fromOpenApi: an OpenAPI 3 description (JSON) as a reference doc.
-//   info       its title the doc's title; its version and description (Markdown) first; servers as text, never links
+//   info       its title the doc's title; its version and description (Markdown) first; servers as text, never links,
+//              a password or secret query value in a server's address shown as (hidden) (url-secret.js)
 //   tags       a heading each, in the tags list's order, then the tags only an operation names; untagged operations
 //              last, under Other operations (with no tag anywhere, the operations are the headings)
 //   operation  a heading under its first tag (its summary, else METHOD /path; its id the operationId) with its
@@ -16,6 +17,7 @@
 import { readMarkdown } from './heading-attrs.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
+import { hideUrlPassword, maskedImport } from './url-secret.js';
 
 /** The work of one operation, tag, media type or server over its words; finding an operation costs REF_WORK. */
 export const OP_WORK = 256;
@@ -55,7 +57,11 @@ export function openApiRoot(text) {
  * { doc: null, notices: [], failure: { kind: 'usage', message } }. `limits` are readMarkdown's, or the
  * import's meter. Never throws, reads no file and fetches nothing.
  */
-export function fromOpenApi(text, limits, { title } = {}) {
+export function fromOpenApi(text, limits, options = {}) {
+  return maskedImport(read, text, limits, options);
+}
+
+function read(text, limits, { title } = {}) {
   const meter = meterFor(limits);
   const src = str(text).replace(/^\uFEFF/, '');
   const lines = () => src.split('\n').length;
@@ -263,7 +269,7 @@ export function fromOpenApi(text, limits, { title } = {}) {
   const servers = [];
   for (const s of Array.isArray(api.servers) ? api.servers : []) {
     if (!meter.spend(OP_WORK)) break;
-    if (isObject(s) && str(s.url)) servers.push({ content: t([words(s.url), words(s.description)].filter(Boolean).join(' — ')) });
+    if (isObject(s) && str(s.url)) servers.push({ content: t([hideUrlPassword(words(s.url)), words(s.description)].filter(Boolean).join(' — ')) });
   }
   if (servers.length) blocks.push(para('Servers:'), { type: 'list', ordered: false, items: servers });
   const groups = [...tags.values()];

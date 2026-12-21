@@ -300,3 +300,17 @@ test('words ending in / before words opening with / read back with both, and 160
   assert.doesNotMatch(big, /(?<!\\)(?:\\\\)*\/[/*]/);
   assert.equal(big.split('\\/').length - 1, n);
 });
+
+test('an empty ** or __ between words leaves one text node: a mark turned off joins the words on each side', () => {
+  for (const [src, value] of [
+    ['a__b', 'ab'],
+    ['p *__* q', 'p  q'],
+    ['see ** here', 'see  here'],
+  ]) {
+    const { doc } = fromTypst(src);
+    assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [t(value)] }], src);
+    assert.ok(validate(doc).ok, src);
+  }
+  // A mark that is still on keeps its own node.
+  assert.deepEqual(fromTypst('a *b* c').doc.blocks, [{ type: 'paragraph', content: [t('a '), { type: 'strong', children: [t('b')] }, t(' c')] }]);
+});

@@ -277,7 +277,12 @@ function cutNested(s, max) {
   const out = [];
   let lines = [];
   let open = null; // the fence `lines` ends inside: its opening line, closing line and prefix
+  let size = 0; // lines.join('\n').length, kept as lines grow, so no line joins the piece again
   const own = () => lines.length > (open ? 1 : 0);
+  const add = (line) => {
+    size += (lines.length ? 1 : 0) + line.length;
+    lines.push(line);
+  };
   for (const raw of s.split('\n')) {
     const m = FENCE.exec(raw);
     const next = !m ? open : open ? null : { start: raw, end: `${m[1]}\`\`\``, prefix: m[1] };
@@ -285,11 +290,14 @@ function cutNested(s, max) {
     const room = max - (open ? open.start.length + open.end.length + 2 : 0) - pad.length;
     const parts = raw.length <= room + pad.length ? [raw] : cut(raw.slice(pad.length), room).map((c) => pad + c);
     for (const line of parts) {
-      if (own() && [...lines, line, ...(next ? [next.end] : [])].join('\n').length > max) {
+      // [...lines, line, next's closing line].join('\n').length, from the length kept.
+      if (own() && size + 1 + line.length + (next ? 1 + next.end.length : 0) > max) {
         out.push([...lines, ...(open ? [open.end] : [])].join('\n'));
-        lines = open ? [open.start] : [];
+        lines = [];
+        size = 0;
+        if (open) add(open.start);
       }
-      lines.push(line);
+      add(line);
     }
     open = next;
   }
@@ -310,11 +318,16 @@ function pieces(b, max) {
   const room = max - fenced(b.fence, ['']).length;
   const out = [];
   let lines = [];
+  // A fence is its lines joined and its own `max - room` units (a ``` written ʼʼʼ keeps its length), so the
+  // piece's length is kept as lines are added, not found by joining every line of it again for each one.
+  let size = 0;
   for (const line of b.lines.flatMap((l) => (l.length <= room ? [l] : cut(l, room)))) {
-    if (lines.length && fenced(b.fence, [...lines, line]).length > max) {
+    if (lines.length && size + 1 + line.length > room) {
       out.push(fenced(b.fence, lines));
       lines = [];
+      size = 0;
     }
+    size += (lines.length ? 1 : 0) + line.length;
     lines.push(line);
   }
   return [...out, fenced(b.fence, lines)];

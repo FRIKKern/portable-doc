@@ -190,3 +190,35 @@ test('a long run of doubled mark characters is written in linear time, each kept
   assert.equal(out, `${'&#42;&#42;b '.repeat(N)}c*\n`);
   assert.equal(inlineText(fromAsciiDoc(out).doc.blocks[0].content), words);
 });
+
+test('a mark\'s words ending in its own * _ or # end in character references, so *, a*, ** and _ read back marked and whole', () => {
+  assert.equal(toAsciiDoc([p(t('*', ['bold']))]), '*&#42;*\n');
+  assert.equal(toAsciiDoc([p(t('a*', ['bold']))]), '*a&#42;*\n');
+  assert.equal(toAsciiDoc([p(t('x'), t('_', ['italic']), t('y'))]), 'x__&#95;__y\n');
+  // One that is not last stays as it was written.
+  assert.equal(toAsciiDoc([p(t('*a', ['bold']))]), '*\\*a*\n');
+  const cases = [];
+  for (const [c, mark] of [['*', 'bold'], ['_', 'italic'], ['#', 'strike'], ['#', 'underline']]) {
+    for (const v of [c, `a${c}`, `a${c}b${c}`, `${c}${c}`]) {
+      cases.push([t(v, [mark])], [t('x '), t(v, [mark]), t(' y')], [t('x'), t(v, [mark]), t('y')]);
+    }
+  }
+  cases.push([t('_', ['bold', 'italic'])]);
+  // The doc's own backslashes before that reference are references too: \&#42; would read as &#42;.
+  assert.equal(toAsciiDoc([p(t('a\\*', ['bold']))]), '*a&#92;&#42;*\n');
+  for (const [v, mark] of [['a\\*', 'bold'], ['a\\\\*', 'bold'], ['a\\\\\\*', 'bold'], ['a\\_', 'italic'], ['a\\#', 'strike'], ['a\\#', 'underline'], ['a\\**', 'bold'], ['\\*', 'bold']]) {
+    cases.push([t(v, [mark])], [t('x'), t(v, [mark]), t('y')]);
+  }
+  // So are the ones before a pair of the doc's own written as references.
+  for (const w of ['x \\**b** y', 'x \\\\__b__ y']) assert.equal(inlineText(fromAsciiDoc(toAsciiDoc([p(t(w))])).doc.blocks[0].content), w, w);
+  const AS = { bold: 'strong', italic: 'em', strike: 'strikethrough', underline: 'underline' };
+  for (const content of cases) {
+    const want = content.map((n) => [n.value, n.marks ?? []]);
+    const back = fromAsciiDoc(toAsciiDoc([p(...content)])).doc.blocks[0].content;
+    assert.equal(inlineText(back), inlineText(content), JSON.stringify(want));
+    const runs = [];
+    const walk = (nodes, on) => nodes.forEach((n) => (n.type === 'text' ? runs.push([n.value, on]) : walk(n.children ?? [], [...on, n.type])));
+    walk(back, []);
+    assert.deepEqual(runs, want.map(([v, m]) => [v, m.map((k) => AS[k])]), JSON.stringify(want));
+  }
+});

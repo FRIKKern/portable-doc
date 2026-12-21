@@ -57,5 +57,7 @@ test('a password holding @, spaced and first ; pairs, libpq and Azure pairs and 
 
 test('a long run of schemes and colons is read in linear time', () => {
   const MB = 1024 * 1024;
-  for (const text of ['a://'.repeat(MB / 4), `x://${'u:'.repeat(MB / 2)}`, `${'a'.repeat(MB)}://${'b@'.repeat(MB / 2)}`, 'a://u:p/x,'.repeat(MB / 10), '?password='.repeat(MB / 10), ';a=b'.repeat(MB / 4), ' '.repeat(MB), '\n'.repeat(MB), `${' '.repeat(MB)}x=1`, ' ;'.repeat(MB / 2)]) underBudget(1000, () => hideUrlPassword(text));
+  const over = 'a'.repeat(MB) + '://' + 'b@'.repeat(MB / 2);
+  assert.throws(() => hideUrlPassword(over), { name: 'MaskingRefused', code: 'masking_limit' });
+  for (const text of ['a://'.repeat(MB / 4), `x://${'u:'.repeat(MB / 2)}`, `${'a'.repeat(999_990)}://${'b@'.repeat(500_000)}`, 'a://u:p/x,'.repeat(MB / 10), '?password='.repeat(MB / 10), ';a=b'.repeat(MB / 4), ' '.repeat(MB), '\n'.repeat(MB), `${' '.repeat(MB)}x=1`, ' ;'.repeat(MB / 2)]) underBudget(1000, () => hideUrlPassword(text));
 });

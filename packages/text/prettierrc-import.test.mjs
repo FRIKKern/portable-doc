@@ -134,3 +134,22 @@ test('the format file reads its sample as import, convert, MCP and the playgroun
   assert.equal(doc.blocks.length, 5);
   assert.equal(format.root(format.sample, 'json'), true);
 });
+
+test('a config of 16 kB of blank lines is read once: the code and YAML checks do not rescan the run from each line', () => {
+  // Each line break, CR or line separator starts a line for /^…/m, and a free \s* at each start ran on over the
+  // whole run after it: a square over the 16 kB those checks look at, hundreds of ms per config.
+  for (const ch of ['\n', '\r', '\r\n', ' \n', '\t\n', ' ']) {
+    const blanks = underBudget(20, () => fromPrettierrc(ch.repeat(16_000)));
+    assert.equal(blanks.doc, null, JSON.stringify(ch));
+    assert.match(blanks.failure?.message ?? '', /not JSON/, JSON.stringify(ch));
+  }
+  // After the run, a code or YAML config is still told by its first word, indented or not, by any space but a
+  // line break (a no-break space, a vertical tab, a form feed).
+  const pad = '\n'.repeat(8_000);
+  for (const [text, what] of [[`${pad}module.exports = {};`, 'code'], [`${pad}  const x = 1;`, 'code'], [`${pad}semi: false`, 'YAML'], [`${pad}\t"semi": false`, 'YAML'], ['\u00a0export default {};', 'code'], ['\vmodule.exports = {};', 'code'], ['\u00a0semi: false', 'YAML'], [`${pad}\u00a0export default {};`, 'code'], [`${pad}\f\u00a0semi: false`, 'YAML']]) {
+    const { doc, notices } = underBudget(20, () => fromPrettierrc(text));
+    assert.ok(validate(doc).ok, what);
+    assert.equal(notices[0]?.code, REFUSED, what);
+    assert.match(doc.blocks[0].content[0].value, new RegExp(`is ${what}, so it was not read`), what);
+  }
+});
