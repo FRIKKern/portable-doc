@@ -165,9 +165,14 @@ function inlineNode(n, c, st) {
     return [text('\n')];
   }
   if (n.name === 'code' || n.name === 'tt' || n.name === 'kbd') {
-    const value = words(n);
+    // A space at the code's edge is a space beside it, as toConfluence writes `a ` then b as
+    // <code>a </code>b, so the words round the code stay apart.
+    const all = raw(n).replace(WS, ' ');
+    const value = all.trim();
+    if (value === '') return put(all, st);
+    const out = [...(all.startsWith(' ') ? put(' ', st) : []), { type: 'code', value }];
     st.space = false;
-    return value ? [{ type: 'code', value }] : [];
+    return all.endsWith(' ') ? [...out, ...put(' ', st)] : out;
   }
   if (Object.hasOwn(MARKS, n.name)) {
     const children = inline(n.children, c, st);

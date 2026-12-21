@@ -4,6 +4,7 @@
 //   = Title = to ====== Six ======            headings, the level the = count; a lone = heading first the doc's title
 //   ''i'' '''b''' '''''both''''' <code>       em, strong, both, code
 //   <s>…</s> <u>…</u>                         strikethrough and underline, as toWikitext writes them
+//   <b>…</b> <i>…</i>                         strong and em, as toWikitext writes a mark round another mark's quotes
 //   [[Page]] [[Page|words]]s                  wikilinks (links --check and graph follow them)
 //   [[File:x.png|thumb|caption]]              an image, a figure when framed with a caption
 //   [https://x words], a bare URL             links
@@ -12,7 +13,9 @@
 //   <ref>…</ref> <ref name=a /> <references/> [n] markers, one footnote block at <references/> (else at the end);
 //                                             refs all named fn-1 to fn-n keep those numbers
 //   <syntaxhighlight lang> <source lang>      code with its lang; <pre> and lines opening with a space code
+//   <blockquote>…</blockquote>                a quote; a last <br />— name in it, as toWikitext writes one, its cite
 //   <nowiki>…</nowiki>                        its text as written
+//   <br> <br/> <br />                         a line break, as toWikitext writes one; the spaces round it go
 //   ---- and __TOC__                          a divider and a toc block
 //   [[Category:Docs]]                         meta.tags
 // A template {{name|a|b}} keeps its name and plain arguments as words, one notice per name; comments are left out.
@@ -29,7 +32,7 @@ const ENTITY = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00A0
 const decode = (s) =>
   s.replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|([a-z]+));/gi, (m, d, x, n) => {
     const c = d ? Number(d) : x ? parseInt(x, 16) : undefined;
-    return c !== undefined ? (c > 0 && c <= 0x10ffff ? String.fromCodePoint(c) : m) : ENTITY[n.toLowerCase()] ?? m;
+    return c !== undefined ? (c > 0 && c <= 0x10ffff ? String.fromCodePoint(c) : m) : (Object.hasOwn(ENTITY, n.toLowerCase()) ? ENTITY[n.toLowerCase()] : m);
   });
 // An address as MediaWiki's Sanitizer::cleanUrl makes it: its entities read, then what they made that
 // no address holds (a space, a control character, a quote, < > [ ] |) written as %XX.
@@ -39,10 +42,17 @@ const TAIL_ENTITY = /^&(?:[a-z]+|#x[\da-f]+|#\d+)$/i;
 const text = (value) => ({ type: 'text', value });
 const blank = (l) => /^[ \t]*$/.test(l);
 const lines = (s) => '\n'.repeat((s.match(/\n/g) ?? []).length);
-const FILE_OPT = /^(?:thumb|thumbnail|frame|framed|frameless|border|left|right|center|centre|none|baseline|middle|sub|super|top|text-top|bottom|text-bottom|upright(?:\s*=?\s*[\d.]+)?|\d*(?:x\d+)?\s*px|(?:alt|link|page|class|lang|upright)\s*=.*)$/is;
+const FILE_OPT = /^(?:thumb|thumbnail|frame|framed|frameless|border|left|right|center|centre|none|baseline|middle|sub|super|top|text-top|bottom|text-bottom|upright(?:\s*(?:=\s*)?[\d.]+)?|\d*(?:x\d+)?\s*px|(?:alt|link|page|class|lang|upright)\s*=.*)$/is;
 const FRAMED = /^(?:thumb|thumbnail|frame|framed)$/i;
 const MARKS = /^([*#;:]+)[ \t]*(.*)$/;
 const FIRST = /^(?:={1,6}.*=[ \t]*$|-{4,}|[*#;:]|[ \t]*\{\||[ \t]*__TOC__[ \t]*$| |\uE003\d+\uE003[ \t]*$|[ \t]*\uE004)/;
+// A <blockquote> opening a line, the name ended by a space, / or >, its attributes with it (a quoted
+// value may hold a >); each piece of it starts with a character no other piece does, so it is read in one pass.
+const QUOTE_OPEN = /^[ \t]*<blockquote(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*>/i;
+// A </blockquote>, or an inline <code> or <tt> whose words hold one that closes nothing.
+const QUOTE_CLOSE_OR_CODE = /<\/blockquote\s*>|<(code|tt)>/gi;
+const CODE_CLOSE = { code: /<\/code>/g, tt: /<\/tt>/g };
+const BR_ALL = /<br\s*\/?>/gi;
 
 function merge(nodes) {
   const out = [];
@@ -54,9 +64,63 @@ function merge(nodes) {
   return out;
 }
 
-/** A run of inline nodes with spaces collapsed and trimmed at both ends. */
+// A <br>, read as a { type: 'br' } node until tidy makes it a line end, so the spaces tidy collapses
+// (a source line end among them) never take it: toWikitext writes a line break in words as <br />.
+const BREAK = 'br';
+const isSpace = (c) => c === ' ' || c === '\t';
+
+/**
+ * `nodes` with each <br>, at any depth, a \n in the text, the spaces and tabs on either side of it dropped.
+ * A text's pieces are gathered in a list and joined once, as it ends: a string grown by += and read
+ * from its end at each break would be copied whole at each one.
+ */
+function breaks(nodes) {
+  if (!nodes.some((n) => n.type === BREAK || n.children)) return nodes;
+  const out = [];
+  let parts = []; // the text being gathered, in pieces
+  let after = false; // just after a break: the next text's leading spaces go
+  const flush = () => {
+    const value = parts.join('');
+    if (value !== '') out.push(text(value));
+    parts = [];
+  };
+  for (const n of nodes) {
+    if (n.type === BREAK) {
+      // The spaces and tabs before it, walked back over the pieces; a piece they empty goes.
+      while (parts.length) {
+        const piece = parts.at(-1);
+        let end = piece.length;
+        while (end > 0 && isSpace(piece[end - 1])) end--;
+        if (end > 0) {
+          parts[parts.length - 1] = piece.slice(0, end);
+          break;
+        }
+        parts.pop();
+      }
+      parts.push('\n');
+      after = true;
+      continue;
+    }
+    if (n.type === 'text') {
+      let from = 0;
+      if (after) while (from < n.value.length && isSpace(n.value[from])) from++;
+      if (from < n.value.length) {
+        parts.push(from ? n.value.slice(from) : n.value);
+        after = false;
+      }
+      continue;
+    }
+    flush();
+    after = false;
+    out.push(n.children ? { ...n, children: breaks(n.children) } : n);
+  }
+  flush();
+  return out;
+}
+
+/** A run of inline nodes with spaces collapsed and trimmed at both ends, each <br> in it a line end. */
 function tidy(nodes) {
-  const out = merge(nodes.map((n) => (n.type === 'text' ? text(n.value.replace(/[ \t\n]+/g, ' ')) : n)));
+  const out = breaks(merge(nodes.map((n) => (n.type === 'text' ? text(n.value.replace(/[ \t\n]+/g, ' ')) : n))));
   if (out[0]?.type === 'text') out[0] = text(out[0].value.trimStart());
   if (out.at(-1)?.type === 'text') out[out.length - 1] = text(out.at(-1).value.trimEnd());
   return out.filter((n) => n.type !== 'text' || n.value !== '');
@@ -65,7 +129,7 @@ function tidy(nodes) {
 /** Inline nodes with each file node as its alt text: inside a mark or link, a list item, a cell or a heading. */
 const unfile = (nodes) => merge(nodes.map((n) => (n.type === 'file' ? text(n.image.alt ?? '') : n)));
 const flat = (nodes) => tidy(unfile(nodes));
-const plain = (nodes) => nodes.map((n) => (n.type === 'text' || n.type === 'code' ? n.value : plain(n.children ?? []))).join('');
+const plain = (nodes) => nodes.map((n) => (n.type === 'text' || n.type === 'code' ? n.value : n.type === BREAK ? '\n' : plain(n.children ?? []))).join('');
 
 /** `s` split at each | outside [[ ]], [ ] and { }. */
 function pipes(s) {
@@ -172,7 +236,7 @@ function templates(s, meter, expand) {
 }
 
 // INLINE's alternatives, tried at each place in its order: ''''' ''' '' marks, [[ ]], [url words],
-// a bare URL, <code> <tt> <s> and <u>, <br>, held text and magic words. The ones that may scan far
+// a bare URL, <code> <tt> <s> <u> <b> and <i>, <br>, held text and magic words. The ones that may scan far
 // for a closer that never comes (a mark's quotes, a [url's ], a <code>'s or <s>'s close) find it
 // from lists made in one pass over the run; the rest are sticky regexes whose scans stop at the
 // next bracket or space.
@@ -180,12 +244,17 @@ const WIKILINK = /\[\[((?:[^[\]]|\[\[[^[\]]*\]\]|\[[^[\]]*\])+)\]\]([a-z]*)/y;
 // An address ends at a held piece (<nowiki>, a ref, code), as MediaWiki's ends at its strip
 // marker; in [url words] the words may then follow it with no space.
 const EXTERNAL = /\[((?:https?|ftp|mailto):[^\s\]\uE001-\uE004]+)(?:[ \t]*([^\]]*))?\]/y;
-const BARE = /((?:https?|ftp):\/\/[^\s<>[\]{}|"\uE001-\uE004]*[^\s<>[\]{}|"'.,;:!?)\uE001-\uE004])/y;
+// A bare address ends before '' or more: MediaWiki reads a run's quotes as <i> or <b> before it reads
+// bare addresses, so https://a.b/c'''x''' is the address https://a.b/c then a bold x. One ' is the address's.
+const BARE = /((?:https?|ftp):\/\/(?:[^\s<>[\]{}|"'\uE001-\uE004]|'(?!'))*[^\s<>[\]{}|"'.,;:!?)\uE001-\uE004])/y;
 // A held piece: no address or page name holds one.
 const HOLDS = /[\uE001-\uE004]/;
 const BR = /<br\s*\/?>/y;
 const HELD = /\uE001(\d+)\uE001|\uE002(\d+)\uE002|\uE003(\d+)\uE003|\uE004/y;
 const MAGIC = /__[A-Z]+__/y;
+// The tags read as marks, each closed where it balances: toWikitext writes <s> and <u>, and <b> and <i>
+// for a bold or italic whose words start or end in another mark's quotes, as bold italic does.
+const TAG_MARKS = { s: 'strikethrough', u: 'underline', b: 'strong', i: 'em' };
 const INLINE_START = /['[hf<_\uE001-\uE004]/g;
 const QUOTES = /'+/g;
 const LINE_END = /[\n\r\u2028\u2029]/g;
@@ -193,10 +262,10 @@ const LINE_END = /[\n\r\u2028\u2029]/g;
 /**
  * The matches of INLINE in `s`, as INLINE.exec would give them from `from` on: exec(from) is
  * { m, end } (m as the regex's match, end its lastIndex) or null. `from` only grows. Two ways
- * from INLINE: an <s> or <u> closes at the </s> or </u> that balances it, not the first, and with
+ * from INLINE: an <s>, <u>, <b> or <i> closes at the close that balances it, not the first, and with
  * `marks` false neither is read (their tags are words).
  */
-function inlineMatches(s, marks = true) {
+function inlineMatches(s, marks = true, linked = false) {
   const lists = new Map();
   const at = new Map();
   const firstIn = (key, make, from) => {
@@ -221,13 +290,72 @@ function inlineMatches(s, marks = true) {
     for (let j = s.indexOf(needle); j !== -1; j = s.indexOf(needle, j + 1)) out.push(j);
     return out;
   };
-  // Each <s> (or <u>) to the close that balances it, from one pass over the run's tags with a
-  // stack: an open never closed has none, and a close with nothing open is words.
+  // The <code>…</code> and <tt>…</tt> runs the reading opens, read as inline reads them: this
+  // level's matches with <s> <u> <b> and <i> as words (a mark's words are read as if in its place),
+  // and the words of each '' ''' or ''''' run, [url words] link and [[ ]] read again as their own string,
+  // so no scan there runs past their close, and a <code> they swallow holds nothing. Each level
+  // reads its runs' words once, as inline does, to MAX_DEPTH.
+  let codeRuns;
+  const codeIn = (run, offset, depth, inLink) => {
+    if (depth >= MAX_DEPTH) return;
+    const flat = inlineMatches(run, false);
+    for (let from = 0, r; (r = flat.exec(from)); from = r.end) {
+      const { m } = r;
+      // In a link's words a link is its words as written, as inline reads it: no code opens in it.
+      if (inLink && (m[4] !== undefined || m[6] !== undefined || m[8] !== undefined)) continue;
+      const quotes = m[1] !== undefined ? 1 : m[2] !== undefined ? 2 : m[3] !== undefined ? 3 : 0;
+      if (quotes) codeIn(m[quotes], offset + m.index + [0, 5, 3, 2][quotes], depth + 1, inLink);
+      else if (m[6] !== undefined && m[7]?.trim()) {
+        const words = m[7].trim();
+        codeIn(words, offset + r.end - 1 - m[7].length + m[7].indexOf(words), depth + 1, true);
+      } else if (m[4] !== undefined) wikiCode(m[4], offset + m.index + 2, depth + 1, inLink);
+      else if (m[9] !== undefined) codeRuns.push([offset + m.index, offset + r.end]);
+    }
+  };
+  // A [[ ]]'s words as wiki() reads them, each read for code as its own string at its place in the
+  // run: a file's caption, a wikilink's words after its first |, else its page (both in a link); a
+  // category and an empty page have none (wiki() writes the latter as words), and a page name holding
+  // a held piece is read whole, as inline then reads it.
+  const wikiCode = (inner, offset, depth, inLink) => {
+    const parts = pipes(inner);
+    const at = [0];
+    for (let k = 1; k < parts.length; k++) at.push(at[k - 1] + parts[k - 1].length + 1);
+    const read = (k, words, linkWords) => words && codeIn(words, offset + at[k] + parts[k].indexOf(words), depth, linkWords);
+    const target = parts[0].trim();
+    const page = target.replace(/^:/, '');
+    if (HOLDS.test(parts[0])) codeIn(inner, offset, depth, inLink);
+    else if (/^(?:Category):/i.test(target)) return;
+    else if (/^(?:File|Image):/i.test(target)) {
+      const k = parts.findLastIndex((o, j) => j > 0 && o.trim() !== '' && !FILE_OPT.test(o.trim()));
+      if (k > 0) read(k, parts[k].trim(), false);
+    } else if (page === '') return;
+    else if (parts.length > 1 && parts.slice(1).join('|').trim() !== '') codeIn(inner.slice(at[1]), offset + at[1], depth, true);
+    else read(0, page, true);
+  };
+  const codeSpans = () => {
+    if (!codeRuns) {
+      codeRuns = [];
+      codeIn(s, 0, 0, linked);
+    }
+    return codeRuns;
+  };
+  // Positions (in order) outside every code run: a tag inside one is the code's words.
+  const outsideCode = (positions) => {
+    const runs = codeSpans();
+    let r = 0;
+    return positions.filter((p) => {
+      while (r < runs.length && runs[r][1] <= p) r++;
+      return !(r < runs.length && runs[r][0] <= p);
+    });
+  };
+  // Each <s>, <u>, <b> or <i> to the close that balances it, from one pass over the run's tags with a
+  // stack: an open never closed has none, a close with nothing open is words, and neither counts
+  // inside <code> or <tt>, whose words they are.
   const balanced = new Map();
   const closeOf = (tag, i) => {
     if (!balanced.has(tag)) {
-      const opens = every(`<${tag}>`)();
-      const closes = every(`</${tag}>`)();
+      const opens = outsideCode(every(`<${tag}>`)());
+      const closes = outsideCode(every(`</${tag}>`)());
       const pairs = new Map();
       const open = [];
       for (let a = 0, b = 0; b < closes.length;) {
@@ -275,9 +403,9 @@ function inlineMatches(s, marks = true) {
       return r;
     }
     if (c === '<') {
-      const tag = (marks ? ['code', 'tt', 's', 'u'] : ['code', 'tt']).find((name) => s.startsWith(`<${name}>`, i));
+      const tag = (marks ? ['code', 'tt', ...Object.keys(TAG_MARKS)] : ['code', 'tt']).find((name) => s.startsWith(`<${name}>`, i));
       if (tag) {
-        const mark = tag === 's' || tag === 'u';
+        const mark = Object.hasOwn(TAG_MARKS, tag);
         const j = mark ? closeOf(tag, i) : firstIn(`</${tag}>`, every(`</${tag}>`), i + tag.length + 2);
         const group = mark ? 14 : 9;
         if (j !== -1) return match(i, s.slice(i, j + tag.length + 3), [[group, tag], [group + 1, s.slice(i + tag.length + 2, j)]]);
@@ -446,18 +574,18 @@ export function fromWikitext(wikitext, limits) {
     .join('');
   src = replacePaired(src, /<(references)\b/gi, /<\/(references)\s*>/gi, (m) => `${NOTES}${lines(m)}`, (i, gt) => (src[gt - 1] === '/' && gt - 1 >= i + 11 ? `${NOTES}${lines(src.slice(i, gt + 1))}` : null));
 
-  // ''''' ''' '' (an edge ' left for the outer run), [[ ]] with one level of [[ ]] or [ ] inside, [url words], a bare URL, <code>, <s> and <u>, <br>, held text, magic words.
+  // ''''' ''' '' (an edge ' left for the outer run), [[ ]] with one level of [[ ]] or [ ] inside, [url words], a bare URL, <code>, <s> <u> <b> and <i>, <br>, held text, magic words.
   // INLINE, read by inlineMatches without its scans for a closer that never comes, and with an
-  // <s> or <u> closed where it balances (INLINE's lazy ([\s\S]*?) would take the first close):
-  // /'''''(?!')(.+?)(?<!')'''''(?!')|'''(?!')(.+?)(?<!')'''(?!')|''(?!')(.+?)(?<!')''(?!')|\[\[((?:[^[\]]|\[\[[^[\]]*\]\]|\[[^[\]]*\])+)\]\]([a-z]*)|\[((?:https?|ftp|mailto):[^\s\]\uE001-\uE004]+)(?:[ \t]*([^\]]*))?\]|((?:https?|ftp):\/\/[^\s<>[\]{}|"\uE001-\uE004]*[^\s<>[\]{}|"'.,;:!?)\uE001-\uE004])|<(code|tt)>([\s\S]*?)<\/\9>|<br\s*\/?>|\uE001(\d+)\uE001|\uE002(\d+)\uE002|\uE003(\d+)\uE003|\uE004|__[A-Z]+__|<(s|u)>([\s\S]*?)<\/\14>/g
+  // <s>, <u>, <b> or <i> closed where it balances (INLINE's lazy ([\s\S]*?) would take the first close):
+  // /'''''(?!')(.+?)(?<!')'''''(?!')|'''(?!')(.+?)(?<!')'''(?!')|''(?!')(.+?)(?<!')''(?!')|\[\[((?:[^[\]]|\[\[[^[\]]*\]\]|\[[^[\]]*\])+)\]\]([a-z]*)|\[((?:https?|ftp|mailto):[^\s\]\uE001-\uE004]+)(?:[ \t]*([^\]]*))?\]|((?:https?|ftp):\/\/(?:[^\s<>[\]{}|"'\uE001-\uE004]|'(?!'))*[^\s<>[\]{}|"'.,;:!?)\uE001-\uE004])|<(code|tt)>([\s\S]*?)<\/\9>|<br\s*\/?>|\uE001(\d+)\uE001|\uE002(\d+)\uE002|\uE003(\d+)\uE003|\uE004|__[A-Z]+__|<(s|u|b|i)>([\s\S]*?)<\/\14>/g
 
-  // `depth` counts the runs this one is inside. From MAX_DEPTH on, as all through code, <s> and <u>
+  // `depth` counts the runs this one is inside. From MAX_DEPTH on, as all through code, <s> <u> <b> and <i>
   // are words: marks nest no deeper than validate allows, and each run inside is read once a level.
   function inline(s, linked = false, depth = 0) {
     if (!meter.spend(s.length + 1)) return s ? [text(decode(plainText(s)))] : [];
     const out = [];
     let at = 0;
-    const matches = inlineMatches(s, depth < MAX_DEPTH);
+    const matches = inlineMatches(s, depth < MAX_DEPTH, linked);
     const inner = (run, inLink = linked) => unfile(inline(run, inLink, depth + 1));
     for (let r; (r = matches.exec(at));) {
       const { m } = r;
@@ -488,7 +616,7 @@ export function fromWikitext(wikitext, limits) {
         const href = safeUrl(bare);
         out.push(href === null ? text(bare) : { type: 'link', href, children: [text(bare)] });
       }
-      // In code, <s> and <u> stay its words (<code><s>x</s></code> is the code <s>x</s>), as before they were read.
+      // In code, <s> <u> <b> and <i> stay its words (<code><s>x</s></code> is the code <s>x</s>), as before they were read.
       else if (m[9] !== undefined) out.push({ type: 'code', value: plain(inline(m[10], true, MAX_DEPTH)) });
       else if (m[11] !== undefined) out.push(text(kept[Number(m[11])] ?? ''));
       else if (m[12] !== undefined) out.push(text(`[${m[12]}]`));
@@ -496,9 +624,9 @@ export function fromWikitext(wikitext, limits) {
       else if (m[14] !== undefined) {
         // Its line ends are spaces, as in the paragraph around it; an empty pair marks nothing.
         const kids = inner(m[15]).map((n) => (n.type === 'text' ? text(n.value.replace(/[ \t\n]+/g, ' ')) : n));
-        if (kids.length) out.push({ type: m[14] === 's' ? 'strikethrough' : 'underline', children: kids });
+        if (kids.length) out.push({ type: TAG_MARKS[m[14]], children: kids });
       }
-      else out.push(text(m[0].startsWith('<br') ? ' ' : ''));
+      else if (m[0].startsWith('<br')) out.push({ type: BREAK });
     }
     out.push(text(decode(s.slice(at))));
     return merge(out);
@@ -528,6 +656,32 @@ export function fromWikitext(wikitext, limits) {
   }
 
   const all = src.split('\n');
+  // Where each line starts in src, and how long it was: a line read in part keeps its end, so where
+  // what is left of it starts is its start plus its length less what is left.
+  const lineAt = [];
+  const lineLength = all.map((l) => l.length);
+  for (let i = 0, at = 0; i < all.length; at += all[i].length + 1, i++) lineAt.push(at);
+  const leftAt = (j) => lineAt[j] + lineLength[j] - all[j].length;
+  // Each </blockquote> in src, where it starts and ends, found once in one pass, so each quote finds
+  // its close by a binary search, not by a scan from each opener to a close that may never come.
+  // One in an inline <code> or <tt> (lower case, as the inline reader reads them) is its words; a
+  // <code> no close follows is a word, and once one has none, no later one of its kind has either.
+  const quoteCloses = [];
+  const quoteEnds = new Map();
+  const unclosed = new Set();
+  QUOTE_CLOSE_OR_CODE.lastIndex = 0;
+  for (let c; (c = QUOTE_CLOSE_OR_CODE.exec(src)); ) {
+    if (c[1] === undefined) {
+      quoteCloses.push(c.index);
+      quoteEnds.set(c.index, c.index + c[0].length);
+    } else if (Object.hasOwn(CODE_CLOSE, c[1]) && !unclosed.has(c[1])) {
+      const shut = CODE_CLOSE[c[1]];
+      shut.lastIndex = QUOTE_CLOSE_OR_CODE.lastIndex;
+      const e = shut.exec(src);
+      if (e) QUOTE_CLOSE_OR_CODE.lastIndex = e.index + e[0].length;
+      else unclosed.add(c[1]);
+    }
+  }
   const blocks = [];
   const starts = [];
   const own = (b, line) => {
@@ -557,6 +711,7 @@ export function fromWikitext(wikitext, limits) {
     const l = all[k];
     const line = k + 1;
     let m;
+    let close;
     if (blank(l)) k++;
     else if ((m = /^(={1,6})(.+)\1[ \t]*$/.exec(l)) && m[2].trim()) {
       const content = flat(inline(m[2]));
@@ -584,6 +739,15 @@ export function fromWikitext(wikitext, limits) {
       const entries = [];
       for (; k < all.length && (m = MARKS.exec(all[k])); k++) entries.push({ marks: m[1].slice(0, 8), words: m[2] });
       for (const b of list(entries, 0)) own(b, line);
+    } else if ((m = QUOTE_OPEN.exec(l)) && (close = quoteClose(k, m[0].length)) !== null) {
+      // A quote, from its <blockquote> to the first </blockquote>; what follows the close on its line is
+      // read next, its leading spaces left out (they open no code there).
+      const [j, at, end] = close;
+      const inner = j === k ? l.slice(m[0].length, at) : [l.slice(m[0].length), ...all.slice(k + 1, j), all[j].slice(0, at)].join('\n');
+      const quote = quoteOf(inner);
+      if (quote) own(quote, line);
+      all[j] = all[j].slice(end).replace(/^[ \t]+/, '');
+      k = blank(all[j]) ? j + 1 : j;
     } else if (l.startsWith(' ')) {
       const body = [];
       for (; k < all.length && all[k].startsWith(' ') && !blank(all[k]); k++) body.push(all[k].slice(1));
@@ -591,7 +755,7 @@ export function fromWikitext(wikitext, limits) {
     } else {
       const words = [];
       do words.push(all[k++]);
-      while (k < all.length && !blank(all[k]) && !FIRST.test(all[k]));
+      while (k < all.length && !blank(all[k]) && !FIRST.test(all[k]) && !QUOTE_OPEN.test(all[k]));
       // A paragraph; each file link in it an image or figure block of its own, where it stands.
       let run = [];
       const flush = () => {
@@ -608,6 +772,52 @@ export function fromWikitext(wikitext, limits) {
       }
       flush();
     }
+  }
+
+  /** The line src's offset `at` is in: the last line starting at or before it, by a binary search. */
+  function lineOf(at) {
+    let lo = 0;
+    let hi = lineAt.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (lineAt[mid] <= at) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo - 1;
+  }
+
+  /**
+   * Where the </blockquote> closing a quote opened on line `k` (its opener `from` long) is: its line,
+   * and where its tag starts and ends in what is left of that line; null when none follows.
+   */
+  function quoteClose(k, from) {
+    const close = firstFrom(quoteCloses, leftAt(k) + from);
+    if (close === -1) return null;
+    const j = lineOf(close);
+    const left = leftAt(j);
+    return [j, close - left, quoteEnds.get(close) - left];
+  }
+
+  /**
+   * A quote's words as a blockquote: a last <br />— name, as toWikitext writes a quote's cite, is its
+   * cite, the name's words with any marks in it read and left out; null when it holds neither words nor a cite.
+   */
+  function quoteOf(inner) {
+    let words = inner;
+    let cite = '';
+    let br = null;
+    BR_ALL.lastIndex = 0;
+    for (let b; (b = BR_ALL.exec(inner)); ) br = b;
+    if (br) {
+      const tail = inner.slice(br.index + br[0].length).trim();
+      const name = tail.startsWith('—') ? plain(flat(inline(tail.slice(1)))).replace(/\s+/g, ' ').trim() : '';
+      if (name) {
+        words = inner.slice(0, br.index);
+        cite = name;
+      }
+    }
+    const content = flat(inline(words));
+    return content.length || cite ? { type: 'blockquote', content, ...(cite ? { cite } : {}) } : null;
   }
 
   /** A {| … |} table's inner lines as a table: |- parts rows, ! and | open cells, a first row of ! cells the head (a table of that row alone a head with no rows). */
@@ -686,7 +896,17 @@ export function fromWikitext(wikitext, limits) {
     title = plain(blocks.shift().content);
     starts.shift();
   }
-  const pathOf = (line) => `/blocks/${Math.max(0, starts.findLastIndex((s) => s <= line))}`;
+  // The block a line is in: the last whose start is at or before it, by a binary search (starts only grow).
+  const pathOf = (line) => {
+    let lo = 0;
+    let hi = starts.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (starts[mid] <= line) lo = mid + 1;
+      else hi = mid;
+    }
+    return `/blocks/${Math.max(0, lo - 1)}`;
+  };
   const doc = { ...(title ? { title } : {}), ...(tags.length ? { meta: { tags } } : {}), blocks };
   const notices = found.map(({ name, line }) => ({ code: 'wikitext_template_kept', name, path: pathOf(line), line, fix: `the {{${name}}} template has no doc form; its name and plain arguments are kept as text` }));
   if (cut) {

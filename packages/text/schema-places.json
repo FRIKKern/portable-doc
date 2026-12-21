@@ -1,8 +1,8 @@
 {
   "counts": {
-    "gaps": 111,
-    "textAndBlocks": 89,
-    "probed": 56,
+    "gaps": 107,
+    "textAndBlocks": 86,
+    "probed": 53,
     "oldNames": 2
   },
   "gaps": {
@@ -89,10 +89,6 @@
     "stat-grid.items[].value": "text",
     "stat.dots.of": "other",
     "stat.dots.on": "other",
-    "stats.items[].dots": "other",
-    "stats.items[].label": "text",
-    "stats.items[].source": "text",
-    "stats.items[].value": "text",
     "table.head[]": "inline",
     "table.rows[]": "inline",
     "task-board.snapshot[].criteria": "other",
@@ -148,9 +144,6 @@
     "stat-grid.items[].dots",
     "stat-grid.items[].source",
     "stat-grid.items[].unit",
-    "stats.items[].body",
-    "stats.items[].denom",
-    "stats.items[].unit",
     "task-board.snapshot[].blocked_by",
     "task-board.snapshot[].depth",
     "task-board.snapshot[].worker",

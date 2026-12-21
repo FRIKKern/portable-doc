@@ -51,13 +51,19 @@ test('npm run check is check:fast and then the root tests, the two parts the wor
   assert.equal(pkg.scripts.check, 'npm run check:fast && node scripts/test-files.mjs --run');
 });
 
-test('the test job runs shards 1 and 2 of 2, check:fast in shard 1, one red shard does not cancel the other, and a hung shard stops at 30 min', () => {
+// The rerun guard (scripts/rerun-guard.mjs, decision 0024) runs in every attempt, with no step-level if:, before
+// the tests: on a first attempt it only says so, and on a rerun it measures an earlier timing failure on base and
+// head. It alone gets the token, which reads this run's earlier attempts (actions: read) and nothing more.
+test('the test job runs shards 1 and 2 of 2, check:fast in shard 1, the rerun guard before the tests, one red shard does not cancel the other, and a hung shard stops at 30 min (on a rerun the guard step gets 40 more, the tests still 30)', () => {
   assert.equal(
     jobs().test,
     [
       '    name: test ${{ matrix.shard }}/2',
       RUNS_ON,
-      '    timeout-minutes: 30',
+      '    timeout-minutes: ${{ github.run_attempt > 1 && 70 || 30 }}',
+      '    permissions:',
+      '      contents: read',
+      '      actions: read',
       '    strategy:',
       '      fail-fast: false',
       '      matrix:',
@@ -66,9 +72,18 @@ test('the test job runs shards 1 and 2 of 2, check:fast in shard 1, one red shar
       "          - { shard: 2, first: 'react:build' }",
       ...STEPS,
       '      - run: npm run ${{ matrix.first }}',
+      '      - run: node scripts/rerun-guard.mjs',
+      '        timeout-minutes: 40',
+      '        env:',
+      '          RERUN_GUARD_JOB: test ${{ matrix.shard }}/2',
+      '          RERUN_GUARD_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}',
+      '          GITHUB_TOKEN: ${{ github.token }}',
       '      - run: node scripts/test-files.mjs --run --shard=${{ matrix.shard }}/2',
+      '        timeout-minutes: 30',
     ].join('\n'),
   );
+  // RERUN_GUARD_JOB is the job's name above: the guard looks the shard up by it in the earlier attempts.
+  assert.equal(text.split('${{ github.token }}').length, 2, 'the token is passed to the rerun guard and nowhere else');
 });
 
 test('the job named check needs every other job, always runs, runs no repo code, and is green only when all of them succeeded', () => {
@@ -101,6 +116,19 @@ test('every job runs on the Studio only for this repository\'s own code with the
   assert.doesNotMatch(text, /pull_request_target|workflow_run/);
 });
 
+// Z8. Independent witnesses from both collection roots. A canned list
+// otherwise agrees with shards computed from that same list.
+test('Z8 the collector lists the actual script and MCP tests', { timeout: 5000 }, () => {
+  const whole = spawnSync(process.execPath, ['scripts/test-files.mjs'], { cwd: root, encoding: 'utf8', timeout: 4000 });
+  assert.equal(whole.status, 0, whole.stderr);
+  const files = whole.stdout.trim().split('\n');
+  for (const dir of ['scripts', 'packages/mcp']) {
+    const expected = fs.readdirSync(new URL(dir, root)).filter((name) => name.endsWith('.test.mjs')).sort();
+    assert.ok(expected.length > 0, dir);
+    assert.deepEqual(files.filter((file) => file.startsWith(dir + '/')).sort(), expected.map((name) => dir + '/' + name));
+  }
+});
+
 test('the shards together list every test file exactly once', () => {
   const whole = list();
   assert.equal(whole.status, 0, whole.stderr);
@@ -116,6 +144,45 @@ test('the shards together list every test file exactly once', () => {
       seen.push(...part);
     }
     assert.deepEqual(seen.sort(), [...files].sort(), `${n} shards`);
+  }
+});
+
+// Z8. Run the actual collector with one synthetic file and two valid shards.
+// Record its directory reads and intercept child launches so even a broken
+// guard cannot start unbounded Node discovery. No test execution or CI timing.
+test('Z8 refuses an empty shard of a non-empty suite before launching Node', { timeout: 5000 }, () => {
+  const preload = `
+    import fs from 'node:fs';
+    import child from 'node:child_process';
+    import { syncBuiltinESMExports } from 'node:module';
+    import path from 'node:path';
+    let reads = 0;
+    fs.readdirSync = (dir, options) => {
+      if (options?.withFileTypes) return [];
+      if (path.basename(dir) !== 'scripts') throw new Error('unexpected directory');
+      reads++;
+      return ['only.test.mjs'];
+    };
+    child.spawnSync = (cmd, args) => {
+      if (cmd !== 'git') console.log(JSON.stringify(args));
+      return { status: 0, stdout: '' };
+    };
+    syncBuiltinESMExports();
+    process.on('exit', () => console.log('suite reads', reads));
+  `;
+  const run = (...args) => spawnSync(process.execPath, [
+    '--import', 'data:text/javascript,' + encodeURIComponent(preload), 'scripts/test-files.mjs', ...args,
+  ], { cwd: root, encoding: 'utf8', timeout: 1200, env: { ...process.env, TEST_CONCURRENCY: '' } });
+
+  const first = run('--shard=1/2', '--run');
+  assert.equal(first.status, 0, first.stderr);
+  assert.equal(first.stderr, 'test-files: shard 1/2 has 1 of 1 test files\n');
+  assert.equal(first.stdout, '["--test","scripts/only.test.mjs"]\nsuite reads 1\n');
+  for (const args of [[], ['--run']]) {
+    const empty = run('--shard=2/2', ...args);
+    assert.equal(empty.status, 1, empty.stderr);
+    assert.equal(empty.stderr, 'test-files: shard 2/2 has no test files\n');
+    assert.equal(empty.stdout, 'suite reads 1\n');
   }
 });
 

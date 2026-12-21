@@ -119,6 +119,7 @@ export function fromBBCode(text, limits) {
     if (/\S/.test(s)) {
       blank = false;
       para.worded = true; // the paragraph has words: kept as it grows, so no test reads its pieces again
+      para.words = (para.words ?? 0) + 1;
     }
   };
   // A line all in bold, one size, at the top or in a spoiler: a heading. In a [size=] of a level 1 to 3
@@ -139,6 +140,12 @@ export function fromBBCode(text, limits) {
     if (!first || !/^\u200b+$/.test(first.text)) return null;
     if (first.b || first.i || first.u || first.s || first.sup || first.sub || first.code || first.href || first.size != null) return null;
     return allBold(para.pieces.slice(1).filter((p) => /\S/.test(p.text))) ? first : null;
+  };
+  const zwLead = () => {
+    const first = para.pieces[0];
+    if (!first || !/^\u200b+\s*$/.test(first.text)) return null;
+    if (first.b || first.i || first.u || first.s || first.sup || first.sub || first.code || first.href || first.size != null) return null;
+    return first;
   };
   const unmark = () => {
     const first = marked();
@@ -280,7 +287,17 @@ export function fromBBCode(text, limits) {
       const [body, after] = raw(name, end);
       if (!meter.spend((after - end) * (stack.length + 1))) return -1;
       // On a line of its own, but not on an item's [*] line: there it is the item's words.
-      const alone = !cell && !para.level && !para.worded && !(isList(box()) && box().starLine === line) && /^[ \t]*(?:\n|$)/.test(src.slice(after, after + 200));
+      const lineEnd = /^[ \t]*(?:\n|$)/.test(src.slice(after, after + 200));
+      const placed = !cell && !para.level && !(isList(box()) && box().starLine === line) && lineEnd;
+      // toBBCode's zero-width space before a paragraph whose inline code would read as a code block:
+      // a run of them, in no mark, is the paragraph's only word so far, on this same line. One is
+      // dropped, and the code stays inline. A paragraph is tried once, so a long run is read once.
+      if (name === 'code' && !value && !body.includes('\n') && placed && para.worded && para.words === 1 && !para.lines && !para.zwTried) {
+        para.zwTried = true;
+        const lead = zwLead();
+        if (lead) lead.text = lead.text.replace(ZWSP, '');
+      }
+      const alone = placed && !para.worded;
       if (name === 'url') piece(body.trim(), { href: safeUrl(body.trim()) ?? on.href });
       else if (name === 'img' && !cell) {
         const at = safeImageUrl(body.trim());

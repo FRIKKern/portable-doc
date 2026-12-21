@@ -338,24 +338,38 @@ test('a raw tag a label, mark or wikilink opens, with a close after it, scales w
 });
 
 test('a backtick in a raw text, paired past its close or not, scales with the source length (census v2 F)', () => {
+  // Each shape with the smaller of the two sizes it is read at; the larger is 4 times it.
+  // 2000 vs 8000 keeps the 4x ratio and < 6x bar while avoiding 0-CPU tick readings on fast Linux runners.
+  // The last shape is one paragraph that costs little per repetition (about 1.5 ms of CPU at 2000 on a Mac mini),
+  // so one collection decided its pairs there: GitHub's ubuntu runners read 6.65x on it with no quadratic in it
+  // (check run 50624829688). Its CPU per repetition is no higher at 16000 than at 2000, so it is measured past the
+  // young-heap step, at 16000 to 64000, as census v2 H's first shape is (decision 0019).
+  // The second shape is one paragraph too, with no quadratic in it. At 2000 to 8000 its tail came near the bar:
+  // 5.87x on hosted ubuntu (#3700), and 6 of 500 readings at 6x or more on a loaded Mac mini. In the same hosted
+  // job (#3704, 60 interleaved readings per size), 8000 to 32000 read a max of 4.89x against 5.20x and a p90 of
+  // 4.57x against 4.73x, so it is read there. A quadratic on backticks in raw text still reads 16x there (#3705).
+  // The fourth shape is one paragraph as well, with no quadratic in it. At 2000 to 8000 hosted ubuntu read it at 6x or
+  // more three times (6.18x on main ab5e9815, 6.02x on #3242, 6.25x on #3527). In one hosted run (#3707: 60
+  // interleaved readings per size, over its two test jobs), 8000 to 32000 read a max of 5.00x against 5.90x and a p95
+  // of 4.48x against 5.00x; 4000 to 16000 read no better than 2000 to 8000. So it is read at 8000 to 32000. A
+  // quadratic on code spans paired inside a closed raw text still reads over 6x there (#3708).
   const shapes = [
-    (n) => 'w0x <style>/**`</style>w1x` w2x\n\n'.repeat(n),
-    (n) => 'w0x <style>/**`</style>w1x` w2x '.repeat(n),
-    (n) => 'a <style>`x</style> b '.repeat(n),
-    (n) => 'a <style>`</style> b` c </style> d `e` '.repeat(n),
-    (n) => 'w0x<style>~~```</style>w1x~~</style>\n\n'.repeat(n),
-    (n) => '| a | b |\n| --- | --- |\n' + '| w0x <style>`</style> w1x` | w2x |\n'.repeat(n),
-    (n) => `w0x <style>\`x${'</style> w1x '.repeat(n)}\` </style> w2x`,
+    [2000, (n) => 'w0x <style>/**`</style>w1x` w2x\n\n'.repeat(n)],
+    [8000, (n) => 'w0x <style>/**`</style>w1x` w2x '.repeat(n)],
+    [2000, (n) => 'a <style>`x</style> b '.repeat(n)],
+    [8000, (n) => 'a <style>`</style> b` c </style> d `e` '.repeat(n)],
+    [2000, (n) => 'w0x<style>~~```</style>w1x~~</style>\n\n'.repeat(n)],
+    [2000, (n) => '| a | b |\n| --- | --- |\n' + '| w0x <style>`</style> w1x` | w2x |\n'.repeat(n)],
+    [16000, (n) => `w0x <style>\`x${'</style> w1x '.repeat(n)}\` </style> w2x`],
   ];
-  for (const shape of shapes) {
+  for (const [small, shape] of shapes) {
     const measure = (n) => {
       const source = shape(n);
       return threadMicros(() => fromMarkdown(source));
     };
     measure(1000);
     // Linear is 4x; quadratic would be 16x. growthRatio reads it from paired runs (decision 0020).
-    // 2000 vs 8000 keeps the 4x ratio and < 6x bar while avoiding 0-CPU tick readings on fast Linux runners.
-    const ratio = growthRatio(measure, 2000, 8000);
+    const ratio = growthRatio(measure, small, small * 4);
     assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
   }
 });

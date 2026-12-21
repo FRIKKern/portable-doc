@@ -176,7 +176,7 @@ export function fromJats(xml, limits) {
   }
   function mark(n) {
     if (SKIP.has(n.name)) return [];
-    if (MARKS[n.name]) return [{ type: MARKS[n.name], children: inline(n) }];
+    if (Object.hasOwn(MARKS, n.name)) return [{ type: MARKS[n.name], children: inline(n) }];
     if (n.name === 'monospace') return [{ type: 'code', value: squash(textOf(n)) }];
     if (n.name === 'sup' || n.name === 'sub') return [{ ...text(squash(textOf(n))), marks: [n.name] }];
     if (n.name === 'ext-link' || n.name === 'uri') {

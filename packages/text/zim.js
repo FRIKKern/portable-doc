@@ -30,13 +30,18 @@ const ZWSP = '​';
 const RISK = /(?:\*{2,}|\/{2,}|_{2,}|~{2,}|\[{2,}|\{{2,}|[\^_]\{|(?<!\S)@(?=[\p{L}\p{N}_-]))+/gu;
 // Two runs side by side that would make a mark of their ends: a zero-width space goes between.
 const JOINS = new Set(['**', '//', '__', '~~', "''", '[[', '{{', '^{', '_{']);
+// The last char written is kept by hand: out.at(-1) flattened the growing string each part, so many
+// parts took time squared.
 function glue(parts) {
-  let out = '';
+  const out = [];
+  let last = '';
   for (const p of parts) {
-    if (out !== '' && p !== '' && JOINS.has(out.at(-1) + p[0])) out += ZWSP;
-    out += p;
+    if (p === '') continue;
+    if (last !== '' && JOINS.has(last + p[0])) out.push(ZWSP);
+    out.push(p);
+    last = p.at(-1);
   }
-  return out;
+  return out.join('');
 }
 // The marks the words being written sit in, as their closers' first chars: ** // ~~ __ as * / ~ _. Zim closes a
 // mark at the first closer after it, one in ''verbatim'' too, so a verbatim run inside a mark parts each pair of
@@ -136,9 +141,11 @@ const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.cont
 const MARKS = { strong: ['**'], em: ['//'], s: ['~~'], u: ['__'], sup: ['^{', '}'], sub: ['_{', '}'] };
 const wrapMark = (w, s) => effect(MARKS[w][0], s, MARKS[w][1]);
 // Code on one line, its words as written: ''code''; one holding '' is escaped text, as verbatim cannot hold it.
+// A space at its edge stays inside, as fromZim keeps it: code ' ab' between x and y is x'' ab''y, not x''ab''y,
+// which reads back as xaby.
 function mono(v) {
-  const s = oneLine(str(v));
-  if (s === '') return v === '' ? '' : ' ';
+  const s = str(v).replace(/\s+/g, ' ');
+  if (s.trim() === '') return v === '' ? '' : ' ';
   return s.includes("''") || s.startsWith("'") || s.endsWith("'") ? esc(s) : `''${part(s)}''`;
 }
 
@@ -168,16 +175,86 @@ function leaf(n, linked) {
       default: break;
     }
   }
-  let out = inMarks(wraps, () => (href !== undefined ? link(href, text) : code ? mono(text) : esc(text)));
-  for (const w of wraps) out = wrapMark(w, out);
+  const write = (words, ws) => {
+    let out = inMarks(ws, () => (href !== undefined ? link(href, words) : code ? mono(words) : esc(words)));
+    for (const w of ws) out = wrapMark(w, out);
+    return out;
+  };
+  // Zim closes ^{sup} and _{sub} at the first } and has no escape for one, so words holding a } are written in
+  // pieces: each run between the }s with the marks up to the outermost sup or sub, each } with those marks but
+  // sup and sub; a mark outside them wraps the pieces once. Sup a}b is ^{a}}^{b}, read back as sup a, }, sup b,
+  // never as sup a then the words }b} after it. The split is of the words, before they are escaped or wrapped:
+  // each piece is escaped as words of its own (an @ a piece opens is no tag), and a bold, code or link inside the
+  // sup is whole in each piece. One split, so linear time.
+  const last = Math.max(wraps.lastIndexOf('sup'), wraps.lastIndexOf('sub'));
+  if (last === -1 || !text.includes('}')) return write(text, wraps);
+  const inner = wraps.slice(0, last + 1);
+  const outer = wraps.slice(last + 1);
+  const shut = inner.filter((w) => w !== 'sup' && w !== 'sub');
+  let out = inMarks(outer, () => {
+    const pieces = [];
+    text.split('}').forEach((words, i) => {
+      if (i > 0) pieces.push(write('}', shut));
+      if (words !== '') pieces.push(write(words, inner));
+    });
+    return glue(pieces);
+  });
+  for (const w of outer) out = wrapMark(w, out);
   return out;
+}
+
+// A web address a run's words end in reads on through a mark's ** // ~~ __ ^{ or _{ right after it, as
+// Zim and fromZim take every address character, so https://a.b then italic x would read back as the one
+// link https://a.b//x//. Such an address goes in [[ ]], which ends it: [[https://a.b]]//x//. Each part is
+// walked back once, from its end to the address's scheme, so a long run of words writes in linear time.
+const OPENS = /^(?:\*\*|\/\/|~~|__|[\^_]\{)/;
+const WRAPS = new Set(['bold', 'strong', 'italic', 'em', 'strike', 's', 'strikethrough', 'underline', 'highlight', 'mark', 'sup', 'superscript', 'sub', 'subscript', 'code']);
+// A text leaf written as its escaped words alone, with no mark, code or link of its own around them.
+const plainLeaf = (n, linked) => isMap(n) && str(n.type) === 'text' && asList(n.marks).every((m) => !WRAPS.has(markName(m)) && (linked || markName(m) !== 'link'));
+function bareBeforeMark(parts, nodes, linked) {
+  for (let i = 1; i < parts.length; i++) {
+    if (!OPENS.test(parts[i])) continue;
+    // Back over the plain leaves before this part, char by char: a char no address holds, or a
+    // ** ~~ __ or // of no scheme's, means the words end in no bare address.
+    let next = '';
+    let found = null;
+    for (let j = i - 1; j >= 0 && found === null && plainLeaf(nodes[j], linked); j--) {
+      const s = parts[j];
+      // glue() puts a zero-width space between two parts that would make a pair (https:/ then /a.b),
+      // and no address holds one: the words there end in no bare address.
+      if (next !== '' && s !== '' && JOINS.has(s.at(-1) + next)) break;
+      let k = s.length - 1;
+      for (; k >= 0; k--) {
+        const c = s[k];
+        if (!ADDRESS_CHAR.test(c)) break;
+        if (c === next && (c === '*' || c === '~' || c === '_')) break;
+        if (c === '/' && next === '/') {
+          const scheme = /(?:https?|ftp):$/.exec(s.slice(Math.max(0, k - 6), k));
+          if (scheme) found = [j, k - scheme[0].length];
+          break;
+        }
+        next = c;
+      }
+      if (k >= 0) break;
+    }
+    if (found === null) continue;
+    const [j, at] = found;
+    // A [ of the words just before is parted from the [[, as glue() parts one across runs: [[[ would open the link early.
+    const before = parts[j].slice(0, at);
+    parts[j] = `${before}${before.endsWith('[') ? ZWSP : ''}[[${parts[j].slice(at)}`;
+    parts[i - 1] += ']]';
+  }
+  return parts;
 }
 
 /** Inline content as Zim, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
 function inline(nodes, depth = 0, linked = false) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
   if (typeof nodes === 'string' || typeof nodes === 'number') return esc(str(nodes));
-  if (Array.isArray(nodes)) return glue(unwrap(nodes).map((n) => inline(n, depth + 1, linked)));
+  if (Array.isArray(nodes)) {
+    const ns = unwrap(nodes);
+    return glue(bareBeforeMark(ns.map((n) => inline(n, depth + 1, linked)), ns, linked));
+  }
   if (!isMap(nodes)) return '';
   const n = nodes;
   const kids = () => inline(asList(n.children), depth + 1, linked);
