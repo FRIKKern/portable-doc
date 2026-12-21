@@ -42,7 +42,8 @@ const MARK = /^<\/?(?:a|b|strong|i|em|del|s|strike|code)(?:[\s/][^<>]*)?>$/i;
 const PUNCT = /[!-/:-@[-`{-~]/g;
 
 const decode = (s) => s.replace(ENTITY, (ref) => parser.utils.unescapeAll(ref));
-const squash = (s) => s.replace(/\s+/g, ' ').trim();
+// White space as XML has it (space, tab, CR, LF): a no-break space is a word character, never folded or trimmed.
+const squash = (s) => s.replace(/[ \t\n\r]+/g, ' ').replace(/^ | $/g, '');
 const plain = (s) => squash(s).replace(PUNCT, '\\$&');
 // An outline's text, inline HTML: mark tags kept for readMarkdown, <br> a space, other tags dropped, the
 // words between them with their references (&lt; &amp; &copy;) read, then escaped as Markdown text.
@@ -188,12 +189,15 @@ export function fromOpml(text, limits) {
       if (!said && !box && !paras.length && !n.kids.length) continue;
       if (kind !== null && kind !== !!box) run++;
       kind = !!box;
-      push(`${pad}${run % 2 ? '*' : '-'} ${box ? `[${box.checked ? 'x' : ' '}] ` : ''}${said}`, n.line);
-      for (const p of paras) {
+      // An item with no words starts with its note: an empty first line then a blank one would end the item
+      // there, its note a paragraph after the list and its children a list of their own.
+      const rest = said ? paras : paras.slice(1);
+      push(`${pad}${run % 2 ? '*' : '-'} ${box ? `[${box.checked ? 'x' : ' '}] ` : ''}${said || (paras[0] ?? '')}`, n.line);
+      for (const p of rest) {
         push('', n.line);
         push(`${pad}  ${p}`, n.line);
       }
-      if (paras.length && n.kids.length) push('', n.line);
+      if (rest.length && n.kids.length) push('', n.line);
       list(n.kids, `${pad}  `);
     }
   };
@@ -208,14 +212,16 @@ export function fromOpml(text, limits) {
     for (const n of nodes) {
       // A leaf with a _note is a list item, as outliners write one; only toOpml's mark makes it a heading,
       // so a heading with only paragraphs under it reads back as both, not "Summary All done." in one item.
-      if ((!n.kids.length && (n.attrs.get('_heading') ?? '').trim().toLowerCase() !== 'true') || task(n)) {
+      // An outline with no words is an item too, as toOpml writes an empty item over a nested list: as a
+      // heading it had nothing to say and its children moved up a level.
+      const said = words(n);
+      if ((!n.kids.length && (n.attrs.get('_heading') ?? '').trim().toLowerCase() !== 'true') || task(n) || !said) {
         leaves.push(n);
         continue;
       }
       flush();
       gap(n.line);
-      const said = words(n);
-      if (said) push(`${'#'.repeat(level + 1)} ${said}`, n.line);
+      push(`${'#'.repeat(level + 1)} ${said}`, n.line);
       for (const p of notes(n)) {
         gap(n.line);
         push(p, n.line);

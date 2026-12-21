@@ -183,3 +183,137 @@ test('a table cell keeps each \\ before a |: code toDocBook writes as grep a\\|b
   assert.deepEqual(back.blocks, doc.blocks);
   assert.ok(validate(back).ok, JSON.stringify(validate(back)));
 });
+
+test('an <itemizedlist role="checklist">, which toDocBook writes for a checklist, reads back as that checklist, ticks and nesting kept', () => {
+  const t = (value) => ({ type: 'text', value });
+  const doc = {
+    blocks: [
+      {
+        type: 'list',
+        ordered: false,
+        task: true,
+        items: [
+          { content: [t('Water the beds')], checked: true },
+          { content: [t('[x] is written, not ticked')], checked: false, children: [{ type: 'list', ordered: false, items: [[t('rake')]] }] },
+          { content: [{ type: 'strong', children: [t('Seed')] }, t(' the rows')], checked: true },
+        ],
+      },
+    ],
+  };
+  const xml = toDocBook(doc);
+  assert.match(xml, /<itemizedlist role="checklist"><listitem role="checked">/);
+  const back = fromDocBook(xml).doc;
+  assert.deepEqual(back.blocks, doc.blocks);
+  assert.ok(validate(back).ok, JSON.stringify(validate(back)));
+
+  // Any role but checked is a [ ]; a list with no checklist role, or an orderedlist, stays a plain list.
+  const read = (xml) => fromDocBook(`<article>${xml}</article>`).doc.blocks;
+  assert.deepEqual(read('<itemizedlist role="Checklist"><listitem role="CHECKED"><para>a</para></listitem><listitem><para>b</para></listitem></itemizedlist>'), [
+    { type: 'list', ordered: false, task: true, items: [{ content: [t('a')], checked: true }, { content: [t('b')], checked: false }] },
+  ]);
+  assert.deepEqual(read('<itemizedlist><listitem role="checked"><para>a</para></listitem></itemizedlist>'), [{ type: 'list', ordered: false, items: [[t('a')]] }]);
+  assert.deepEqual(read('<orderedlist role="checklist"><listitem role="checked"><para>a</para></listitem></orderedlist>'), [{ type: 'list', ordered: true, items: [[t('a')]] }]);
+  // An item that opens with no paragraph keeps its words and its box, never a stray [x] in its words.
+  assert.deepEqual(read('<itemizedlist role="checklist"><listitem role="checked"><programlisting>x</programlisting></listitem><listitem role="checked"><para>b</para></listitem></itemizedlist>'), [
+    { type: 'list', ordered: false, task: true, items: [{ content: [{ type: 'code', value: 'x' }], checked: true }, { content: [t('b')], checked: true }] },
+  ]);
+});
+
+test('an empty checklist item, which toDocBook writes as <para/>, reads back with its box, a list under it kept', () => {
+  const t = (value) => ({ type: 'text', value });
+  const read = (xml) => fromDocBook(`<article>${xml}</article>`).doc;
+  const empty = read('<itemizedlist role="checklist"><listitem role="checked"><para/></listitem><listitem role="unchecked"><para></para></listitem><listitem role="unchecked"><para>b</para></listitem></itemizedlist>');
+  assert.deepEqual(empty.blocks, [
+    { type: 'list', ordered: false, task: true, items: [{ content: [], checked: true }, { content: [], checked: false }, { content: [t('b')], checked: false }] },
+  ]);
+  assert.ok(validate(empty).ok, JSON.stringify(validate(empty)));
+  const nested = read('<itemizedlist role="checklist"><listitem role="checked"><para/><itemizedlist><listitem><para>c</para></listitem></itemizedlist></listitem><listitem role="unchecked"><para>b</para></listitem></itemizedlist>');
+  assert.deepEqual(nested.blocks, [
+    {
+      type: 'list',
+      ordered: false,
+      task: true,
+      items: [
+        { content: [], checked: true, children: [{ type: 'list', ordered: false, items: [[t('c')]] }] },
+        { content: [t('b')], checked: false },
+      ],
+    },
+  ]);
+  assert.ok(validate(nested).ok, JSON.stringify(validate(nested)));
+
+  // The same through toDocBook: empty items, ticked or not, one holding a checklist of its own.
+  const doc = {
+    blocks: [
+      {
+        type: 'list',
+        ordered: false,
+        task: true,
+        items: [
+          { content: [], checked: true },
+          { content: [], checked: false, children: [{ type: 'list', ordered: false, task: true, items: [{ content: [], checked: true }, { content: [t('d')], checked: false }] }] },
+          { content: [t('e')], checked: true },
+        ],
+      },
+    ],
+  };
+  const back = fromDocBook(toDocBook(doc)).doc;
+  assert.deepEqual(back.blocks, doc.blocks);
+  assert.ok(validate(back).ok, JSON.stringify(validate(back)));
+
+  // A file that holds U+FFFF, as written or as a reference, keeps it as text; there an empty item is dropped, as before.
+  for (const ffff of ['\uffff', '&#xFFFF;', '&#65535;']) {
+    assert.deepEqual(read(`<itemizedlist role="checklist"><listitem role="checked"><para/></listitem><listitem role="checked"><para>${ffff}b</para></listitem></itemizedlist>`).blocks, [
+      { type: 'list', ordered: false, task: true, items: [{ content: [t('\uffffb')], checked: true }] },
+    ]);
+  }
+});
+
+test('a checklist of 50,000 items, words or empty, is read in linear time', () => {
+  for (const words of ['a', '']) {
+    const items = `<listitem role="checked"><para>${words}</para></listitem>`.repeat(50_000);
+    const { doc } = underBudget(3000, () => fromDocBook(`<article><itemizedlist role="checklist">${items}</itemizedlist></article>`));
+    assert.ok(validate(doc).ok);
+    assert.equal(doc.blocks[0].task, true);
+    assert.equal(doc.blocks[0].items.length, 50_000);
+    assert.ok(doc.blocks[0].items.every((i) => i.checked === true && i.content.length === (words ? 1 : 0)));
+  }
+});
+
+test('marked runs side by side, as toDocBook writes two runs of one mark, read back as their words, no * or ` added', () => {
+  const t = (value, marks) => ({ type: 'text', value, marks });
+  const words = (value) => [{ type: 'text', value }];
+  const as = { italic: { type: 'em', children: words('abcd') }, bold: { type: 'strong', children: words('abcd') }, code: { type: 'code', value: 'abcd' } };
+  for (const mark of ['italic', 'bold', 'code']) {
+    const blocks = [{ type: 'paragraph', content: [t('ab', [mark]), t('cd', [mark]), t(' end', [])] }];
+    const { doc } = fromDocBook(toDocBook({ title: 'Runs', blocks }));
+    assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [as[mark], { type: 'text', value: ' end' }] }]);
+  }
+  const { doc } = fromDocBook('<article><section><title><literal>q</literal><code>r</code></title><para><emphasis role="bold">x</emphasis><emphasis role="strong">y</emphasis><emphasis>z</emphasis><literal>q</literal><code>r</code></para></section></article>');
+  assert.deepEqual(doc.blocks, [
+    { type: 'heading', level: 2, content: [{ type: 'code', value: 'qr' }] },
+    { type: 'paragraph', content: [{ type: 'strong', children: words('xy') }, { type: 'em', children: words('z') }, { type: 'code', value: 'qr' }] },
+  ]);
+});
+
+test('50,000 marked runs side by side are read in linear time, as one run', () => {
+  const { doc } = underBudget(3000, () => fromDocBook(`<article><para>${'<emphasis>a</emphasis>'.repeat(50_000)}</para></article>`));
+  assert.ok(validate(doc).ok);
+  const [run, ...more] = doc.blocks[0].content;
+  assert.equal(more.length, 0);
+  assert.equal(run.type, 'em');
+  assert.equal(run.children.length, 1);
+  assert.ok(run.children[0].value === 'a'.repeat(50_000), 'one run of 50,000 a, no * among them');
+});
+
+test('marked runs side by side that hold code side by side read back as one code run, no ` added', () => {
+  const read = (para) => fromDocBook(`<article><para>${para}</para></article>`).doc.blocks;
+  const code = (value) => ({ type: 'code', value });
+  assert.deepEqual(read('<emphasis><literal>a</literal></emphasis><emphasis><literal>b</literal></emphasis>'), [{ type: 'paragraph', content: [{ type: 'em', children: [code('ab')] }] }]);
+  assert.deepEqual(read('<emphasis role="bold"><emphasis><code>a</code></emphasis></emphasis><emphasis role="bold"><emphasis><code>b</code></emphasis></emphasis>'), [
+    // Bold round italic, as the file nests them: code at a mark's edge is written in <strong> and <em> tags.
+    { type: 'paragraph', content: [{ type: 'strong', children: [{ type: 'em', children: [code('ab')] }] }] },
+  ]);
+  const t = (value) => ({ type: 'text', value, marks: ['italic', 'code'] });
+  const { doc } = fromDocBook(toDocBook({ title: 'Runs', blocks: [{ type: 'paragraph', content: [t('a'), t('b')] }] }));
+  assert.equal(JSON.stringify(doc.blocks).includes('`'), false);
+});

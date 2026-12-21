@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // toJira: a PortableDoc document as Jira wiki markup, the text a Jira issue or comment takes.
-// h1. to h6. headings, *bold*, _italic_, {{monospace}}, [words|url] links, * and # lists,
+// h1. to h6. headings, *bold*, _italic_, {{monospace}}, ^sup^ and ~sub~, [words|url] links, * and # lists,
 // || head || cells, {code} and {noformat}, {info} {tip} {note} {warning} panels, !url! images,
 // ---- and the doc's notes as a numbered list at the end. Each field is read as the plain-text
 // writer reads it, as toWikitext and toConfluence do, so the word test (writers-keep-words.test.mjs)
@@ -70,12 +70,45 @@ const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : ''
 const markAttr = (m, k) => (isMap(m) ? str((isMap(m.attrs) ? m.attrs[k] : undefined) ?? m[k]) : '');
 const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.content) && n.content.length ? n.content : [n]));
 const MARKS = { strong: '*', em: '_', s: '-', u: '+' };
+// The character of the outermost effect a node is wrapped in, or ''. A text run's first effect mark
+// is its outermost, as leaf applies them last to first.
+const RIM = { strong: '*', bold: '*', em: '_', italic: '_', strike: '-', s: '-', strikethrough: '-', underline: '+' };
+const WORD = /[\p{L}\p{N}]/u;
+// Only a name RIM holds itself, so a mark named constructor or toString is no effect.
+const rimOf = (name) => (Object.hasOwn(RIM, name) ? RIM[name] : '');
+function rim(n) {
+  if (!isMap(n)) return '';
+  if (str(n.type) !== 'text') return rimOf(str(n.type));
+  for (const m of asList(n.marks)) if (rimOf(markName(m))) return rimOf(markName(m));
+  return '';
+}
+// Jira opens a mark only after a character that is not a letter or digit and closes it only before
+// one, so a bold run against a word (a*b*c) shows its stars. Such a marker is written {*}, which
+// Jira reads anywhere: a forward pass braces each opener after a word, a backward pass each closer
+// before one. Each part is touched at most twice, so the run stays linear.
+function braceRims(list, parts) {
+  let prev = '';
+  for (let i = 0; i < parts.length; i++) {
+    const m = rim(list[i]);
+    if (m && parts[i][0] === m && WORD.test(prev)) parts[i] = `{${m}}${parts[i].slice(1)}`;
+    if (parts[i] !== '') prev = parts[i].at(-1);
+  }
+  let next = '';
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const m = rim(list[i]);
+    if (m && parts[i].length > 1 && parts[i].at(-1) === m && WORD.test(next)) parts[i] = `${parts[i].slice(0, -1)}{${m}}`;
+    if (parts[i] !== '') next = parts[i][0];
+  }
+  return parts;
+}
 // Inline code on one line in {{ }}; code of only spaces is a space, so the words beside it stay apart.
 const mono = (v) => effect('{{', esc(oneLine(v)), '}}') || (v === '' ? '' : ' ');
 
 function leaf(n, linked) {
   let text = leafValue(n);
   let code = false;
+  // ^ or ~ for text marked sup or sub, innermost, as fromJira reads a raised run as its plain words.
+  let raised = '';
   const wraps = [];
   let url;
   const raw = asList(n.marks);
@@ -89,6 +122,8 @@ function leaf(n, linked) {
       case 'strike': case 's': case 'strikethrough': wraps.push('s'); break;
       case 'underline': wraps.push('u'); break;
       case 'code': code = true; break;
+      case 'sup': case 'superscript': raised = '^'; break;
+      case 'sub': case 'subscript': raised = '~'; break;
       case 'link': if (i === firstLink && !linked) url = safeUrl(markAttr(m, 'href')); break;
       case 'wikilink': text = markAttr(m, 'alias') || text; break;
       case 'blockref': text = `^${markAttr(m, 'anchor')}`; break;
@@ -98,6 +133,7 @@ function leaf(n, linked) {
     }
   }
   let out = code ? mono(text) : esc(text);
+  if (raised && !code) out = effect(raised, out);
   for (const w of wraps) out = effect(MARKS[w], out);
   return url === undefined ? out : link(url, out);
 }
@@ -106,7 +142,10 @@ function leaf(n, linked) {
 function inline(nodes, depth = 0, linked = false) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
   if (typeof nodes === 'string' || typeof nodes === 'number') return esc(str(nodes));
-  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, depth + 1, linked)).join('');
+  if (Array.isArray(nodes)) {
+    const list = unwrap(nodes);
+    return braceRims(list, list.map((n) => inline(n, depth + 1, linked))).join('');
+  }
   if (!isMap(nodes)) return '';
   const n = nodes;
   const kids = (inLink = linked) => inline(asList(n.children), depth + 1, inLink);
@@ -154,7 +193,9 @@ function list(b, c, ordered = b.ordered === true) {
   const out = [];
   for (const it of asList(b.items)) {
     const box = b.task === true ? (isMap(it) && it.checked === true ? '(/) ' : '(x) ') : '';
-    let line = `${prefix} ${box}${oneLine(inline(itemContent(it)))}`.trimEnd();
+    // A (x) or (/) the item's words open with, made of two text runs, shows its ( as written, so it reads as words, not a box.
+    const words = oneLine(inline(itemContent(it))).replace(/^\((?=[x/]\))/i, ref);
+    let line = `${prefix} ${box}${words}`.trimEnd();
     for (const k of listChildren(it)) {
       const nested = LIST_TYPES.includes(k.type);
       const s = block(k, { ...c, depth: c.depth + 1, prefix: nested ? prefix : '' });
@@ -192,8 +233,13 @@ const LANGUAGES = {
   rust: 'rust', scala: 'scala', sql: 'sql', swift: 'swift', ts: 'typescript', tsx: 'typescript', typescript: 'typescript', vb: 'visualbasic', xml: 'xml', yaml: 'yaml', yml: 'yaml',
 };
 // The source as written in the one macro that cannot end early: {code:lang}, else {noformat}, else {code}.
+// Its line ends at its end are dropped by one walk back from the end: /\n+$/ started again at each
+// line end of a run that stops before the code does, so a long one took its square.
 function code(source, lang) {
-  const src = str(source).replace(/\n+$/, '');
+  const all = str(source);
+  let end = all.length;
+  while (end > 0 && all.charCodeAt(end - 1) === 10) end--;
+  const src = all.slice(0, end);
   if (src.trim() === '') return '';
   const l = str(lang).trim().toLowerCase();
   const fits = (m) => !new RegExp(`\\{${m}`, 'i').test(src);

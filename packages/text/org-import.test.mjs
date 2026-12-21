@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
-import { fromOrg } from './index.js';
+import { fromOrg, toOrg } from './index.js';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 
 const t = (value) => ({ type: 'text', value });
@@ -129,4 +129,37 @@ test('a heading with a long run of spaces or tabs after its words finds its tags
   assert.deepEqual(fromOrg('* a b  :x:y:  ').doc.blocks[0], { type: 'heading', level: 1, content: [{ type: 'text', value: 'a b' }], meta: { tags: ['x', 'y'] } });
   assert.deepEqual(fromOrg('* :x:').doc.blocks[0].meta, { tags: ['x'] });
   assert.equal(fromOrg('* a :x: b').doc.blocks[0].meta, undefined);
+});
+
+test('an ordered list toOrg writes with a [@n] cookie reads back starting at n, the cookie not left in its first item', () => {
+  const list = (start, items, more = {}) => ({ type: 'list', ordered: true, ...(start === 1 ? {} : { start }), items, ...more });
+  for (const block of [
+    list(3, [[t('a')], [t('b')]]),
+    list(0, [[t('a')]]),
+    list(3, [[], [t('b')]]),
+    { type: 'list', ordered: false, items: [{ content: [t('a')], children: [list(5, [[t('x')], [t('y')]])] }] },
+  ]) {
+    const org = toOrg({ type: 'doc', blocks: [block] });
+    const { doc, notices } = fromOrg(org);
+    assert.deepEqual(doc.blocks, [block], org);
+    assert.deepEqual(notices, []);
+    assert.equal(validate(doc).ok, true);
+  }
+  assert.equal(toOrg({ type: 'doc', blocks: [list(3, [[t('a')]])] }), '3. [@3] a\n');
+  // Written words that only look like a cookie stay words: toOrg breaks them, and the first item's cookie alone is the start.
+  assert.deepEqual(fromOrg(toOrg({ type: 'doc', blocks: [list(3, [[t('[@7] a')]])] })).doc.blocks, [list(3, [[t('[​@7] a')]])]);
+  assert.deepEqual(fromOrg('1. [@4] [X] a').doc.blocks, [{ type: 'list', ordered: false, task: true, items: [{ content: [t('a')], checked: true }] }]);
+  // Not a start: a cookie on a later item, on a - list, or past a safe integer is kept as its words.
+  assert.deepEqual(fromOrg('1. a\n2. [@5] b').doc.blocks, [list(1, [[t('a')], [t('[@5] b')]])]);
+  assert.deepEqual(fromOrg('- [@5] a').doc.blocks, [{ type: 'list', ordered: false, items: [[t('[@5] a')]] }]);
+  assert.deepEqual(fromOrg('1. [@99999999999999999999] a').doc.blocks, [list(1, [[t('[@99999999999999999999] a')]])]);
+});
+
+test('a [@n] cookie of 200 000 digits and a 100 000-item list under a cookie read in linear time', () => {
+  const long = underBudget(1000, () => fromOrg(`1. [@${'9'.repeat(200_000)}] a`));
+  assert.equal(long.doc.blocks[0].start, undefined);
+  assert.equal(long.doc.blocks[0].items[0][0].value.length, 200_000 + 5);
+  const many = underBudget(2000, () => fromOrg(`1. [@7] a\n${'2. b\n'.repeat(100_000)}`));
+  assert.equal(many.doc.blocks[0].start, 7);
+  assert.equal(many.doc.blocks[0].items.length, 100_001);
 });

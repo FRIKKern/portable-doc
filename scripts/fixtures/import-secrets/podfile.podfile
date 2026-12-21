@@ -1,0 +1,19 @@
+platform :ios, '15.0'
+source 'https://deploy:@@password@@@git.example.com/acme/Specs.git'
+use_frameworks!
+
+target 'App' do
+  pod 'Private', :git => 'https://deploy:@@github-token@@@git.example.com/private.git', :branch => 'main'
+  pod 'Keys', :api_key => '@@api-key@@'
+end
+
+if ENV['CI']
+  pod 'Beta', :git => 'https://deploy:@@tap-password@@@git.example.com/beta.git'
+end
+API_TOKEN = '@@quoted-secret@@'
+
+post_install do |installer|
+  installer.pods_project.targets.each do |t|
+    t.build_configurations.each { |c| c.build_settings['CLIENT_SECRET'] = '@@client-secret@@' }
+  end
+end

@@ -7,6 +7,7 @@ import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { format } from './formats/rdoc.js';
 import { fromRdoc } from './rdoc-import.js';
+import { toRdoc } from './writers/rdoc.js';
 
 const t = (value) => ({ type: 'text', value });
 const strong = (value) => ({ type: 'strong', children: [t(value)] });
@@ -125,6 +126,57 @@ test('a \\ before a mark in <tt> or <code> goes, as toRdoc writes it; a \\ befor
   assert.deepEqual(doc.blocks[0].content, [code('a + b <c> \\d'), t(' '), code('x::y link:z *w*'), t(' '), code('C:\\path\\ to \\n'), t(' '), code('end \\'), t(' '), code('go link::x')]);
 });
 
+test('a word toRdoc escapes before a colon keeps the rest of its line unescaped, so key_name:<value> reads back as written', () => {
+  // toRdoc's esc puts a \ before _ and before link:, so the word that follows reads as an escaped word; the
+  // \ it put before each mark after the word's colon goes too.
+  for (const words of ['Set key_name:<value> now', 'see link:my_file today', 'run my_task:[all] first', 'a _b:*c* d', 'ruby_version:{3.2}', 'see_also:Foo::Bar', 'a_b:link:x', 'a_b:\\c']) {
+    const rdoc = toRdoc({ blocks: [{ type: 'paragraph', content: [t(words)] }] });
+    const { doc } = fromRdoc(rdoc);
+    assert.equal(validate(doc).ok, true, words);
+    assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [t(words)] }], `${words} as ${JSON.stringify(rdoc)}`);
+  }
+  assert.deepEqual(fromRdoc('Set key\\_name:\\<value\\> now\n').doc.blocks[0].content, [t('Set key_name:<value> now')]);
+  // A \ before a letter after the colon stays: \Foo::Bar, \C:\path and \http://x\y read as written.
+  assert.deepEqual(fromRdoc('\\Foo::Bar \\C:\\path \\http://x\\y\n').doc.blocks[0].content, [t('Foo::Bar C:\\path http://x\\y')]);
+  // One escaped word 300 kB long, every character after its colon escaped, reads in under 1 s.
+  const long = `\\a:${'\\<'.repeat(100_000)}`;
+  const { doc } = underBudget(1000, () => fromRdoc(long));
+  assert.deepEqual(doc.blocks[0].content, [t(`a:${'<'.repeat(100_000)}`)]);
+});
+
+test('an ordered list starts at its first number, so the start toRdoc writes reads back; 1, a letter or a number past a safe integer is no start', () => {
+  const p = (value) => ({ type: 'paragraph', content: [t(value)] });
+  const ordered = (start, ...words) => ({ type: 'list', ordered: true, ...(start === undefined ? {} : { start }), items: words.map((w) => [t(w)]) });
+  const blocks = [
+    ordered(3, 'three', 'four'),
+    p('Between.'),
+    { type: 'list', ordered: false, items: [{ content: [t('outer')], children: [ordered(7, 'seven', 'eight')] }] },
+    p('Between.'),
+    ordered(0, 'zero'),
+    p('Between.'),
+    ordered(Number.MAX_SAFE_INTEGER, 'most'),
+  ];
+  const rdoc = toRdoc({ blocks });
+  assert.equal(rdoc, `3. three\n4. four\n\nBetween.\n\n* outer\n  7. seven\n  8. eight\n\nBetween.\n\n0. zero\n\nBetween.\n\n${Number.MAX_SAFE_INTEGER}. most\n`);
+  const { doc, notices } = fromRdoc(rdoc);
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(notices, []);
+  assert.deepEqual(doc.blocks, blocks);
+  // A list toRdoc starts at 1 has no start, nor one led by a letter or by a number no safe integer holds;
+  // leading zeros are the number's.
+  assert.deepEqual(fromRdoc(toRdoc({ blocks: [ordered(1, 'one', 'two')] })).doc.blocks, [ordered(undefined, 'one', 'two')]);
+  assert.deepEqual(fromRdoc('a. x\nb. y\n').doc.blocks, [ordered(undefined, 'x', 'y')]);
+  assert.deepEqual(fromRdoc(`${Number.MAX_SAFE_INTEGER + 1}. x\n${'9'.repeat(40)}. y\n`).doc.blocks, [ordered(undefined, 'x', 'y')]);
+  assert.deepEqual(fromRdoc('007. x\n').doc.blocks, [ordered(7, 'x')]);
+  // A list's later numbers are not its start: 5. after 3. is the list's second item.
+  assert.deepEqual(fromRdoc('3. x\n5. y\n').doc.blocks, [ordered(3, 'x', 'y')]);
+  // 40,000 lists each opened by a number, and one number 300 kB long, read in under 1 s.
+  const many = underBudget(1000, () => fromRdoc(`${'12. x\n* y\n'.repeat(20_000)}${'1'.repeat(300_000)}. z\n`));
+  assert.equal(many.doc.blocks.length, 40_001);
+  assert.deepEqual(many.doc.blocks.slice(0, 2), [ordered(12, 'x'), { type: 'list', ordered: false, items: [[t('y')]] }]);
+  assert.deepEqual(many.doc.blocks.at(-1), ordered(undefined, 'z'));
+});
+
 test('the format file reads its sample as import, convert, MCP and the playground do', () => {
   const { doc, notices } = format.read(format.sample);
   assert.deepEqual(notices, []);
@@ -156,4 +208,22 @@ test('anything at all reads without throwing, as a valid doc', () => {
   for (const s of [undefined, '', '=', '= ', '======= x', '*', '* ', '-', '1.', 'a.', '[]', '[a]', '::', 'a::', ':a:', '---', '  ', '  x', '{}[]', '{}[http://x]', '<b></b>', '<tt> </tt>', 'link:', 'http://', '\\', 'x\\']) {
     assert.equal(validate(fromRdoc(s).doc).ok, true, JSON.stringify(s) ?? 'undefined');
   }
+});
+
+test('a long run of words joined by _ . or - reads in linear time, a word[address] in it still a link', () => {
+  for (const unit of ['a_', 'ab.', 'a-']) {
+    const run = unit.repeat(200_000 / unit.length);
+    const { doc } = underBudget(250, () => fromRdoc(run));
+    assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [t(run)] }]);
+  }
+  const { doc } = fromRdoc('see a_b.c-d foo[https://x.example/] and x_y[https://y.example/] end');
+  assert.deepEqual(doc.blocks[0].content, [t('see a_b.c-d '), link('https://x.example/', 'foo'), t(' and '), link('https://y.example/', 'x_y'), t(' end')]);
+});
+
+test('an address RDoc will not link is passed over once: a link: inside it starts no new scan of the rest', () => {
+  const run = `https://x/a\\*${'link:/'.repeat(40_000)}`;
+  const { doc } = underBudget(250, () => fromRdoc(run));
+  assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [{ type: 'link', href: 'https://x/a', children: [t('https://x/a')] }, t(`*${'link:/'.repeat(40_000)}`)] }]);
+  // An address after a space is its own: the one before it, not linked, leaves it linked.
+  assert.deepEqual(fromRdoc('link:/a link:ok.html\n').doc.blocks[0].content, [t('link:/a '), { type: 'link', href: './ok.html', children: [t('ok.html')] }]);
 });

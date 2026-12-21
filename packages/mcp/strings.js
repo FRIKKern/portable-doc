@@ -67,6 +67,30 @@ function blockId(doc, pointer) {
   return id;
 }
 
+// An XLIFF 2.0 file: some <xliff tag, before its first >, holds version="2.x". The one regex
+// /<xliff\b[^>]*\sversion\s*=\s*["']2\.[0-9]+["']/ read from every <xliff to the next >, a square
+// for many <xliff and no >. Each tag is read here once, and the version is searched for only from
+// where the last search stopped, so a whole file is one pass. A version match holds no > and no <,
+// so the first one at or after a tag's name lies inside the tag exactly when it starts before its >.
+const XLIFF_TAG = /<xliff\b/g;
+const XLIFF_VERSION = /\sversion\s*=\s*["']2\.[0-9]+["']/g;
+function isXliff2(text) {
+  let version = null;
+  XLIFF_TAG.lastIndex = 0;
+  for (let tag; (tag = XLIFF_TAG.exec(text)); ) {
+    const from = tag.index + 6;
+    if (version === null || version.index < from) {
+      XLIFF_VERSION.lastIndex = from;
+      version = XLIFF_VERSION.exec(text);
+      if (version === null) return false;
+    }
+    const end = text.indexOf('>', from);
+    if (end === -1 || version.index < end) return true;
+    XLIFF_TAG.lastIndex = end;
+  }
+  return false;
+}
+
 /** Import for checked `args`: { ok, value }, value the translated doc and what was left, or the validator's errors. */
 function importWords(args) {
   only(args, 'import', ['to', 'format', 'name']);
@@ -74,7 +98,7 @@ function importWords(args) {
   const text = args.file.replace(/^﻿/, '');
   let file;
   if (/^\s*(<\?xml|<xliff)/.test(text)) {
-    if (!/<xliff\b[^>]*\sversion\s*=\s*["']2\.[0-9]+["']/.test(text)) throw bad('file is XML but not XLIFF 2.0; export again with format xliff');
+    if (!isXliff2(text)) throw bad('file is XML but not XLIFF 2.0; export again with format xliff');
     file = readXliff(text);
   } else if (/^msgid\s+"/m.test(text)) file = readPo(text);
   else throw bad('file is not XLIFF 2.0 or PO; give the text strings export wrote, translated');

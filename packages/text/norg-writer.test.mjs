@@ -5,6 +5,7 @@
 // Doc text goes through one escape, so Neorg markup in it (and { } < >) stays text.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { keeps, toNorg, writer } from './writers/norg.js';
 
 const t = (value, marks) => (marks ? { type: 'text', value, marks } : { type: 'text', value });
@@ -49,7 +50,7 @@ version: 1.1.1
 
 * Setup
 
-Bring *water*, /cold/, _new_, -old-, \`pd go\`, x^2^ and H,2,O{^ 1}.
+Bring *water*, /cold/, _new_, -old-, \`pd go\`, x:^2^ and H,2,O{^ 1}.
 
 See {https://example.com/trail}[the trail], {:rules:}[the rules], {:sites/camp:# water}[camp] and {# packing}[packing].
 
@@ -145,4 +146,33 @@ test('the registry row writes the body alone; keeps hold this one writer; empty 
   assert.equal(toNorg([{ type: 'callout', tone: 'tip', content: [t('Outer')], slots: { body: [{ type: 'blockquote', content: [t('Inner')] }] } }]), '> *Success*\n> Outer\n>> Inner\n');
   // Authors as a list are a meta array.
   assert.match(toNorg({ meta: { author: ['Ada', 'Bo'] }, blocks: [p(t('x'))] }), /^authors: \[\n {2}Ada\n {2}Bo\n\]$/m);
+});
+
+test('code, a code tab, a diff or a displayed equation holding a long run of line ends is written in linear time', () => {
+  // 100,000 newlines between two lines: cutting the last newlines with /\n+$/ tried each one as a start.
+  const run = '\n'.repeat(100_000);
+  assert.equal(underBudget(250, () => toNorg([{ type: 'code', value: `first${run}last\n\n` }])), `@code\nfirst${run}last\n@end\n`);
+  assert.equal(underBudget(250, () => toNorg([{ type: 'code-tabs', tabs: [{ label: 'A', value: `x${run}y\n` }] }])), `*A*\n\n@code\nx${run}y\n@end\n`);
+  assert.equal(underBudget(250, () => toNorg([{ type: 'diff', file: 'f.js', diff: `-a${run}+b\n` }])), `f.js\n\n@code diff\n-a${run}+b\n@end\n`);
+  assert.equal(underBudget(250, () => toNorg([{ type: 'equation', display: true, tex: `a${run}b` }])), `@math\na${run}b\n@end\n`);
+  // Only a source's last \n are cut, as before: \r, U+2028 and U+2029 stay, and a source of line ends alone writes nothing.
+  assert.equal(toNorg([{ type: 'code', value: 'a\r\n\r\n' }]), '@code\na\r\n\r\n@end\n');
+  assert.equal(toNorg([{ type: 'code', value: 'a\u2028\u2029\n' }]), '@code\na\u2028\u2029\n@end\n');
+  assert.equal(toNorg([{ type: 'code', value: run }]), '');
+  assert.equal(toNorg([{ type: 'code', value: '' }]), '');
+});
+
+test('a modifier that ends a text run is escaped, as the mark or words after it decide whether it opens: the run reads back as written', async () => {
+  const { fromNorg } = await import('./norg-import.js');
+  const back = (content) => fromNorg(toNorg([p(...content)])).doc.blocks[0].content;
+  // A ` before a bold run opened code that ran to the next `, swallowing the bold and the words.
+  assert.equal(toNorg([p(t('a `'), t('b', ['strong']), t(' c` d'))]), 'a \\`*b* c` d\n');
+  assert.deepEqual(back([t('a `'), t('b', ['strong']), t(' c` d')]), [t('a `'), { type: 'strong', children: [t('b')] }, t(' c` d')]);
+  assert.deepEqual(back([t('a `'), t('b', ['em']), t(' c` d')]), [t('a `'), { type: 'em', children: [t('b')] }, t(' c` d')]);
+  // Inside a bold run too: its last ` was left bare and opened code past the run's end.
+  assert.equal(toNorg([p(t('x '), t('{``', ['strong']), t('!`)'))]), 'x *\\{\\`\\`*\\!\\`)\n');
+  assert.deepEqual(back([t('x '), t('{``', ['strong']), t('!`)')]), [t('x '), { type: 'strong', children: [t('{``')] }, t('!`)')]);
+  // A run's last ^ escapes the same way; one before a space inside a run is still written bare.
+  assert.equal(toNorg([p(t('a ^'), t('b', ['em']), t(' c^ d'))]), 'a \\^/b/ c\\^ d\n');
+  assert.equal(toNorg([p(t('a ^ b - c'))]), 'a ^ b - c\n');
 });

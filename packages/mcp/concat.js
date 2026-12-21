@@ -35,6 +35,9 @@ export function concat(docs) {
   const taken = new Set();
   eachBlock(blocks, (b) => hasId(b) && taken.add(b.id));
   const seen = new Set();
+  // Per id, the suffix its last rename took: taken only grows, so the next free one is never below it,
+  // and a run of one repeated id costs one pass over its suffixes, not one pass each.
+  const next = new Map();
   const renamed = [];
   eachBlock(blocks, (b, path) => {
     if (!hasId(b)) return;
@@ -42,8 +45,9 @@ export function concat(docs) {
     const firstInDoc = !firsts[d].has(b.id);
     firsts[d].add(b.id);
     if (!seen.has(b.id)) return void seen.add(b.id);
-    let n = 2;
+    let n = next.get(b.id) ?? 2;
     while (taken.has(`${b.id}-${n}`)) n++;
+    next.set(b.id, n);
     const to = `${b.id}-${n}`;
     renamed.push({ from: b.id, to, path: `${path}/id` });
     taken.add(to);

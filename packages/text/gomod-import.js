@@ -53,8 +53,11 @@ const named = (text, depth) =>
 /** Each word's NAME=value parts split at ; , & and ? (x=1;token=X, a=b&api_key=X) with a secret one's value hidden. */
 const innerPairs = (text) =>
   text.replace(/[^\s;,&?]+/g, (part) => {
-    // Trailing = are a value's base64 padding, not a pair's =.
-    const last = part.replace(/=+$/, '').lastIndexOf('=');
+    // Trailing = are a value's base64 padding, not a pair's =. They are read back once from the end: /=+$/ tries
+    // again from every = of a run, a square.
+    let end = part.length;
+    while (end > 0 && part[end - 1] === '=') end--;
+    const last = end === 0 ? -1 : part.lastIndexOf('=', end - 1);
     // A quoted value (NAME="a b") is left whole to NAMED_VALUE, which reads it to its closing quote.
     if (last <= 0 || last === part.length - 1 || part[last + 1] === '"' || part[last + 1] === "'") return part;
     const name = part.slice(part.lastIndexOf('=', last - 1) + 1, last);
@@ -74,28 +77,47 @@ const userAtHost = (text) =>
  * `text` with each URL's user and password hidden: from each //, the last @ before the host's first / ? or # ends the
  * user part (so an @ in the password is hidden too). Each character is read once.
  */
+// A character that lets a later reading of hide() see a name or a value: a run holding one is never hidden beyond the
+// first @, so what those readings hide on main they hide here.
+const UNSAFE_USER_RUN = /[=:'"`&;,\s]/;
+
 function hideUrls(text) {
-  // From each //: the first @ before the host's first / ends the user part (https://TOKEN@host/mod@v1 keeps its path);
-  // with none there, the last @ does when a : comes before that first / (a password holding / # ? or @).
+  // From each //: the last @ before the host's first / ? or # ends the user part (https://TOKEN@host/mod@v1 keeps its
+  // path, https://u:p@h?a=b@c its query, and https://u:p@ss@host hides p@ss whole). With no @ there, the first @ before
+  // the first / does (a user or password holding ? or #: https://TOKEN?x@host/p, while https://h?x=a@b&token=t@c keeps
+  // its query for the token to be hidden); with none there either, the last @ does when a : comes before that first /
+  // (a password holding / # ? or @).
+  // The last @ is taken over the first only when the run between them can change no later reading (innerPairs, named
+  // and NAMED_ANY read names and values from = : quotes and ; , &, and test names with SECRET_NAME): with any of those
+  // in it, or a secret name, the first @ ends the user part, so https://u@h&token=abc@x still hides abc.
   let out = '';
   let at = 0;
   for (let i = text.indexOf('//'); i !== -1; ) {
     // Read to the end of the word, or to the next // (the next URL of a list, a,b or a|b), so each character is read
     // once whatever the number of URLs.
     let firstSlash = -1;
-    let atBeforeSlash = -1;
+    let queryOrSlash = false; // a / ? or # has been read
+    let atBeforeQuery = -1; // the last @ before the first / ? or #
+    let atBeforeSlash = -1; // the first @ before the first /
     let lastAt = -1;
     let colonBeforeSlash = false;
     let j = i + 2;
     for (; j < text.length && text[j] !== ' ' && text[j] !== '\t' && text[j] !== '\n' && !(text[j] === '/' && text[j + 1] === '/'); j++) {
       const c = text[j];
-      if (c === '/' && firstSlash === -1) firstSlash = j;
+      if (c === '/' && firstSlash === -1) {
+        firstSlash = j;
+        queryOrSlash = true;
+      } else if (c === '?' || c === '#') queryOrSlash = true;
       else if (c === '@') {
         lastAt = j;
+        if (!queryOrSlash) atBeforeQuery = j;
         if (firstSlash === -1 && atBeforeSlash === -1) atBeforeSlash = j;
       } else if (c === ':' && firstSlash === -1) colonBeforeSlash = true;
     }
-    const end = atBeforeSlash !== -1 ? atBeforeSlash : colonBeforeSlash ? lastAt : -1;
+    // An @ before the first / ? or # is also one before the first /, so atBeforeSlash <= atBeforeQuery here; the run
+    // between them is tested with the two @ around it, as the later readings see it.
+    const lastAtSafe = atBeforeQuery > atBeforeSlash && !UNSAFE_USER_RUN.test(text.slice(atBeforeSlash + 1, atBeforeQuery)) && !SECRET_NAME.test(text.slice(atBeforeSlash, atBeforeQuery + 1));
+    const end = lastAtSafe ? atBeforeQuery : atBeforeSlash !== -1 ? atBeforeSlash : colonBeforeSlash ? lastAt : -1;
     if (end > i + 2) {
       out += text.slice(at, i + 2) + HIDDEN;
       at = end;

@@ -7,7 +7,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { toPlainText } from '@portable-doc/text';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { main } from './index.js';
+import { noteFiles, vaultNames } from './publish-obsidian.js';
 import { wikilinks } from './wikilinks.js';
 
 const text = (value, href) => [{ type: 'text', value, ...(href ? { marks: [{ type: 'link', href }] } : {}) }];
@@ -123,4 +125,80 @@ test('two runs give identical vaults, and a second run into the same vault write
   const again = await run(['publish', 'src', '--to', 'obsidian', '-o', 'one'], dir);
   assert.equal(again.status, 0, again.stderr);
   assert.match(again.stderr, /3 pages and 1 image written for obsidian/);
+});
+
+// Linear time: one note's links read each linked doc's headings once, and the vault's names and pages once.
+const marked = (value, href) => [{ type: 'text', value, marks: [{ type: 'link', href }, { type: 'strong' }] }];
+const quiet = { stderr: () => {} };
+const sited = (docs, wikiPages = []) => ({ notes: vaultNames(docs.map((d) => ({ id: d.id, title: d.doc.title }))), wikiPages, realFolder: null });
+
+test('vaultNames numbers 12000 docs with one title in linear time, as counting from 2 does', () => {
+  const docs = Array.from({ length: 12000 }, (_, i) => ({ id: `n/d${i}`, title: i % 2 ? 'Same' : 'SAME' }));
+  const notes = underBudget(250, () => vaultNames(docs));
+  assert.deepEqual(notes.get('n/d0'), { dir: 'n', name: 'SAME', file: 'n/SAME.md', link: 'SAME' });
+  assert.deepEqual(notes.get('n/d1'), { dir: 'n', name: 'Same 2', file: 'n/Same 2.md', link: 'Same 2' });
+  assert.deepEqual(notes.get('n/d11999'), { dir: 'n', name: 'Same 12000', file: 'n/Same 12000.md', link: 'Same 12000' });
+  assert.equal(new Set([...notes.values()].map((n) => n.name.toLowerCase())).size, 12000);
+  // A name a later number would take, taken first, is passed over: the next free number, as before.
+  const mixed = vaultNames(['Tide 3', 'Tide', 'tide', 'Tide', 'TIDE 2', 'Tide'].map((title, i) => ({ id: `d${i}`, title })));
+  assert.deepEqual([...mixed.values()].map((n) => n.name), ['Tide 3', 'Tide', 'tide 2', 'Tide 4', 'TIDE 2 2', 'Tide 5']);
+});
+
+test('3000 [[#heading]] links to one note\'s 3000 headings are written in linear time', () => {
+  const blocks = Array.from({ length: 3000 }, (_, i) => ({ type: 'heading', level: 2, content: text(`Step ${i}`) }));
+  blocks.push({ type: 'paragraph', content: Array.from({ length: 3000 }, (_, i) => ({ type: 'wikilink', target: `#step-${i}` })) });
+  const d = { id: 'a', file: '/v/a.json', name: 'a.json', doc: { title: 'Steps', blocks } };
+  const [[file, { data }], ...rest] = underBudget(250, () => noteFiles(sited([d]), d, new Map([[d.file, d]]), quiet));
+  assert.equal(file, 'Steps.md');
+  assert.deepEqual(rest, []);
+  const heads = Array.from({ length: 3000 }, (_, i) => `## Step ${i}\n\n`).join('');
+  assert.equal(data, `---\ntitle: Steps\n---\n${heads}${Array.from({ length: 3000 }, (_, i) => `[[#Step ${i}]]`).join('')}\n`);
+});
+
+test('marked links to 3000 notes in a 2.6 MB note are pointed at their .md in one pass over it', () => {
+  const to = Array.from({ length: 3000 }, (_, i) => ({ id: `t/n${i}`, file: `/v/t/n${i}.json`, name: `n${i}.json`, doc: { title: `Note ${i}`, blocks: [] } }));
+  const d = { id: 'a', file: '/v/a.json', name: 'a.json', doc: { title: 'Hub', blocks: [...to.map((t, i) => ({ type: 'paragraph', content: marked(`w${i}`, `./t/n${i}.json`) })), { type: 'code', language: 'text', code: 'tide table\n'.repeat(240000) }] } };
+  const all = [d, ...to];
+  const site = sited(all);
+  const [[file, { data }]] = underBudget(250, () => noteFiles(site, d, new Map(all.map((x) => [x.file, x])), quiet));
+  assert.equal(file, 'Hub.md');
+  assert.equal(data, `---\ntitle: Hub\n---\n${to.map((t, i) => `[**w${i}**](./t/Note%20${i}.md)\n\n`).join('')}\`\`\`text\n${'tide table\n'.repeat(240000)}\`\`\`\n`);
+});
+
+test('6000 [[links]] among 16000 pages find their notes in linear time, file name first, then title', () => {
+  const to = Array.from({ length: 6000 }, (_, i) => ({ id: `p${i}`, file: `/v/p${i}.json`, name: `p${i}.json`, doc: { title: `Page ${i}`, blocks: [] } }));
+  const pages = Array.from({ length: 16000 }, (_, i) => ({ file: `/v/p${i}.json`, base: `p${i}`, keys: new Set([`page ${i}`, `p${i}`]) }));
+  // A page named by one page's title and another's file name goes to the file name's.
+  pages.push({ file: '/v/p1.json', base: 'page 0', keys: new Set() });
+  const d = { id: 'w', file: '/v/w.json', name: 'w.json', doc: { title: 'Web', blocks: [{ type: 'paragraph', content: to.map((t, i) => ({ type: 'wikilink', target: `Page ${i}` })) }] } };
+  const all = [d, ...to];
+  const site = sited(all, pages);
+  const [[, { data }]] = underBudget(250, () => noteFiles(site, d, new Map(all.map((x) => [x.file, x])), quiet));
+  assert.equal(data, `---\ntitle: Web\n---\n[[Page 1]]${to.slice(1).map((t, i) => `[[Page ${i + 1}]]`).join('')}\n`);
+});
+
+test('a heading or page list changed between two notes is read as it is now', () => {
+  const blocks = [
+    { type: 'heading', level: 2, id: 'x', content: text('Old') },
+    { type: 'paragraph', content: [{ type: 'wikilink', target: '#x' }, { type: 'wikilink', target: 'Shore' }] },
+  ];
+  const d = { id: 'a', file: '/v/a.json', name: 'a.json', doc: { title: 'A', blocks } };
+  const b = { id: 'b', file: '/v/b.json', name: 'b.json', doc: { title: 'B', blocks: [] } };
+  const pages = [{ file: '/v/a.json', base: 'a', keys: new Set(['a']) }];
+  const site = sited([d, b], pages);
+  const byFile = new Map([d, b].map((x) => [x.file, x]));
+  assert.deepEqual(noteFiles(site, d, byFile, quiet), [['A.md', { data: '---\ntitle: A\n---\n## Old\n\n[[#Old]][[Shore]]\n' }]]);
+  blocks[0].content = text('New');
+  pages.push({ file: '/v/b.json', base: 'shore', keys: new Set(['shore']) });
+  assert.deepEqual(noteFiles(site, d, byFile, quiet), [['A.md', { data: '---\ntitle: A\n---\n## New\n\n[[#New]][[B]]\n' }]]);
+});
+
+test('8000 links to one note from an 80000-character folder path are resolved in linear time', () => {
+  const dir = `/v/${'harbour/'.repeat(10000)}`;
+  const b = { id: 'b', file: `${dir}b.json`, name: 'b.json', doc: { title: 'B', blocks: [] } };
+  const d = { id: 'a', file: `${dir}a.json`, name: 'a.json', doc: { title: 'A', blocks: Array.from({ length: 8000 }, () => ({ type: 'paragraph', content: marked('go', './b.json') })) } };
+  const site = sited([d, b]);
+  const [[file, { data }]] = underBudget(250, () => noteFiles(site, d, new Map([d, b].map((x) => [x.file, x])), quiet));
+  assert.equal(file, 'A.md');
+  assert.equal(data, `---\ntitle: A\n---\n${Array(8000).fill('[**go**](./B.md)').join('\n\n')}\n`);
 });

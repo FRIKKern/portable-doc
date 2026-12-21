@@ -8,7 +8,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { ErrorCode } from '@modelcontextprotocol/sdk/types.js';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { main } from '../cli/index.js';
+import { imagesSets } from './images-sets.js';
 import { callTool } from './tools.js';
 
 const SIZE = { width: 640, height: 480 };
@@ -98,4 +100,33 @@ test('doc and docs together, neither, a bad entry, a name twice or over 200 docs
   await assert.rejects(callTool({}, 'images', { docs: [{ name: 'a.json', doc: 'not a doc' }] }), invalid(/docs\[0\]\.doc/));
   const many = Array.from({ length: 201 }, (_, i) => ({ name: `n${i}.json`, doc: docs[0].doc }));
   await assert.rejects(callTool({}, 'images', { docs: many }), invalid(/docs must be an array of 1 to 200/));
+});
+
+test('a src shared keeps each name and alt once, in the order first met, an image with no alt giving ""', () => {
+  const set = [
+    { name: 'b.json', doc: [image('a.png', { alt: 'x', ...SIZE }), image('a.png', SIZE), image('a.png', { alt: 'x', ...SIZE }), image('c.png', { alt: 'c', ...SIZE })] },
+    { name: 'a.json', doc: { blocks: [image('a.png', { alt: 'y', ...SIZE }), image('a.png', { alt: '', ...SIZE }), image('', { alt: 'none', ...SIZE })] } },
+  ];
+  const { images, shared } = imagesSets(set, {});
+  assert.deepEqual(
+    images.map((r) => `${r.name} ${r.path} ${r.src} ${JSON.stringify(r.alt)} ${r.problems.join(',')}`),
+    ['a.json /blocks/0 a.png "y" ', 'a.json /blocks/1 a.png "" no-alt', 'a.json /blocks/2  "none" unsafe-src', 'b.json /blocks/0 a.png "x" ', 'b.json /blocks/1 a.png "" no-alt', 'b.json /blocks/2 a.png "x" ', 'b.json /blocks/3 c.png "c" '],
+  );
+  assert.deepEqual(shared, [{ src: 'a.png', names: ['a.json', 'b.json'], alts: ['y', '', 'x'] }]);
+});
+
+test('one src under 60,000 alts is read in linear time: each alt is checked against those before it in one step, not a scan', () => {
+  const n = 60_000;
+  const blocks = Array.from({ length: n }, (_, i) => image('img/logo.png', { alt: `logo ${i}`, ...SIZE }));
+  const set = [
+    { name: 'big.json', doc: { blocks } },
+    { name: 'small.json', doc: [image('img/logo.png', { alt: 'logo 7', ...SIZE }), image('img/logo.png', { alt: 'new', ...SIZE })] },
+  ];
+  const { images, shared } = underBudget(250, () => imagesSets(set, {}));
+  assert.equal(images.length, n + 2);
+  assert.deepEqual(images.at(-1), { name: 'small.json', path: '/blocks/1', type: 'image', src: 'img/logo.png', alt: 'new', width: 640, height: 480, problems: [] });
+  assert.equal(shared.length, 1);
+  assert.deepEqual(Object.keys(shared[0]), ['src', 'names', 'alts']);
+  assert.deepEqual(shared[0].names, ['big.json', 'small.json']);
+  assert.deepEqual(shared[0].alts, [...Array.from({ length: n }, (_, i) => `logo ${i}`), 'new']);
 });

@@ -9,6 +9,8 @@
 //                                     language; id the block's anchor; class: part on a heading is kept as
 //                                     the heading, one notice. Any other key: one notice per key
 //   {pagebreak}                        a divider
+//   - ☒ done / - ☐ to do               a list whose every item leads with a box, as toMarkua writes a
+//                                     checklist: a checklist, each item checked by its ☒, the box left out
 //   ![alt](resources/x.png)            an image block when the address is a path in the manuscript's folder
 //                                     (through safeImageUrl, never read); any other address: its words, one notice
 //   {i: "x"}                           an index entry: left out, one notice
@@ -31,7 +33,9 @@ const TONES = { A: 'neutral', B: 'neutral', W: 'warning', T: 'tip', E: 'error', 
 const NO_TONE = new Set(['Q', 'D', 'X']);
 const ATTR_LINE = /^\{(.*)\}[ \t]*$/;
 const ATTR = /[ \t]*([A-Za-z][\w-]*)[ \t]*(?::[ \t]*("[^"\\]*(?:\\.[^"\\]*)*"|'[^']*'|[^,]*))?[ \t]*(?:,|$)/y;
-const IMAGE = /^!\[([^\]\n]*)\]\(([^)\s]+)(?:[ \t]+"[^"\n]*")?\)[ \t]*$/;
+// The alt may hold backslash escapes (toMarkua writes a [ or ] in it as \[ \]); each one reads as its character.
+const IMAGE = /^!\[((?:[^\]\\\n]|\\.)*)\]\(([^)\s]+)(?:[ \t]+"[^"\n]*")?\)[ \t]*$/;
+const unescapeAlt = (s) => s.replace(/\\([!-\/:-@[-`{-~])/g, '$1');
 const OPEN = /^[ \t]{0,3}(`{3,}|~{3,})(.*)$/;
 const CLOSE = /^[ \t]{0,3}(`{3,}|~{3,})[ \t]*$/;
 const FIGURED = new Set(['image', 'table', 'code']);
@@ -98,6 +102,31 @@ function mapSteps(value, steps, idx, path, fn) {
   return next === value[step] ? value : { ...value, [step]: next };
 }
 
+// A box ☐ or ☒ leading an item's words, then a space or the item's end (toMarkua's empty item is the box alone).
+const BOX = /^([☐☒])(?: |$)/;
+const boxOf = (item) => {
+  const first = (Array.isArray(item) ? item : isMap(item) && Array.isArray(item.content) ? item.content : [])[0];
+  return first?.type === 'text' && !first.marks && typeof first.value === 'string' ? BOX.exec(first.value) : null;
+};
+// A list whose every item leads with a box, as a checklist: each item { content, checked }, its box left out and
+// its children kept. One look at each item's first node; any item without a box leaves the list as read.
+function checklist(list) {
+  if (list.task === true || !Array.isArray(list.items) || !list.items.length) return list;
+  const boxes = [];
+  for (const item of list.items) {
+    const box = boxOf(item);
+    if (!box) return list;
+    boxes.push(box);
+  }
+  const items = list.items.map((item, k) => {
+    const [first, ...rest] = Array.isArray(item) ? item : item.content;
+    const value = first.value.slice(boxes[k][0].length);
+    const content = value ? [{ ...first, value }, ...rest] : rest;
+    return { content, checked: boxes[k][1] === '☒', ...(isMap(item) && Array.isArray(item.children) ? { children: item.children } : {}) };
+  });
+  return { ...list, task: true, items };
+}
+
 // Markdown fallback readers can also emit image blocks (e.g. HTML <img>, callout bodies, expandables, ref/angled/indented links).
 // Traverse only schema-defined block-container slots (slotPaths from fence-blocks.js), never data fields such as chart.series.
 function sanitizeBlock(node, path, notices, line) {
@@ -118,7 +147,7 @@ function sanitizeBlock(node, path, notices, line) {
     return { ...id, type: 'paragraph', content: [{ type: 'text', value: text }] };
   }
   if (typeof node.type !== 'string') return node;
-  let out = node;
+  let out = node.type === 'list' ? checklist(node) : node;
   for (const steps of slotPaths(node.type).blocks) {
     out = mapSteps(out, steps, 0, path, (b, p) => sanitizeBlock(b, p, notices));
   }
@@ -256,7 +285,8 @@ export function fromMarkua(text, limits) {
     attrs = null;
     const image = IMAGE.exec(line);
     if (image) {
-      const [, alt, rawAddr] = image;
+      const [, rawAlt, rawAddr] = image;
+      const alt = unescapeAlt(rawAlt);
       const address = rawAddr.startsWith('<') && rawAddr.endsWith('>') ? rawAddr.slice(1, -1) : rawAddr;
       const src = inFolder(address) ? safeImageUrl(address) : address;
       mark({ block: { type: 'image', src, ...(alt.trim() ? { alt: alt.trim() } : {}) }, line: at }, at);

@@ -219,3 +219,98 @@ test('a heading whose words end in <word> reads back with them, as an escaped < 
   assert.deepEqual(notices, []);
   assert.deepEqual(got.blocks[0], { type: 'heading', level: 1, id: 'x', content: [t(`a${'\\'.repeat(n / 2)}`)] });
 });
+
+test('an item holding a paragraph and a list, or code with item lines, reads back with them in order', () => {
+  // An item line after an item's paragraph started a list before that paragraph, and code holding - or +
+  // lines read them as lists; a line indented past a list's parent item, not its own, closed the whole list.
+  const p = (value) => ({ type: 'paragraph', content: [t(value)] });
+  const ul = (...items) => ({ type: 'list', ordered: false, items: items.map((value) => ({ content: [t(value)] })) });
+  const doc = [
+    { type: 'list', ordered: false, items: [{ content: [t('a')], children: [p('first'), ul('x')] }] },
+    { type: 'paragraph', content: [t('Code:')] },
+    { type: 'list', ordered: false, items: [{ content: [t('b')], children: [{ type: 'code', value: '- z\n+ w' }] }] },
+    { type: 'paragraph', content: [t('Then:')] },
+    { type: 'list', ordered: true, items: [{ content: [t('c')], children: [ul('y'), p('after'), ul('v')] }, { content: [t('d')] }] },
+  ];
+  const typst = toTypst(doc);
+  assert.equal(typst, '- a\n\n  first\n  - x\n\nCode:\n\n- b\n\n  ```\n  - z\n  + w\n  ```\n\nThen:\n\n+ c\n  - y\n\n  after\n  - v\n+ d\n');
+  assert.deepEqual(fromTypst(typst).doc, { blocks: doc });
+  // A line under a nested item, as deep as its marker, goes on the item that holds that list.
+  assert.deepEqual(fromTypst('- a\n  - x\n  more\n- b\n').doc.blocks, [
+    { type: 'list', ordered: false, items: [{ content: [t('a')], children: [ul('x'), p('more')] }, { content: [t('b')] }] },
+  ]);
+});
+
+test('#super[…] and #sub[…] read back as text marked sup and sub, so H₂O and mc² keep their raised and lowered digits', () => {
+  // They were read as plain words: H#sub[2]O came back "H2O" and mc#super[2] "mc2".
+  const sup = (value) => ({ type: 'text', value, marks: ['sup'] });
+  const sub = (value) => ({ type: 'text', value, marks: ['sub'] });
+  const strong = (...children) => ({ type: 'strong', children });
+  const read = (typst) => {
+    const { doc, notices } = fromTypst(typst);
+    assert.ok(validate(doc).ok, typst);
+    assert.deepEqual(notices, [], typst);
+    return doc.blocks;
+  };
+  assert.deepEqual(read('H#sub[2]O and mc#super[2]\n'), [{ type: 'paragraph', content: [t('H'), sub('2'), t('O and mc'), sup('2')] }]);
+  // Marks and links round them stay, a sub inside a super is the inner one, and an empty one holds no words.
+  assert.deepEqual(read('1#super[st] #sub[*\\[i\\]*] #link("https://example.com")[x#sub[n]]\n'), [
+    {
+      type: 'paragraph',
+      content: [t('1'), sup('st'), t(' '), strong(sub('[i]')), t(' '), { type: 'link', href: 'https://example.com', children: [t('x')] }, { type: 'link', href: 'https://example.com', children: [sub('n')] }],
+    },
+  ]);
+  assert.deepEqual(read('#super[a #sub[b] c] d#super[]e\n'), [{ type: 'paragraph', content: [sup('a '), sub('b'), sup(' c'), t(' de')] }]);
+  // A long run of them reads in linear time, each its own mark.
+  const n = 50_000;
+  const { doc: got, notices } = underBudget(200, () => fromTypst(`x${'#super[2]#sub[3]'.repeat(n)}\n`));
+  assert.ok(validate(got).ok);
+  assert.deepEqual(notices, []);
+  assert.equal(got.blocks[0].content.length, 2 * n + 1);
+  assert.deepEqual(got.blocks[0].content.slice(0, 3), [t('x'), sup('2'), sub('3')]);
+});
+
+test('a / at the end of bold words, or of words before a bold run, is escaped, so no /* opens a comment that eats the rest of the line', () => {
+  const S = (value) => ({ type: 'strong', children: [{ type: 'text', value }] });
+  const cases = [
+    [S('a/')],
+    [S('//')],
+    [S('a//')],
+    [{ type: 'text', value: 'a/', marks: ['strong'] }],
+    [{ type: 'text', value: 'a/' }, S('b')],
+    [{ type: 'text', value: 'a/' }, S('/b')],
+  ];
+  for (const run of cases) {
+    const doc = { blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'Pack ' }, ...run, { type: 'text', value: ' before noon' }] }] };
+    const typst = toTypst(doc);
+    assert.doesNotMatch(typst, /(?<!\\)(?:\\\\)*\/\*/, typst);
+    const back = fromTypst(typst).doc;
+    assert.equal(toPlainText(back).trim(), toPlainText(doc).trim(), typst);
+  }
+});
+
+test('words ending in / before words opening with / read back with both, and 160,000 such pieces are written in linear time', () => {
+  const doc = { blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'a/' }, { type: 'text', value: '/b', marks: ['em'] }, { type: 'text', value: '/c' }] }] };
+  const typst = toTypst(doc);
+  assert.doesNotMatch(typst, /(?<!\\)(?:\\\\)*\/[/*]/, typst);
+  assert.equal(toPlainText(fromTypst(typst).doc).trim(), toPlainText(doc).trim(), typst);
+  const n = 160_000;
+  const content = Array.from({ length: n }, (_, i) => (i % 2 ? { type: 'strong', children: [{ type: 'text', value: 'b/' }] } : { type: 'text', value: 'a/' }));
+  const big = underBudget(1000, () => toTypst({ blocks: [{ type: 'paragraph', content }] }));
+  assert.doesNotMatch(big, /(?<!\\)(?:\\\\)*\/[/*]/);
+  assert.equal(big.split('\\/').length - 1, n);
+});
+
+test('an empty ** or __ between words leaves one text node: a mark turned off joins the words on each side', () => {
+  for (const [src, value] of [
+    ['a__b', 'ab'],
+    ['p *__* q', 'p  q'],
+    ['see ** here', 'see  here'],
+  ]) {
+    const { doc } = fromTypst(src);
+    assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [t(value)] }], src);
+    assert.ok(validate(doc).ok, src);
+  }
+  // A mark that is still on keeps its own node.
+  assert.deepEqual(fromTypst('a *b* c').doc.blocks, [{ type: 'paragraph', content: [t('a '), { type: 'strong', children: [t('b')] }, t(' c')] }]);
+});

@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { fromMuse } from './muse-import.js';
 import { keeps, toMuse, writer } from './writers/muse.js';
 
@@ -164,4 +165,60 @@ test('a mark around <code> closes after it, and a | or :: in code makes no table
   const back = fromMuse(toMuse([table])).doc;
   assert.equal(validate(back).ok, true);
   assert.deepEqual(back.blocks, [{ type: 'table', head: [[t('A')], [t('B')]], rows: [[[{ type: 'code', value: 'ls | grep' }], [{ type: 'code', value: 'x :: y' }]]] }]);
+});
+
+test('code or a paragraph holding a long run of line ends or spaces is written in linear time', () => {
+  // /\n+$/ on code and /^\n+|\s+$/g on each block tried again from every line end or space of a run that
+  // something follows, a square in the run's length: 50,000 took seconds.
+  const N = 50_000;
+  const gap = `a${' '.repeat(N)}b`;
+  const cases = [
+    [{ type: 'code', value: `${'\n'.repeat(N)}x\n\n` }, `<example>\n${'\n'.repeat(N)}x\n</example>\n`],
+    [{ type: 'code', lang: 'sh', value: gap }, `<src lang="sh">\n${gap}\n</src>\n`],
+    [p(t(gap)), `${gap}\n`],
+  ];
+  for (const [b, want] of cases) assert.equal(underBudget(250, () => toMuse({ blocks: [b] })), want);
+});
+
+test('a * mark at the edge of another * mark, or beside one, is parted from it, so both read back', () => {
+  // **_Note:_ this** was ***Note:* this**: Muse meets *** and reads strong emphasis that closes nowhere,
+  // so the words came back as asterisks. An empty <verbatim> parts the runs; ***both*** stays as it was.
+  const em = (...children) => ({ type: 'em', children });
+  const strong = (...children) => ({ type: 'strong', children });
+  const cases = [
+    [strong(em(t('Note:')), t(' this')), '**<verbatim></verbatim>*Note:* this**'],
+    [strong(t('this '), em(t('note'))), '**this *note*<verbatim></verbatim>**'],
+    [em(strong(t('Note:')), t(' this')), '*<verbatim></verbatim>**Note:** this*'],
+    [em(t('this '), strong(t('note'))), '*this **note**<verbatim></verbatim>*'],
+    [strong(t('Note:', ['em']), t(' this')), '**<verbatim></verbatim>*Note:* this**', strong(em(t('Note:')), t(' this'))],
+    [[em(t('a')), em(t('b'))], '*a*<verbatim></verbatim>*b*'],
+    [[strong(em(t('a'))), strong(em(t('b')))], '***a***<verbatim></verbatim>***b***'],
+    [strong(em(t('both'))), '***both***'],
+  ];
+  for (const [node, written, read = node] of cases) {
+    const out = toMuse([p(t('Read '), ...[node].flat(), t(' now.'))]);
+    assert.equal(out, `Read ${written} now.\n`);
+    const back = fromMuse(out).doc;
+    assert.equal(validate(back).ok, true, out);
+    assert.deepEqual(back.blocks, [p(t('Read '), ...[read].flat(), t(' now.'))], out);
+  }
+  // A mark inside its own kind is written once: Muse has no way to mark words twice with one mark.
+  assert.equal(toMuse([p(strong(strong(t('x')), t(' y')))]), '**x y**\n');
+});
+
+test('a leaf in strong, em and code stays ***=code=***, so a * in the code ends no mark', () => {
+  // Parted as **<verbatim></verbatim>*=a*b=*<verbatim></verbatim>**, the * in a*b closed the em.
+  const out = toMuse([p(t('Run '), t('a*b', ['strong', 'em', 'code']), t(' now.'))]);
+  assert.equal(out, 'Run ***=a*b=*** now.\n');
+  const back = fromMuse(out).doc;
+  assert.equal(validate(back).ok, true, out);
+  assert.deepEqual(back.blocks, [p(t('Run '), { type: 'strong', children: [{ type: 'em', children: [{ type: 'code', value: 'a*b' }] }] }, t(' now.'))], out);
+});
+
+test('a long run of * marks side by side is parted in linear time', () => {
+  // Each piece's last character is kept as pieces are joined, so no joined text is looked at again.
+  const N = 40_000;
+  const nodes = Array.from({ length: N }, () => ({ type: 'em', children: [t('a')] }));
+  const want = `${Array.from({ length: N }, () => '*a*').join('<verbatim></verbatim>')}\n`;
+  assert.equal(underBudget(500, () => toMuse([p(...nodes)])), want);
 });

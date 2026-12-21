@@ -12,7 +12,26 @@ import { spots } from './lint-terms.js';
 const REAL_FUTURE = /\b(?:(?:19|20)\d\d|\d{1,2}[./-]\d{1,2}|version \d|v\d|next (?:release|version|update|year|month|week)|in the future|later|tomorrow)\b/i;
 // A sentence: up to . ! or ? before a space or the end, so "3.5" stays whole.
 const SENTENCE = /(?:[^.!?]|[.!?](?=\S))+[.!?]*/g;
-const QUOTED = /"[^"]*"|\u201c[^\u201d]*\u201d|\u2018[^\u2019]*\u2019|\u00ab[^\u00bb]*\u00bb/g;
+// Each quote's closer by its opener: straight, curly double, curly single and guillemets.
+const CLOSERS = new Map([['"', '"'], ['\u201c', '\u201d'], ['\u2018', '\u2019'], ['\u00ab', '\u00bb']]);
+
+// Each quote in `s` as [start, end], left to right, as /"[^"]*"|“[^”]*”|‘[^’]*’|«[^»]*»/g finds them. That regex tries an
+// opener with no closer after it again from every later opener, so a long run of “ took time growing with its square;
+// here each closer's next place is looked up once and kept until the walk passes it.
+function quotesOf(s) {
+  const out = [];
+  const next = new Map();
+  for (let i = 0; i < s.length; i++) {
+    const closer = CLOSERS.get(s[i]);
+    if (closer === undefined) continue;
+    let end = next.get(closer);
+    if (end === undefined || (end !== -1 && end <= i)) next.set(closer, (end = s.indexOf(closer, i + 1)));
+    if (end === -1) continue;
+    out.push([i, end + 1]);
+    i = end;
+  }
+  return out;
+}
 const WILL = /\bwill(\s+)([a-z]+)(?:\s+([a-z]+))?/g;
 // Words after "will" that are not the verb it starts ("will also", "the will to"): no problem then.
 const NOT_VERBS = new Set(['not', 'also', 'always', 'never', 'then', 'now', 'still', 'only', 'just', 'soon', 'often', 'to', 'the', 'a', 'an', 'of', 'and', 'or', 'but', 'in', 'on', 'at', 'for', 'with', 'by', 'from', 'as', 'i', 'you', 'we', 'they', 'it', 'he', 'she', 'this', 'that', 'there', 'your', 'its', 'their', 'our', 'his', 'her', 'my', 'all', 'both', 'each']);
@@ -42,7 +61,7 @@ function hitsOf(text) {
   const out = [];
   for (const { 0: sentence, index: start } of text.matchAll(SENTENCE)) {
     if (!sentence.includes('will') || REAL_FUTURE.test(sentence) || sentence.trimEnd().endsWith('?')) continue;
-    const quoted = [...sentence.matchAll(QUOTED)].map((q) => [q.index, q.index + q[0].length]);
+    const quoted = quotesOf(sentence);
     let q = 0;
     for (const { 0: hit, 1: gap, 2: verb, 3: next, index } of sentence.matchAll(WILL)) {
       // Hits and quotes both run left to right, so one pass over the quotes serves every hit.
@@ -93,9 +112,14 @@ export function fixFutureTense(blocks, options) {
   eachString(blocks, options, (path, hits, text) => {
     const fixable = hits.filter((h) => h.to !== null);
     for (const { phrase, to } of fixable) fixes.push({ rule: 'future-tense', path, message: `"${phrase}" -> "${to}"` });
-    // Last first, so each hit's place holds.
-    for (const { at, length, to } of fixable.reverse()) text = text.slice(0, at) + to + text.slice(at + length);
-    return text;
+    // In one walk left to right (the hits are in order and apart), not the whole string cut again for each hit.
+    let out = '';
+    let from = 0;
+    for (const { at, length, to } of fixable) {
+      out += text.slice(from, at) + to;
+      from = at + length;
+    }
+    return out + text.slice(from);
   });
   return fixes;
 }

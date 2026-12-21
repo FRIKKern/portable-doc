@@ -28,8 +28,22 @@ const p = (s) => (oneLine(s) === '' ? '' : `<p>${oneLine(s)}</p>`);
 const s = (t) => (oneLine(t) === '' ? '' : `<s>${oneLine(t)}</s>`);
 /** Escaped plain text as paragraphs, a blank line parting them, each line a sentence. */
 const paras = (t) => join(t.split(/\n[ \t]*\n\s*/).map((part) => p(part.split('\n').map(s).join(''))));
-/** Written SSML as the words it says, for a sentence of a list. Doc text holds no < once escaped, so each tag is ours. */
-const said = (ssml) => oneLine(ssml.replace(/<[^>]*>/g, ' '));
+/**
+ * Written SSML as the words it says, for a sentence of a list. Doc text holds no < once escaped, so each tag is ours.
+ * Each <…> a space, found by one walk, as `ssml.replace(/<[^>]*>/g, ' ')` gives it: that regex scans to the end
+ * again from each < of a long run that no > closes, a square.
+ */
+function said(ssml) {
+  let out = '';
+  let from = 0;
+  for (let lt = ssml.indexOf('<'); lt !== -1; lt = ssml.indexOf('<', from)) {
+    const gt = ssml.indexOf('>', lt + 1);
+    if (gt === -1) break; // no > after this <, so none after a later one either: the rest stays as written
+    out += `${ssml.slice(from, lt)} `;
+    from = gt + 1;
+  }
+  return oneLine(out + ssml.slice(from));
+}
 const count = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const PAUSE_BEFORE = '<break time="600ms"/>';
 const PAUSE_AFTER = '<break time="300ms"/>';
@@ -106,7 +120,12 @@ function list(b, c, ordered) {
 
 /** "Code example in python, 3 lines." for code that is not blank, as `lead` names it. */
 function code(source, lang, lead = 'Code example') {
-  const src = str(source).replace(/\n+$/, '');
+  // Its last line ends cut by a walk back from the end, as `replace(/\n+$/, '')` gives it: that regex
+  // tried each line end of a long run inside the code as a start, a square.
+  const raw = str(source);
+  let end = raw.length;
+  while (end > 0 && raw.charCodeAt(end - 1) === 10) end--;
+  const src = raw.slice(0, end);
   if (src.trim() === '') return '';
   const l = oneLine(str(lang));
   return p(esc(`${lead}${l ? ` in ${l}` : ''}, ${count(src.split('\n').length, 'line')}.`));

@@ -25,7 +25,9 @@ function orderRows(rows) {
   const by = (group) => rows.filter((row) => target(row).startsWith(`#/definitions/${group}/`)).sort((a, b) => (typeName(a) < typeName(b) ? -1 : 1));
   const blocks = by('blocks');
   const aliases = by('aliases');
-  return [...blocks, ...aliases, ...rows.filter((row) => !blocks.includes(row) && !aliases.includes(row))];
+  // A Set, not includes: a row is looked up once, so many rows cost one pass, not rows times block rows.
+  const taken = new Set([...blocks, ...aliases]);
+  return [...blocks, ...aliases, ...rows.filter((row) => !taken.has(row))];
 }
 
 /**
@@ -41,6 +43,9 @@ export function mergeBlockSchema(core, packs) {
   out.definitions ??= {};
   const types = new Set(out.properties?.type?.enum ?? []);
   const rows = [...(out.allOf ?? [])];
+  // Each group a pack touches is sorted once, after every pack is in, not once per pack: the same keys
+  // in the same order, at one sort however many packs add to it.
+  const touched = new Set();
   for (const [file, pack] of packs) {
     if (!isObject(pack?.definitions?.blocks)) throw new Error(`spec/packs/${file}: no definitions.blocks`);
     for (const [group, defs] of Object.entries(pack.definitions)) {
@@ -53,7 +58,10 @@ export function mergeBlockSchema(core, packs) {
         if (Object.hasOwn(into, name)) throw new Error(`spec/packs/${file}: definitions.${group}.${name} is already defined`);
         into[name] = structuredClone(def);
       }
-      out.definitions[group] = sorted(into);
+      // The first touch puts a copy in place, as a sort did each touch before: core's object, which other
+      // groups may share, takes the pack's names, and the group then holds its own object from here on.
+      out.definitions[group] = touched.has(group) ? into : Object.fromEntries(Object.entries(into));
+      touched.add(group);
     }
     for (const name of pack.properties?.type?.enum ?? []) {
       if (types.has(name)) throw new Error(`spec/packs/${file}: type ${JSON.stringify(name)} is already a block type`);
@@ -61,6 +69,7 @@ export function mergeBlockSchema(core, packs) {
     }
     for (const row of pack.allOf ?? []) rows.push(structuredClone(row));
   }
+  for (const group of touched) out.definitions[group] = sorted(out.definitions[group]);
   out.allOf = orderRows(rows);
   if (out.properties?.type) out.properties.type.enum = [...types].sort();
   return out;
@@ -73,7 +82,24 @@ export function mergeBlockSchema(core, packs) {
 export function readBlockSchema(spec) {
   if (!fs) throw new Error('readBlockSchema reads files, and this runtime has no node:fs');
   if (spec === undefined) throw new Error('readBlockSchema: no spec folder given');
-  const at = (name) => (spec instanceof URL ? new URL(name, spec) : `${String(spec).replace(/[\\/]+$/, '')}/${name}`);
+  // The path without its trailing slashes, cut once by a walk back from its end: a regex for them would
+  // try each slash of a long run as a start, a square in the run.
+  let base = '';
+  if (!(spec instanceof URL)) {
+    base = String(spec);
+    let end = base.length;
+    while (end > 0 && (base[end - 1] === '/' || base[end - 1] === '\\')) end--;
+    base = base.slice(0, end);
+  }
+  // A URL's query and fragment play no part in where a name resolves against it, so they go once here:
+  // each name resolved against the URL as given would read them anew, a square in a long one.
+  let root = spec;
+  if (spec instanceof URL && URL.canParse('a', spec)) {
+    root = new URL(spec);
+    root.search = '';
+    root.hash = '';
+  }
+  const at = (name) => (spec instanceof URL ? new URL(name, root) : `${base}/${name}`);
   const read = (name) => JSON.parse(fs.readFileSync(at(name), 'utf8'));
   if (!fs.existsSync(at('core.schema.json'))) return read('blocks.schema.json');
   const packs = fs.existsSync(at('packs/'))

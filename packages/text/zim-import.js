@@ -12,7 +12,7 @@
 //                                            checklist, [*] checked, [x] struck out, [>] moved kept unchecked with
 //                                            one notice
 //   ''' … ''' and {{{code: lang="python" … }}}   code; any other {{{object keeps its words, one notice per kind
-//   a tab-indented run                       a blockquote
+//   a tab-indented run                       a blockquote; a last line "— name" under its words its cite
 //   @tag                                     a tag, and the doc's meta.tags
 // A path with a .. step, or led by / or ~, keeps only its words: nothing outside the page's folder is named.
 // Every line is charged to the import's work meter (import-work.js) before it is read, and every inline run as it
@@ -78,7 +78,7 @@ export function fromZim(zim, limits, { page } = {}) {
   const blocks = [];
   const starts = [];
   const notices = [];
-  const tags = [];
+  const tags = new Set();
   const kinds = new Set();
   const meta = {};
   let title;
@@ -90,8 +90,10 @@ export function fromZim(zim, limits, { page } = {}) {
     const target = (bar < 0 ? inner : inner.slice(0, bar)).trim();
     const words = (bar < 0 ? '' : inner.slice(bar + 1).trim()) || target;
     let href = null;
-    if (linked || target.includes('?')) href = null;
+    // A web or mail address keeps its ?query; a ? in a page or file name names nothing import writes.
+    if (linked) href = null;
     else if (/^[a-z][a-z0-9+.-]*:\/\/|^mailto:/i.test(target)) href = safeUrl(target);
+    else if (target.includes('?')) href = null;
     else if (/^\.{0,2}[/\\]|^~/.test(target)) href = inFolder(target) ? target : null;
     else {
       const [id, part] = target.split('#');
@@ -125,7 +127,7 @@ export function fromZim(zim, limits, { page } = {}) {
       const tok = m[0];
       if (!(tok in CLOSE)) {
         const tag = tok.startsWith('@') ? tok.slice(1) : null;
-        if (tag && !tags.includes(tag)) tags.push(tag);
+        if (tag) tags.add(tag);
         const href = tag || linked ? null : safeUrl(tok);
         out.push(text(s.slice(at, m.index)), tag ? { type: 'tag', name: tag } : href ? { type: 'link', href, children: [text(tok)] } : text(tok));
         at = re.lastIndex;
@@ -260,8 +262,11 @@ export function fromZim(zim, limits, { page } = {}) {
     } else if (l.startsWith('\t')) {
       const words = [];
       for (; k < all.length && pay(k) && all[k].startsWith('\t') && !ITEM.test(all[k]); k++) words.push(all[k].slice(1));
+      // A last line "— name" under the quote's words is its cite, as toZim writes it.
+      const said = words.length > 1 && /^— +\S/.test(words.at(-1)) ? words.pop().slice(2) : '';
       const content = trim(inline(words.join('\n')));
-      if (content.length) own({ type: 'blockquote', content }, line);
+      const cite = said && plain(trim(inline(said))).trim();
+      if (content.length) own({ type: 'blockquote', content, ...(cite ? { cite } : {}) }, line);
     } else {
       const words = [l];
       for (k++; k < all.length && pay(k) && !starter(all[k]); k++) words.push(all[k]);
@@ -283,7 +288,7 @@ export function fromZim(zim, limits, { page } = {}) {
     }
   }
   if (cut) notices.push(cut);
-  if (tags.length) meta.tags = tags;
+  if (tags.size) meta.tags = [...tags];
   const doc = importMeta({ ...(title ? { title } : {}), ...(Object.keys(meta).length ? { meta } : {}), blocks });
   return { doc, notices };
 }

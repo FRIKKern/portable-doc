@@ -169,12 +169,23 @@ function callout(b, c) {
   return `<note type="${type}">${inner || '<p/>'}</note>`;
 }
 
+/** `s` without the line ends that close it, walked back once from its end: /\n+$/ tried again from each
+ * line end of a run that something follows, so a long run inside the code took quadratic time. */
+function dropLineEnds(s) {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end--;
+  return end === s.length ? s : s.slice(0, end);
+}
+
 // <codeblock outputclass="language-x"> of the source as written; a carriage return as &#13;, which a parser keeps.
+// A source whose first line is blank or only spaces gets one line end more after the tag: a reader drops a
+// blank first line as the line end of the tag itself (fromDita does), so the code's own first line stays.
 function code(source, lang) {
-  const src = str(source).replace(/\n+$/, '');
+  const src = dropLineEnds(str(source));
   if (src.trim() === '') return '';
   const l = str(lang).trim().split(/\s+/)[0].replace(/[^\w+#.-]/g, '');
-  return `<codeblock${l ? ` outputclass="language-${l}"` : ''}>${esc(src).replace(/\r/g, '&#13;')}</codeblock>`;
+  const lead = /^[ \t]*[\r\n]/.test(src) ? '\n' : '';
+  return `<codeblock${l ? ` outputclass="language-${l}"` : ''}>${lead}${esc(src).replace(/\r/g, '&#13;')}</codeblock>`;
 }
 
 // The equation domain: <equation-block> displayed, <equation-inline> in a paragraph, the TeX as written.
@@ -302,12 +313,17 @@ const LANG = /^[A-Za-z]{1,8}(?:-[A-Za-z0-9]{1,8})*$/;
 const MARKER = /\[\d+\]/g;
 const SUMMARY_SKIP = new Set([...Object.keys(LEVELS), 'footnote']);
 
-/** The doc's first words for <shortdesc>: its excerpt, headings, footnotes and their markers left out. */
-function summary(all) {
+/**
+ * The doc's first words for <shortdesc>, unescaped: its excerpt, headings, footnotes and their markers left
+ * out. fromDita reads a <shortdesc> holding just these words of the blocks after it as the summary it is,
+ * not as a paragraph of its own.
+ */
+export function firstWords(all) {
   const kept = all.filter((b) => isMap(b) && !SUMMARY_SKIP.has(str(b.type)));
   const text = toExcerpt({ blocks: kept }, { chars: 250 }).replaceAll(TOO_DEEP, '').replace(MARKER, '');
-  return esc(text.replace(/\s+/g, ' ').trim());
+  return text.replace(/\s+/g, ' ').trim();
 }
+const summary = (all) => esc(firstWords(all));
 
 /**
  * The document as a DITA topic: the topic DOCTYPE, an id from the title's slug, xml:lang from

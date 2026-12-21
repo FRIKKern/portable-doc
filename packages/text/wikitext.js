@@ -30,8 +30,21 @@ const font = (q, tag, s) => (s.trim() === '' ? s : /^'|'$/.test(s) ? `<${tag}>${
 const ABSOLUTE = /^[a-z][a-z0-9+.-]*:/i;
 const urlEsc = (u) => u.replace(/[\s[\]<>"'|{}]/g, (c) => encodeURIComponent(c));
 const pageName = (s) => s.replace(/[[\]{}|<>]/g, '').trim();
-/** A link: [url words] for an address, [[Page|words]] for a relative .json doc, [[#anchor|words]] in the doc. */
+// A space at either edge of a link's words is written beside the link, as [url words] and [[Page|words]]
+// read back trimmed. One scan in from each end, so a long run of spaces inside the words stays linear.
+const SPACE = /\s/;
 function link(href, label, c) {
+  let i = 0;
+  while (i < label.length && SPACE.test(label[i])) i++;
+  let e = label.length;
+  while (e > i && SPACE.test(label[e - 1])) e--;
+  if (i === 0 && e === label.length) return linkWords(href, label, c);
+  const words = linkWords(href, label.slice(i, e), c);
+  return `${label.slice(0, i)}${words}${label.slice(e)}`;
+}
+
+/** A link: [url words] for an address, [[Page|words]] for a relative .json doc, [[#anchor|words]] in the doc. */
+function linkWords(href, label, c) {
   const wiki = (page) => `[[${page}${label.trim() === '' ? '' : `|${label}`}]]`;
   const doc = /^(?:\.\/)?([^?#:]*\.json)(#.*)?$/i.exec(str(href).trim());
   if (doc) return wiki(pageName(`${c.pagePrefix}${doc[1].split('/').pop().replace(/\.json$/i, '')}${doc[2] ?? ''}`));
@@ -199,8 +212,12 @@ function callout(b, c) {
 
 // Languages SyntaxHighlight names (Pygments' lexers); another is written with none.
 const LANGS = new Set('bash c clojure cpp csharp css dart diff docker dockerfile elixir erlang go graphql haskell html ini java javascript js json jsx kotlin latex lua make makefile markdown matlab nginx objective-c ocaml perl php powershell protobuf python py r ruby rust scala scss sh shell sql swift tex text toml ts tsx typescript vb xml yaml yml zsh'.split(' '));
+// Code's line ends at its end are dropped by one walk back from the end: /\n+$/ started again at each
+// line end of a run that stops before the code does, so a long one took its square.
 function code(source, lang) {
-  const src = source.replace(/\n+$/, '');
+  let end = source.length;
+  while (end > 0 && source.charCodeAt(end - 1) === 10) end--;
+  const src = source.slice(0, end);
   if (src.trim() === '') return '';
   // The one thing the tag cannot hold is its own end: such code is a <pre> with < and & as entities.
   if (/<\/syntaxhighlight/i.test(src)) return `<pre>${src.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</pre>`;

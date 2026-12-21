@@ -8,6 +8,7 @@ import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { importText } from '../cli/commands/import.js';
 import { IMPORT_WORK } from './import-work.js';
+import { toGemtext } from './gemtext.js';
 import { fromGemtext } from './index.js';
 
 const t = (value) => ({ type: 'text', value });
@@ -85,6 +86,26 @@ test('links whose words are not in the paragraph, or that stand alone, are a lis
     { type: 'code', value: '=^.^=' },
   ]);
   assert.ok(validate(doc).ok);
+});
+
+test('a line toGemtext escaped with a zero-width space reads back as its words, the space gone; any other one stays', () => {
+  const Z = '\u200b';
+  const said = ['=> https://example.com/x go', '# not a heading', '* not an item', '> not a quote', '```', `${Z}# held`, `${Z}plain`, `a ${Z}# b`];
+  const blocks = said.map((value) => ({ type: 'paragraph', content: [t(value)] }));
+  const page = toGemtext({ blocks });
+  assert.equal(page, [`${Z}=> https://example.com/x go`, `${Z}# not a heading`, `${Z}* not an item`, `${Z}> not a quote`, `${Z}\`\`\``, `${Z}${Z}# held`, `${Z}plain`, `a ${Z}# b`].join('\n\n') + '\n');
+  const { doc, notices } = fromGemtext(page);
+  assert.deepEqual(doc.blocks, blocks);
+  assert.deepEqual(notices, []);
+  assert.ok(validate(doc).ok);
+  // The escaped paragraph still takes the links listed after it on its words.
+  assert.deepEqual(fromGemtext(`${Z}# Bed notes\n=> https://example.com/bed Bed\n`).doc.blocks, [
+    { type: 'paragraph', content: [t('# '), link('https://example.com/bed', 'Bed'), t(' notes')] },
+  ]);
+  // A long run of zero-width spaces before syntax loses one, in linear time.
+  const run = Z.repeat(2_000_000);
+  const read = underBudget(1000, () => fromGemtext(`${run}#\n${run}x\n`));
+  assert.deepEqual(read.doc.blocks, [{ type: 'paragraph', content: [t(`${run.slice(1)}#`)] }, { type: 'paragraph', content: [t(`${run}x`)] }]);
 });
 
 test('hostile pages end on the work meter under 1 s: 1,000,000 => lines, an unclosed ``` of 4 MB, one 4 MB line', () => {

@@ -38,9 +38,14 @@ const CODE = new Set(['code-block', 'code', 'sourcecode']);
 const INCLUDE = new Set(['include', 'literalinclude']);
 
 const MYST = /^ {0,3}(?:`{3,}|~{3,}|:{3,})\{[A-Za-z]|\{(?:ref|doc|math)\}`|^ {0,3}\([^()\s]+\)=[ \t]*$/m;
-const DIRECTIVE = /^ {0,3}(`{3,}|~{3,}|:{3,})\{([A-Za-z][\w:.+-]*)\}[ \t]*(.*)$/;
-const FENCE = /^[ \t]*(`{3,}|~{3,})(.*)$/;
-const OPTION = /^[ \t]*:([\w-]+):(?:[ \t]+(.*?))?[ \t]*$/;
+// A line holding U+2028 or U+2029 (which . and $ do not pass) is none of these. Each first asks that once,
+// with (?=.*$) at its start, so a match that cannot reach the end fails there instead of trying every split
+// of a long run before it: the run of a fence's marker, the spaces before an argument, or an option's value.
+const DIRECTIVE = /^(?=.*$) {0,3}(`{3,}|~{3,}|:{3,})\{([A-Za-z][\w:.+-]*)\}[ \t]*(.*)$/;
+const FENCE = /^(?=.*$)[ \t]*(`{3,}|~{3,})(.*)$/;
+// The value ends at its last character that is not a space or tab: one try, where a lazy value tried the
+// trailing [ \t]* once per character.
+const OPTION = /^(?=.*$)[ \t]*:([\w-]+):(?:[ \t]+((?:.*[^ \t])?))?[ \t]*$/;
 const TARGET = /^ {0,3}\(([^()\s{}<>`]+)\)=[ \t]*$/;
 const HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
 const ROLE = /\{(ref|doc|math)\}`([^`]+)`/g;
@@ -174,9 +179,12 @@ export function mystToMarkdown(md, meter = null) {
       if (!m) break;
       opts.set(m[1].toLowerCase(), oneLine(m[2]));
     }
-    const body = raw.slice(k);
-    while (body.length && body[0].s.trim() === '') body.shift();
-    while (body.length && body.at(-1).s.trim() === '') body.pop();
+    // Without its blank lines at either end, found by index: a shift per blank line moved the rest each time.
+    let first = k;
+    let last = raw.length;
+    while (first < last && raw[first].s.trim() === '') first++;
+    while (last > first && raw[last - 1].s.trim() === '') last--;
+    const body = raw.slice(first, last);
     if (CODE.has(name)) {
       const lang = /^[\w+#.-]+$/.exec(arg.trim().split(/\s+/)[0] ?? '')?.[0] ?? '';
       const caption = (opts.get('caption') ?? '').replaceAll('"', "'");

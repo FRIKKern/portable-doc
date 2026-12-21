@@ -4,6 +4,7 @@
 //   *strong* _emph_ `raw`           marks and inline code; $x$ among words is inline code of its source
 //   #link("url")[words], https://…  links (safeUrl); #link(<label>)[words] a link to that heading
 //   #strike[…] #underline[…]        marks; #text, #box, #align, #block and #[…] keep their content
+//   #super[…] #sub[…]               text raised (sup) or lowered (sub), the innermost of the two kept
 //   - item, + item, 1. item         lists nested by indent; ☐ and ☒ make a checklist
 //   / Term: description             a two-column table
 //   #table(columns: n, table.header(…), […], …)    a table, its header the head row
@@ -31,7 +32,7 @@ const NAME = /(?:[A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)*)?/y;
 const LABEL = /[ \t]*<([\p{L}\p{N}_:.-]+)>/uy;
 const URL = /https?:\/\/[^\s<>[\]()"]+/y;
 const ITEM = /^(?:([-+])|(\d{1,9})\.)(?:[ \t]+|$)/;
-const QUIET = new Set(['', 'text', 'box', 'block', 'align', 'pad', 'emph', 'strong', 'smallcaps', 'highlight', 'overline', 'sub', 'super', 'h', 'v', 'linebreak', 'pagebreak', 'colbreak', 'parbreak', 'outline']);
+const QUIET = new Set(['', 'text', 'box', 'block', 'align', 'pad', 'emph', 'strong', 'smallcaps', 'highlight', 'overline', 'h', 'v', 'linebreak', 'pagebreak', 'colbreak', 'parbreak', 'outline']);
 const BLOCK = new Set(['set', 'let', 'show', 'import', 'include', 'eval', 'table', 'figure', 'image', 'line', 'quote', 'block', 'align', 'pagebreak', 'outline', '']);
 const KEYWORD = new Set(['let', 'show', 'set', 'import', 'include']);
 // The match of the sticky `re` at s[i], else null.
@@ -59,13 +60,30 @@ function labelOf(text) {
   while (index > 0 && (text[index - 1] === ' ' || text[index - 1] === '\t')) index--;
   return { id: label[1], index };
 }
-const same = (a, b) => !a.code && !b.code && a.b === b.b && a.i === b.i && a.s === b.s && a.u === b.u && a.href === b.href;
+// A mark turned off (false) is the same as one never on (undefined), so the words on each side of an empty
+// ** or __ join into one piece.
+const same = (a, b) => !a.code && !b.code && ['b', 'i', 's', 'u', 'sup', 'sub'].every((k) => !a[k] === !b[k]) && a.href === b.href;
 const spend = (c, n) => {
   if (!c.meter.spend(n)) throw CUT;
 };
 
+// Where the raw opened by a run of n backticks ending at s[from] closes: the first run of n or more after it,
+// as s.indexOf('`'.repeat(n), from) finds, but in one pass, as a search for a long run in runs a little
+// shorter is not. -1 when none.
+function rawEnd(s, from, n) {
+  for (let j = s.indexOf('`', from); j !== -1; j = s.indexOf('`', j)) {
+    const start = j;
+    while (s[j] === '`') j++;
+    if (j - start >= n) return start;
+  }
+  return -1;
+}
+
 // The index after the bracket or string opening at s[i]: [ ] content counts only its own brackets, ( ) and
-// { } code its brackets and strings. Each character costs the brackets open around it. -1 when it never closes.
+// { } code its brackets and strings. A `raw` span in [ ] content is passed whole, as inline reads it, so
+// the ] or [ in #link("u")[`a]b`] is the code's; one that never closes runs to the end, as it does there.
+// A #"string" or a call's ( ) in content is code, so the ` in #raw("a`b") opens no raw. Each character
+// costs the brackets open around it. -1 when it never closes.
 function closer(s, i, c) {
   const want = [s[i] === '"' ? '"' : PAIR[s[i]]];
   for (let j = i + 1; j < s.length; j++) {
@@ -73,7 +91,23 @@ function closer(s, i, c) {
     const ch = s[j];
     const top = want.at(-1);
     if (ch === '\\') j++;
-    else if (ch === top) {
+    else if (ch === '`' && top === ']') {
+      let n = 1;
+      while (s[j + n] === '`') n++;
+      const to = rawEnd(s, j + n, n);
+      if (to === -1) return (spend(c, (s.length - j) * want.length), -1);
+      spend(c, (to + n - j) * want.length);
+      j = to + n - 1;
+    } else if (ch === '#' && top === ']') {
+      NAME.lastIndex = j + 1;
+      const name = NAME.exec(s)[0];
+      const k = j + 1 + name.length;
+      if ((s[k] === '"' && !name) || (s[k] === '(' && !KEYWORD.has(name))) {
+        spend(c, name.length * want.length);
+        want.push(s[k] === '"' ? '"' : ')');
+        j = k;
+      }
+    } else if (ch === top) {
       want.pop();
       if (!want.length) return j + 1;
     } else if (top === '"') continue;
@@ -138,14 +172,29 @@ function maths(c, src) {
 // strong. Empty code is no piece: it holds no words, and the text on each side of it joins.
 const codePiece = (out, m, code) => code !== '' && out.push({ ...m, code });
 
-// Markup as pieces { text, b, i, s, u, href } or { code, b, i, s, u, href }, read with the marks `m` around it.
+// Whether a line break's \ is at j: a \ at a line's end. Typst lays out no space on either side of one, so
+// toTypst's a \ then b on the next line reads back as a, a break and b, not as a, a space, a break and b.
+const breakAt = (s, j) => s[j] === '\\' && (s[j + 1] === '\n' || j + 1 === s.length);
+const isGap = (ch) => ch === ' ' || ch === '\t';
+
+// Markup as pieces { text, b, i, s, u, sup, sub, href } or { code, b, i, s, u, sup, sub, href }, read with the marks `m` around it.
 function inline(s, c, m = {}, out = [], depth = 0) {
   const add = (text, mm = m) => (out.length && same(out.at(-1), mm) ? (out.at(-1).text += text) : out.push({ ...mm, text }));
   if (depth > MAX_DEPTH / 4) return (add(s.replace(/[[\]#*_]/g, ' ')), out);
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
     const flank = isWord(s[i - 1]) && isWord(s[i + 1]);
-    if (ch === '\\') add(s[i + 1] === '\n' || i + 1 === s.length ? (i++, '\n') : s[++i]);
+    if (breakAt(s, i)) {
+      add('\n');
+      for (i++; isGap(s[i + 1]); i++);
+    } else if (ch === '\\') add(s[++i]);
+    else if (isGap(ch)) {
+      // A run of spaces is read once, as written or, before a line break, as nothing.
+      let j = i + 1;
+      while (isGap(s[j])) j++;
+      if (!breakAt(s, j)) add(s.slice(i, j));
+      i = j - 1;
+    }
     else if (ch === '*' && !flank) m = { ...m, b: !m.b };
     else if (ch === '_' && !flank) m = { ...m, i: !m.i };
     else if (ch === '\n') add(' ');
@@ -153,7 +202,7 @@ function inline(s, c, m = {}, out = [], depth = 0) {
     else if (ch === '`') {
       let n = 1;
       while (s[i + n] === '`') n++;
-      const to = s.indexOf('`'.repeat(n), i + n);
+      const to = rawEnd(s, i + n, n);
       spend(c, (to === -1 ? s.length : to) - i);
       const raw = s.slice(i + n, to === -1 ? s.length : to);
       codePiece(out, m, (n >= 3 ? raw.replace(/^\w*\s/, '') : raw).trim());
@@ -195,6 +244,7 @@ function code(x, s, c, m, out, depth, add) {
     if (x.bodies.length) body({ ...m, href: href ?? m.href });
     else add(string(to) ?? to, { ...m, href: href ?? m.href });
   } else if (x.name === 'strike' || x.name === 'underline') body({ ...m, [x.name[0]]: true });
+  else if (x.name === 'super' || x.name === 'sub') body({ ...m, sup: x.name === 'super', sub: x.name === 'sub' });
   else if (x.name === 'raw') codePiece(out, m, string(args[0]?.value) ?? '');
   else if (x.name === 'footnote') {
     const label = at(LABEL, s, x.end)?.[1];
@@ -216,7 +266,7 @@ function nodes(pieces) {
   const out = [];
   pieces.forEach((p, k) => {
     const text = p.code ?? (k === 0 ? p.text.trimStart() : p.text);
-    let node = p.code !== undefined ? { type: 'code', value: text } : { type: 'text', value: k === pieces.length - 1 ? text.trimEnd() : text };
+    let node = p.code !== undefined ? { type: 'code', value: text } : { type: 'text', value: k === pieces.length - 1 ? text.trimEnd() : text, ...(p.sup || p.sub ? { marks: [p.sup ? 'sup' : 'sub'] } : {}) };
     if (node.value === '') return;
     for (const [mark, type] of [['s', 'strikethrough'], ['u', 'underline'], ['i', 'em'], ['b', 'strong']]) if (p[mark]) node = { type, children: [node] };
     out.push(p.href ? { type: 'link', href: p.href, children: [node] } : node);
@@ -335,12 +385,18 @@ function readBlocks(s, c, depth) {
       const x = text[0] === '#' ? call(s, start, c) : null;
       let close = -1;
       if (text[0] === '$') for (close = start + 1; close < s.length && s[close] !== '$'; close++) spend(c, 1), s[close] === '\\' && close++;
-      const last = list?.items.at(-1);
+      const last = list?.stack.at(-1).p;
+      // An indented line goes on the deepest open item it is indented past, closing the lists below that item.
+      // Once an item holds blocks, an item line indented past it is one of them, so the order stays as written.
+      let k = list && text && !item ? list.stack.length - 1 : -1;
+      while (k >= 0 && indent <= list.stack[k].p.indent) k--;
+      const owner = k >= 0 ? list.stack[k].p : item && last?.more !== undefined && indent > last.indent ? last : undefined;
       if (!text) closePara(), closeTerms(), last?.more !== undefined && (last.more += '\n');
-      // An indented line goes on the item above; after a blank line it starts the blocks the item holds.
-      else if (last && !item && indent > last.indent) {
-        if (after || last.more !== undefined) last.more = `${last.more ?? ''}${line.slice(Math.min(indent, last.indent + 2))}\n`;
-        else last.raw += `\n${text}`;
+      // On the item above; after a blank line, or under a list it holds, it starts the blocks the item holds.
+      else if (owner) {
+        if (owner !== last) (list.stack.length = k + 1), (owner.more ??= '');
+        if (after || owner.more !== undefined) owner.more = `${owner.more ?? ''}${line.slice(Math.min(indent, owner.indent + 2))}\n`;
+        else owner.raw += `\n${text}`;
       } else if (heading) {
         flush();
         const label = labelOf(heading[2]);
@@ -373,7 +429,7 @@ function readBlocks(s, c, depth) {
         if (!list) list = { at: pos, stack: [(top = { indent, block: newList(item) })], items: [] };
         const it = {};
         top.block.items.push(it);
-        list.items.push({ item: it, raw: text.slice(item[0].length), indent, block: top.block });
+        list.items.push((top.p = { item: it, raw: text.slice(item[0].length), indent, block: top.block }));
       } else if (term) {
         closePara(), closeList();
         spend(c, 2 * CELL_WORK);

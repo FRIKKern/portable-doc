@@ -258,3 +258,53 @@ test('anything at all reads without throwing, as a valid doc', () => {
     assert.equal(validate(fromPod(s).doc).ok, true, JSON.stringify(s) ?? 'undefined');
   }
 });
+
+test('an =over of paragraphs alone is a quote, its last paragraph "— name" the cite: a quote toPod writes reads back whole', () => {
+  const quote = (content, cite) => ({ type: 'blockquote', content, ...(cite ? { cite } : {}) });
+  const p = (...content) => ({ type: 'paragraph', content });
+  const read = (s) => {
+    const { doc } = fromPod(s);
+    assert.equal(validate(doc).ok, true, s);
+    return doc.blocks;
+  };
+  // Round trip: a quote and its cite, written and read back whole.
+  const one = quote([t('Leave no trace.')], 'Ranger Ada');
+  assert.equal(toPod({ blocks: [one] }, { body: true }), '=over 4\n\nLeave no trace.\n\n— Ranger Ada\n\n=back\n');
+  assert.deepEqual(read(toPod({ blocks: [one] })), [one]);
+  // Marked words, a cite holding < > toPod escapes, two paragraphs, a quote with no cite and a block after.
+  const marked = quote([b('Pack'), t(' light.\n\nThen go.')], 'A <co> & B');
+  const plain = quote([t('No source.')]);
+  const after = p(t('After.'));
+  assert.deepEqual(read(toPod({ blocks: [marked, plain, after] })), [marked, plain, after]);
+  // A quote under a list item stays the item's.
+  assert.deepEqual(read('=pod\n\n=over\n\n=item * Pack\n\n=over 4\n\nWords.\n\n— Bo\n\n=back\n\n=back\n'), [
+    { type: 'list', ordered: false, items: [{ content: [t('Pack')], children: [quote([t('Words.')], 'Bo')] }] },
+  ]);
+  // A quote right under an =item with no words of its own is the item's child, with its cite; the item's words stay empty.
+  assert.deepEqual(read('=over 4\n\n=item *\n\n=over 4\n\nWords.\n\n— Bo\n\n=back\n\n=back\n'), [
+    { type: 'list', ordered: false, items: [{ content: [], children: [quote([t('Words.')], 'Bo')] }] },
+  ]);
+  // Not a cite: a lone "— name", a dash with no space after it, or one with words under it in its paragraph.
+  assert.deepEqual(read('=pod\n\n=over\n\n— Ada\n\n=back\n'), [quote([t('— Ada')])]);
+  assert.deepEqual(read('=pod\n\n=over\n\nWords.\n\n—Ada\n\n=back\n'), [quote([t('Words.\n\n—Ada')])]);
+  assert.deepEqual(read('=pod\n\n=over\n\nWords.\n— Ada\n\n=back\n'), [quote([t('Words. — Ada')])]);
+  // Not a quote: an =over holding an =item, code, a callout's B<> label first, or never closed.
+  assert.deepEqual(read('=pod\n\n=over\n\nWords.\n\n  code\n\n=back\n'), [p(t('Words.')), { type: 'code', value: 'code' }]);
+  assert.deepEqual(read('=pod\n\n=over 4\n\nB<Note>\n\nhi\n\n=back\n'), [p(b('Note')), p(t('hi'))]);
+  assert.deepEqual(read('=pod\n\n=over\n\nWords.\n\n=head1 Next\n\n=back\n'), [p(t('Words.')), { type: 'heading', level: 1, content: [t('Next')] }]);
+  assert.deepEqual(read('=pod\n\n=over\n\nWords.\n'), [p(t('Words.'))]);
+  // Nested: the inner quote is one block of the outer =over, which then is no quote.
+  assert.deepEqual(read('=pod\n\n=over\n\na\n\n=over\n\nb\n\n=back\n\n=back\n'), [p(t('a')), quote([t('b')])]);
+});
+
+test('quotes with a cite read in linear time', () => {
+  for (const input of [
+    `=pod\n\n${'=over 4\n\na\n\n— b\n\n=back\n\n'.repeat(30_000)}`,
+    `=pod\n\n=over\n\n${'a\n\n'.repeat(150_000)}— b\n\n=back\n`,
+    `=pod\n\n${'=over\n\na\n\n'.repeat(8)}${'=over\n\n'.repeat(50_000)}${'a\n\n'.repeat(100_000)}${'=back\n\n'.repeat(50_008)}`,
+    `=pod\n\n=over\n\na\n\n— ${'b '.repeat(150_000)}\n\n=back\n`,
+  ]) {
+    const { doc } = underBudget(1000, () => fromPod(input));
+    assert.equal(validate(doc).ok, true);
+  }
+});

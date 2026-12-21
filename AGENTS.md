@@ -19,7 +19,7 @@ Lead with a picture. Keep the words short.
 
 ## Change it at the source
 
-- Barkpark owns each piece until its flip (Z9). Fix it there first. Only `sync/barkpark` PRs write `spec/`, `goldens/`, `conformance/` and `packages/editor/` ([0003](docs/decisions/0003-pull-sync.md), [0012](docs/decisions/0012-editor-copy-by-sync.md)). Hand edits fail the check.
+- Barkpark owns each piece until its flip (Z9). Fix it there first. Only `sync/barkpark` PRs write `spec/`, `goldens/`, `conformance/`, `packages/editor/`, `SOURCE.json` and `examples/vscode/portable-doc.schema.json` ([0003](docs/decisions/0003-pull-sync.md), [0012](docs/decisions/0012-editor-copy-by-sync.md)). Hand edits fail the check.
 - [Writers](CONTRIBUTING.md#adding-a-writer) export `writer` from `packages/text/writers/<name>.js` or `packages/cli/render-formats/<name>.js`. Keep losses in their own `keeps`.
 - For writers and imports, never hand-edit registries, help lists, README tables, pins or `packages/text/index.js` and `index.d.ts`. No package-root exports.
 - No secrets in prompts, files or output. Use synthetic fixtures only.

@@ -195,6 +195,45 @@ test('a bare address ends at a `, so `code` written right after it stays code', 
   assert.deepEqual(read('| http://a.com`q` | r |\n').rows, [[[link('http://a.com'), code('q')], [t('r')]]]);
 });
 
+test('a quote\'s last line "— name", which toVimwiki writes for its cite, reads back as that cite', () => {
+  const quote = (content, cite) => ({ type: 'blockquote', content, ...(cite ? { cite } : {}) });
+  const read = (s) => {
+    const { doc } = fromVimwiki(s);
+    assert.equal(validate(doc).ok, true, s);
+    return doc.blocks;
+  };
+  // Round trip: one quote, its cite, written and read back whole.
+  const written = toVimwiki({ blocks: [quote([t('Leave no trace.')], 'Ranger Ada')] });
+  assert.equal(written, '    Leave no trace.\n\n    — Ranger Ada\n');
+  assert.deepEqual(read(written), [quote([t('Leave no trace.')], 'Ranger Ada')]);
+  // A cite holding markup toVimwiki escapes as `code` reads back as its words; a > quote and more blank lines too.
+  const marked = toVimwiki({ blocks: [quote([t('Two lines\nof words')], 'A*B & [co]'), { type: 'paragraph', content: [t('After.')] }] });
+  assert.equal(marked, '    Two lines<br>\n    of words\n\n    — A`*`B & `[`co`]`\n\nAfter.\n');
+  assert.deepEqual(read(marked), [quote([t('Two lines\nof words')], 'A*B & [co]'), { type: 'paragraph', content: [t('After.')] }]);
+  assert.deepEqual(read('> Words.\n\n\n> — Ada\n'), [quote([t('Words.')], 'Ada')]);
+  // Not a cite: a "—" line in the quote itself, one with more quoted lines under it, an unquoted one, or a lone dash.
+  assert.deepEqual(read('    Words.\n    — Ada\n'), [quote([t('Words. — Ada')])]);
+  assert.deepEqual(read('    Words.\n\n    — Ada\n    more\n'), [quote([t('Words.')]), quote([t('— Ada more')])]);
+  assert.deepEqual(read('    Words.\n\n— Ada\n'), [quote([t('Words.')]), { type: 'paragraph', content: [t('— Ada')] }]);
+  assert.deepEqual(read('    Words.\n\n    —\n'), [quote([t('Words.')]), quote([t('—')])]);
+  // Blank lines after a quote, spaces in them or not, with no cite after them, part it from what follows as before.
+  assert.deepEqual(read('> a\n    \nx\n'), [quote([t('a')]), { type: 'paragraph', content: [t('x')] }]);
+  assert.deepEqual(read('    a\n\n \t\n\n- b\n'), [quote([t('a')]), { type: 'list', ordered: false, items: [[t('b')]] }]);
+  assert.deepEqual(read('> a\n\n'), [quote([t('a')])]);
+});
+
+test('blank lines after a quote, looked at for a cite, read in linear time', () => {
+  for (const input of [
+    `> a\n${'\n'.repeat(300_000)}> — b\n`,
+    `> a\n${'\n'.repeat(300_000)}x\n`,
+    '> a\n\n> — b\n\n'.repeat(30_000),
+    '> a\n\n> — b\n> c\n\n'.repeat(30_000),
+  ]) {
+    const { doc } = underBudget(1000, () => fromVimwiki(input));
+    assert.equal(validate(doc).ok, true);
+  }
+});
+
 test('hostile inputs end with the budget notice in under 1 s, every word kept', () => {
   const hostile = [
     ['60,000 nested list indents', `${' '.repeat(60_000)}- top\n${Array.from({ length: 60_000 }, (_, i) => `${' '.repeat(1 + (i % 100))}- word`).join('\n')}`, { budget: 2_000_000 }, 'word'],

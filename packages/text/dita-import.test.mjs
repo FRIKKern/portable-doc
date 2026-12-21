@@ -124,7 +124,7 @@ test('a space a mark or a link starts or ends with stays a word gap, so what toD
   const { doc, notices } = fromDita(out);
   assert.deepEqual(notices, []);
   assert.ok(validate(doc).ok);
-  const [first, second] = doc.blocks.slice(1);
+  const [first, second] = doc.blocks;
   assert.deepEqual(first.content, [
     { type: 'text', value: 'Say ' },
     { type: 'strong', children: [{ type: 'text', value: 'hello' }] },
@@ -179,5 +179,87 @@ test('anything at all reads without throwing, as a valid doc or a failure', () =
   for (const s of [undefined, '', '<', '<topic', '<topic>', '<topic><title>', '<task><taskbody><steps><step/></steps>', '<topic><body><table><tgroup/></table><note/><codeblock/><fig/><lq/><image/><xref/><fn/></body></topic>', '<topic><body><p>&#0;&#xD800;</p></body></topic>']) {
     const { doc, failure } = fromDita(s);
     assert.ok(failure || validate(doc).ok, JSON.stringify(s) ?? 'undefined');
+  }
+});
+
+test("a quote's cite reads back as its cite, not as italic words inside the quote", () => {
+  const quote = (cite, words = 'To be.') => ({ type: 'blockquote', content: [{ type: 'text', value: words }], ...(cite === undefined ? {} : { cite }) });
+  // toDita writes the cite as a last <p><cite>; a cite that looks like markup, XML or a dash stays as written.
+  for (const b of [quote('Hamlet, Act 3'), quote('*x* [y] `z` <a> & b'), quote('— Bob'), quote(undefined, 'Said — with a dash')]) {
+    const { doc, notices } = fromDita(toDita({ blocks: [b] }));
+    assert.deepEqual(notices, []);
+    assert.deepEqual(doc.blocks.filter((x) => x.type === 'blockquote'), [b], JSON.stringify(b));
+    assert.equal(validate(doc).ok, true);
+  }
+
+  // Written by hand: a cite after several paragraphs; a quote of only a cite, a cite holding markup and a <p>
+  // with words beside its cite keep their words in the quote, as before.
+  const hand = (lq) => fromDita(`<topic><title>H</title><body><lq>${lq}</lq></body></topic>`).doc.blocks;
+  assert.deepEqual(hand('<p>One.</p><p>Two.</p>\n  <p> <cite>Ada</cite> </p>\n'), [{ type: 'blockquote', content: [{ type: 'text', value: 'One. Two.' }], cite: 'Ada' }]);
+  assert.deepEqual(hand('<p><cite>Ada</cite></p>'), [{ type: 'blockquote', content: [{ type: 'em', children: [{ type: 'text', value: 'Ada' }] }] }]);
+  assert.deepEqual(hand('<p>One.</p><p><cite><b>Ada</b></cite></p>'), [{ type: 'blockquote', content: [{ type: 'text', value: 'One. ' }, { type: 'em', children: [{ type: 'strong', children: [{ type: 'text', value: 'Ada' }] }] }] }]);
+  // Words after the <p><cite> in the quote: the cite is not last, so it keeps its place among the words.
+  assert.deepEqual(hand('<p><cite>Ada</cite></p>Etterpå'), [{ type: 'blockquote', content: [{ type: 'em', children: [{ type: 'text', value: 'Ada' }] }, { type: 'text', value: ' Etterpå' }] }]);
+  assert.deepEqual(hand('<p>Før</p><p><cite>Ada</cite></p>Etterpå'), [{ type: 'blockquote', content: [{ type: 'text', value: 'Før ' }, { type: 'em', children: [{ type: 'text', value: 'Ada' }] }, { type: 'text', value: ' Etterpå' }] }]);
+  assert.deepEqual(hand('<p>One.</p><p><cite>Ada</cite> wrote</p>'), [{ type: 'blockquote', content: [{ type: 'text', value: 'One. ' }, { type: 'em', children: [{ type: 'text', value: 'Ada' }] }, { type: 'text', value: ' wrote' }] }]);
+});
+
+test('20,000 cited quotes and one quote of 50,000 paragraphs read in linear time', () => {
+  const many = toDita({ blocks: Array.from({ length: 20_000 }, (_, k) => ({ type: 'blockquote', content: [{ type: 'text', value: `q${k}` }], cite: `c${k}` })) });
+  const a = underBudget(1000, () => fromDita(many));
+  assert.equal(validate(a.doc).ok, true);
+  assert.deepEqual(a.notices, []);
+  const quotes = find(a.doc, 'blockquote');
+  assert.equal(quotes.length, 20_000);
+  assert.equal(quotes.filter((q, k) => q.cite === `c${k}` && q.content[0].value === `q${k}`).length, 20_000);
+
+  const long = `<topic><title>L</title><body><lq>${'<p>w</p>'.repeat(50_000)}<p><cite>Ada</cite></p></lq></body></topic>`;
+  const b = underBudget(1000, () => fromDita(long));
+  assert.deepEqual(b.notices, []);
+  assert.deepEqual(b.doc.blocks, [{ type: 'blockquote', content: [{ type: 'text', value: Array(50_000).fill('w').join(' ') }], cite: 'Ada' }]);
+});
+
+test('marked runs side by side read back as their words, no *, ~ or ` added', () => {
+  const words = (value) => [{ type: 'text', value }];
+  const para = (p) => {
+    const { doc, notices } = fromDita(`<topic id="t"><title>T</title><body><p>${p}</p></body></topic>`);
+    assert.ok(validate(doc).ok, JSON.stringify(validate(doc)));
+    assert.deepEqual(notices, []);
+    return doc.blocks[0].content;
+  };
+  const cases = [
+    ['<codeph>ab</codeph><codeph>cd</codeph> end', [{ type: 'code', value: 'abcd' }, ...words(' end')]],
+    ['<codeph>a`b</codeph><filepath>cd</filepath>', [{ type: 'code', value: 'a`bcd' }]],
+    ['<b>ab</b><uicontrol>cd</uicontrol>', [{ type: 'strong', children: words('abcd') }]],
+    ['<i>ab</i><cite>cd</cite>', [{ type: 'em', children: words('abcd') }]],
+    ['<line-through>ab</line-through><line-through>cd</line-through>', [{ type: 'strikethrough', children: words('abcd') }]],
+    ['<b>ab</b><b></b><b>cd</b>', [{ type: 'strong', children: words('abcd') }]],
+    ['x<b> ab</b><b>cd </b>y', [...words('x '), { type: 'strong', children: words('abcd') }, ...words(' y')]],
+    ['<b>a<i>b</i></b><b>cd</b>', [{ type: 'strong', children: [...words('a'), { type: 'em', children: words('b') }, ...words('cd')] }]],
+    ['<b>ab</b> <b>cd</b>', [{ type: 'strong', children: words('ab') }, ...words(' '), { type: 'strong', children: words('cd') }]],
+    ['<i><codeph>a</codeph></i><i><codeph>b</codeph></i>', [{ type: 'em', children: [{ type: 'code', value: 'ab' }] }]],
+    ['<b><i>a</i></b><uicontrol><i>b</i> c</uicontrol>', [{ type: 'strong', children: [{ type: 'em', children: words('ab') }, ...words(' c')] }]],
+    ['<b>x</b><i>y</i><codeph>q</codeph><tt>r</tt>', [{ type: 'strong', children: words('x') }, { type: 'em', children: words('y') }, { type: 'code', value: 'qr' }]],
+  ];
+  for (const [p, content] of cases) assert.deepEqual(para(p), content, p);
+  // Inside a merged run each element is still read once: its conref noted, its footnote numbered once.
+  const one = fromDita('<topic><title>T</title><body><p><b conref="c.dita#c/x">ab</b><b>c<fn>n</fn></b></p></body></topic>');
+  assert.deepEqual(one.doc.blocks, [
+    { type: 'paragraph', content: [{ type: 'strong', children: words('abc[1]') }] },
+    { type: 'footnote', notes: [{ text: 'n' }] },
+  ]);
+  assert.deepEqual(one.notices.map((n) => [n.code, n.ref, n.count]), [['dita_conref_kept', 'c.dita#c/x', 1]]);
+  const { doc } = fromDita('<topic><title>T</title><body><section><title><codeph>q</codeph><codeph>r</codeph></title><p>w</p></section></body></topic>');
+  assert.deepEqual(doc.blocks[0], { type: 'heading', level: 2, content: [{ type: 'code', value: 'qr' }] });
+});
+
+test('50,000 marked runs side by side are read in linear time, as one run', () => {
+  for (const [el, type] of [['b', 'strong'], ['i', 'em'], ['codeph', 'code']]) {
+    const { doc } = underBudget(3000, () => fromDita(`<topic><title>T</title><body><p>${`<${el}>a</${el}>`.repeat(50_000)}</p></body></topic>`));
+    assert.ok(validate(doc).ok);
+    const [run, ...more] = doc.blocks[0].content;
+    assert.equal(more.length, 0);
+    assert.equal(run.type, type);
+    assert.equal(type === 'code' ? run.value : run.children[0].value, 'a'.repeat(50_000));
   }
 });

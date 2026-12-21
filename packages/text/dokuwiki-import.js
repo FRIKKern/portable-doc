@@ -10,8 +10,11 @@
 //   <code lang> <file lang name>             code; a file's name the caption of a figure around it
 //   two spaces then * or -                   list items, nested by indent (8 levels); two spaces else code
 //   ^ head ^ and | cell |                    table rows, a first row of ^ cells the head
-//   > quote, ----                            a blockquote, a divider
+//   > quote, ----                            a blockquote, a divider; a last > line "— name" the quote's cite
 //   ~~NOTOC~~ and other ~~macros~~           dropped, one dokuwiki_macro_dropped notice per name
+//   \\ then a space or the line's end      in a paragraph a break, read as a space
+//   A macro and a \\ are read by the inline reader in source order with the runs above, so one inside a %% %%
+//   or <nowiki> run (as toDokuWiki writes code: ''%%…%%''), even over lines, or inside a link, is its words.
 // Every line is charged to the import's work meter (import-work.js) before it is read, and every inline run
 // and table cell as it is read; where the work passes the budget the rest is one plain paragraph with the
 // budget's notice. A link's, image's, %%'s or <nowiki>'s closer is searched once: one missing from a point is
@@ -27,8 +30,9 @@ const text = (value) => ({ type: 'text', value });
 const BLANK = /^[ \t]*$/;
 const ITEM = /^((?: |\t)+)([*-])(?:[ \t]+(.*))?$/;
 const CODE = /^[ \t]*<(code|file)\b([^>]*)>(.*)$/i;
-const MACRO = /~~([A-Z][A-Z_]*)(?::[^~\n]*)?~~/g;
-const TOKEN = /\[\[|\{\{|\*\*|\/\/|__|''|<del>|<sup>|<sub>|%%|<nowiki>|(?:https?|ftp):\/\/(?:[^\s[\]{}|<>"'%*]|%(?!%)|\*(?!\*))+/g;
+// A ~~macro~~ (a page setting, its name then an optional :value) where it stands, sticky.
+const MACRO_AT = /~~([A-Z][A-Z_]*)(?::[^~\n]*)?~~/y;
+const TOKEN = /\[\[|\{\{|\*\*|\/\/|__|''|<del>|<sup>|<sub>|%%|<nowiki>|~~[A-Z][A-Z_]*(?::[^~\n]*)?~~|\\\\(?=\s|$)|(?:https?|ftp):\/\/(?:[^\s[\]{}|<>"'%*\\]|%(?!%)|\*(?!\*)|\\(?!\\(?:\s|$)))+/g;
 const CLOSE = { '[[': ']]', '{{': '}}', '**': '**', '//': '//', __: '__', "''": "''", '<del>': '</del>', '<sup>': '</sup>', '<sub>': '</sub>', '%%': '%%', '<nowiki>': '</nowiki>' };
 const MARK = { '**': 'strong', '//': 'em', __: 'underline', '<del>': 'strike' };
 const TEXT_MARK = { '<sup>': 'sup', '<sub>': 'sub' };
@@ -37,10 +41,12 @@ const TEXT_MARK = { '<sup>': 'sup', '<sub>': 'sub' };
 // ''%%%%%'' (as toDokuWiki writes code of one %) is code holding %.
 const RUNS = [['%%', '%%', true], ['<nowiki>', '</nowiki>', true], ['[[', ']]', false], ['{{', '}}', false]];
 const MAY_BE_EMPTY = new Set(RUNS.filter((r) => r[2]).map((r) => r[0]));
-// A bare address, TOKEN's last match: its schemes, the characters no address holds (nor %% or **) and the
+// A bare address, TOKEN's last match: its schemes, the characters no address holds (nor %%, ** or a \\ break) and the
 // punctuation that, trailing, is words.
 const SCHEMES = ['https://', 'http://', 'ftp://'];
 const NOT_URL = /[\s[\]{}|<>"']/;
+// A \\ before a space or the end, where an address stops too (a break, not the address's).
+const BREAK_AT = /^\\\\(?:\s|$)/;
 const TRAILING = /[.,:;!?]/;
 /** A bare address's length in `tok`, TOKEN's match for one, its trailing punctuation left out; 0 when nothing is left past the scheme (the match is then words). */
 function addressLength(tok) {
@@ -92,7 +98,7 @@ function closerOf(s) {
   const near = RUNS.map(() => [n, n, n]);
   for (let i = n - 1; i >= 0; i--) {
     nextRun[i] = nextRun[i + 1];
-    if (NOT_URL.test(s[i]) || s.startsWith('%%', i) || s.startsWith('**', i)) stop = i;
+    if (NOT_URL.test(s[i]) || s.startsWith('%%', i) || s.startsWith('**', i) || BREAK_AT.test(s.slice(i, i + 3))) stop = i;
     const scheme = SCHEMES.find((p) => s.startsWith(p, i));
     // An address TOKEN matches is a run; one of punctuation only (http://...) is its words, whole, with no body.
     if (scheme && stop > i + scheme.length) {
@@ -166,7 +172,7 @@ export function fromDokuWiki(dokuwiki, limits, { page } = {}) {
     return `${ns.length > same ? '../'.repeat(ns.length - same) : './'}${parts.slice(same).join('/')}${end}`;
   }
 
-  function link(inner, linked) {
+  function link(inner, linked, breaks, base) {
     const bar = inner.indexOf('|');
     const target = (bar < 0 ? inner : inner.slice(0, bar)).trim();
     const words = bar < 0 ? '' : inner.slice(bar + 1).trim();
@@ -174,7 +180,7 @@ export function fromDokuWiki(dokuwiki, limits, { page } = {}) {
     const web = /^[a-z][a-z0-9+.-]*:\/\//i.test(target);
     const href = linked ? null : web ? safeUrl(target) : /^[^\s@]+@[^\s@]+$/.test(target) ? safeUrl(`mailto:${target}`) : /[>\\]/.test(target) ? null : id.trim() === '' ? (part ? `#${part}` : null) : address(id, `.json${part ? `#${part}` : ''}`);
     if (href === null) return [text(words || target)];
-    return [{ type: 'link', href, children: words ? unfile(inline(words, true)) : [text(target)] }];
+    return [{ type: 'link', href, children: words ? unfile(inline(words, true, breaks, base + inner.indexOf(words, bar + 1))) : [text(target)] }];
   }
 
   function media(inner, linked) {
@@ -191,10 +197,25 @@ export function fromDokuWiki(dokuwiki, limits, { page } = {}) {
     return [{ type: 'file', image }];
   }
 
-  // Inline nodes; `linked` inside a link's words, where links and images are their words. `starved` once a run
-  // finds the budget spent: what it read is then its words as written, never a block's whole form.
+  // Inline nodes; `linked` inside a link's words, where links and images are their words; `breaks` in a
+  // paragraph, where a \\ before a space is a break. `starved` once a run finds the budget spent: what it read is
+  // then its words as written, never a block's whole form. `base` is where `s` starts in the text read() was given.
   let starved = false;
-  function inline(s, linked = false) {
+  // The text read() is reading, the line it starts on, and how far its newlines are counted (a macro's line).
+  let top = { s: '', line: 1, at: 0, nl: 0 };
+  const read = (s, line, breaks = false) => ((top = { s, line, at: 0, nl: 0 }), inline(s, false, breaks, 0));
+  // The line of offset `off` in top.s. Macros are met in source order, so the count only moves on: O(n) a text.
+  const lineAt = (off) => {
+    if (off < top.at) (top.at = 0), (top.nl = 0);
+    for (let i = top.s.indexOf('\n', top.at); i !== -1 && i < off; i = top.s.indexOf('\n', i + 1)) top.nl++;
+    top.at = off;
+    return top.line + top.nl;
+  };
+  const drop = (tok, off) => {
+    const name = /[A-Z_]+/.exec(tok.slice(2))[0];
+    if (!named.has(name)) named.add(name), macros.push({ name, line: lineAt(off) });
+  };
+  function inline(s, linked = false, breaks = false, base = 0) {
     if (!meter.spend(s.length + 1)) {
       starved = true;
       return [text(s)];
@@ -206,6 +227,14 @@ export function fromDokuWiki(dokuwiki, limits, { page } = {}) {
     let at = 0;
     for (let m = re.exec(s); m; m = re.exec(s)) {
       const tok = m[0];
+      if (tok[0] === '~' || tok[0] === '\\') {
+        // A page setting is left out; a \\ is a space in a paragraph and its words elsewhere.
+        if (tok[0] === '~') drop(tok, base + m.index);
+        else if (!breaks) continue;
+        out.push(text(s.slice(at, m.index)), text(tok[0] === '~' ? '' : ' '));
+        at = re.lastIndex;
+        continue;
+      }
       if (!(tok in CLOSE)) {
         const length = addressLength(tok);
         // Punctuation only past the scheme: the match is words, its // never an italic's.
@@ -224,23 +253,23 @@ export function fromDokuWiki(dokuwiki, limits, { page } = {}) {
         continue;
       }
       const inner = s.slice(re.lastIndex, end);
+      const from = base + re.lastIndex;
       out.push(text(s.slice(at, m.index)));
       at = re.lastIndex = end + CLOSE[tok].length;
-      const nodes = tok === '[[' ? link(inner, linked) : tok === '{{' ? media(inner, linked) : tok === "''" ? [{ type: 'code', value: plain(inline(inner, true)) }] : TEXT_MARK[tok] ? [{ type: 'text', value: plain(inline(inner, true)), marks: [TEXT_MARK[tok]] }] : MARK[tok] ? [{ type: MARK[tok], children: unfile(inline(inner, linked)) }] : [text(inner)];
+      const nodes = tok === '[[' ? link(inner, linked, breaks, from) : tok === '{{' ? media(inner, linked) : tok === "''" ? [{ type: 'code', value: plain(inline(inner, true, breaks, from)) }] : TEXT_MARK[tok] ? [{ type: 'text', value: plain(inline(inner, true, breaks, from)), marks: [TEXT_MARK[tok]] }] : MARK[tok] ? [{ type: MARK[tok], children: unfile(inline(inner, linked, breaks, from)) }] : [text(inner)];
       for (const n of nodes) out.push(n);
     }
     out.push(text(s.slice(at)));
     return merge(out);
   }
 
-  // Line j with its ~~macros~~ left out, each name noticed once; charged to the meter. False once the meter is over.
+  // Lines up to j charged to the meter. False once the meter is over.
   let charged = 0;
   const pay = (j) => {
     for (; charged <= j && charged < all.length; charged++) {
       const l = all[charged];
       const item = ITEM.exec(l);
       meter.spend((item ? Math.min(MOST_INDENTS, indent(item[1]) >> 1) + 1 : 1) * (l.length + 2));
-      all[charged] = l.replace(MACRO, (x, name) => (named.has(name) || (named.add(name), macros.push({ name, line: charged + 1 })), ''));
     }
     return !meter.over;
   };
@@ -277,7 +306,7 @@ export function fromDokuWiki(dokuwiki, limits, { page } = {}) {
     if (BLANK.test(l)) k++;
     else if (isHeading(t) && heading(t).words) {
       const { open, words } = heading(t);
-      const content = flat(inline(words));
+      const content = flat(read(words, line));
       if (content.length) own({ type: 'heading', level: Math.max(1, 7 - Math.min(6, open)), content }, line);
       k++;
     } else if (/^[ \t]*-{4,}[ \t]*$/.test(l)) {
@@ -292,7 +321,7 @@ export function fromDokuWiki(dokuwiki, limits, { page } = {}) {
         missingClose[tag] = true;
         continue;
       }
-      // The lines as written: read before pay(c) leaves ~~macros~~ out of them.
+      // The lines as written.
       const body = c === k ? [m[3]] : [m[3], ...all.slice(k + 1, c + 1)];
       pay(c);
       const last = body.length - 1;
@@ -305,7 +334,7 @@ export function fromDokuWiki(dokuwiki, limits, { page } = {}) {
     } else if (/^[ \t]*[\^|]/.test(l)) {
       const rows = [];
       for (; k < all.length && pay(k) && /^[ \t]*[\^|]/.test(all[k]); k++) {
-        const row = cells(all[k].trim());
+        const row = cells(all[k].trim(), k + 1);
         if (row.length) rows.push(row);
       }
       const width = rows.reduce((w, r) => Math.max(w, r.length), 0);
@@ -331,14 +360,18 @@ export function fromDokuWiki(dokuwiki, limits, { page } = {}) {
           }
           stack.push((top = { depth, list }));
         }
-        top.list.items.push(flat(inline(m[3] ?? '')));
+        top.list.items.push(flat(read(m[3] ?? '', k + 1)));
       }
       for (const list of lists) own(list, line);
     } else if (/^[ \t]*>/.test(l)) {
       const words = [];
       for (; k < all.length && pay(k) && /^[ \t]*>/.test(all[k]); k++) words.push(all[k].replace(/^[ \t]*>+[ \t]?/, ''));
-      const content = flat(inline(words.join('\n')));
-      if (content.length) own({ type: 'blockquote', content }, line);
+      // toDokuWiki writes a quote's source as its last > line, "— name": that line is its cite, read once.
+      const by = /^—[ \t]+(\S.*)$/.exec(words.at(-1).trimEnd());
+      const cite = by ? plain(unfile(read(by[1], line + words.length - 1))).replace(/\s+/g, ' ').trim() : '';
+      if (cite) words.pop();
+      const content = words.length ? flat(read(words.join('\n'), line)) : [];
+      if (content.length || cite) own({ type: 'blockquote', content, ...(cite ? { cite } : {}) }, line);
     } else if (/^(?: {2}|\t)/.test(l)) {
       const body = [];
       for (; k < all.length && pay(k) && /^(?: {2}|\t)/.test(all[k]) && !ITEM.test(all[k]); k++) body.push(all[k].replace(/^(?: {2}|\t)/, ''));
@@ -353,7 +386,7 @@ export function fromDokuWiki(dokuwiki, limits, { page } = {}) {
         if (content.length) own({ type: 'paragraph', content }, line);
         run = [];
       };
-      for (const n of inline(words.join('\n').replace(/\\\\(?=\s|$)/g, ' '))) {
+      for (const n of read(words.join('\n'), line, true)) {
         if (n.type !== 'file') run.push(n);
         else {
           flush();
@@ -369,14 +402,30 @@ export function fromDokuWiki(dokuwiki, limits, { page } = {}) {
     }
   }
 
-  /** A table row's cells, split at each ^ and | outside [[ ]] and {{ }}; a cell after a ^ is a head cell. */
-  function cells(row) {
+  /**
+   * A table row's cells, split at each ^ and | outside [[ ]], {{ }}, %% %%, <nowiki></nowiki> and ~~macros~~ (toDokuWiki
+   * wraps a cell's ^ and | in %% %%); a cell after a ^ is a head cell. A %%'s or <nowiki>'s closer is searched
+   * once a row: one missing from a point is missing from every later one, so a row is read in O(n).
+   */
+  function cells(row, line) {
     const out = [];
     let depth = 0;
     let from = 1;
+    let pct = true;
+    let nowiki = true;
     for (let i = 1; i <= row.length; i++) {
       const two = row.slice(i, i + 2);
-      if (two === '[[' || two === '{{') (depth++, i++);
+      if (depth === 0 && pct && two === '%%') {
+        const end = row.indexOf('%%', i + 2);
+        if (end < 0) pct = false;
+        else i = end + 1;
+      } else if (depth === 0 && nowiki && row.startsWith('<nowiki>', i)) {
+        const end = row.indexOf('</nowiki>', i + 8);
+        if (end < 0) nowiki = false;
+        else i = end + 8;
+      } else if (depth === 0 && two === '~~' && ((MACRO_AT.lastIndex = i), MACRO_AT.test(row))) {
+        i = MACRO_AT.lastIndex - 1;
+      } else if (two === '[[' || two === '{{') (depth++, i++);
       else if ((two === ']]' || two === '}}') && depth > 0) (depth--, i++);
       else if (i === row.length || (depth === 0 && (row[i] === '^' || row[i] === '|'))) {
         if (i < row.length || row.slice(from).trim()) out.push({ head: row[from - 1] === '^', words: row.slice(from, i) });
@@ -384,7 +433,7 @@ export function fromDokuWiki(dokuwiki, limits, { page } = {}) {
       }
     }
     meter.spend(out.length * CELL_WORK);
-    return out.map((c) => ({ head: c.head, content: flat(inline(c.words.trim())) }));
+    return out.map((c) => ({ head: c.head, content: flat(read(c.words.trim(), line)) }));
   }
 
   let title;

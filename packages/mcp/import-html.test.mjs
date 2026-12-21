@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import { ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 import { readHtml } from '@portable-doc/text';
 import { validate } from '@portable-doc/validate';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { droppedNotices, importHtml } from './import-html.js';
 import { TOOLS, callTool } from './tools.js';
 
 // Synthetic page: a title, lang nb, an h2, a list, a table, a relative image and a script.
@@ -94,4 +96,53 @@ test('a non-string html, a bad base_url, a non-boolean whole_page and an unknown
   for (const args of [{}, { html: 1 }, { html: null }, { html: ['<p>x</p>'] }, { html: '<p>x</p>', base_url: 'img/' }, { html: '<p>x</p>', base_url: 'ftp://example.org/' }, { html: '<p>x</p>', base_url: 3 }, { html: '<p>x</p>', whole_page: 'yes' }, { html: '<p>x</p>', whole_page: 1 }, { html: '', doc: {} }]) {
     await assert.rejects(callTool({}, 'import_html', args), (e) => e.code === ErrorCode.InvalidParams, JSON.stringify(args));
   }
+});
+
+const iframes = (count, line = 1, hosts) => [{ code: 'element_dropped', path: '/blocks', line, element: 'iframe', count, ...(hosts ? { hosts } : {}), fix: 'the import leaves out the page it frames' }];
+
+test('an iframe src reads as before: quoted, bare, spaced, cut at > and at 2048 characters, in any case', () => {
+  assert.deepEqual(droppedNotices('<iframe src="https://a.example/x">'), iframes(1, 1, ['a.example']));
+  assert.deepEqual(droppedNotices("<iframe\u2028SRC = 'https://B.example'>"), iframes(1, 1, ['b.example']));
+  assert.deepEqual(droppedNotices('<iframe/ src=\r\nhttps://c.example/y'), iframes(1, 1, ['c.example']));
+  // The first src= that follows white space counts, even one inside another attribute's quotes.
+  assert.deepEqual(droppedNotices('\r\n<iframe title="x src=https://in.example" src=https://d.example>'), iframes(1, 2, ['in.example']));
+  // The value stops at the tag's >, so a quote closed past it gives no src.
+  assert.deepEqual(droppedNotices('<iframe src="https://e.example>">'), iframes(1));
+  assert.deepEqual(droppedNotices('<iframe ſrc=https://f.example>'), iframes(1));
+  // 2048 characters of one tag are read: a src past them is not, a bare one is cut there.
+  assert.deepEqual(droppedNotices(`<iframe${' '.repeat(2040)} src=https://g.example>`), iframes(1));
+  assert.deepEqual(droppedNotices(`<iframe${' '.repeat(2020)} src=https://h.example>`), iframes(1, 1, ['h.exampl']));
+  assert.deepEqual(droppedNotices(`<iframe${' '.repeat(2020)} src="https://h.example">`), iframes(1));
+  // A later iframe reads the src an earlier one left unclosed; __proto__ and constructor are plain hosts.
+  assert.deepEqual(droppedNotices('<iframe src="x <iframe src=https://__proto__/ src=https://constructor/>'), iframes(2, 1, ['__proto__']));
+  assert.deepEqual(droppedNotices('<iframe src=https://constructor/ <iframe/ src=https://__proto__>'), iframes(2, 1, ['constructor', '__proto__']));
+});
+
+test('iframes give each host once, the first 20 of them', () => {
+  const html = Array.from({ length: 30 }, (_, i) => `<iframe src="https://h${i % 25}.example"></iframe>\n`).join('');
+  assert.deepEqual(droppedNotices(html), iframes(30, 1, Array.from({ length: 20 }, (_, i) => `h${i}.example`)));
+  assert.deepEqual(droppedNotices('<iframe/'.repeat(5) + ' src=https://one.example/ <iframe src=https://one.example>'), iframes(6, 1, ['one.example']));
+});
+
+test('<html lang> reads as before, white space and case included', () => {
+  assert.deepEqual(importHtml('<HTML\tLANG = " pt-BR "><p>x</p>').doc.meta, { lang: 'pt-BR' });
+  assert.equal(importHtml('<html lang="__proto__"><p>x</p>').doc.meta, undefined);
+  assert.equal(importHtml(`<html${' '.repeat(2048)} lang=nb><p>x</p>`).doc.meta, undefined);
+  assert.equal(importHtml('<html title=">" lang=nb><p>x</p>').doc.meta, undefined);
+  assert.equal(importHtml('<h1>Hello <em>there <strong>you</strong></em>\u2028now</h1>').doc.title, 'Hello there you now');
+});
+
+test('many iframes with no > are read in linear time', () => {
+  const html = '<iframe '.repeat(200_000);
+  assert.deepEqual(underBudget(250, () => droppedNotices(html)), iframes(200_000));
+});
+
+test('many iframes before one long src are read in linear time', () => {
+  const html = ('<iframe/'.repeat(200) + ` src=https://${'a'.repeat(400)}.example/ `).repeat(1000);
+  assert.deepEqual(underBudget(250, () => droppedNotices(html)), iframes(200_000, 1, [`${'a'.repeat(400)}.example`]));
+});
+
+test('many iframes with quotes left open are read in linear time', () => {
+  const html = `<iframe src="https://q.example/' src='b `.repeat(160_000);
+  assert.deepEqual(underBudget(250, () => droppedNotices(html)), iframes(160_000, 1, ['q.example']));
 });

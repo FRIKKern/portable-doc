@@ -5,6 +5,7 @@
 // (javascript:) is the title's words alone, as a link's would be.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { toChatMessages, toEmailHtml, toMarkdown, toPlainText } from './index.js';
 import { paperLinkRefs, refAddress } from './paper-links.js';
 
@@ -77,4 +78,19 @@ test('a javascript: ref is its words alone in every writer, under the default ti
     assert.match(out, /Click me/);
     assert.match(out, /Never runs\./);
   }
+});
+
+test('a reason is matched to its description without its end dots, in linear time on a long run of dots', () => {
+  const dots = '.'.repeat(100_000);
+  const reasonOf = (reason, description) => paperLinkRefs({ refs: [{ slug: 'a', reason, description }] })[0].reason;
+  // Only the dots that end it are dropped: a run of dots before a letter stays and is compared as written.
+  assert.equal(reasonOf('Same words....', 'same words'), '');
+  assert.equal(reasonOf('Same words', 'SAME WORDS...'), '');
+  assert.equal(reasonOf('a..b', 'a.b'), 'a..b');
+  assert.equal(reasonOf('...', 'x'), '...');
+  // A long run of dots before a last letter is read once, not once per dot.
+  const long = `${dots}x`;
+  assert.equal(underBudget(250, () => reasonOf(long, long.toUpperCase())), '');
+  assert.equal(underBudget(250, () => reasonOf(`${long}.`, `${dots}y`)), `${long}.`);
+  assert.equal(underBudget(250, () => reasonOf(`${dots}x${dots}`, `${dots}X`)), '');
 });

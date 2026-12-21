@@ -70,6 +70,9 @@ const wordsOf = (s) =>
     .filter(Boolean)
     .slice(0, 6)
     .join(' ');
+// Each white-space run that holds a line end as one space, the rest as written: one pass however long a run is
+// (a heading's /\s*\n\s*/ tried again from each space of a long run with no line end in it).
+const oneLine = (s) => s.replace(/\s+/g, (run) => (run.includes('\n') ? ' ' : run));
 
 /**
  * `text` with each ((uid)) (letters, digits, _ and -, at most 64) as `link(uid, ref)` gives it, the rest as
@@ -185,7 +188,7 @@ export function readRoam(text, limits) {
         last = e.task ? 'task' : 'block';
         const tail = e.id ? ` ^${e.id}` : '';
         if (e.task) out.push(`- [${e.task[1] === 'DONE' ? 'x' : ' '}] ${said.replace(/\n/g, '\n  ')}`);
-        else if (e.heading && said.trim()) out.push(`${'#'.repeat(e.heading)} ${said.replace(/\s*\n\s*/g, ' ')}${tail}`);
+        else if (e.heading && said.trim()) out.push(`${'#'.repeat(e.heading)} ${oneLine(said)}${tail}`);
         else if (said.trim()) out.push(`${said}${tail}`);
         continue;
       }

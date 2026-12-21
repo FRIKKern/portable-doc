@@ -269,3 +269,108 @@ test('anything at all reads without throwing, as a valid doc', () => {
     assert.equal(validate(fromPmWiki(s).doc).ok, true, JSON.stringify(s) ?? 'undefined');
   }
 });
+
+test('[==] is the empty separator: read as nothing between marks, in links, tables and lines, never in a literal', () => {
+  const p = (...content) => ({ type: 'paragraph', content });
+  const strong = (...children) => ({ type: 'strong', children });
+  const em = (...children) => ({ type: 'em', children });
+  const cases = [
+    ["'''a'''[==]''b''", [p(strong(t('a')), em(t('b')))]],
+    ["'''''a'''''[==]'''b'''", [p(strong(em(t('a'))), strong(t('b')))]],
+    ['@@a@@[==]@@b@@', [p({ type: 'code', value: 'a' }, { type: 'code', value: 'b' })]],
+    ["{+[==]''x''[==]+}", [p({ type: 'underline', children: [em(t('x'))] })]],
+    ["{-[==]'''x'''[==]-}", [p({ type: 'strikethrough', children: [strong(t('x'))] })]],
+    ['a[==]b', [p(t('ab'))]],
+    ['a [==] b', [p(t('a  b'))]],
+    ['[==]', []],
+    ['[==]\n\nnext', [p(t('next'))]],
+    ['[==]* not an item', [p(t('* not an item'))]],
+    ["! '''a'''[==]''b''", [{ type: 'heading', level: 1, content: [strong(t('a')), em(t('b'))] }]],
+    ["[[https://example.com/x|'''a'''[==]''b'']]", [p({ type: 'link', href: 'https://example.com/x', children: [strong(t('a')), em(t('b'))] })]],
+    ['[[https://example.com/a[==]b]]', [p(link('https://example.com/ab', 'https://example.com/ab'))]],
+    ['[[https://example.com/a[==]b | go]]', [p(link('https://example.com/ab', 'go'))]],
+    ['[[Camp[==]Site]]', [p(link('./campsite.json', 'CampSite'))]],
+    ["||'''a'''[==]''b''||c[==]d||", [{ type: 'table', rows: [[[strong(t('a')), em(t('b'))], [t('cd')]]] }]],
+    // Inside a literal it is the literal's words: [=[= then =], and [@[==]@] code as written.
+    ['[=[==]=]', [p(t('[==]'))]],
+    ['[@[==]@]', [p({ type: 'code', value: '[==]' })]],
+    ['[@a [==] b@]', [p({ type: 'code', value: 'a [==] b' })]],
+    ['[[https://example.com/x|[@[==]@]]]', [p({ type: 'link', href: 'https://example.com/x', children: [{ type: 'code', value: '[==]' }] })]],
+    ['[@\n[==]\n@]', [{ type: 'code', value: '[==]' }]],
+    // An empty [@@] or @@@@ is no separator: its characters stay.
+    ['a[@@]b', [p(t('a[@@]b'))]],
+    ['a@@@@b', [p(t('a@@@@b'))]],
+  ];
+  for (const [source, blocks] of cases) {
+    const { doc } = fromPmWiki(source);
+    assert.equal(validate(doc).ok, true, source);
+    assert.deepEqual(doc.blocks, blocks, source);
+  }
+  // [[words -> target]]: the words read [==] as nothing, the target too.
+  const arrow = fromPmWiki("[[''a''[==]'''b''' -> https://example.com/a[==]b]]").doc;
+  assert.equal(validate(arrow).ok, true);
+  assert.deepEqual(arrow.blocks, [p({ type: 'link', href: 'https://example.com/ab', children: [em(t('a')), strong(t('b'))] })]);
+  // Outside a literal no [==], and no stand-in for one, is left in any address or word.
+  for (const [source] of cases.filter(([s]) => !s.includes('[@') && !s.startsWith('[=['))) {
+    for (const s of strings(fromPmWiki(source).doc)) assert.ok(!s.includes('[==]') && !/[\x00-\x09\x0b-\x1f]/.test(s), `${source}: ${JSON.stringify(s)}`);
+  }
+});
+
+test('[==] runs read in linear time', () => {
+  const many = 200_000;
+  const runs = [
+    ['[==]'.repeat(many), []],
+    [`a${'[==]'.repeat(many)}b`, [{ type: 'paragraph', content: [t('ab')] }]],
+    ["'''a'''[==]".repeat(many), null],
+    [`[[https://example.com/${'[==]'.repeat(many)}x]]`, [{ type: 'paragraph', content: [link('https://example.com/x', 'https://example.com/x')] }]],
+    [`||${'[==]'.repeat(many)}||`, null],
+    [`{+${'[==]'.repeat(many)}x+}`, [{ type: 'paragraph', content: [{ type: 'underline', children: [t('x')] }] }]],
+  ];
+  for (const [source, blocks] of runs) {
+    const { doc } = underBudget(500, () => fromPmWiki(source));
+    assert.equal(validate(doc).ok, true, source.slice(0, 20));
+    if (blocks) assert.deepEqual(doc.blocks, blocks, source.slice(0, 20));
+    for (const s of strings(doc)) assert.ok(!s.includes('[==]'), source.slice(0, 20));
+  }
+});
+
+test('@@code@@ reads each [= =] and [@ @] in it as its words, so code toPmWiki writes reads back as written', () => {
+  const code = (value) => ({ type: 'code', value });
+  // toPmWiki wraps the markup in code in [= =]; PmWiki keeps those before it reads the @@, as words.
+  for (const value of ['a|b', '<div>', 'x % y', 'a@@b', 'x[=y', 'a@]b', '{a}', 'a ~ b \\ c', '[@x@]', 'a=]b']) {
+    const written = toPmWiki({ blocks: [{ type: 'paragraph', content: [{ type: 'text', value, marks: ['code'] }] }] });
+    assert.deepEqual(fromPmWiki(written).doc.blocks, [{ type: 'paragraph', content: [code(value)] }], `${value} as ${written}`);
+  }
+  const cases = [
+    ['@@a[=|=]b@@', [code('a|b')]],
+    ['@@a[=@@=]b@@ c', [code('a@@b'), t(' c')]],
+    ['@@a[@x@]b@@', [code('axb')]],
+    ['@@a[==]b@@', [code('ab')]],
+    // An unclosed [= is its characters; [@ @] alone stays code as written.
+    ['@@a[=b@@', [code('a[=b')]],
+    ['[@a[=|=]b@]', [code('a[=|=]b')]],
+    // With no @@ outside the literals to end it, @@ is its characters and each literal is read as before.
+    ['@@x [@a@] [@b@@c@]', [t('@@x '), code('a'), t(' '), code('b@@c')]],
+    ['@@x [=a=] [@b@@c@] @@y@@', [code('x a b@@c '), t('y@@')]],
+    ['@@x [=a@@=] y', [t('@@x a@@ y')]],
+  ];
+  for (const [source, content] of cases) assert.deepEqual(fromPmWiki(source).doc.blocks, [{ type: 'paragraph', content }], source);
+});
+
+test('@@code@@ with many [= =] or open [ in it reads in linear time', () => {
+  const many = 200_000;
+  const runs = [
+    [`@@${'a[=|=]'.repeat(many)}@@`, [{ type: 'code', value: 'a|'.repeat(many) }]],
+    [`@@${'[='.repeat(many)}@@`, null],
+    ['@@[[@@'.repeat(many), null],
+    [`${'@@['.repeat(many)}`, null],
+    [`@@${'[=a=]'.repeat(many)}@@`, [{ type: 'code', value: 'a'.repeat(many) }]],
+    [`@@x ${'[@a@]'.repeat(many)}`, null],
+    [`${'@@[@a@]'.repeat(many)}`, null],
+  ];
+  for (const [source, content] of runs) {
+    const { doc } = underBudget(500, () => fromPmWiki(source));
+    assert.equal(validate(doc).ok, true, source.slice(0, 20));
+    if (content) assert.deepEqual(doc.blocks, [{ type: 'paragraph', content }], source.slice(0, 20));
+  }
+});

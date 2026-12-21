@@ -90,7 +90,16 @@ function arg(v) {
   const t = str(v).replace(/\s+/g, ' ').trim().replace(/(?<=\{\{)(?=[<%])|(?<=[>%])(?=\}\})/g, '\u200b');
   if (!t.includes('\\')) return `"${t.replace(/"/g, '\\"')}"`;
   if (!t.includes('`')) return `\`${t}\``;
-  return `"${t.replace(/\\+(?=["`]|$)/g, '').replace(/"/g, '\\"')}"`;
+  return `"${dropQuotingSlashes(t).replace(/"/g, '\\"')}"`;
+}
+
+// t with each run of \ before a ", a ` or the end dropped, as t.replace(/\\+(?=["`]|$)/g, '') gives it, each run
+// read once: that regex tried each \ of a run that something else follows as a start, a square in its length.
+function dropQuotingSlashes(t) {
+  return t.replace(/\\+/g, (run, at) => {
+    const next = t[at + run.length];
+    return next === undefined || next === '"' || next === '`' ? '' : run;
+  });
 }
 
 // Each tone's notice type, as Hugo themes name them; neutral and peace are note, loss is danger.
@@ -153,7 +162,26 @@ export function hugoHighlight(b, ctx, source, lang) {
   const file = nonblank(b.filename);
   if (ctx.options.hugoHighlight !== true || file === '' || /\{\{[<%]\s*\/\s*highlight\b/i.test(source)) return null;
   const word = /^[\w+#.-]+$/.test(lang) ? lang : 'text';
-  return `${sc(`highlight ${word} ${arg(`title=${file}`)}`)}\n${source.replace(/\n+$/, '')}\n${sc('/highlight')}`;
+  return `${sc(`highlight ${word} ${arg(`title=${file}`)}`)}\n${withoutTrailingBreaks(source)}\n${sc('/highlight')}`;
+}
+
+// source.replace(/\n+$/, ''), its replace read once as that call reads it. The built-in replace (a string, a String
+// object) cuts the breaks of source's text by dropTrailingBreaks; any other is called as before, so an object's
+// own replace gets the same regex and a source with none throws the same TypeError.
+function withoutTrailingBreaks(source) {
+  if (typeof source === 'string') return dropTrailingBreaks(source);
+  const replace = source.replace;
+  if (replace === String.prototype.replace) return dropTrailingBreaks(`${source}`);
+  if (typeof replace !== 'function') throw new TypeError('source.replace is not a function');
+  return Reflect.apply(replace, source, [/\n+$/, '']);
+}
+
+// s without its trailing line breaks, as s.replace(/\n+$/, '') gives it, by one walk back from the end: that
+// regex tried again from each break of a long run something follows, a square in its length.
+function dropTrailingBreaks(s) {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end--;
+  return s.slice(0, end);
 }
 
 /** A relative link to a .json doc as Hugo's {{< ref "x.md" >}}, its #anchor kept; else null. */

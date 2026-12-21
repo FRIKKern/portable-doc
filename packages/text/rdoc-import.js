@@ -2,13 +2,16 @@
 // fromRdoc: Ruby RDoc markup (a .rdoc README or guide) as a doc. Read block by block:
 //   = to ====== Words                          headings
 //   *bold* _italic_ +code+ (one word each)       marks; <b> <i> <em> <tt> <code> tags for more words
-//   * and - items, 1. and a. items               lists, nested by indent
+//   * and - items, 1. and a. items               lists, nested by indent; a list's first number other than 1
+//                                                its start, as toRdoc writes one
 //   [label] words, label:: words                 a list of a bold label and its words
 //   lines indented past the margin               a code block as written, less its indent; no language guessed
 //   ---                                          a divider
 //   {words}[url] word[url] http(s):// link:path  links through safeUrl; link:path a relative one (out of the folder: words)
 //   an http(s) or link: address of an image      an image through safeImageUrl, never read
-//   \ before a mark or a word                    the mark or word as text
+//   \ before a mark or a word                    the mark or word as text; after a word's colon (\Foo::Bar,
+//                                                \link:path) the rest reads as written but for a \ toRdoc's esc
+//                                                put there, so key\_name:\<value\> is key_name:<value> again
 //   \ before a mark inside <tt> or <code>        the character as code: toRdoc's esc puts a \ before link: and
 //                                                each character no word's and no space, and here it goes again
 //   :include: :call-seq: :title: and the rest    directives, never followed and no file read: the line's words,
@@ -32,8 +35,11 @@ const TAG = /<(b|i|em|tt|code)>/y;
 const RUN = { '*': /\*([^\s*]+)\*(?![\p{L}\p{N}])/uy, _: /_([^\s_]+)_(?![\p{L}\p{N}])/uy, '+': /\+([^\s+]+)\+(?![\p{L}\p{N}])/uy };
 const BRACKET = /\[([^\]\s[]+)\]/y;
 const WORD_LINK = /([\p{L}\p{N}_][\p{L}\p{N}_.-]*)\[([^\]\s[]+)\]/uy;
-const WEB = /https?:\/\/[^\s<>"'[\]{}|]+/y;
-const LINK_TO = /link:[^\s<>"'[\]{}|]+/y;
+// WORD_LINK's words: a word that starts inside them ends where they end, so it has the same [address] after it.
+const WORD_RUN = /[\p{L}\p{N}_.-]*/uy;
+// An address ends before a \, as toRdoc's runs do: \] \> after one are its escapes, not the address's.
+const WEB = /https?:\/\/[^\s<>"'[\]{}|\\]+/y;
+const LINK_TO = /link:[^\s<>"'[\]{}|\\]+/y;
 const ESCAPE = /\\(?:([\p{L}\p{N}_]+(?::\S*)?)|([^\s\p{L}\p{N}]))/uy;
 // In <tt> and <code>: a \ before link: or a character that is no word's and no space, as toRdoc's esc puts it there.
 // link's colon may be escaped too (link:: is written \link\:\:), so only the word is taken and the colons come next.
@@ -41,6 +47,7 @@ const CODE_ESCAPE = /\\(link(?=\\?:)|[^\s\p{L}\p{N}])/gu;
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 const IMAGE = /\.(?:png|jpe?g|gif|svg|webp)$/i;
 const WORD = /[\p{L}\p{N}]/u;
+const DIGITS = /^\d+$/;
 // A path that leaves the file's folder: a .. step, or led by / or \.
 const OUTSIDE = /^[/\\]|(?:^|[/\\])\.\.(?:[/\\]|$)/;
 // The most lists built one in another; a deeper item is an item of the last one.
@@ -106,6 +113,12 @@ export function fromRdoc(rdoc, limits) {
     };
     const out = [];
     let from = 0;
+    // Before `plain`, a word starts inside a run of words with no word[address] after it: a_b_c tried once, not
+    // once a word, which read the run to its end from each and took a square in its length.
+    let plain = 0;
+    // Before `addressed`, a word starts inside an address RDoc read and did not link: each later start in it would read
+    // the same run to its end again, a square, so the whole run is text, as RDoc reads it as one address.
+    let addressed = 0;
     const put = (i, end, nodes) => {
       out.push(text(s.slice(from, i)));
       for (const n of nodes) out.push(n);
@@ -116,7 +129,7 @@ export function fromRdoc(rdoc, limits) {
       const c = s[i];
       const start = !WORD.test(s[i - 1] ?? '');
       let m;
-      if (c === '\\' && (m = at(ESCAPE, i))) i = put(i, i + m[0].length, [text(m[1] ?? m[2])]);
+      if (c === '\\' && (m = at(ESCAPE, i))) i = put(i, i + m[0].length, [text(m[2] ?? m[1].replace(CODE_ESCAPE, '$1'))]);
       else if (c === '<' && (m = at(TAG, i))) {
         const end = closer(`</${m[1]}>`, i + m[0].length);
         const inner = end === -1 ? '' : s.slice(i + m[0].length, end);
@@ -132,14 +145,19 @@ export function fromRdoc(rdoc, limits) {
         const kids = words.trim() ? flat(inline(words, true, depth + 1)) : [text(m[1])];
         const href = linked ? null : address(m[1]);
         i = put(i, end + 1 + m[0].length, href === null ? kids : [{ type: 'link', href, children: kids }]);
-      } else if (!linked && start && (c === 'h' || c === 'l') && (m = at(c === 'h' ? WEB : LINK_TO, i))) {
+      } else if (!linked && start && i >= addressed && (c === 'h' || c === 'l') && (m = at(c === 'h' ? WEB : LINK_TO, i))) {
         const url = urlEnd(m[0]);
+        addressed = i + url.length;
         if (url.length <= (c === 'h' ? url.indexOf('://') + 3 : 5)) continue;
         const img = IMAGE.test(url) ? image(url) : null;
         const href = img ? null : address(url);
         if (img) i = put(i, i + url.length, [{ type: 'file', block: img }]);
         else if (href !== null) i = put(i, i + url.length, [{ type: 'link', href, children: [text(c === 'l' ? url.slice(5) : url)] }]);
-      } else if (start && WORD.test(c) && (m = at(WORD_LINK, i)) && SCHEME.test(m[2])) {
+      } else if (start && i >= plain && WORD.test(c)) {
+        if (!(m = at(WORD_LINK, i)) || !SCHEME.test(m[2])) {
+          plain = i + at(WORD_RUN, i)[0].length;
+          continue;
+        }
         const href = linked ? null : address(m[2]);
         i = put(i, i + m[0].length, href === null ? [text(m[1])] : [{ type: 'link', href, children: [text(m[1])] }]);
       }
@@ -223,7 +241,9 @@ export function fromRdoc(rdoc, limits) {
         if (stack.length >= MOST_LISTS && stack.at(-1).indent < indent) indent = stack.at(-1).indent;
         let last = stack.at(-1);
         if (!last || last.indent < indent || last.kind !== kind) {
-          const list = { type: 'list', ordered: kind === 'number', items: [] };
+          // A first number other than 1 is the list's start; a letter, or a number past a safe integer, is none.
+          const start = m[3] !== undefined && DIGITS.test(m[3]) ? Number(m[3]) : 1;
+          const list = { type: 'list', ordered: kind === 'number', ...(Number.isSafeInteger(start) && start !== 1 ? { start } : {}), items: [] };
           if (last && last.indent === indent) stack.pop();
           const parent = stack.at(-1)?.list.items;
           if (!parent) lists.push(list);

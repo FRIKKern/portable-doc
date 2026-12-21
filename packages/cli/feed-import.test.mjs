@@ -6,7 +6,8 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
-import { importFeed, isFeed, readFeed } from './feed-import.js';
+import { meterFor } from '@portable-doc/text';
+import { importFeed, isFeed, parseFeed, readFeed } from './feed-import.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const bin = path.join(here, 'bin', 'portable-doc.mjs');
@@ -149,4 +150,51 @@ test('hostile feeds are cut by the work meter under 1 s: 100,000 nested elements
   const repeats = underBudget(1000, () => readFeed(many));
   assert.equal(repeats.docs.length, 10_000);
   assert.ok(repeats.notices.some((n) => n.code === 'feed_entries_left_out' && n.count === 10_000));
+});
+
+test('a tag with a 100,000-character run of name letters, or an unclosed value full of them, reads its attributes in one walk', () => {
+  // Before, the attribute regex tried again from each letter of the run: about 8 s for each of these.
+  const run = 'a_'.repeat(50_000);
+  const feed = `<rss><channel><item><title>Long tag</title><link ${run} rel='alternate' href="https://blog.example/long"/></item></channel></rss>`;
+  const long = underBudget(250, () => readFeed(feed));
+  assert.equal(long.docs.length, 1);
+  assert.deepEqual(long.docs[0].doc.meta, { source: 'https://blog.example/long' });
+  assert.deepEqual(long.notices, []);
+
+  const open = `<rss><x ${run} scheme = 's' term="${run}`;
+  const { root, cut } = underBudget(250, () => parseFeed(open, meterFor()));
+  assert.equal(cut, 0);
+  assert.deepEqual([...root.kids[0].attrs], [['scheme', 's']]);
+});
+
+test('20,000 closing tags no open element has, under 20,000 open ones, are passed over without a walk down the stack', () => {
+  // Before, each one walked the whole stack: about 2 s here, with a budget raised past the default.
+  const feed = `<rss><channel><item><title>Kept</title>${'<a>'.repeat(20_000)}${'</b>'.repeat(20_000)}</item></channel></rss>`;
+  const got = underBudget(250, () => readFeed(feed, { budget: 1e12 }));
+  assert.deepEqual(got.docs.map((d) => [d.name, d.doc.title]), [['kept', 'Kept']]);
+  assert.deepEqual(got.notices, []);
+});
+
+test('an xhtml title left open ends where its entry closes, not at the end of the feed', () => {
+  const two = readFeed('<feed><entry><title type="xhtml"><b>One</b></entry><entry><title>Two</title></entry></feed>');
+  assert.deepEqual(two.docs.map((d) => d.doc.title), ['One', 'Two']);
+
+  // Before, each of 10,000 read the rest of the feed as its title: about 5 s, and titles 20,000 long.
+  const feed = `<feed>${'<entry><title type="xhtml">x</entry>'.repeat(10_000)}</feed>`;
+  const got = underBudget(250, () => readFeed(feed));
+  assert.equal(got.docs.length, 10_000);
+  assert.deepEqual(got.docs.map((d) => d.doc.title), Array(10_000).fill('x'));
+  assert.deepEqual(got.notices, []);
+});
+
+test("the feed's own author name is read once, not again for each of 10,000 entries without one", () => {
+  // Before, each entry read the feed's 200,000-character <name> again: about 28 s.
+  const name = 'a '.repeat(100_000);
+  const feed = `<feed><author><name>${name}</name></author>${'<entry/>'.repeat(9_999)}<entry><author><name>Own</name></author></entry></feed>`;
+  const got = underBudget(250, () => readFeed(feed));
+  assert.equal(got.docs.length, 10_000);
+  const authors = got.docs.map((d) => d.doc.meta.author);
+  assert.deepEqual(authors.slice(0, 9_999), Array(9_999).fill(name.trim()));
+  assert.equal(authors[9_999], 'Own');
+  assert.deepEqual(got.notices, []);
 });

@@ -66,6 +66,54 @@ const decode = (s) =>
     return ENTITIES[name.toLowerCase()] ?? all;
   });
 
+// Each step below reads in one pass: no run of <div, [[, <pre>, word characters or spaces is read again
+// from each of its places, so a hostile page or line costs its length, not its length squared.
+
+/** Where `<div\s[^>]*id="storeArea"` (any case) first matches in `text`, or -1. */
+function storeAreaAt(text) {
+  const opens = /<div\s/gi;
+  const ids = /id="storeArea"/gi;
+  let id = -2; // the first id="storeArea" from the open's attributes on (-1: none left)
+  let gt = -2; // the first > from there (-1: none left)
+  for (let m = opens.exec(text); m; m = opens.exec(text)) {
+    const from = m.index + 5;
+    if (id !== -1 && id < from) {
+      ids.lastIndex = from;
+      id = ids.exec(text)?.index ?? -1;
+    }
+    if (id === -1) return -1;
+    if (gt !== -1 && gt < from) gt = text.indexOf('>', from);
+    if (gt === -1 || gt > id) return m.index;
+  }
+  return -1;
+}
+
+const WORD = /[\w-]/;
+
+/** A tag's `([\w-]+)="([^"]*)"` pairs, in order, as [all, key, value]. */
+function attrsOf(tag) {
+  const pairs = [];
+  for (let from = 0; ; ) {
+    let eq = tag.indexOf('="', from + 1);
+    while (eq >= 0 && !WORD.test(tag[eq - 1])) eq = tag.indexOf('="', eq + 1);
+    if (eq < 0) return pairs;
+    const end = tag.indexOf('"', eq + 2);
+    if (end < 0) return pairs;
+    let start = eq - 1;
+    while (start > from && WORD.test(tag[start - 1])) start -= 1;
+    pairs.push([tag.slice(start, end + 1), tag.slice(start, eq), tag.slice(eq + 2, end)]);
+    from = end + 1;
+  }
+}
+
+/** What `/<pre>([\s\S]*)<\/pre>/` captures in `body`: from the first <pre> to the last </pre>; null without both. */
+function preOf(body) {
+  const open = body.indexOf('<pre>');
+  if (open < 0) return null;
+  const close = body.lastIndexOf('</pre>');
+  return close >= open + 5 ? body.slice(open + 5, close) : null;
+}
+
 /** The tiddlers of a wiki's text (a saved .html or a tiddlers.json), each store and div charged on `meter`; { tiddlers, cut } or { error }. */
 function tiddlersOf(text, meter) {
   if (/^\uFEFF?\s*\[/.test(text)) {
@@ -90,16 +138,17 @@ function tiddlersOf(text, meter) {
     }
     at = close;
   }
-  const area = text.search(/<div\s[^>]*id="storeArea"/i);
+  const area = storeAreaAt(text);
   for (let at = area < 0 ? -1 : text.indexOf('<div', area + 4); at >= 0; at = text.indexOf('<div', at + 4)) {
     const end = text.indexOf('</div>', at);
     if (end < 0) break;
     if (!meter.spend(end - at)) return { tiddlers, cut: true };
     const tag = text.slice(at, text.indexOf('>', at) + 1);
     const t = {};
-    for (const [, key, value] of tag.matchAll(/([\w-]+)="([^"]*)"/g)) t[key] = decode(value);
-    const pre = /<pre>([\s\S]*)<\/pre>/.exec(text.slice(at + tag.length, end));
-    t.text = decode(pre ? pre[1] : text.slice(at + tag.length, end));
+    for (const [, key, value] of attrsOf(tag)) t[key] = decode(value);
+    const body = text.slice(at + tag.length, end);
+    const pre = preOf(body);
+    t.text = decode(pre ?? body);
     if (typeof t.title === 'string') tiddlers.push(t);
     at = end;
     if (/^\s*<\/div>/.test(text.slice(end + 6, end + 70))) break; // the storeArea's own end
@@ -108,7 +157,30 @@ function tiddlersOf(text, meter) {
 }
 
 /** "a [[multi word]] b" (or an array) as ['a', 'multi word', 'b']. */
-export const tagsOf = (tags) => (Array.isArray(tags) ? tags.filter((t) => typeof t === 'string') : typeof tags === 'string' ? [...tags.matchAll(/\[\[([^\]]+)\]\]|(\S+)/g)].map((m) => (m[1] ?? m[2]).trim()) : []).filter(Boolean);
+export const tagsOf = (tags) => (Array.isArray(tags) ? tags.filter((t) => typeof t === 'string') : typeof tags === 'string' ? tagWords(tags) : []).filter(Boolean);
+
+// The words `/\[\[([^\]]+)\]\]|(\S+)/g` matches, each trimmed; the first ] after each [[ is found once, not per [[.
+function tagWords(tags) {
+  const words = [];
+  const run = /\S+/y;
+  let close = -2; // the first ] from the last [[ on (-1: none left)
+  for (let at = 0; at < tags.length; ) {
+    if (tags.startsWith('[[', at)) {
+      if (close !== -1 && close < at + 2) close = tags.indexOf(']', at + 2);
+      if (close > at + 2 && tags[close + 1] === ']') {
+        words.push(tags.slice(at + 2, close).trim());
+        at = close + 2;
+        continue;
+      }
+    }
+    run.lastIndex = at;
+    if (run.test(tags)) {
+      words.push(tags.slice(at, run.lastIndex).trim());
+      at = run.lastIndex;
+    } else at += 1;
+  }
+  return words;
+}
 
 /** A YYYYMMDDhhmmssSSS stamp (UTC) as ISO 8601, .000 dropped; undefined when it is no date. */
 export function isoOf(stamp) {
@@ -149,6 +221,24 @@ function inline(line, macros, cell = false) {
     .join('');
 }
 
+const SPACES = /\s*/y;
+const BREAK = /[\n\r\u2028\u2029]/;
+
+/**
+ * What `^(M)\s*(.*)$` gives `line`, M being `limit` marks of `marks` (/^(!{1,6})\s*(.*)$/ or /^([*#]+)\s*(.*)$/):
+ * [line, marks, rest] or null. The rest after the spaces holding a line break is no match whatever the split,
+ * so the marks and spaces are read once, not once for each way to share them out.
+ */
+function lead(line, marks, limit = Infinity) {
+  let n = 0;
+  while (n < limit && n < line.length && marks.includes(line[n])) n += 1;
+  if (!n) return null;
+  SPACES.lastIndex = n;
+  SPACES.test(line);
+  const rest = line.slice(SPACES.lastIndex);
+  return BREAK.test(rest) ? null : [line, line.slice(0, n), rest];
+}
+
 // A row's cells: split at each | outside a [[link]], in one pass (no look-ahead per |).
 function cellsOf(row) {
   const cells = [''];
@@ -176,8 +266,8 @@ export function markupToMarkdown(text, meter, macros = new Map()) {
       out.push(line);
       continue;
     }
-    const heading = /^(!{1,6})\s*(.*)$/.exec(line);
-    const item = /^([*#]+)\s*(.*)$/.exec(line);
+    const heading = lead(line, '!', 6);
+    const item = lead(line, '*#');
     const row = /^\|(.*)\|([kchf]?)\s*$/.exec(line);
     if (!row && table) out.push('');
     table = table && !!row;

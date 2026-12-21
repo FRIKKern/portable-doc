@@ -74,9 +74,14 @@ function toCanvas(doc) {
   const { sections, parts } = sectionsOf(blocks);
   // Every top-level heading's anchor as render --heading-ids writes it: its id, else its slug, -2 on a repeat.
   const ids = new Set();
+  // The suffix each base last took: ids only grow, so every suffix below it is still taken, and the next
+  // search for that base starts there, not at 2. n headings of one slug cost n steps, not n * n.
+  const taken = new Map();
   const unique = (base) => {
     let id = base;
-    for (let n = 2; ids.has(id); n++) id = `${base}-${n}`;
+    let n = taken.get(base) ?? 2;
+    for (; ids.has(id); n++) id = `${base}-${n}`;
+    if (id !== base) taken.set(base, n - 1);
     ids.add(id);
     return id;
   };
@@ -95,7 +100,20 @@ function toCanvas(doc) {
     let color;
     eachMap(s.blocks, (m) => {
       if (m.type === 'image' && typeof m.src === 'string' && safeImageUrl(m.src)) images.push(m.src);
-      if (m.type === 'callout' && color === undefined) color = COLORS[String(m.tone ?? '').toLowerCase()];
+      // Only COLORS' own tones: a tone named like an inherited member (__proto__, constructor) is no colour.
+      // A tone is read only while the card has no colour yet, so a later callout's tone is never turned into text.
+      if (m.type !== 'callout' || color !== undefined) return;
+      const value = m.tone;
+      let name;
+      try {
+        name = String(value ?? '');
+      } catch (error) {
+        // A tone with no primitive form leaves the colour open for the next callout.
+        if (error instanceof TypeError) return;
+        throw error;
+      }
+      const tone = name.toLowerCase();
+      if (Object.hasOwn(COLORS, tone)) color = COLORS[tone];
     });
     const height = Math.min(600, Math.max(IMAGE_HEIGHT, 60 + 24 * text.split('\n').length));
     const below = height + images.length * (IMAGE_HEIGHT + 20);

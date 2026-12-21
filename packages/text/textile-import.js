@@ -27,6 +27,15 @@ import { safeImageUrl, safeUrl } from './util.js';
 const text = (value) => ({ type: 'text', value });
 const BLANK = /^[ \t]*$/;
 // A block signature: its name, attributes led by ( { [ < > or =, and one dot or two.
+// A heading's or a note's line breaks, tabs and spaces, each run read as one space. Not \s: a no-break
+// space (U+00A0, U+202F) or another Unicode space is a character of the words and is kept as written.
+const LINE_SPACE = /[ \t\n\v\f\r\u2028\u2029]+/g;
+// trim, trimStart and trimEnd for those characters, walked by hand: a no-break space at an edge, or alone,
+// is the words too. /[…]+$/ would try again from each space of a long run inside: a square.
+const SPACE = new Set([' ', '\t', '\n', '\v', '\f', '\r', '\u2028', '\u2029']);
+const lineStart = (s) => { let i = 0; while (i < s.length && SPACE.has(s[i])) i++; return s.slice(i); };
+const lineEnd = (s) => { let j = s.length; while (j > 0 && SPACE.has(s[j - 1])) j--; return s.slice(0, j); };
+const lineTrim = (s) => lineEnd(lineStart(s));
 const SIG = /^(h[1-6]|p|bq|bc|pre|notextile|fn\d{1,4}\^?)((?:[({[<>=][^\s.]*)?)(\.\.?)(?:[ \t]+|$)/;
 const LIST = /^[ \t]*([*#]+)[ \t]+/;
 const ROW = /^[ \t]*\|/;
@@ -47,6 +56,13 @@ const decode = (s) => (s.includes('&') ? s.replace(REFS, (_, d, x, name) => (nam
 const OUTSIDE = /^[/\\]|(?:^|[/\\])\.\.(?:[/\\]|$)/;
 // The most list levels built; a deeper item is an item of the last one.
 const MOST_MARKS = 8;
+// A link's words without the (title) that ends them, and the white space before it. Cut at the last (
+// rather than by a /\s*\(…\)$/ search, which tries again from each space of a long run: one pass.
+function untitled(words) {
+  if (!words.endsWith(')')) return words;
+  const paren = words.lastIndexOf('(');
+  return paren === -1 || words.indexOf(')', paren) !== words.length - 1 ? words : words.slice(0, paren).trimEnd();
+}
 
 function merge(nodes) {
   const out = [];
@@ -60,8 +76,8 @@ function merge(nodes) {
 const unfile = (nodes) => merge(nodes.map((n) => (n.type === 'file' ? text(n.image.alt ?? n.image.src) : n)));
 function flat(nodes) {
   const out = unfile(nodes);
-  if (out[0]?.type === 'text' && !out[0].marks) out[0] = text(out[0].value.trimStart());
-  if (out.at(-1)?.type === 'text' && !out.at(-1).marks) out[out.length - 1] = text(out.at(-1).value.trimEnd());
+  if (out[0]?.type === 'text' && !out[0].marks) out[0] = text(lineStart(out[0].value));
+  if (out.at(-1)?.type === 'text' && !out.at(-1).marks) out[out.length - 1] = text(lineEnd(out.at(-1).value));
   return out.filter((n) => n.type !== 'text' || n.value !== '');
 }
 const plain = (nodes) => nodes.map((n) => (n.type === 'text' || n.type === 'code' ? n.value : plain(n.children ?? []))).join('');
@@ -125,7 +141,7 @@ export function fromTextile(textile, limits) {
       let alt = '';
       const paren = inner.endsWith(')') ? inner.lastIndexOf('(') : -1;
       if (paren > 0) {
-        alt = decode(inner.slice(paren + 1, -1)).trim();
+        alt = lineTrim(decode(inner.slice(paren + 1, -1)));
         inner = inner.slice(0, paren);
       }
       if (inner === '' || /\s/.test(inner)) return null;
@@ -223,7 +239,7 @@ export function fromTextile(textile, limits) {
       const got = linkAt(i, bracketed);
       if (got === null) return null;
       const [end, url] = got;
-      const words = s.slice(i + 1, end).replace(/\s*\([^()]*\)$/, '');
+      const words = untitled(s.slice(i + 1, end));
       const kids = flat(inline(words, true, depth + 1));
       const href = linked ? null : safeUrl(url);
       return [end + 2 + url.length + (bracketed ? 1 : 0), href === null ? kids : [{ type: 'link', href, children: kids }]];
@@ -355,11 +371,11 @@ export function fromTextile(textile, limits) {
         if (content.length) own({ type: 'blockquote', content });
       } else if (name[0] === 'h') {
         const id = /\([^()#]*#([A-Za-z][\w-]*)\)/.exec(attrs)?.[1];
-        const content = flat(unfile(inline(words.replace(/\s+/g, ' '))));
+        const content = flat(unfile(inline(words.replace(LINE_SPACE, ' '))));
         if (content.length) own({ type: 'heading', level: Number(name[1]), ...(id ? { id } : {}), content });
       } else if (name.startsWith('fn')) {
         const n = name.replace(/\D/g, '');
-        notes.push({ text: plain(unfile(inline(words.replace(/\s+/g, ' ')))).trim() });
+        notes.push({ text: lineTrim(plain(unfile(inline(words.replace(LINE_SPACE, ' '))))) });
         if (!numbers.has(n)) numbers.set(n, notes.length);
       } else paragraph(words);
     } else if (RULE.test(l)) {

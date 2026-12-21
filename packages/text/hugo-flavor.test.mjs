@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
-import { hugoText } from './hugo-flavor.js';
+import { hugoHighlight, hugoText } from './hugo-flavor.js';
 import { fromMarkdown, readMarkdown, toMarkdown } from './index.js';
 
 const HUGO = { flavor: 'hugo' };
@@ -231,4 +231,45 @@ test('hugoText writes every short run of { < % > } and words as before: an opene
   walk('');
   assert.equal(tried, (6 ** 8 - 6) / 5);
   for (const s of ['{{<{{%>}}%}}', '{{%{{<%}}>}}', '{{< a {{% b %}} >}}', '{{{<<>}}}', '{{%%}}}']) assert.equal(hugoText(s), reference(s), s);
+});
+
+test('code with a filename holding a long run of line breaks before its last line is written in linear time, its last breaks cut', () => {
+  // /\n+$/ tried again from each break of the run, which took seconds here.
+  const n = 100_000;
+  const code = (value) => ({ blocks: [{ type: 'code', lang: 'js', filename: 'a.js', value }] });
+  const opts = { ...HUGO, hugoHighlight: true };
+  assert.equal(toMarkdown(code('x\n\n\ny\n\n'), opts), '{{< highlight js "title=a.js" >}}\nx\n\n\ny\n{{< /highlight >}}\n');
+  const md = underBudget(250, () => toMarkdown(code(`x${'\n'.repeat(n)}y${'\n'.repeat(n)}`), opts));
+  assert.equal(md, `{{< highlight js "title=a.js" >}}\nx${'\n'.repeat(n)}y\n{{< /highlight >}}\n`);
+});
+
+test('a shortcode argument holding a backtick and a long run of backslashes is written in linear time, a run before a quote, a backtick or the end dropped', () => {
+  // /\\+(?=["`]|$)/g tried each backslash of a run that something else follows as a start, which took seconds here.
+  const n = 100_000;
+  const figure = (caption) => toMarkdown({ blocks: [{ type: 'figure', caption, child: { type: 'image', src: './a.png' } }] }, HUGO);
+  const callout = (title) => toMarkdown({ blocks: [{ type: 'callout', tone: 'warning', title, content: text('body') }] }, HUGO);
+  assert.equal(figure('`\\\\\\x'), '{{< figure src="./a.png" caption="`\\\\\\x" >}}\n');
+  assert.equal(figure('`x\\\\\\'), '{{< figure src="./a.png" caption="`x" >}}\n');
+  assert.equal(callout('a\\\\\\"`b\\\\`'), '{{< notice warning "a\\"`b`" >}}\n\nbody\n\n{{< /notice >}}\n');
+  const run = '\\'.repeat(n);
+  assert.equal(underBudget(250, () => figure(`\`${run}x`)), `{{< figure src="./a.png" caption="\`${run}x" >}}\n`);
+  assert.equal(underBudget(250, () => figure(`\`x${run}`)), '{{< figure src="./a.png" caption="`x" >}}\n');
+  assert.equal(underBudget(250, () => callout(`a${run}"\`b${run}c${run}\``)), `{{< notice warning "a\\"\`b${run}c\`" >}}\n\nbody\n\n{{< /notice >}}\n`);
+});
+
+test('hugoHighlight given a String object holding a long run of line breaks writes it in linear time; another source keeps its replace and its TypeError', () => {
+  // A String object's built-in replace ran /\n+$/ too, a square in the run.
+  const n = 100_000;
+  const ctx = { options: { hugoHighlight: true } };
+  const shown = (source) => hugoHighlight({ filename: 'a.js' }, ctx, source, 'js').replace(/[̀-ͯ]/g, '');
+  assert.equal(shown(new String('x\n\ny\n\n')), '{{< highlight js "title=a.js" >}}\nx\n\ny\n{{< /highlight >}}');
+  const md = underBudget(250, () => shown(new String(`x${'\n'.repeat(n)}y${'\n'.repeat(n)}`)));
+  assert.equal(md, `{{< highlight js "title=a.js" >}}\nx${'\n'.repeat(n)}y\n{{< /highlight >}}`);
+  // A replace of its own is called once, on the source, with the same regex and replacement.
+  const calls = [];
+  const own = { replace(...args) { calls.push([this === own, ...args.map(String)]); return 'own'; }, toString: () => 'own' };
+  assert.equal(shown(own), '{{< highlight js "title=a.js" >}}\nown\n{{< /highlight >}}');
+  assert.deepEqual(calls, [[true, '/\\n+$/', '']]);
+  assert.throws(() => shown(5), { name: 'TypeError', message: 'source.replace is not a function' });
+  assert.throws(() => shown(null), { name: 'TypeError', message: "Cannot read properties of null (reading 'replace')" });
 });

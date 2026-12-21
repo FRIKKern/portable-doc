@@ -150,3 +150,45 @@ test('an outliner\'s leaf with a _note and no _heading mark stays an item of its
     { type: 'paragraph', content: [t('Detail')] },
   ]);
 });
+
+test('an empty item over a nested list stays that item with its children, at the top level and under a heading, with or without a _note', () => {
+  // toOpml writes the empty item as an outline with text="" holding the nested list's outlines.
+  const inner = { type: 'list', ordered: false, items: [[t('b')]] };
+  const empty = { content: [], children: [inner] };
+  const sent = {
+    blocks: [
+      { type: 'list', ordered: false, items: [empty] },
+      { type: 'heading', level: 2, content: [t('H')] },
+      { type: 'list', ordered: false, items: [[t('a')], empty, [t('c')]] },
+    ],
+  };
+  const out = toOpml(sent);
+  assert.ok(out.includes('<outline text="">\n      <outline text="b"/>\n    </outline>'), out);
+  const { doc, notices } = fromOpml(out);
+  assert.ok(validate(doc).ok, JSON.stringify(validate(doc)));
+  assert.deepEqual(notices, []);
+  assert.deepEqual(doc.blocks, sent.blocks);
+  // A wordless outline with a note stays one item: its note is its words, as "B Detail" is a worded
+  // item's, and its children stay its children, at the top level and between items under a heading.
+  const kids = [{ type: 'list', ordered: false, items: [[t('k')]] }];
+  const noted = fromOpml('<opml><body><outline text="" _note="n&#10;&#10;m"><outline text="k"/></outline></body></opml>');
+  assert.ok(validate(noted.doc).ok, JSON.stringify(validate(noted.doc)));
+  assert.deepEqual(noted.notices, []);
+  assert.deepEqual(noted.doc.blocks, [{ type: 'list', ordered: false, items: [{ content: [t('n m')], children: kids }] }]);
+  const between = fromOpml('<opml><body><outline text="H"><outline text="a"/><outline text="" _note="n"><outline text="k"/></outline><outline text="c"/></outline></body></opml>');
+  assert.ok(validate(between.doc).ok, JSON.stringify(validate(between.doc)));
+  assert.deepEqual(between.notices, []);
+  assert.deepEqual(between.doc.blocks, [
+    { type: 'heading', level: 2, content: [t('H')] },
+    { type: 'list', ordered: false, items: [[t('a')], { content: [t('n')], children: kids }, [t('c')]] },
+  ]);
+});
+
+test('10,000 wordless outlines each over one item finish under 1 s, cut by the meter with every word kept', () => {
+  const opml = `<opml><body>${'<outline text=""><outline text="w"/></outline>'.repeat(10_000)}</body></opml>`;
+  const { doc, notices } = underBudget(1000, () => fromOpml(opml));
+  assert.ok(validate(doc).ok);
+  assert.ok(notices.some((n) => n.code === 'import_work_spent'), notices.map((n) => n.code).join());
+  assert.ok(doc.blocks[0].items[0].children, JSON.stringify(doc.blocks[0].items[0]));
+  assert.equal(JSON.stringify(doc).match(/\bw\b/g).length, 10_000);
+});

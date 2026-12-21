@@ -86,16 +86,19 @@ export function fromTWiki(source, limits) {
     else kept.set(name, { line, path: `/blocks/${blocks.length}`, count: 1 });
   };
 
-  // Inline nodes of `s`; `linked` inside a link's words, where links and contents are their words.
-  function inline(s, linked = false, depth = 0) {
+  // Inline nodes of `s`; `linked` inside a link's words, where links and contents are their words. `before` and
+  // `after` stand next to `s` where it was cut from: a mark's words are read beside the mark itself, as TWiki
+  // reads them, so ____ or *_*_ opens no mark at its words' edge, and a long run of them is no deeper each level.
+  function inline(s, linked = false, depth = 0, before, after) {
     if (!meter.spend(s.length + 1) || depth >= MAX_VALUE_DEPTH) return [text(s)];
     const found = new Map();
+    const charAt = (j) => (j === s.length ? after : s[j]);
     // The first place from `from` on where `m` closes; a mark with no space before it and an edge after it.
     const closer = (m, from) => {
       let at = found.get(m);
       if (at === undefined || (at !== -1 && at < from)) {
         at = s.indexOf(m, from);
-        const bad = (j) => m !== ']]' && (/\s/.test(s[j - 1]) || (s[j + m.length] !== undefined && !EDGE.test(s[j + m.length])) || (m.length === 1 && (s[j + 1] === m || s[j - 1] === m)));
+        const bad = (j) => m !== ']]' && (/\s/.test(s[j - 1]) || (charAt(j + m.length) !== undefined && !EDGE.test(charAt(j + m.length))) || (m.length === 1 && (charAt(j + 1) === m || s[j - 1] === m)));
         while (at !== -1 && bad(at)) at = s.indexOf(m, at + 1);
         found.set(m, at);
       }
@@ -125,12 +128,12 @@ export function fromTWiki(source, limits) {
     for (let i = 0; i < s.length; i++) {
       const c = s[i];
       const m = s.startsWith('==', i) ? '==' : s.startsWith('__', i) ? '__' : MARKS[c] ? c : null;
-      if (m && (i === 0 || EDGE.test(s[i - 1])) && s[i + m.length] && !/\s/.test(s[i + m.length])) {
+      if (m && (i === 0 ? before === undefined || EDGE.test(before) : EDGE.test(s[i - 1])) && s[i + m.length] && !/\s/.test(s[i + m.length])) {
         const end = closer(m, i + m.length + 1);
         if (end === -1) continue;
         const inner = s.slice(i + m.length, end);
         const [outer, kind] = MARKS[m].split(' ');
-        const kids = kind === 'code' || outer === 'code' ? [{ type: 'code', value: inner }] : flat(inline(inner, linked, depth + 1));
+        const kids = kind === 'code' || outer === 'code' ? [{ type: 'code', value: inner }] : flat(inline(inner, linked, depth + 1, m.at(-1), m[0]));
         const node = kind ? { type: outer, children: kind === 'code' ? kids : [{ type: kind, children: kids }] } : outer === 'code' ? kids[0] : { type: outer, children: kids };
         i = put(i, end + m.length, [node]);
       } else if (c === '!' && (i === 0 || !WORD.test(s[i - 1])) && WORD.test(s[i + 1] ?? '')) {
@@ -289,15 +292,20 @@ export function fromTWiki(source, limits) {
         const parts = cells(all[k]);
         if (!parts.length) continue;
         if (!meter.spend(parts.length * CELL_WORK)) break;
-        const head = (p) => p.length > 2 && p.startsWith('*') && p.endsWith('*');
-        rows.push(parts.map((p) => ({ head: head(p), cell: flat(inline(head(p) ? p.slice(1, -1) : p)) })));
+        // A *head* cell is one strong mark from its first * to its last: in a head row its words, elsewhere
+        // kept strong. Cells such as *a* and *b* read as words with marks, never as one cell's head.
+        rows.push(parts.map((p) => {
+          const cell = flat(inline(p));
+          const head = p.startsWith('*') && p.endsWith('*') && cell.length === 1 && cell[0].type === 'strong';
+          return { head, cell, words: head ? cell[0].children : cell };
+        }));
       }
       let width = 0;
       for (const r of rows) width = Math.max(width, r.length);
-      const fill = (r) => r.map((c) => c.cell).concat(Array.from({ length: width - r.length }, () => []));
+      const pad = (cells) => cells.concat(Array.from({ length: width - cells.length }, () => []));
       const head = rows.length > 1 && rows[0].every((c) => c.head) ? rows.shift() : null;
       if (!meter.spend(width * (rows.length + 1) * CELL_WORK)) k = first;
-      else if (rows.length || head) own({ type: 'table', ...(head ? { head: fill(head) } : {}), rows: rows.map(fill) });
+      else if (rows.length || head) own({ type: 'table', ...(head ? { head: pad(head.map((c) => c.words)) } : {}), rows: rows.map((r) => pad(r.map((c) => c.cell))) });
     } else {
       const words = [l];
       for (k++; k < all.length && pay(k) && !BLANK.test(all[k]) && !opens(all[k]); k++) words.push(all[k]);

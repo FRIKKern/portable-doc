@@ -3,6 +3,7 @@
 //   #+TITLE, #+AUTHOR, #+DATE, #+LANGUAGE, #+FILETAGS   the doc's title and meta (author, date, lang, tags)
 //   * to ******                                         headings; TODO/DONE, [#A] and :tags: as the heading's meta
 //   - + 1. 1)                                           lists, nested by indent; [ ] [X] [-] make it a checklist
+//   1. [@3] a                                           the first item's [@n] cookie is an ordered list's start
 //   #+BEGIN_SRC lang, #+BEGIN_EXAMPLE                   code (lang kept); #+BEGIN_QUOTE a blockquote
 //   #+BEGIN_NOTE / TIP / WARNING / IMPORTANT / CAUTION  a callout with that tone
 //   | a | b | and |---+---|                             a table, the rows above the first rule its head
@@ -26,6 +27,8 @@ const DRAWER_END = /^[ \t]*:end:[ \t]*$/i;
 const RULE = /^[ \t]*\|-/;
 const FOOTNOTE = /^\[fn:([\w-]+)\][ \t]+(.*)$/;
 const CHECKBOX = /^\[([ xX-])\](?:[ \t]+|$)/;
+// A counter cookie [@n] on an ordered list's first item: the number the list starts at.
+const COOKIE = /^\[@(\d+)\](?:[ \t]+|$)/;
 const CALLOUTS = new Set(['note', 'tip', 'warning', 'important', 'caution']);
 const META_KEYS = { author: 'author', date: 'date', language: 'lang' };
 
@@ -344,6 +347,7 @@ function readList(lines, i, ctx, partial) {
   const indent = indentOf(lines[i]);
   const ordered = /\d/.test(top[2]);
   const items = [];
+  let start = 1;
   while (i < lines.length) {
     const m = ITEM.exec(lines[i]);
     if (!m || indentOf(lines[i]) !== indent || /\d/.test(m[2]) !== ordered) break;
@@ -370,7 +374,12 @@ function readList(lines, i, ctx, partial) {
       }
       words.push(lines[i++].trim());
     }
-    const all = words.join(' ').trim();
+    let all = words.join(' ').trim();
+    const cookie = ordered && items.length === 0 ? COOKIE.exec(all) : null;
+    if (cookie && Number.isSafeInteger(Number(cookie[1]))) {
+      start = Number(cookie[1]);
+      all = all.slice(cookie[0].length);
+    }
     const box = CHECKBOX.exec(all);
     if (box?.[1] === '-') partial(at);
     const content = orgInline(box ? all.slice(box[0].length) : all, ctx.numbers, ctx.meter);
@@ -380,7 +389,7 @@ function readList(lines, i, ctx, partial) {
   if (items.some((it) => it.checked !== undefined)) {
     return { block: { type: 'list', ordered: false, task: true, items: items.map((it) => ({ content: it.content, checked: it.checked ?? false, ...kids(it) })) }, next: i };
   }
-  return { block: { type: 'list', ordered, items: items.map((it) => (it.children.length ? { content: it.content, children: it.children } : it.content)) }, next: i };
+  return { block: { type: 'list', ordered, ...(ordered && start !== 1 ? { start } : {}), items: items.map((it) => (it.children.length ? { content: it.content, children: it.children } : it.content)) }, next: i };
 }
 
 /**

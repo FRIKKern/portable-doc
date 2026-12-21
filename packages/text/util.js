@@ -274,25 +274,43 @@ function mdParts(line) {
     const space = parts.pop();
     parts[parts.length - 1] += space + w;
   };
+  // The line's backtick runs, read once: each run's start and end, and for each length the runs of it in order
+  // with a cursor. A code span closes at the next run of its opener's length; as the openers only move forward,
+  // each cursor does too, so no run is read again from each opener (an opener with no closer read to the end).
+  const starts = [];
+  const ends = [];
+  const byLength = new Map();
+  for (let i = line.indexOf('`'); i !== -1; i = line.indexOf('`', i)) {
+    const start = i;
+    while (line[i] === '`') i++;
+    let same = byLength.get(i - start);
+    if (!same) byLength.set(i - start, (same = { runs: [], next: 0 }));
+    same.runs.push(starts.length);
+    starts.push(start);
+    ends.push(i);
+  }
+  let run = 0;
   for (let i = 0; i < line.length; ) {
     const c = line[i];
     let take = 1;
     if (c === '\\') take = 2;
     else if (c === '`') {
-      const run = /^`+/.exec(line.slice(i))[0];
-      const ticks = /`+/g;
-      ticks.lastIndex = i + run.length;
-      let m;
-      while ((m = ticks.exec(line)) && m[0].length !== run.length);
-      take = m ? m.index + run.length - i : run.length;
+      // The run this backtick is in (an escaped one before it leaves the rest of the run), and its length from here.
+      while (ends[run] <= i) run++;
+      const length = ends[run] - i;
+      const same = byLength.get(length);
+      while (same && same.next < same.runs.length && same.runs[same.next] <= run) same.next++;
+      const close = same && same.next < same.runs.length ? same.runs[same.next] : -1;
+      take = close === -1 ? length : starts[close] + length - i;
     } else if (c === '[') depth++;
     else if (c === ']' && depth) depth--;
     else if (c === ' ' && depth === 0) {
-      const run = /^ +/.exec(line.slice(i))[0];
+      let j = i;
+      while (line[j] === ' ') j++;
       push(word);
-      parts.push(run);
+      parts.push(line.slice(i, j));
       word = '';
-      i += run.length;
+      i = j;
       continue;
     }
     word += line.slice(i, i + take);
@@ -319,15 +337,20 @@ export function wrapText(text, max, md = false) {
       const out = [];
       let cur = parts[0];
       let n = width(cur);
+      // Whether `cur` is all white space, kept as parts join it: cur.trim() on each word read a blank line's whole
+      // start again, a square on a line of tabs between spaces. The joining space runs are blank.
+      let blank = cur.trim() === '';
       for (let i = 2; i < parts.length; i += 2) {
         const w = width(parts[i]);
-        if (cur.trim() !== '' && n + parts[i - 1].length + w > limit) {
+        if (!blank && n + parts[i - 1].length + w > limit) {
           out.push(cur);
           cur = parts[i];
           n = w;
+          blank = cur.trim() === '';
         } else {
           cur += parts[i - 1] + parts[i];
           n += parts[i - 1].length + w;
+          blank = blank && parts[i].trim() === '';
         }
       }
       out.push(cur);
@@ -346,26 +369,49 @@ export function wrapText(text, max, md = false) {
  * The columns at the indexes in `right` are right-aligned: `---:` in Markdown, padded on the left in text.
  */
 export function tableOut(head, rows, md, right = []) {
+  // A list of indexes becomes a set, so telling a column's alignment is one look-up, not a walk of `right` for
+  // every cell; anything else answers with its own includes, as it always did (a string's, or a TypeError).
+  const alignRight = Array.isArray(right) ? new Set(right) : null;
+  const isRight = alignRight ? (i) => alignRight.has(i) : (i) => right.includes(i);
   const n = maxOf(rows.map((r) => r.length), head?.length ?? 0);
   if (n === 0) return '';
   // Each whitespace run with a line break in it becomes one break, as /\s*\n\s*/g did; matching every run whole
   // (\s+) keeps it linear, where that pattern rescanned a run with no break from each of its characters.
-  const fill = (r) => Array.from({ length: n }, (_, i) => (r[i] ?? '').replace(/\s+/g, (s) => (s.includes('\n') ? (md ? '<br>' : ' ') : s)));
-  const h = head && head.length ? fill(head) : null;
-  const body = rows.map(fill);
+  const fill = (r, length = n) => Array.from({ length }, (_, i) => (r[i] ?? '').replace(/\s+/g, (s) => (s.includes('\n') ? (md ? '<br>' : ' ') : s)));
   if (md) {
+    const h = head && head.length ? fill(head) : null;
+    const body = rows.map((r) => fill(r));
     // Two or more spaces before a pipe become one, as / {2,}\|/g did; every space run is matched whole, so a long
     // run with no pipe after it is read once, not once from each of its spaces.
     const row = (r) => `| ${r.map((c) => c.replace(/\|/g, '\\|')).join(' | ')} |`.replace(/ +(\|?)/g, (s, bar) => (bar && s.length > 2 ? ' |' : s));
-    const rule = Array.from({ length: n }, (_, i) => (right.includes(i) ? '---:' : '---'));
+    const rule = Array.from({ length: n }, (_, i) => (isRight(i) ? '---:' : '---'));
     return [row(h ?? fill([])), `| ${rule.join(' | ')} |`, ...body.map(row)].join('\n');
   }
+  // Text keeps only the cells a row has. A missing cell is blank, and a line's end is trimmed: every cell after
+  // its last non-blank one, and that cell's padding unless it is right-aligned, would only be cut again. So a
+  // short row under a wide one, or a short last cell under a long one, costs its own length, not the table's.
+  const h = head && head.length ? fill(head, head.length) : null;
+  const body = rows.map((r) => fill(r, r.length));
+  // A `right` that cannot answer failed on main's first line, whatever its cells: here too.
+  if (!alignRight) isRight(0);
   const all = h ? [h, ...body] : body;
-  const widths = Array.from({ length: n }, (_, i) => maxOf(all.map((r) => width(r[i]))));
-  const pad = (c, i) => ' '.repeat(widths[i] - width(c));
-  const line = (r) => r.map((c, i) => (right.includes(i) ? pad(c, i) + c : c + pad(c, i))).join('  ').trimEnd();
-  const lines = body.map(line);
-  if (h) lines.unshift(line(h), widths.map((w) => '-'.repeat(Math.max(w, 1))).join('  '));
+  // Each cell's width is measured once, for its column's width and again for its padding; a missing cell is 0 wide.
+  const cellWidths = all.map((r) => r.map(width));
+  const widths = new Array(n).fill(0);
+  for (const r of cellWidths) for (let i = 0; i < r.length; i++) if (r[i] > widths[i]) widths[i] = r[i];
+  const line = (r, k) => {
+    let last = r.length - 1;
+    while (last >= 0 && r[last].trim() === '') last--;
+    const parts = [];
+    for (let i = 0; i <= last; i++) {
+      const alignedRight = isRight(i);
+      const pad = alignedRight || i < last ? ' '.repeat(widths[i] - cellWidths[k][i]) : '';
+      parts.push(alignedRight ? pad + r[i] : r[i] + pad);
+    }
+    return parts.join('  ').trimEnd();
+  };
+  const lines = body.map((r, j) => line(r, h ? j + 1 : j));
+  if (h) lines.unshift(line(h, 0), widths.map((w) => '-'.repeat(Math.max(w, 1))).join('  '));
   return lines.join('\n');
 }
 

@@ -11,7 +11,7 @@ const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) && Array.isArra
 /**
  * Gives docs[at] (`docs` [{ name, doc }], names as they are after any rename) the title `title`, in place: its title, its
  * first h1 when that reads the old title, and in every doc each [[Old title]], [[Old title#heading]] or [[Old title|words]]
- * that names it (case and outer spaces ignored), the #heading and words kept. Gives { bare: true } for a doc that is a
+ * that names it (case and outer spaces ignored), the #heading and alias kept. Gives { bare: true } for a doc that is a
  * bare list of blocks, { taken: name } for the doc whose title or file name the new title is already, else
  * { from, to, places: [{ name, path, from, to }] }.
  */
@@ -53,7 +53,7 @@ export function retitle(docs, at, title) {
       if (wikiTarget(page, pages, undefined)?.page !== pages[at]) continue;
       const next = to + (cut < 0 ? '' : w.target.slice(cut));
       places.push({ name, path: w.path, from: w.href, to: `[[${next}]]` });
-      w.set(next);
+      w.set(next, { retitle: true });
     }
   }
   return { from, to, places };

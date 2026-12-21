@@ -28,12 +28,29 @@ const bare = (block) => {
   return rest;
 };
 
+// `raw` without the run of code points at each end that are neither letter nor number. The end is walked back
+// one code point at a time: a /[^\p{L}\p{N}]+$/ tried from each place in a long run of punctuation that a
+// letter ends ("a!!!…!a") reads the rest of the run each time, in time that grows with the run's square.
+const LEAD = /^[^\p{L}\p{N}]+/u;
+const WORDY = /^[\p{L}\p{N}]$/u;
+const isLow = (c) => c >= 0xdc00 && c <= 0xdfff;
+const isHigh = (c) => c >= 0xd800 && c <= 0xdbff;
+function trimEdges(raw) {
+  const start = LEAD.exec(raw)?.[0].length ?? 0;
+  let end = raw.length;
+  while (end > start) {
+    const width = end - 2 >= start && isLow(raw.charCodeAt(end - 1)) && isHigh(raw.charCodeAt(end - 2)) ? 2 : 1;
+    if (WORDY.test(raw.slice(end - width, end))) break;
+    end -= width;
+  }
+  return raw.slice(start, end);
+}
+
 // The words of `blocks` as plain text, each without the punctuation at its ends, counted.
-const EDGES = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu;
 function words(blocks) {
   const bag = new Map();
   for (const raw of toPlainText(blocks).split(/\s+/)) {
-    const word = raw.replace(EDGES, '');
+    const word = trimEdges(raw);
     if (word) bag.set(word, (bag.get(word) ?? 0) + 1);
   }
   return bag;

@@ -20,14 +20,35 @@ const RTL_LANGS = new Set(['ar', 'he', 'iw', 'fa', 'ur', 'yi', 'ps', 'sd', 'ug',
 const LOOKALIKES = new Map(Object.entries({ '\u0430': 'a', '\u0435': 'e', '\u043e': 'o', '\u0440': 'p', '\u0441': 'c', '\u0443': 'y', '\u0445': 'x', '\u0456': 'i', '\u0458': 'j', '\u0455': 's', '\u04bb': 'h', '\u0501': 'd', '\u04cf': 'l', '\u051b': 'q', '\u051d': 'w', '\u0410': 'A', '\u0412': 'B', '\u0415': 'E', '\u041a': 'K', '\u041c': 'M', '\u041d': 'H', '\u041e': 'O', '\u0420': 'P', '\u0421': 'C', '\u0422': 'T', '\u0425': 'X', '\u0405': 'S', '\u0406': 'I', '\u0408': 'J', '\u0423': 'Y', '\u03bf': 'o', '\u03bd': 'v', '\u03b9': 'i', '\u0391': 'A', '\u0392': 'B', '\u0395': 'E', '\u0396': 'Z', '\u0397': 'H', '\u0399': 'I', '\u039a': 'K', '\u039c': 'M', '\u039d': 'N', '\u039f': 'O', '\u03a1': 'P', '\u03a4': 'T', '\u03a5': 'Y', '\u03a7': 'X' }));
 
 const code = (c) => `U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`;
-// The word around character `at` of `s`, for the message: a long paragraph is not repeated whole.
-const wordAt = (s, at) => {
+// The word around character `at` of `s`, for the message: a long paragraph is not repeated whole. wordsOf(s) reads
+// `s` once and answers each `at`, so a string of many hidden characters is not spread and walked again per one.
+const wordsOf = (s) => {
   const chars = [...s];
-  let from = at - 1;
-  let to = at - 1;
-  while (from > 0 && !/\s/u.test(chars[from - 1])) from--;
-  while (to < chars.length - 1 && !/\s/u.test(chars[to + 1])) to++;
-  return chars.slice(from, to + 1).join('');
+  const space = chars.map((c) => /\s/u.test(c));
+  // before[i]: the index after the last space before i, else 0; after[i]: the index of the first space past i, else the length.
+  const before = new Array(chars.length);
+  const after = new Array(chars.length);
+  for (let i = 0, last = 0; i < chars.length; i++) {
+    before[i] = last;
+    if (space[i]) last = i + 1;
+  }
+  for (let i = chars.length - 1, next = chars.length; i >= 0; i--) {
+    after[i] = next;
+    if (space[i]) next = i;
+  }
+  // Hidden characters of one word come one after another and share its bounds, so the word last cut is kept for them:
+  // a long word holding many is copied once, not once per character.
+  let from = -1;
+  let to = -1;
+  let word = '';
+  return (at) => {
+    if (before[at - 1] !== from || after[at - 1] !== to) {
+      from = before[at - 1];
+      to = after[at - 1];
+      word = chars.slice(from, to).join('');
+    }
+    return word;
+  };
 };
 const kind = (c) => (c === '\u00ad' ? 'a soft hyphen' : BIDI.test(c) ? 'a bidi control' : 'a zero-width character');
 export const isRtl = (lang) => typeof lang === 'string' && RTL_LANGS.has(lang.toLowerCase().split(/[-_]/)[0]);
@@ -87,10 +108,12 @@ export function hiddenCharProblems(blocks, lang, show = String) {
   const out = [];
   const rtl = isRtl(lang);
   for (const p of places(blocks)) {
-    for (const { c, at } of hidden(p.s, rtl, p.bidiOnly)) {
+    const found = hidden(p.s, rtl, p.bidiOnly);
+    const wordAt = found.length && !p.bidiOnly ? wordsOf(p.s) : null;
+    for (const { c, at } of found) {
       const why = BIDI.test(c) ? 'it can make the text show other than it reads' : 'it splits the word for search and copy';
       const fix = p.fixable ? 'take it out (lint --fix does)' : p.bidiOnly ? 'take it out unless the code needs it' : 'rename it and the links to it';
-      out.push({ rule: 'hidden-characters', path: p.path, message: `${kind(c)} (${code(c)}) at character ${at} of ${p.bidiOnly ? p.where : `${p.where}, in "${show(wordAt(p.s, at))}"`}; ${why}, so ${fix}` });
+      out.push({ rule: 'hidden-characters', path: p.path, message: `${kind(c)} (${code(c)}) at character ${at} of ${p.bidiOnly ? p.where : `${p.where}, in "${show(wordAt(at))}"`}; ${why}, so ${fix}` });
     }
     if (!p.bidiOnly)
       for (const { c, at, word, script } of lookalikes(p.s)) out.push({ rule: 'hidden-characters', path: p.path, message: `the ${script} ${c} (${code(c)}) at character ${at} of ${p.where} looks like Latin ${LOOKALIKES.get(c)} in the word "${show(word)}", so search misses it; retype the letter` });

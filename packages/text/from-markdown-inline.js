@@ -33,6 +33,35 @@ export const parser = new MarkdownIt('default', { html: true, linkify: true, typ
 // Every link is parsed, and its URL kept as written; util.js safeUrl decides which become links.
 parser.validateLink = () => true;
 parser.normalizeLink = (url) => url;
+// A bare address ends before a run of ~ and * that closes it, and the . , : ; ! ? in that run, as
+// GFM ends one before trailing ~ * and punctuation: markdown-it takes off the * only, so
+// ~~https://x/a~~, which toMarkdown writes for a struck address, read as ~~ and a link to
+// https://x/a~~. Walked back from the end, so a long run costs its length once. The character
+// after an odd run of backslashes is escaped and stays, as written; after an even run it is
+// bare. A run that leaves no host after :// is no address.
+const TRAIL = new Set([0x7e, 0x2a, 0x2e, 0x2c, 0x3a, 0x3b, 0x21, 0x3f]); // ~ * . , : ; ! ?
+const matchAtStart = parser.linkify.matchAtStart.bind(parser.linkify);
+parser.linkify.matchAtStart = (text) => {
+  const m = matchAtStart(text);
+  if (!m || m.raw !== m.url) return m;
+  const url = m.url;
+  let end = url.length;
+  let closer = false;
+  while (end > 0 && TRAIL.has(url.charCodeAt(end - 1))) {
+    const c = url.charCodeAt(--end);
+    if (c === 0x7e || c === 0x2a) closer = true;
+  }
+  if (!closer) return m;
+  let slashes = 0;
+  while (slashes < end && url.charCodeAt(end - 1 - slashes) === 0x5c) slashes++;
+  if (slashes % 2 === 1) end++;
+  if (end === url.length) return m;
+  const host = url.indexOf('://');
+  if (host !== -1 && end <= host + 3) return null;
+  m.url = m.text = m.raw = url.slice(0, end);
+  m.lastIndex = m.index + end;
+  return m;
+};
 // MkDocs and Docusaurus admonitions and content tabs (admonition-import.js).
 parser.use(admonitions);
 // Hugo's {{< highlight >}} shortcode, as a fence (shortcode-import.js).
@@ -321,7 +350,8 @@ const IMG_START = /^<im(?:g|age)(?=[\t\n\f\r />])/i;
 // A <br>, or a block tag opening or closing: the words on each side of it are apart.
 // The block tags are CommonMark's HTML-block names (kinds 1 and 6).
 const GAP = new RegExp(`^</?(?:br|pre|${BLOCK_TAGS.join('|')})(?=[\\s/>])`, 'i');
-const { shutSelfClosed, keepRawWhole } = installRawHtmlScanner(parser);
+const { shutSelfClosed, keepRawWhole, spanOf } = installRawHtmlScanner(parser);
+export { spanOf as markdownTokenSpan };
 
 const tagSpace = (c) => c === ' ' || c === '\t' || c === '\n' || c === '\f' || c === '\r';
 // The tag states of a browser's tokenizer (HTML spec 13.2.5.8-13.2.5.40), as tagEnd follows them.

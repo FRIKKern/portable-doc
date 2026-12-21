@@ -111,3 +111,34 @@ test('a 2 MB doc of markup in headings, items and paragraphs is written in under
   assert.equal(all(speak, 'emphasis').length, blocks.length / 3 + 1);
   assert.equal(all(speak, 'audio').length, 0);
 });
+
+test('code, a code tab and a diff holding a long run of line ends are written in linear time, their last line ends cut', () => {
+  const N = 100_000;
+  const speak = (b) => `<speak version="1.1" xmlns="${SSML}" xml:lang="en-US">\n${b}\n</speak>\n`;
+  // A run of line ends with no end of the source after it: /\n+$/ tried each of them as a start.
+  const run = `a${'\n'.repeat(N)}x`;
+  assert.equal(underBudget(250, () => toSsml({ title: '', blocks: [{ type: 'code', lang: 'js', value: run }] })), speak(`<p>Code example in js, ${N + 1} lines.</p>`));
+  assert.equal(underBudget(250, () => toSsml({ title: '', blocks: [{ type: 'code-tabs', tabs: [{ label: 'T', language: 'sh', value: run }] }] })), speak(`<p>T</p>\n<p>Code example in sh, ${N + 1} lines.</p>`));
+  assert.equal(underBudget(250, () => toSsml({ title: '', blocks: [{ type: 'diff', file: 'f', diff: run }] })), speak(`<p>f</p>\n<p>Changes, ${N + 1} lines.</p>`));
+  // In a list, the code's words are read back out of its tags.
+  assert.equal(underBudget(250, () => toSsml({ title: '', blocks: [{ type: 'list', items: [{ content: [t('i')], children: [{ type: 'code', value: run }] }] }] })), speak(`<p><s>i</s><s>Code example, ${N + 1} lines.</s></p>`));
+  // The line ends at the end go, the rest stays as written.
+  assert.equal(underBudget(250, () => toSsml({ title: '', blocks: [{ type: 'code', value: `${run}${'\n'.repeat(N)}` }] })), speak(`<p>Code example, ${N + 1} lines.</p>`));
+});
+
+test('code whose last line ends are cut reads as replace(/\\n+$/) read it, on short sources too', () => {
+  const lines = (value) => toSsml({ title: '', blocks: [{ type: 'code', value }] }).match(/<p>([^<]*)<\/p>/)?.[1] ?? '';
+  assert.equal(lines(''), '');
+  assert.equal(lines('\n'), '');
+  assert.equal(lines('\n\n\n'), '');
+  assert.equal(lines('a\n'), 'Code example, 1 line.');
+  assert.equal(lines('a\n\n'), 'Code example, 1 line.');
+  assert.equal(lines('\na'), 'Code example, 2 lines.');
+  // \r is no \n: a \r\n end keeps its \r, and the line before it stays a line.
+  assert.equal(lines('a\r\n'), 'Code example, 1 line.');
+  assert.equal(lines('a\r\n\r\n'), 'Code example, 2 lines.');
+  assert.equal(lines('a\n\r'), 'Code example, 2 lines.');
+  // U+2028 and U+2029 are no \n either.
+  assert.equal(lines('a \n'), 'Code example, 1 line.');
+  assert.equal(lines('a\n '), 'Code example, 2 lines.');
+});

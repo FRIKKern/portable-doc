@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { fileRow, formatOf } from '../cli/import-formats.js';
-import { RUNTIME, fromBrewfile } from './brewfile-import.js';
+import { RUNTIME, fromBrewfile, scanRubyEscape, tokens } from './brewfile-import.js';
 
 const words = (nodes) => nodes.map((n) => (n.type === 'link' ? `[${words(n.children)}](${n.href})` : n.type === 'code' ? `\`${n.value}\`` : n.children ? words(n.children) : n.value)).join('');
 const short = (b) =>
@@ -93,4 +93,53 @@ test('100,000 entries, a 5 MB string and an args array of 50,000 items end with 
     // Under the default budget each is read to its end, still under 1 s.
     underBudget(1000, () => fromBrewfile(text));
   }
+});
+
+test('Ruby control, bell, backspace, escape, octal and spaced unicode escapes decode linearly in double-quoted strings', () => {
+  const cases = [
+    [String.raw`"\cI"`, '\t'],
+    [String.raw`"\C-i"`, '\t'],
+    [String.raw`"\c\\"`, '\x1c'],
+    [String.raw`"\C-\\"`, '\x1c'],
+    [String.raw`"\c?"`, '\x7f'],
+    [String.raw`"\a\b\e\f\n\r\s\t\v"`, '\x07\b\x1b\f\n\r \t\v'],
+    [String.raw`"\411\400\440"`, '\t\x00 '],
+    [String.raw`"\u{ 9 20 }"`, '\t '],
+  ];
+  for (const [literal, expected] of cases) {
+    assert.deepEqual(tokens(literal), [['s', expected]], literal);
+  }
+});
+
+test('Ruby meta, control-meta, escaped control-? and scanRubyEscape match Ruby escape boundaries', () => {
+  const cases = [
+    [String.raw`"\M-a"`, '\xe1'],
+    [String.raw`"\M-\""`, '\xa2'],
+    [String.raw`"\M-""`, '\xa2'],
+    [String.raw`"\c\M-a"`, '\x81'],
+    [String.raw`"\C-\M-a"`, '\x81'],
+    [String.raw`"\M-\ca"`, '\x81'],
+    [String.raw`"\M-\C-a"`, '\x81'],
+    [String.raw`"\c\?"`, '\x1f'],
+    [String.raw`"\C-\?"`, '\x1f'],
+    [String.raw`"\c?"`, '\x7f'],
+    [String.raw`"\C-?"`, '\x7f'],
+    [String.raw`"\M-\c?"`, '\xff'],
+    [String.raw`"\M-\c\?"`, '\x9f'],
+    [String.raw`"\C-\M-?"`, '\x9f'],
+    [String.raw`"\c\x49"`, '\t'],
+    [String.raw`"\C-\x49"`, '\t'],
+    [String.raw`"\c\111"`, '\t'],
+  ];
+  for (const [literal, expected] of cases) {
+    assert.deepEqual(tokens(literal), [['s', expected]], literal);
+    assert.equal(scanRubyEscape(literal, 1, literal.length), literal.length - 1, literal);
+  }
+  assert.deepEqual(tokens(String.raw`"\M-\"", :api_key => "val"`), [
+    ['s', '\xa2'],
+    ['p', ','],
+    ['y', 'api_key'],
+    ['p', '=>'],
+    ['s', 'val'],
+  ]);
 });

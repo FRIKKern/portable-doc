@@ -3,6 +3,7 @@
 // file's rows. The Djot reader (djot-import.js) reads escaped text back as written.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { fromDjot } from './djot-import.js';
 import { keeps, toDjot, writer } from './writers/djot.js';
 
@@ -133,4 +134,57 @@ test('the writer file is render --format djot and the Djot registry writer, with
   assert.equal(writer.format.write(DOC), EXPECTED);
   assert.deepEqual(writer.registry.map((w) => [w.name, w.writes, w.write(DOC.blocks).output]), [['Djot', 'djot', toDjot(DOC.blocks)]]);
   assert.deepEqual(Object.keys(keeps), ['Djot']);
+});
+
+// A text run's marks wrap it in one pass. Each mark used to trim the whole run again, so a long run under
+// many marks took their product: 50,000 spaces under 50,000 marks took seconds.
+const RUN = 50_000;
+// One mark set many times wraps the words once: __x__ would read back as words and marks, not the em.
+test('a long run under many marks is written in linear time, the mark once round the words and the spaces outside', () => {
+  const lead = ' '.repeat(RUN);
+  const run = (value, mark) => [p(t(value, ...Array(RUN).fill(mark)))];
+  assert.equal(underBudget(250, () => toDjot(run(`${lead}x `, 'em'))), '_x_\n');
+  assert.equal(underBudget(250, () => toDjot(run(`a${lead}b`, 'strong'))), `*a${lead}b*\n`);
+  assert.equal(underBudget(250, () => toDjot(run(`${lead}\t${lead}`, 'underline'))), '');
+});
+
+test('marks on one run nest as written: the first outermost, the white space round the words outside them all', () => {
+  assert.equal(toDjot([p(t('a'), t(' \t b c\u00a0', 'strong', 'em', 'sup', { type: 'mark' }, 'underline'), t('z'))]), 'a \t *_^{={+b c+}=}^_*\u00a0z\n');
+  assert.equal(toDjot([p(t('see '), t(' docs ', 'em', { type: 'link', attrs: { href: 'https://example.com' } }, 'strong'))]), 'see  _*[docs](https://example.com)*_\n');
+  assert.equal(toDjot([p(t('a'), t(' \n ', 'strong', 'em'), t('b'))]), 'a\nb\n');
+  assert.equal(toDjot([p(t('x'), t('😀\ud83d', 'strong', 'sub'), t('y'))]), 'x*~😀\ud83d~*y\n');
+});
+
+// A keyed table's columns may share a key, so a row holds one value in each of them. Each cell value is
+// written once: writing it again per column took the value's length times the column count.
+const COLUMNS = 30_000;
+test('a keyed table of many columns sharing a key and one long value is written in linear time', () => {
+  const columns = Array.from({ length: COLUMNS }, () => ({ key: 'x', text: 'X' }));
+  const rows = [{ x: ' '.repeat(COLUMNS) }, { x: `a${' '.repeat(COLUMNS)}b` }];
+  const expected = ['| X |'.repeat(COLUMNS).replaceAll('||', '|'), `|${'---|'.repeat(COLUMNS)}`, `|${'  |'.repeat(COLUMNS)}`, `|${' a b |'.repeat(COLUMNS)}`].join('\n');
+  assert.equal(underBudget(250, () => toDjot([{ type: 'table', columns, rows }])), `${expected}\n`);
+});
+
+test('a table cell value shared by many cells writes the same in each, its note marker too', () => {
+  const shared = [t('a'), t('b[1]', 'strong')];
+  const doc = [{ type: 'table', head: [shared, shared], rows: [[shared, 'x', shared], { cells: [shared] }] }, { type: 'footnote', notes: [{ text: 'Seen.' }] }];
+  assert.equal(toDjot(doc), '| a*b[^1]* | a*b[^1]* |  |\n|---|---|---|\n| a*b[^1]* | x | a*b[^1]* |\n| a*b[^1]* |  |  |\n\n[^1]: Seen.\n');
+});
+
+// Two code spans side by side, `a``b`, read back as one span holding a``b. Bare code spans in a row go out as
+// one span of their words; a mark, a link or any word between them keeps them apart as before.
+test('code spans side by side are written as one span, so they read back as their words and not a``b', () => {
+  const code = (value) => ({ type: 'code', value });
+  const cases = [
+    [[t('a', 'code'), t('b', 'code')], '`ab`', [code('ab')]],
+    [[t('a`', 'code'), code('`b')], '```a``b```', [code('a``b')]],
+    [[t('a', 'code'), t(''), t('b ', 'code'), t('c')], '`ab` c', [code('ab'), t(' c')]],
+    [[t('a', 'code'), t('x'), t('b', 'code')], '`a`x`b`', [code('a'), t('x'), code('b')]],
+    [[t('a', 'code'), t('b', 'code', 'strong')], '`a`*`b`*', [code('a'), { type: 'strong', children: [code('b')] }]],
+  ];
+  for (const [content, written, read] of cases) {
+    const djot = toDjot([p(...content)]);
+    assert.equal(djot, `${written}\n`);
+    assert.deepEqual(fromDjot(djot), { doc: { blocks: [p(...read)] }, notices: [] });
+  }
 });

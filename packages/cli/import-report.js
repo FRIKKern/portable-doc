@@ -7,18 +7,124 @@ import { toMarkdown } from '@portable-doc/text';
 import { lineDiff, MAX_LINES } from './diff-text.js';
 import { jsonText } from './shared.js';
 
-const FENCE = /^(`{3,}|~{3,})\s*(.*)$/;
 const DELIMITER = /^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?$/;
 const HTML = /^<(?:[A-Za-z][\w-]*(?:[\s/>]|$)|\/|!|\?)/;
-const MARKER = /^([-*+]|\d{1,9}[.)])(?:\s+(.*))?$/;
+// Fences, headings, list markers and quote markers are read forward once, by hand, as the regexes in each
+// one's comment read them: those regexes walked back over a long run of spaces or backticks before a U+2028
+// once per character of it. A line end here is what a regex's . does not match.
+const LINE_END = /[\n\r\u2028\u2029]/;
+const SPACES = /\s*/y;
+const QUOTE = / {0,3}> ?/y;
+
+/** The end of the \s run in `s` from `at`. */
+function spacesEnd(s, at) {
+  SPACES.lastIndex = at;
+  SPACES.test(s);
+  return SPACES.lastIndex;
+}
+
+/** How many `c` `s` opens with. */
+function runOf(s, c) {
+  let i = 0;
+  while (s[i] === c) i++;
+  return i;
+}
+
+/** A trimmed line as /^(`{3,}|~{3,})\s*(.*)$/ reads it: [line, run, info], else null. */
+function fenceOf(s) {
+  const c = s[0];
+  if (c !== '`' && c !== '~') return null;
+  const run = runOf(s, c);
+  if (run < 3) return null;
+  const info = s.slice(spacesEnd(s, run));
+  return LINE_END.test(info) ? null : [s, s.slice(0, run), info];
+}
+
+/** A trimmed line as /^(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?$/ reads it: [line, hashes, text or undefined], else null. */
+function headingOf(s) {
+  const level = runOf(s, '#');
+  if (level < 1 || level > 6) return null;
+  if (level === s.length) return [s, s, undefined];
+  let from = level;
+  while (s[from] === ' ' || s[from] === '\t') from++;
+  if (from === level || LINE_END.test(s.slice(from))) return null;
+  // Closing #s count only after a space or tab, and only when the text holds more than them.
+  let hashes = s.length;
+  while (hashes > from && s[hashes - 1] === '#') hashes--;
+  let to = hashes;
+  while (to > from && (s[to - 1] === ' ' || s[to - 1] === '\t')) to--;
+  return [s, s.slice(0, level), s.slice(from, hashes < s.length && to < hashes ? to : s.length)];
+}
+
+/** A trimmed line as /^([-*+]|\d{1,9}[.)])(?:\s+(.*))?$/ reads it: [line, marker, text or undefined], else null. */
+function markerOf(s) {
+  let end;
+  if (s[0] === '-' || s[0] === '*' || s[0] === '+') end = 1;
+  else {
+    let digits = 0;
+    while (digits < s.length && s.charCodeAt(digits) >= 48 && s.charCodeAt(digits) <= 57) digits++;
+    if (digits < 1 || digits > 9 || (s[digits] !== '.' && s[digits] !== ')')) return null;
+    end = digits + 1;
+  }
+  if (end === s.length) return [s, s.slice(0, end), undefined];
+  const from = spacesEnd(s, end);
+  if (from === end) return null;
+  const text = s.slice(from);
+  return LINE_END.test(text) ? null : [s, s.slice(0, end), text];
+}
+
+/** Where the > markers `s` opens with end, up to `most` of them, as /^ {0,3}> ?/ cuts them one by one: [end, count]. */
+function quotesEnd(s, most = Infinity) {
+  let at = 0;
+  let count = 0;
+  for (; count < most; count++) {
+    QUOTE.lastIndex = at;
+    if (!QUOTE.test(s)) break;
+    at = QUOTE.lastIndex;
+  }
+  return [at, count];
+}
+
+const URL_CHARS = /[^()\s<>]*/y;
+/**
+ * `s` with each link whose text is its address, [a](a), as the address: what replacing
+ * /\[([^\]]*)\]\(\s*<?([^()\s<>]*)>?\s*\)/g gives, read forward. That regex tried each [ of a run with no ]
+ * after it, and each space after a ]( with no ) to close it, to the end again.
+ */
+function plainLinks(s) {
+  let out = '';
+  let done = 0;
+  let open = s.indexOf('[');
+  while (open !== -1) {
+    const close = s.indexOf(']', open + 1);
+    if (close === -1) break;
+    // Every [ before this ] reads the same text up to it, so one look after the ] answers for all of them.
+    let at = close + 1;
+    if (s[at] === '(') {
+      at = spacesEnd(s, at + 1);
+      if (s[at] === '<') at++;
+      URL_CHARS.lastIndex = at;
+      URL_CHARS.test(s);
+      const url = s.slice(at, URL_CHARS.lastIndex);
+      at = URL_CHARS.lastIndex;
+      if (s[at] === '>') at++;
+      at = spacesEnd(s, at);
+      if (s[at] === ')') {
+        const text = s.slice(open + 1, close);
+        out += s.slice(done, open) + (text === url ? url : s.slice(open, at + 1));
+        done = at + 1;
+        open = s.indexOf('[', done);
+        continue;
+      }
+    }
+    open = s.indexOf('[', close + 1);
+  }
+  return done ? out + s.slice(done) : s;
+}
 
 /** Inline text as compared: escapes, `_` emphasis (as `*`), links whose text is their address, and spaces made one. */
 export function inline(s) {
-  return s
-    .replace(/\\\n/g, ' ')
-    .replace(/\\([!-/:-@[-`{-~])/g, '$1')
-    .replace(/<((?:https?|mailto):[^<>\s]+)>/g, '$1')
-    .replace(/\[([^\]]*)\]\(\s*<?([^()\s<>]*)>?\s*\)/g, (m, text, url) => (text === url ? url : m))
+  return plainLinks(s.replace(/\\\n/g, ' ').replace(/\\([!-/:-@[-`{-~])/g, '$1').replace(/<((?:https?|mailto):[^<>\s]+)>/g, '$1'))
     .replace(/(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, (m) => '*'.repeat(m.length))
     .replace(/\s+/g, ' ')
     .trim();
@@ -61,14 +167,15 @@ export function unitsOf(text) {
     const raw = lines[i];
     let rest = raw.trimEnd();
     if (fence) {
-      for (let d = 0; d < fence.depth; d++) rest = rest.replace(/^ {0,3}> ?/, '');
+      // At most the fence's own depth of > markers, read once from the start, not a pass per marker.
+      rest = rest.slice(quotesEnd(rest, fence.depth)[0]);
       const t = rest.trim();
       if (t[0] === fence.char && t.length >= fence.len && /^(`+|~+)$/.test(t)) (add(no, raw, { key: `${fence.q}\`\`\`` }), (fence = null));
-      else add(no, raw, { key: fence.q + rest.replace(new RegExp(`^ {0,${fence.indent}}`), '') });
+      else add(no, raw, { key: fence.q + rest.slice(Math.min(fence.indent, runOf(rest, ' '))) });
       continue;
     }
-    let depth = 0;
-    while (/^ {0,3}>/.test(rest)) (rest = rest.replace(/^ {0,3}> ?/, '')), depth++;
+    const [quoted, depth] = quotesEnd(rest);
+    rest = rest.slice(quoted);
     const q = '> '.repeat(depth);
     const indent = rest.length - rest.trimStart().length;
     rest = rest.trim();
@@ -77,7 +184,7 @@ export function unitsOf(text) {
       html = table = false;
       continue;
     }
-    const f = FENCE.exec(rest);
+    const f = fenceOf(rest);
     if (f && !(f[1][0] === '`' && f[2].includes('`'))) {
       fence = { char: f[1][0], len: f[1].length, indent, depth, q };
       add(no, raw, { key: `${q}\`\`\`${f[2].trim().split(/\s/)[0].replace(/[^\w+#.-]/g, '').toLowerCase()}` });
@@ -115,12 +222,12 @@ export function unitsOf(text) {
       add(no, raw, { key: q + rest });
       continue;
     }
-    const h = /^(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?$/.exec(rest);
+    const h = headingOf(rest);
     if (h) {
       add(no, raw, { head: `${q}${h[1]} `, body: h[2] ?? '' });
       continue;
     }
-    const m = MARKER.exec(rest);
+    const m = markerOf(rest);
     // Only a 1. may open a list inside a paragraph; any other number there is its text, wrapped.
     const item = m && !(open && open.head === q && /^\d/.test(m[1]) && !/^1[.)]$/.test(m[1]));
     if (item || /^:\s/.test(rest) || !open || depth > open.depth) {
@@ -160,13 +267,128 @@ export function noteReport(text, doc, notices) {
     if (op === '-') change.gone.push(before[i++]);
     else change.added.push(after[j++]);
   }
-  const hunks = changes.map(({ at, gone, added }) => {
+  const spans = changes.map(({ at, gone }) => {
     const line = gone[0]?.line ?? before[at]?.line ?? (before.at(-1)?.end ?? 0) + 1;
-    const last = gone.at(-1)?.end ?? line;
-    const notice = notices.find((n) => Number.isInteger(n.line) && n.line <= last && line <= n.line + Math.max(1, n.lines ?? 1) - 1);
-    return { line, before: gone.map((u) => u.raw).join('\n'), after: added.map((u) => u.raw).join('\n'), notice: notice?.code ?? null };
+    return { line, last: gone.at(-1)?.end ?? line };
   });
+  const first = firstNotices(spans, notices);
+  const hunks = changes.map(({ gone, added }, k) => ({
+    line: spans[k].line,
+    before: gone.map((u) => u.raw).join('\n'),
+    after: added.map((u) => u.raw).join('\n'),
+    notice: first[k] === -1 ? null : notices[first[k]].code ?? null,
+  }));
   return { same: !hunks.length, hunks };
+}
+
+/**
+ * The positions 0 to size - 1, each taken at most once, and the first not yet taken from any position, in a
+ * tree of 32-bit words: a word per 32 positions, a word per 32 words above it, and so on. A hunk count is at most
+ * MAX_LINES + 1, under 32 ** 3, so a look or a take is at most three words up and three down.
+ */
+function freeSlots(size) {
+  const levels = [];
+  for (let n = size; ; n = Math.ceil(n / 32)) {
+    const words = new Uint32Array(Math.ceil(n / 32));
+    words.fill(0xffffffff);
+    if (n % 32) words[words.length - 1] = 2 ** (n % 32) - 1;
+    levels.push(words);
+    if (words.length <= 1) break;
+  }
+  const lowest = (m) => 31 - Math.clz32(m & -m);
+  return {
+    /** The first position at or after `at` not taken, else -1. */
+    first(at) {
+      let level = 0;
+      let pos = at;
+      for (;;) {
+        if (level === levels.length) return -1;
+        const word = pos >>> 5;
+        if (word >= levels[level].length) return -1;
+        const m = levels[level][word] & (~0 << (pos & 31));
+        if (m) {
+          pos = (word << 5) + lowest(m);
+          break;
+        }
+        pos = word + 1;
+        level++;
+      }
+      while (level > 0) pos = (pos << 5) + lowest(levels[--level][pos]);
+      return pos;
+    },
+    take(pos) {
+      for (let level = 0; level < levels.length; level++) {
+        const word = pos >>> 5;
+        levels[level][word] &= ~(1 << (pos & 31));
+        if (levels[level][word]) return;
+        pos = word;
+      }
+    },
+  };
+}
+
+/**
+ * For each hunk { line, last }, the index of the first of `notices` whose lines (from its line, `lines` of
+ * them, at least 1) touch line to last, else -1: what notices.find gives, without a pass over every notice
+ * per hunk. noteReport's hunks come in source order, each after the one before: unitsOf's units do not
+ * overlap and come in order, and two hunks have an unchanged unit between them. So the
+ * hunks a notice touches are one run of them, looked up by line in two tables as long as the lines the hunks
+ * span. Each notice, first to last, takes the hunks of its run no notice before it took, so each hunk is taken
+ * once, and the notices stop once every hunk has one, as find stops at the first.
+ */
+function firstNotices(hunks, notices) {
+  const count = hunks.length;
+  const first = hunks.map(() => -1);
+  if (!count) return first;
+  // For each line from the first hunk's to the last hunk's last (no more than the note's lines): the first
+  // hunk ending at or after it, and the last hunk starting at or before it.
+  const low = hunks[0].line;
+  const high = hunks[count - 1].last;
+  const endsBy = new Int32Array(Math.max(0, high - low + 1));
+  const startsBy = new Int32Array(endsBy.length);
+  for (let v = low, a = 0, b = -1; v <= high; v++) {
+    while (hunks[a].last < v) a++;
+    while (b + 1 < count && hunks[b + 1].line <= v) b++;
+    endsBy[v - low] = a;
+    startsBy[v - low] = b;
+  }
+  // The run of hunks a notice from `line` to `end` touches: those whose last is at or after line and whose line is at or before end.
+  const from = (line) => (line <= hunks[0].last ? 0 : line > high ? count : endsBy[line - low]);
+  const to = (end) => (end < low ? -1 : end >= hunks[count - 1].line ? count - 1 : startsBy[Math.floor(end) - low]);
+  const free = freeSlots(count);
+  const bad = new Set();
+  let left = count;
+  for (let k = 0; k < notices.length && left; k++) {
+    const n = notices[k];
+    let line;
+    let end;
+    // A notice notices.find cannot read throws for each hunk it reaches: kept as one that touches every
+    // line it can, read again below when it is a hunk's first, so it throws there as find did.
+    if (n === null || n === undefined) (line = -Infinity), (end = Infinity), bad.add(k);
+    else {
+      if (!Number.isInteger(n.line)) continue;
+      line = n.line;
+      try {
+        end = n.line + Math.max(1, n.lines ?? 1) - 1;
+      } catch {
+        (end = Infinity), bad.add(k);
+      }
+      if (Number.isNaN(end)) continue;
+    }
+    const last = to(end);
+    for (let at = free.first(from(line)); at !== -1 && at <= last; at = free.first(at + 1)) {
+      first[at] = k;
+      free.take(at);
+      left--;
+    }
+  }
+  // The first hunk, in order, whose first notice cannot be read throws as find threw there.
+  for (let k = 0; k < count; k++) {
+    if (!bad.has(first[k])) continue;
+    const n = notices[first[k]];
+    void (n.line + Math.max(1, n.lines ?? 1));
+  }
+  return first;
 }
 
 const side = (mark, text) => (text === '' ? '' : text.split('\n').map((l) => `      ${mark} ${l}`.trimEnd() + '\n').join(''));
@@ -176,7 +398,9 @@ export function hunkText(hunks) {
   const groups = new Map();
   for (const h of [...hunks.filter((x) => x.notice), ...hunks.filter((x) => !x.notice)]) {
     const name = h.notice ?? 'other';
-    groups.set(name, [...(groups.get(name) ?? []), h]);
+    const group = groups.get(name);
+    if (group) group.push(h);
+    else groups.set(name, [h]);
   }
   return [...groups].map(([name, hs]) => `  ${name}\n${hs.map((h) => `    line ${h.line}\n${side('-', h.before)}${side('+', h.after)}`).join('')}`).join('');
 }
