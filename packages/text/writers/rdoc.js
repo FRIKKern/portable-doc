@@ -102,11 +102,40 @@ function leaf(n, linked) {
   return url === undefined ? out : link(url, out);
 }
 
+// *word* _word_ +word+ open and close only with no letter or digit right before or after them, as RDoc reads
+// them: one beside a letter or digit of the run before or after is written as its tag, <b> <em> <tt>, so a then
+// bold b is a<b>b</b>, not a*b*, which reads back as the words a*b*. Spaces a run keeps outside count as its edge.
+const WORD_RUN_FORM = /^(\s*)(?:\*([\p{L}\p{N}]+)\*|_([\p{L}\p{N}]+)_|\+([\p{L}\p{N}_.:/-]+)\+)(\s*)$/u;
+const WORDY = /[\p{L}\p{N}]/u;
+// A part's first and last character as whole code points, so a letter past U+FFFF (𐐀) is read as a letter.
+const firstChar = (s) => (s === '' ? '' : String.fromCodePoint(s.codePointAt(0)));
+function lastChar(s) {
+  const n = s.length;
+  if (n === 0) return '';
+  const low = s.charCodeAt(n - 1);
+  const high = n > 1 ? s.charCodeAt(n - 2) : 0;
+  return low >= 0xdc00 && low <= 0xdfff && high >= 0xd800 && high <= 0xdbff ? s.slice(n - 2) : s[n - 1];
+}
+function apart(parts) {
+  for (let i = 0; i < parts.length; i++) {
+    const m = WORD_RUN_FORM.exec(parts[i]);
+    if (m === null) continue;
+    let before = '';
+    for (let j = i - 1; j >= 0 && before === ''; j--) before = lastChar(parts[j]);
+    let after = '';
+    for (let j = i + 1; j < parts.length && after === ''; j++) after = firstChar(parts[j]);
+    if (!(m[1] === '' && WORDY.test(before)) && !(m[5] === '' && WORDY.test(after))) continue;
+    const on = m[2] !== undefined ? `<b>${m[2]}</b>` : m[3] !== undefined ? `<em>${m[3]}</em>` : `<tt>${esc(m[4])}</tt>`;
+    parts[i] = `${m[1]}${on}${m[5]}`;
+  }
+  return parts.join('');
+}
+
 /** Inline content as RDoc, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
 function inline(nodes, depth = 0, linked = false) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
   if (typeof nodes === 'string' || typeof nodes === 'number') return esc(str(nodes));
-  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, depth + 1, linked)).join('');
+  if (Array.isArray(nodes)) return apart(unwrap(nodes).map((n) => inline(n, depth + 1, linked)));
   if (!isMap(nodes)) return '';
   const n = nodes;
   const kids = (inLink = linked) => inline(asList(n.children), depth + 1, inLink);
