@@ -48,8 +48,8 @@ test('a definition list, a question heading and a paragraph with two highlights 
 test('a definition holding a tab, a line break, {{ }} and < > stays one escaped row', () => {
   const out = anki({ title: 'T <b>', blocks: [terms(['Sign {{c1::x}}', [t('a\tb\nc {{c1::x}} <script>alert(1)</script> "q"')]]), p(t('{{c9::no}} '), t('<i>', ['highlight']))] });
   const [def, cloze] = rows(out);
-  assert.equal(def, 'Sign &#123;&#123;c1::x&#125;&#125;\t<div>a b c &#123;&#123;c1::x&#125;&#125; &lt;script&gt;alert(1)&lt;/script&gt; &quot;q&quot;</div>\t\tBasic\tT &lt;b&gt;\t');
-  assert.equal(cloze, '&#123;&#123;c9::no&#125;&#125; {{c1::&lt;i&gt;}}\t\t\tCloze\tT &lt;b&gt;\t');
+  assert.equal(def, 'Sign &#123;&#123;c1::x&#125;&#125;\t<div>a b c &#123;&#123;c1::x&#125;&#125; &lt;script&gt;alert(1)&lt;/script&gt; &quot;q&quot;</div>\t\tBasic\tT <b>\t');
+  assert.equal(cloze, '&#123;&#123;c9::no&#125;&#125; {{c1::&lt;i&gt;}}\t\t\tCloze\tT <b>\t');
   assert.equal(out.split('\n').length, HEADER.split('\n').length + 2);
   assert.doesNotMatch(out, /<script|<i>/);
 });

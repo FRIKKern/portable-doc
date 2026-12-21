@@ -23,10 +23,12 @@ const HEAD = ['Package', 'Version', 'Extras', 'Marker', 'Needed by', 'Note'];
 const t = (value) => (value ? [{ type: 'text', value }] : []);
 const code = (value) => (value ? [{ type: 'code', value }] : []);
 
+// The user and password run to the last @ before the host, as a browser reads a URL, so an @ left in
+// a password is hidden with the rest of it, not shown as part of the host.
 /** `url` with the user and password before its host shown as (hidden). */
-export const hideCredentials = (url) => url.replace(/^([a-z][\w+.-]*:\/\/)([^/@?#]*)@/i, (all, scheme, user) => (user === 'git' ? all : `${scheme}${HIDDEN}@`));
+export const hideCredentials = (url) => url.replace(/^([a-z][\w+.-]*:\/\/)([^/?#]*)@/i, (all, scheme, user) => (user === 'git' ? all : `${scheme}${HIDDEN}@`));
 /** The host (and port) of `url`, without user or password; '' when it has none. */
-const hostOf = (url) => /^[a-z][\w+.-]*:\/\/(?:[^/@?#]*@)?([^/?#]*)/i.exec(url)?.[1] ?? '';
+const hostOf = (url) => /^[a-z][\w+.-]*:\/\/(?:[^/?#]*@)?([^/?#]*)/i.exec(url)?.[1] ?? '';
 
 /** True when `text` reads as a requirements file: its first line that is not blank or a comment, in its first 4 kB, is a requirement or a pip option. */
 export function looksLikeRequirements(text) {

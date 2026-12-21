@@ -24,7 +24,9 @@ const CLOSERS = /[*/_\-^]/;
 const WORD = /[\p{L}\p{N}]/u;
 const SPACE = /\s/;
 // A heading, list, quote, definition, footnote, table or rule mark at a line's start, and a tag (@code, .image, |example, #name, +name).
-const LINE_MARK = /^([ \t]*)(?=[*\-~>$^:%_=]+(?:[ \t]|$)|[@.|#+=][^\s])/gm;
+// A mark is one sign repeated (**, ---, >>), as fromNorg reads one: a mixed run such as *~* is a bold ~,
+// not a mark, so it is left as written and reads back bold.
+const LINE_MARK = /^([ \t]*)(?=([*\-~>$^:%_=])\2*(?:[ \t]|$)|[@.|#+=][^\s])/gm;
 const starts = (s) => s.replace(LINE_MARK, '$1\\');
 /**
  * Text as Neorg shows it as written: the one escape every word of the doc goes through. Markup gets a \
@@ -452,11 +454,9 @@ export const keeps = {
     words: {
       listed: [
         ['tone', "a setting, written as its label or its format's kind, which writers-keep-callouts.test.mjs checks; the schema types it as a plain string, so the test cannot tell its kind"],
-        ['verdict', 'a setting, written as the colour of the digits; the schema types it as a plain string, so the test cannot tell its kind'],
         ['lang', "a setting, written only as a @code block's language; the schema types it as a plain string, so the test cannot tell its kind"],
         ['kind', "a setting, written as the chart's shape; the schema types it as a plain string, so the test cannot tell its kind"],
         ['align', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
-        ['mode', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
         ['role', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
         ['id', "a block's name; the schema types it as a plain string, so the test cannot tell its kind"],
         ['source', 'a reference, written as an address or a short commit; the schema types it as a plain string, so the test cannot tell its kind'],

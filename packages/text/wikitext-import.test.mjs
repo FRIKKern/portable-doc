@@ -385,7 +385,7 @@ test("<b> and <i>, which toWikitext writes for bold or italic words with an edge
   assert.deepEqual(read('a <b>never closed'), para(t('a <b>never closed')));
   assert.deepEqual(read('a</i> <i>b</i>'), para(t('a</i> '), i(t('b'))));
   assert.deepEqual(read('a <b></b>b'), para(t('a b')));
-  assert.deepEqual(read('a<br>b <br/>c'), para(t('a b c')));
+  assert.deepEqual(read('a<br>b <br/>c'), para(t('a\nb\nc')));
   assert.deepEqual(read('<code><b>x</b></code>'), para({ type: 'code', value: '<b>x</b>' }));
   // Words holding the tags toWikitext escaped stay words.
   assert.deepEqual(read(toWikitext({ blocks: para(t('<b>x</b> <i>y</i>')) })), para(t('<b>x</b> <i>y</i>')));

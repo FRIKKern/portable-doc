@@ -51,11 +51,9 @@ const HTML = ['HTML', 'HTML page', 'HTML with field and embed blocks'];
 const LISTED = [
   ...excusedOf('words', undefined, 'listed').map(([name, field, why, only]) => [field, [name], why, ...(only === undefined ? [] : [byName({ 'git header words': (w, value) => gitHeaderWords(value).has(w) }, only, `${name} words`)])]),
   ['tone', [POWERPOINT.name, OPENDOCUMENT.name, 'Slack Block Kit'], "a setting, written as its label or its format's kind, which writers-keep-callouts.test.mjs checks; the schema types it as a plain string, so the test cannot tell its kind"],
-  ['verdict', [POWERPOINT.name, OPENDOCUMENT.name, 'Slack Block Kit'], 'a setting, written as the colour of the digits; the schema types it as a plain string, so the test cannot tell its kind'],
   ['lang', [POWERPOINT.name, OPENDOCUMENT.name, 'Slack Block Kit'], "a setting, written only as a fence's first word; the schema types it as a plain string, so the test cannot tell its kind"],
   ['kind', [POWERPOINT.name, OPENDOCUMENT.name, 'Slack Block Kit'], "a setting, written as the chart's shape; the schema types it as a plain string, so the test cannot tell its kind"],
   ['align', [POWERPOINT.name, OPENDOCUMENT.name, 'Slack Block Kit'], 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
-  ['mode', [POWERPOINT.name, OPENDOCUMENT.name, 'Slack Block Kit'], 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
   ['role', [POWERPOINT.name, OPENDOCUMENT.name, 'Slack Block Kit'], 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
   ['id', [POWERPOINT.name, OPENDOCUMENT.name, 'Slack Block Kit'], "a block's name; the schema types it as a plain string, so the test cannot tell its kind"],
   ['source', [POWERPOINT.name, OPENDOCUMENT.name, 'Slack Block Kit'], 'a reference, written as an address or a short commit; the schema types it as a plain string, so the test cannot tell its kind'],
@@ -73,17 +71,38 @@ const gitHeaderWords = (diff) => new Set(diff.split('\n').filter((l) => /^(diff 
 /** The string at a word's path, /blocks/0/diff, in `blocks`. */
 const valueAt = (blocks, path) => path.split('/').slice(2).reduce((x, k) => x?.[k], blocks);
 
-// What the schema can tell. Every node's `type` names it: the enum of block types, and the
-// field an inline node must have. A field the schema gives as a const or an enum is a name too:
-// a writer shows it as a label, and this test has no label check yet, so a new one stops the
-// test until it gets one.
+// A new enum with words needs a check for how the writer shows it. These settings
+// choose a layout or colour, so check the HTML classes and the blocks read back.
 const schema = readBlockSchema();
 const blockDef = (type) => schema.definitions.blocks[type] ?? schema.definitions.aliases[type];
 function enumOf(owner, key) {
-  const prop = blockDef(owner?.type)?.properties?.[key];
+  const def = owner === 'stats.items[]' ? blockDef('stats').properties.items.items : blockDef(owner);
+  const prop = def?.properties?.[key];
   const values = prop && (prop.const !== undefined ? [prop.const] : prop.enum ?? prop.anyOf?.find((a) => a.enum)?.enum);
   return values ? values.map(String) : null;
 }
+
+const VERDICTS = { loss: 'bp-stat__v--loss', peace: 'bp-stat__v--peace' };
+const DISPLAYS = [
+  ['heatmap', 'mode', { calendar: 'bp-heat--cal' }, (mode) => ({ type: 'heatmap', cells: [[1]], mode })],
+  ['stat', 'verdict', VERDICTS, (verdict) => ({ type: 'stat', value: '42', verdict })],
+  ['stats.items[]', 'verdict', VERDICTS, (verdict) => ({ type: 'stats', items: [{ value: '42', verdict }] })],
+];
+
+test('each heatmap mode and stat verdict has its HTML class and reads back unchanged', () => {
+  const writers = readOf('words');
+  for (const [owner, key, classes, make] of DISPLAYS) {
+    assert.deepEqual(enumOf(owner, key), Object.keys(classes), `${owner}.${key}`);
+    for (const [value, className] of Object.entries(classes)) {
+      for (const name of [...HTML, 'round-trip Markdown', 'editor source']) {
+        const { output, readBack } = writers.find((w) => w.name === name).write([make(value)]);
+        const where = `${name}: ${owner}.${key}=${value}`;
+        if (HTML.includes(name)) assert.ok(output.includes(` ${className}"`), where);
+        else assert.deepEqual(readBack, [make(value)], where);
+      }
+    }
+  }
+});
 
 /** The words of a doc's text: [word, field, path] for each word of each string field. */
 function textWords(blocks) {
@@ -93,10 +112,16 @@ function textWords(blocks) {
       // A node's name: `type`, and Portable Text's `_type` under an open field.
       if (key === 'type' || key === '_type') return;
       const values = enumOf(owner, key);
-      if (values && values.some((v) => wordsIn(v).length)) throw new Error(`${path}: the enum field ${key} has no label check`);
+      if (values && values.some((v) => wordsIn(v).length)) {
+        const checked = DISPLAYS.some(([type, field, classes]) => type === owner && field === key && Object.hasOwn(classes, x));
+        if (!checked) throw new Error(`${path}: the enum field ${key} has no label check`);
+      }
       if (!values) for (const w of wordsIn(x)) out.push([w, key, path]);
     } else if (Array.isArray(x)) x.forEach((y, i) => visit(y, key, `${path}/${i}`, owner));
-    else if (x && typeof x === 'object') for (const k of Object.keys(x)) visit(x[k], k, `${path}/${k}`, x);
+    else if (x && typeof x === 'object') {
+      const type = owner === 'stats' && key === 'items' ? 'stats.items[]' : x.type;
+      for (const k of Object.keys(x)) visit(x[k], k, `${path}/${k}`, type);
+    }
   };
   visit(blocks, '', '/blocks', null);
   return out;

@@ -114,7 +114,7 @@ test('UNTYPED holds only names of aliased fields the schema types none of the na
   // types; its type is what main's reader accepted. It leaves when the schema types it.
   const names = new Set();
   for (const [from, { to }] of Object.entries(TABLE.aliases)) names.add(from).add(to);
-  assert.equal(Object.keys(UNTYPED).length, 14, 'UNTYPED\'s length is pinned: it only shrinks');
+  assert.equal(Object.keys(UNTYPED).length, 12, 'UNTYPED\'s length is pinned: it only shrinks');
   for (const [key, { types, why }] of Object.entries(UNTYPED)) {
     assert.ok(names.has(key), `${key}: not a name in the alias table`);
     assert.ok(typeof why === 'string' && why.trim() !== '', `${key}: says why`);

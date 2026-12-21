@@ -176,9 +176,10 @@ export function fromCreole(creole, limits) {
       if (c === '~') {
         WEB.lastIndex = i + 1;
         const url = WEB.exec(s);
-        // An escaped address stays as written; a ~ at the very end is itself.
+        // An escaped address stays as written; a ~ at the very end, or before a space, tab or line break,
+        // escapes nothing and is itself (costs ~ 5 keeps its ~).
         if (url) i = put(i, i + 1 + url[0].length, [text(url[0])]);
-        else if (i + 1 < s.length) {
+        else if (i + 1 < s.length && !/\s/.test(s[i + 1])) {
           const kept = String.fromCodePoint(s.codePointAt(i + 1));
           i = put(i, i + 1 + kept.length, [text(kept)]);
         }

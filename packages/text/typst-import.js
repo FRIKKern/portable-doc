@@ -172,6 +172,11 @@ function maths(c, src) {
 // strong. Empty code is no piece: it holds no words, and the text on each side of it joins.
 const codePiece = (out, m, code) => code !== '' && out.push({ ...m, code });
 
+// Whether a line break's \ is at j: a \ at a line's end. Typst lays out no space on either side of one, so
+// toTypst's a \ then b on the next line reads back as a, a break and b, not as a, a space, a break and b.
+const breakAt = (s, j) => s[j] === '\\' && (s[j + 1] === '\n' || j + 1 === s.length);
+const isGap = (ch) => ch === ' ' || ch === '\t';
+
 // Markup as pieces { text, b, i, s, u, sup, sub, href } or { code, b, i, s, u, sup, sub, href }, read with the marks `m` around it.
 function inline(s, c, m = {}, out = [], depth = 0) {
   const add = (text, mm = m) => (out.length && same(out.at(-1), mm) ? (out.at(-1).text += text) : out.push({ ...mm, text }));
@@ -179,7 +184,17 @@ function inline(s, c, m = {}, out = [], depth = 0) {
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
     const flank = isWord(s[i - 1]) && isWord(s[i + 1]);
-    if (ch === '\\') add(s[i + 1] === '\n' || i + 1 === s.length ? (i++, '\n') : s[++i]);
+    if (breakAt(s, i)) {
+      add('\n');
+      for (i++; isGap(s[i + 1]); i++);
+    } else if (ch === '\\') add(s[++i]);
+    else if (isGap(ch)) {
+      // A run of spaces is read once, as written or, before a line break, as nothing.
+      let j = i + 1;
+      while (isGap(s[j])) j++;
+      if (!breakAt(s, j)) add(s.slice(i, j));
+      i = j - 1;
+    }
     else if (ch === '*' && !flank) m = { ...m, b: !m.b };
     else if (ch === '_' && !flank) m = { ...m, i: !m.i };
     else if (ch === '\n') add(' ');

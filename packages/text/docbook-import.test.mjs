@@ -310,7 +310,8 @@ test('marked runs side by side that hold code side by side read back as one code
   const code = (value) => ({ type: 'code', value });
   assert.deepEqual(read('<emphasis><literal>a</literal></emphasis><emphasis><literal>b</literal></emphasis>'), [{ type: 'paragraph', content: [{ type: 'em', children: [code('ab')] }] }]);
   assert.deepEqual(read('<emphasis role="bold"><emphasis><code>a</code></emphasis></emphasis><emphasis role="bold"><emphasis><code>b</code></emphasis></emphasis>'), [
-    { type: 'paragraph', content: [{ type: 'em', children: [{ type: 'strong', children: [code('ab')] }] }] },
+    // Bold round italic, as the file nests them: code at a mark's edge is written in <strong> and <em> tags.
+    { type: 'paragraph', content: [{ type: 'strong', children: [{ type: 'em', children: [code('ab')] }] }] },
   ]);
   const t = (value) => ({ type: 'text', value, marks: ['italic', 'code'] });
   const { doc } = fromDocBook(toDocBook({ title: 'Runs', blocks: [{ type: 'paragraph', content: [t('a'), t('b')] }] }));
