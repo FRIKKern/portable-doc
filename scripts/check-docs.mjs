@@ -234,6 +234,7 @@ function markdownOnDisk() {
     const rel = stack.pop();
     for (const e of fs.readdirSync(path.join(root, rel), { withFileTypes: true })) {
       const name = rel ? `${rel}/${e.name}` : e.name;
+      if (!rel && e.isDirectory() && e.name.startsWith('.sync-')) continue; // retained sync backups
       if (anywhere.has(e.name) || fromRoot.has(name)) continue;
       if (e.isDirectory()) stack.push(name);
       else if (e.isFile() && name.endsWith('.md')) out.push(name);

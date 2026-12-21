@@ -6,7 +6,7 @@
 // as [[slug|words]] and anchors as [[#anchor]]; {{src|alt}} images; - and 1. lists nested by indent,
 // [ ] and [X] boxes, term:: definition for bold terms; | rows with a |---| line after the head row;
 // {{{lang ... }}} code; quotes and callouts (the tone in bold first) as lines indented four spaces;
-// [n] notes with their texts at the end; ---- for a divider. Doc text goes through one escape, esc.
+// [n] notes with their texts at the end; ---- for a divider; a line break as <br>. Doc text goes through one escape, esc.
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { codeValue, inlineText, leafValue, objectText, unknownRun } from '../inline.js';
 import { LIST_TYPES, body, codeSource } from '../blocks-prose.js';
@@ -108,7 +108,12 @@ function esc(s, where = 'line', afterWord = false, endFree = false) {
 const oneLine = (s) => str(s).replace(/\s+/g, ' ').trim();
 const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
 // Inline content as one paragraph: its lines trimmed (four spaces in is a quote), a blank one dropped.
-const para = (s) => starts(s.split('\n').map((l) => l.trim()).filter(Boolean).join('\n'));
+// A break the words wrote (text writes every \n as <br> and a newline, and the escape keeps < out of the
+// words, so each <br> here is one). The spaces after a break stay on its line: a line's own lead is cut.
+const BREAK_LINE = /<br>\n(?=[ \t])/g;
+const para = (s) => starts(s.replace(BREAK_LINE, '<br>').split('\n').map((l) => l.trim()).filter(Boolean).join('\n'));
+// Inline content on one line (a heading, a term's definition, a cell): each break a <br> the next words follow.
+const inlineLine = (s) => oneLine(s.replace(/<br>\n/g, '<br>'));
 const lines = (s) => join(s.split(/\n[ \t]*\n\s*/).map(para));
 const indent = (s, n) => s.replace(/^(?=.)/gm, ' '.repeat(n));
 function wrap(mark, s) {
@@ -137,7 +142,8 @@ function text(s, afterWord = false, endFree = false) {
     // After the first part, a ] (a note's [n], or one in `code`) stands before it.
     else out += esc(parts[i], 'piece', i === 0 && afterWord, i === parts.length - 1 && endFree);
   }
-  return out;
+  // A line break in the words is written <br> as a hardBreak is: a bare newline VimWiki reads as a space.
+  return out.replace(/\n/g, '<br>\n');
 }
 
 /* ── inline ── */
@@ -168,7 +174,9 @@ const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.cont
 // Underline has no VimWiki mark: its words stay, unmarked.
 const MARK_OF = { bold: '*', strong: '*', italic: '_', em: '_', underline: '', u: '', strike: '~~', s: '~~', strikethrough: '~~', sup: '^', superscript: '^', sub: ',,', subscript: ',,', var: '_' };
 
-function leaf(n, linked, afterWord, endFree) {
+// `open`: the marks already written round this text. A mark open again inside itself is written once: VimWiki
+// reads *a *b* c* as a bold that ends at the inner closer, and __a__ as words with _ in them.
+function leaf(n, linked, afterWord, endFree, open = []) {
   let value = leafValue(n);
   let isCode = false;
   const wraps = [];
@@ -188,40 +196,64 @@ function leaf(n, linked, afterWord, endFree) {
     else if (name === 'valueref') value = markAttr(m, 'fallback');
   }
   // A mark written round the words stands between them and a word before, and its closer after them.
-  const marked = wraps.some(Boolean);
+  const own = [...new Set(wraps)].filter((w) => w !== '' && !open.includes(w));
+  const marked = own.length > 0;
   let out = url !== undefined ? link(url, value, afterWord && !marked) : isCode ? mono(value) : text(value, afterWord && !marked, marked ? 'mark' : endFree);
-  for (const w of [...new Set(wraps)]) out = wrap(w, out);
+  for (const w of own) out = wrap(w, out);
   return out;
+}
+
+// Whether a node is written starting with a space or a line break, where the import ends an address: a
+// string or a text run whose marks are marks VimWiki writes round it (its first spaces stay before them).
+const spaceFirst = (n) =>
+  typeof n === 'string' ? /^\s/.test(n) : isMap(n) && str(n.type) === 'text' && asList(n.marks).every((m) => Object.hasOwn(MARK_OF, markName(m))) && /^\s/.test(leafValue(n));
+// Two pieces written side by side, so that a lone , or : at the end of one and the start of the other never
+// join into ,, (a subscript's mark) or :: (a definition's): the escape keeps a lone one as it stands. The
+// one that is not part of a mark goes in `code`; a mark's closer next to a mark's opener stays as it is.
+function apart(prev, part) {
+  const c = part[0];
+  if ((c !== ',' && c !== ':') || prev[prev.length - 1] !== c) return [prev, part];
+  if (part[1] !== c) return [prev, `${code(c)}${part.slice(1)}`];
+  if (prev[prev.length - 2] !== c) return [`${prev.slice(0, -1)}${code(c)}`, part];
+  return [prev, part];
 }
 
 /**
  * Inline content as VimWiki, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH.
  * `afterWord`: it is written right after a word character, so the import reads no address at its start.
  * `endFree`: what is written after it, as esc takes it: true for a paragraph's words or a cell's.
+ * `open`: the marks already written round it; a mark open again inside itself adds only its words.
  */
-function inline(nodes, depth = 0, linked = false, afterWord = false, endFree = false) {
+function inline(nodes, depth = 0, linked = false, afterWord = false, endFree = false, open = []) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP, 'piece', afterWord);
   if (typeof nodes === 'string' || typeof nodes === 'number') return text(str(nodes), afterWord, endFree);
   if (Array.isArray(nodes)) {
     // Each node's last character, a code unit as the import reads it, tells the next one what stands
-    // before it; only the last node has what follows the run after it.
+    // before it; the last node has what follows the run after it, and a node before words that start
+    // with a space or a line break knows an address in it ends there.
     const parts = [];
     let after = afterWord;
+    let last = -1;
     const all = unwrap(nodes);
     for (let k = 0; k < all.length; k++) {
-      const part = inline(all[k], depth + 1, linked, after, k === all.length - 1 && endFree);
-      if (part !== '') after = WORD.test(part[part.length - 1]);
-      parts.push(part);
+      const free = k === all.length - 1 ? endFree : spaceFirst(all[k + 1]);
+      let part = inline(all[k], depth + 1, linked, after, free, open);
+      if (part === '') continue;
+      if (last !== -1) [parts[last], part] = apart(parts[last], part);
+      after = WORD.test(part[part.length - 1]);
+      last = parts.push(part) - 1;
     }
     return parts.join('');
   }
   if (!isMap(nodes)) return '';
   const n = nodes;
   const type = str(n.type);
-  const kids = () => inline(asList(n.children), depth + 1, linked, afterWord && !MARK_OF[type], MARK_OF[type] ? 'mark' : endFree);
-  if (Object.hasOwn(MARK_OF, type)) return wrap(MARK_OF[type], kids());
+  // A mark not yet open round these words is written round them; one already open adds only its words.
+  const mark = Object.hasOwn(MARK_OF, type) && MARK_OF[type] !== '' && !open.includes(MARK_OF[type]) ? MARK_OF[type] : '';
+  const kids = () => inline(asList(n.children), depth + 1, linked, afterWord && !mark, mark ? 'mark' : endFree, mark ? [...open, mark] : open);
+  if (Object.hasOwn(MARK_OF, type)) return wrap(mark, kids());
   switch (type) {
-    case 'text': return leaf(n, linked, afterWord, endFree);
+    case 'text': return leaf(n, linked, afterWord, endFree, open);
     case 'code': return mono(codeValue(n));
     case 'link': return linked ? kids() : link(str(n.href), inlineText(asList(n.children)), afterWord);
     case 'hardBreak': case 'break': return '<br>\n';
@@ -238,7 +270,7 @@ function inline(nodes, depth = 0, linked = false, afterWord = false, endFree = f
     case 'valueref': return esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback), 'piece', afterWord);
     default: {
       const run = unknownRun(n);
-      return run ? inline(run, depth + 1, linked, afterWord, endFree) : esc(objectText(n), 'piece', afterWord);
+      return run ? inline(run, depth + 1, linked, afterWord, endFree, open) : esc(objectText(n), 'piece', afterWord);
     }
   }
 }
@@ -254,7 +286,8 @@ function rankOf(b) {
 // = to ======, by level, closed by the same run; inside a list or another block, its words in bold.
 function heading(b, c) {
   // At the top its words end before ' =': in a list, before the closing *.
-  const words = oneLine(inline(body(b), 0, false, false, c.depth === 0));
+  // In a list its words go in bold, so a bold in them is written as its words alone.
+  const words = inlineLine(inline(body(b), 0, false, false, c.depth === 0, c.depth > 0 ? ['*'] : []));
   if (words === '') return '';
   const run = '='.repeat(rankOf(b));
   return c.depth > 0 ? wrap('*', words) : `${run} ${words} ${run}`;
@@ -271,7 +304,7 @@ function list(b, c, ordered) {
   const items = asList(b.items);
   if (!items.length) return '';
   if (!ordered && b.task !== true && items.every(isTerm)) {
-    return items.map((it) => `${esc(oneLine(inlineText(itemContent(it))))}:: ${asList(it.children).map((k) => oneLine(inline(body(k), 0, false, false, true))).join(' ')}`.trimEnd()).join('\n');
+    return items.map((it) => `${esc(oneLine(inlineText(itemContent(it))))}:: ${asList(it.children).map((k) => inlineLine(inline(body(k), 0, false, false, true))).join(' ')}`.trimEnd()).join('\n');
   }
   const start = Number.isSafeInteger(b.start) && b.start > 0 ? b.start : 1;
   return items.map((it, i) => {
@@ -330,7 +363,7 @@ function table(b, caption = '') {
   if (parts === null) return fallback(b);
   const { head, cells, n } = parts;
   if (n === 0) return '';
-  const row = (r) => `| ${Array.from({ length: n }, (_, j) => oneLine(inline(cellContent(r[j] ?? ''), 0, false, false, true))).join(' | ')} |`;
+  const row = (r) => `| ${Array.from({ length: n }, (_, j) => inlineLine(inline(cellContent(r[j] ?? ''), 0, false, false, true))).join(' | ')} |`;
   const rule = `|${Array.from({ length: n }, () => '---').join('|')}|`;
   const cap = oneLine(caption);
   return join([[...(head.length ? [row(head), rule] : []), ...cells.map(row)].join('\n'), cap && `_${esc(cap)}_`]);
@@ -460,11 +493,9 @@ export const keeps = {
     words: {
       listed: [
         ['tone', "a setting, written as its label or its format's kind, which writers-keep-callouts.test.mjs checks; the schema types it as a plain string, so the test cannot tell its kind"],
-        ['verdict', 'a setting, written as the colour of the digits; the schema types it as a plain string, so the test cannot tell its kind'],
         ['lang', "a setting, written only as a {{{ block's language; the schema types it as a plain string, so the test cannot tell its kind"],
         ['kind', "a setting, written as the chart's shape; the schema types it as a plain string, so the test cannot tell its kind"],
         ['align', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
-        ['mode', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
         ['role', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
         ['id', "a block's name; the schema types it as a plain string, so the test cannot tell its kind"],
         ['source', 'a reference, written as an address or a short commit; the schema types it as a plain string, so the test cannot tell its kind'],

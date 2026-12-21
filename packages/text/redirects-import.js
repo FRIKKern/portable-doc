@@ -48,8 +48,15 @@ const para = (value) => ({ type: 'paragraph', content: t(value) });
 
 /** `name=value` with the value hidden when the name holds KEY, TOKEN, SECRET or PASSWORD. */
 const pair = (word) => word.replace(/^([^=]*)=([^]*)$/, (all, name, value) => (SECRET.test(name) && value ? `${name}=${HIDDEN}` : all));
+// A ? or & and the name after it, then its = and value when the name ends at an = (not at &, # or the end).
+// The = part is optional so a name with no = after it is passed over in one match: a required = left each
+// ? or & of a long run with none to scan the rest of the run again, a square on a hostile address.
+const QUERY_PAIR = /([?&])([^=&#]*)(=([^&#]*))?/g;
 /** `url` with its user and password, and the value of each secret-named query parameter, shown as (hidden). */
-const hideUrl = (url) => url.replace(/^([a-z][\w+.-]*:\/\/)[^/@?#]*@/i, `$1${HIDDEN}@`).replace(/([?&])([^=&#]*)=([^&#]*)/g, (all, sep, name, value) => (SECRET.test(name) && value ? `${sep}${name}=${HIDDEN}` : all));
+const hideUrl = (url) =>
+  url
+    .replace(/^([a-z][\w+.-]*:\/\/)[^/@?#]*@/i, `$1${HIDDEN}@`)
+    .replace(QUERY_PAIR, (all, sep, name, eq, value) => (eq !== undefined && SECRET.test(name) && value ? `${sep}${name}=${HIDDEN}` : all));
 /** A condition as shown: a cookie's names kept and any value after them hidden, a secret-named value hidden. */
 const condition = (word) => (/^cookie=/i.test(word) ? word.replace(/^([^=]*=)([^]*)$/, (all, key, list) => key + list.split(',').map((c) => c.replace(/=.*$/, `=${HIDDEN}`)).join(',')) : pair(word));
 

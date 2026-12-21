@@ -69,10 +69,41 @@ function strip(src, meter, commas) {
   return parts.join('');
 }
 
+/**
+ * Whether `s` opens with `{` after white space and comments, as /^\uFEFF?\s*(?:\/\/[^\n]*\n\s*|\/\*[\s\S]*?\*\/\s*)*\{/
+ * reads it, in one pass. That pattern let each block comment close at any later `*` `/`, so a run of
+ * comments not followed by `{` tried every way to split them: twice the time for each comment more. Here a
+ * block comment opened at a place reached lets every later close reach the place after it and its white
+ * space; a line comment reaches the place after its line end.
+ */
+function opensObject(s) {
+  const space = /\s*/y;
+  const after = (i) => ((space.lastIndex = i), space.exec(s), space.lastIndex);
+  const reached = new Set([after(0)]);
+  let opened = Infinity;
+  let lineEnd = -1;
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === '*' && s[i + 1] === '/' && i >= opened + 2) reached.add(after(i + 2));
+    if (!reached.has(i)) continue;
+    if (s[i] === '{') return true;
+    if (s[i] !== '/') continue;
+    if (s[i + 1] === '*') opened = Math.min(opened, i);
+    else if (s[i + 1] === '/') {
+      // The next line end is found once for all the line comments before it; none left is Infinity.
+      if (lineEnd < i + 2) {
+        lineEnd = s.indexOf('\n', i + 2);
+        if (lineEnd < 0) lineEnd = Infinity;
+      }
+      if (lineEnd !== Infinity) reached.add(after(lineEnd + 1));
+    }
+  }
+  return false;
+}
+
 /** True when the first 16 kB of `text` hold a turbo $schema, or a tasks or pipeline key with a dependsOn, outputs or persistent key in it. */
 export function turboRoot(text) {
   const s = str(text).slice(0, ROOT_BYTES);
-  if (!/^\uFEFF?\s*(?:\/\/[^\n]*\n\s*|\/\*[\s\S]*?\*\/\s*)*\{/.test(s)) return false;
+  if (!opensObject(s)) return false;
   let depth = 0;
   let tasks = false;
   for (const m of s.matchAll(/"((?:[^"\\\n]|\\.)*)"(\s*:)?(?:\s*"((?:[^"\\\n]|\\.)*)")?|[{}[\]]/g)) {

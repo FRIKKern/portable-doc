@@ -124,7 +124,7 @@ test('a space a mark or a link starts or ends with stays a word gap, so what toD
   const { doc, notices } = fromDita(out);
   assert.deepEqual(notices, []);
   assert.ok(validate(doc).ok);
-  const [first, second] = doc.blocks.slice(1);
+  const [first, second] = doc.blocks;
   assert.deepEqual(first.content, [
     { type: 'text', value: 'Say ' },
     { type: 'strong', children: [{ type: 'text', value: 'hello' }] },
