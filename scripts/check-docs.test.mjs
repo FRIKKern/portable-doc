@@ -215,7 +215,7 @@ test('outside a checkout, the walk for Markdown skips what the root .gitignore n
   fs.copyFileSync(path.join(scripts, 'check-docs.mjs'), path.join(root, 'scripts', 'check-docs.mjs'));
   setReadme(root, readme('1 change'));
   fs.writeFileSync(path.join(root, '.gitignore'), '# build output\nbuild/\n/coverage\nnotes.md\n*.log\n');
-  for (const f of ['build/x.md', 'docs/build/z.md', 'coverage/y.md', 'notes.md', 'docs/notes.md', 'docs/coverage/kept.md', 'docs/kept.md']) {
+  for (const f of ['.sync-retained/old-0/broken.md', 'build/x.md', 'docs/build/z.md', 'coverage/y.md', 'notes.md', 'docs/notes.md', 'docs/coverage/kept.md', 'docs/kept.md']) {
     fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true });
     fs.writeFileSync(path.join(root, f), '[gone](gone.md)\n');
   }

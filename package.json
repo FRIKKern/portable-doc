@@ -26,5 +26,24 @@
     "code:pack": "node scripts/pack-code-release.mjs",
     "code:smoke": "node scripts/smoke-code-tarball.mjs"
   },
-  "devDependencies": { "acorn": "8.19.0", "esbuild": "0.27.7", "jsdom": "25.0.1", "markdown-it": "15.0.3", "typescript": "5.9.3" }
+  "devDependencies": {
+    "@tiptap/core": "3.31.4",
+    "@tiptap/extension-highlight": "3.31.4",
+    "@tiptap/extension-link": "3.31.4",
+    "@tiptap/extension-placeholder": "3.31.4",
+    "@tiptap/extension-subscript": "3.31.4",
+    "@tiptap/extension-superscript": "3.31.4",
+    "@tiptap/extension-task-item": "3.31.4",
+    "@tiptap/extension-task-list": "3.31.4",
+    "@tiptap/extension-text-align": "3.31.4",
+    "@tiptap/extension-typography": "3.31.4",
+    "@tiptap/extension-underline": "3.31.4",
+    "@tiptap/pm": "3.31.4",
+    "@tiptap/starter-kit": "3.31.4",
+    "acorn": "8.19.0",
+    "esbuild": "0.27.7",
+    "jsdom": "25.0.1",
+    "markdown-it": "15.0.3",
+    "typescript": "5.9.3"
+  }
 }

@@ -6,7 +6,7 @@
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { TOO_DEEP, asList, codeSpan, escInline, escLineStart, fullUrl, isMap, isTagName, mdUrl, safeUrl, str } from './util.js';
-import { itemOf, readItem } from './read-aliases.js';
+import { readItem } from './read-aliases.js';
 import { wikiOfLink } from './obsidian-flavor.js';
 import { escMystText, mystLineStart, mystLink } from './myst-flavor.js';
 import { escKramdown, jekyllLineStart } from './jekyll-flavor.js';
@@ -14,6 +14,7 @@ import { escGitlabText, gitlabLineStart } from './gitlab-flavor.js';
 import { escNotionText, notionLineStart } from './notion-flavor.js';
 import { numberText } from './number-text.js';
 
+const unchanged = (text) => text;
 const STRONG = { key: 'strong' };
 const EM = { key: 'em' };
 const STRIKE = { key: 'strike' };
@@ -23,12 +24,23 @@ const link = (href) => {
 };
 
 /** A text leaf's payload: `value`, else its old name `text`, through the alias table. Any node flattened as text reads so. */
-export const leafValue = (n) => str(itemOf(n, 'inline:text', 'value'));
+export const leafValue = (n) => textValue(n, unchanged);
+
+// Kanban has already quoted the value of each text slice it made. Pass its
+// identity only when reading that field, even if the spread lost or changed type.
+function textValue(n, literal) {
+  const { name, value } = readItem(n, 'inline:text', 'value');
+  return literal(str(value), name === 'value' ? n : undefined);
+}
 
 /** An inline code node's text: `value`, else its old name `children` read as flat text, through the alias table. */
 export function codeValue(n) {
+  return codeText(n, unchanged);
+}
+
+function codeText(n, literal) {
   const { name, value } = readItem(n, 'inline:code', 'value');
-  return name === 'value' ? str(value) : inlineText(value);
+  return name === 'value' ? literal(str(value), n) : flatText(value, 0, literal);
 }
 
 /**
@@ -37,11 +49,15 @@ export function codeValue(n) {
  * the doc's own levels, so no valid doc reaches it. Past it, the too-deep notice in its place.
  */
 export function inlineText(nodes, depth = 0) {
+  return flatText(nodes, depth, unchanged);
+}
+
+function flatText(nodes, depth, literal) {
   if (depth >= MAX_VALUE_DEPTH) return TOO_DEEP;
-  if (typeof nodes === 'string' || typeof nodes === 'number') return str(nodes);
-  if (Array.isArray(nodes)) return nodes.map((n) => inlineText(n, depth + 1)).join('');
+  if (typeof nodes === 'string' || typeof nodes === 'number') return literal(str(nodes));
+  if (Array.isArray(nodes)) return nodes.map((n) => flatText(n, depth + 1, literal)).join('');
   if (!isMap(nodes)) return '';
-  return leafValue(nodes) || inlineText(nodes.children, depth + 1);
+  return textValue(nodes, literal) || flatText(nodes.children, depth + 1, literal);
 }
 
 /**
@@ -73,22 +89,28 @@ export function unknownRun(n) {
 
 /** An inline object's display text: the first non-empty text, title, label, name, value. */
 export function objectText(n) {
-  for (const k of ['text', 'title', 'label', 'name', 'value']) if (typeof n[k] === 'string' && n[k] !== '') return n[k];
+  return displayText(n, unchanged);
+}
+
+function displayText(n, literal) {
+  for (const k of ['text', 'title', 'label', 'name', 'value']) {
+    if (typeof n[k] === 'string' && n[k] !== '') return literal(n[k], k === 'value' ? n : undefined);
+  }
   return '';
 }
 
 const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');
-const markAttr = (m, k) => {
+const markAttr = (m, k, literal) => {
   if (!isMap(m)) return '';
   const v = (isMap(m.attrs) ? m.attrs[k] : undefined) ?? m[k];
-  return typeof v === 'string' ? v : '';
+  return typeof v === 'string' ? literal(v) : '';
 };
 
 const hasLink = (marks) => marks.some((m) => m.url !== undefined);
 
 /** A text leaf's own marks, and the text a replacing mark (tag, blockref, …) puts in its place. */
-function leafMarks(node, inherited) {
-  let text = leafValue(node);
+function leafMarks(node, inherited, literal) {
+  let text = textValue(node, literal);
   let code = false;
   const own = [];
   const raw = asList(node.marks);
@@ -104,14 +126,14 @@ function leafMarks(node, inherited) {
       case 'strike': case 's': case 'strikethrough': own.push(STRIKE); break;
       case 'code': code = true; break;
       case 'link': {
-        const l = i === firstLink ? link(markAttr(m, 'href')) : null;
+        const l = i === firstLink ? link(markAttr(m, 'href', literal)) : null;
         if (l && !hasLink(inherited)) own.push(l);
         break;
       }
-      case 'wikilink': text = markAttr(m, 'alias') || text; break;
-      case 'blockref': text = `^${markAttr(m, 'anchor')}`; break;
-      case 'tag': text = `#${markAttr(m, 'name')}`; break;
-      case 'valueref': text = markAttr(m, 'fallback'); break;
+      case 'wikilink': text = markAttr(m, 'alias', literal) || text; break;
+      case 'blockref': text = `^${markAttr(m, 'anchor', literal)}`; break;
+      case 'tag': text = `#${markAttr(m, 'name', literal)}`; break;
+      case 'valueref': text = markAttr(m, 'fallback', literal); break;
       default: break;
     }
   }
@@ -127,36 +149,36 @@ const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.cont
  * for each list and each node against validate's MAX_VALUE_DEPTH, so no valid doc reaches the cap.
  * Past it, the words above are kept and the too-deep notice is written once, in place of the rest.
  */
-function flatten(nodes, marks, out, depth) {
+function flatten(nodes, marks, out, depth, literal) {
   if (depth >= MAX_VALUE_DEPTH) return void out.push({ text: TOO_DEEP, marks, code: false });
-  if (typeof nodes === 'string' || typeof nodes === 'number') return void out.push({ text: str(nodes), marks, code: false });
+  if (typeof nodes === 'string' || typeof nodes === 'number') return void out.push({ text: literal(str(nodes)), marks, code: false });
   if (Array.isArray(nodes)) {
-    for (const n of unwrap(nodes)) flatten(n, marks, out, depth + 1);
+    for (const n of unwrap(nodes)) flatten(n, marks, out, depth + 1, literal);
     return;
   }
   if (!isMap(nodes)) return;
   const n = nodes;
-  const kids = (extra) => flatten(asList(n.children), extra ? [...marks, extra] : marks, out, depth + 1);
+  const kids = (extra) => flatten(asList(n.children), extra ? [...marks, extra] : marks, out, depth + 1, literal);
   const leaf = (text, code = false) => out.push({ text, marks, code });
   switch (str(n.type)) {
-    case 'text': return void out.push(leafMarks(n, marks));
+    case 'text': return void out.push(leafMarks(n, marks, literal));
     case 'strong': case 'bold': return kids(STRONG);
     case 'em': case 'italic': return kids(EM);
     case 'strike': case 's': case 'strikethrough': return kids(STRIKE);
     case 'underline': return kids(null);
-    case 'code': return leaf(codeValue(n), true);
-    case 'link': return kids(hasLink(marks) ? null : link(str(n.href)));
+    case 'code': return leaf(codeText(n, literal), true);
+    case 'link': return kids(hasLink(marks) ? null : link(literal(str(n.href))));
     case 'wikilink': {
-      const words = (str(n.alias) || inlineText(n.children) || str(n.target)).trim();
-      return void out.push({ text: words, marks, code: false, wiki: wikiSource(str(n.target).trim(), words), target: str(n.target).trim(), embed: n.embed === true });
+      const words = (literal(str(n.alias)) || flatText(n.children, 0, literal) || literal(str(n.target))).trim();
+      return void out.push({ text: words, marks, code: false, wiki: wikiSource(literal(str(n.target)).trim(), words), target: str(n.target).trim(), embed: n.embed === true });
     }
-    case 'blockref': return leaf(`^${str(n.anchor)}`);
-    case 'tag': return void out.push({ text: `#${str(n.name)}`, marks, code: false, tag: isTagName(str(n.name)) });
-    case 'chip': return leaf([str(n.text), str(n.note)].filter(Boolean).join(' — '));
-    case 'valueref': return leaf(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback));
+    case 'blockref': return leaf(literal(`^${str(n.anchor)}`));
+    case 'tag': return void out.push({ text: `#${literal(str(n.name))}`, marks, code: false, tag: isTagName(str(n.name)) });
+    case 'chip': return leaf(literal([str(n.text), str(n.note)].filter(Boolean).join(' — ')));
+    case 'valueref': return leaf(literal(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback)));
     default: {
       const run = unknownRun(n);
-      return run ? flatten(run, marks, out, depth + 1) : leaf(objectText(n));
+      return run ? flatten(run, marks, out, depth + 1, literal) : leaf(displayText(n, literal));
     }
   }
 }
@@ -397,6 +419,7 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, mys
  * With `jekyll` (flavor 'jekyll'), Markdown escapes what kramdown would read as a table, maths, attributes or a definition.
  * With `gitlab` (flavor 'gitlab'), Markdown escapes what GitLab would read as maths, an include or front matter.
  * With `notion` (flavor 'notion'), Markdown escapes what Notion would read as maths or a toggle.
+ * With `literal`, quote reserved characters as strings are read, before adjacent fields are joined.
  * With `marks` ({ strong, em }, toMarkdown's style), Markdown writes those markers; a _ one beside a word is * instead.
  */
 // Two code runs side by side under the same marks are one code span in Markdown: `a` then `b` would
@@ -422,9 +445,9 @@ function joinCode(leaves) {
   return out;
 }
 
-export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null, embeds = false, wikilink = null, page = null, obsidian = null, myst = null, jekyll = false, gitlab = false, notion = false, marks = null } = {}) {
+export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null, embeds = false, wikilink = null, page = null, obsidian = null, myst = null, jekyll = false, gitlab = false, notion = false, marks = null, literal = unchanged } = {}) {
   let leaves = [];
-  flatten(nodes, [], leaves, 0);
+  flatten(nodes, [], leaves, 0, literal);
   if (md) leaves = joinCode(leaves);
   const esc = myst ? mystLineStart : jekyll ? jekyllLineStart : gitlab ? gitlabLineStart : notion ? notionLineStart : escLineStart;
   const s = emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, myst, jekyll, gitlab, notion, marks).replace(/\r\n?/g, '\n');

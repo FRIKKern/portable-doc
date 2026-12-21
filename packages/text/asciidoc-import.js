@@ -28,7 +28,21 @@ const ATTR_ENTRY = /^:(!?[\w][\w-]*!?):(?:[ \t]+(.*))?$/;
 const ANCHOR = /^\[\[([\w:.-]+)(?:,[^\]]*)?\]\]$/;
 const ATTRS = /^\[([^[\]].*)?\]$/;
 const BLOCK_TITLE = /^\.([^.\s].*)$/;
-const ADMONITION = /^(NOTE|TIP|IMPORTANT|WARNING|CAUTION):[ \t]+(.*)$/;
+const HARD_BREAK = /[ \t]\+$/;
+/**
+ * Lines of one paragraph, cell or list item as its text, in one pass: a line ending in " +" (AsciiDoc's
+ * hard line break) joins the next with a "\n", any other line with a space. `dropLast` drops a last " +".
+ */
+function joinLines(ls, dropLast = false) {
+  let out = '';
+  for (let i = 0; i < ls.length; i++) {
+    const last = i === ls.length - 1;
+    const hard = HARD_BREAK.test(ls[i]);
+    out += (hard && (!last || dropLast) ? ls[i].replace(HARD_BREAK, '') : ls[i]).trim() + (last ? '' : hard ? '\n' : ' ');
+  }
+  return out;
+}
+const ADMONITION = /^(NOTE|TIP|IMPORTANT|WARNING|CAUTION):[ \t]+(.*)$/s;
 const ITEM = /^[ \t]*(\*{1,5}|-|\.{1,5}|\d+\.)[ \t]+(\S.*)$/;
 const MACRO_START = /^([a-z][\w-]*)::/;
 const LINE_END = /[\n\r\u2028\u2029]/;
@@ -445,7 +459,8 @@ export function fromAsciiDoc(adoc, limits) {
   const offset = [0];
   for (const l of lines) offset.push(offset.at(-1) + l.length + 1);
   const attrs = new Map();
-  const meta = {};
+  // A Map, so an entry named __proto__ or constructor is kept as its own key, not set on Object.prototype.
+  const meta = new Map();
   const notices = [];
   const kinds = new Set();
   const ids = new Set();
@@ -512,12 +527,12 @@ export function fromAsciiDoc(adoc, limits) {
     const name = m[1].replace(/!/g, '');
     if (unset) {
       attrs.delete(name);
-      delete meta[name];
+      meta.delete(name);
     } else {
       const value = subs(m[2] ?? '', MAX_ATTRIBUTE);
       if (subs.cut) kept('attribute value', i, 'an attribute value past 65,536 characters (MAX_ATTRIBUTE) is cut there');
       attrs.set(name, value);
-      meta[name] = value;
+      meta.set(name, value);
     }
     return true;
   };
@@ -533,7 +548,7 @@ export function fromAsciiDoc(adoc, limits) {
     title = subs(head[2]).trim();
     const implicit = [];
     for (i++; i < lines.length && !blank(lines[i]); i++) if (!comment(lines[i]) && !entry(lines[i], i)) implicit.push(lines[i]);
-    if (implicit[0] && !attrs.has('author')) meta.author = subs(implicit[0]).replace(/<[^>]*>/g, '').replace(/;.*$/, '').trim();
+    if (implicit[0] && !attrs.has('author')) meta.set('author', subs(implicit[0]).replace(/<[^>]*>/g, '').replace(/;.*$/, '').trim());
   }
 
   /**
@@ -704,7 +719,7 @@ export function fromAsciiDoc(adoc, limits) {
     const words = [line];
     let k = i + 1;
     for (; k < to && !ends(lines[k]); k++) if (!comment(lines[k])) words.push(lines[k]);
-    const joined = words.map((w) => w.replace(/[ \t]\+$/, '').trim()).join(' ');
+    const joined = joinLines(words, true);
     const adm = ADMONITION.exec(joined);
     const tone = adm ? adm[1] : STYLES.has(style.toUpperCase()) ? style.toUpperCase() : '';
     if (tone) {
@@ -741,7 +756,7 @@ export function fromAsciiDoc(adoc, limits) {
     const n = named > 0 && named <= MAX_COLUMNS ? named : Math.max(firstLine.length, 1);
     // Every cell the rows will hold, the padding of the last one too, is charged before they are built.
     if (!meter.spend(Math.ceil(cells.length / n) * n * CELL_WORK)) return null;
-    const asCell = (c) => inline(c.join(' ').trim());
+    const asCell = (c) => inline(joinLines(c).trim());
     const rows = [];
     for (let k = 0; k < cells.length; k += n) {
       const row = cells.slice(k, k + n).map(asCell);
@@ -801,7 +816,7 @@ export function fromAsciiDoc(adoc, limits) {
         }
         group.push(items[at++]);
       }
-      const shaped = group.map((it) => (it.blocks.length + it.children.length ? { content: inline(it.words.join(' ')), children: [...it.blocks, ...it.children] } : inline(it.words.join(' '))));
+      const shaped = group.map((it) => (it.blocks.length + it.children.length ? { content: inline(joinLines(it.words)), children: [...it.blocks, ...it.children] } : inline(joinLines(it.words))));
       const start = lvl === 0 ? Number(pend.named.start ?? first.number ?? 1) : first.number ?? 1;
       return { type: 'list', ordered: first.ordered, ...(first.ordered && Number.isSafeInteger(start) && start !== 1 ? { start } : {}), items: shaped };
     };
@@ -810,6 +825,6 @@ export function fromAsciiDoc(adoc, limits) {
   }
 
   read(i, lines.length, top, 0);
-  const doc = importMeta({ ...(title ? { title } : {}), ...(Object.keys(meta).length ? { meta } : {}), blocks: top });
+  const doc = importMeta({ ...(title ? { title } : {}), ...(meta.size ? { meta: Object.fromEntries(meta) } : {}), blocks: top });
   return { doc, notices };
 }

@@ -54,6 +54,17 @@ function hideJson(text) {
     return hide ? `"${HIDDEN}"` : m;
   });
 }
+// A request line's address without its closing HTTP/x version, as url.replace(/\s+HTTP\/[\d.]+$/i, '') reads it, but
+// in one pass: that regex tried again from each space of a run inside the address and scanned to its end, a square.
+// The version is the trailing run of digits and dots, right after HTTP/ (any case) with white space before it.
+function dropVersion(url) {
+  let at = url.length;
+  while (at > 0 && /[\d.]/.test(url[at - 1])) at--;
+  if (at === url.length || at < 5 || !/^HTTP\/$/i.test(url.slice(at - 5, at))) return url;
+  const head = url.slice(0, at - 5);
+  const kept = head.trimEnd();
+  return kept.length < head.length ? kept : url;
+}
 const comment = (line) => /^\s*(?:#|\/\/)/.test(line) && !/^\s*###/.test(line);
 
 /**
@@ -107,7 +118,7 @@ export function fromHttp(text, limits, { title } = {}) {
         else if (note && !note.startsWith('@')) pending.notes.push(note);
       } else if (raw.trim() && meter.spend(4 * CELL_WORK)) {
         const m = /^([A-Z]+)\s+(\S.*)$/.exec(raw.trim());
-        req = { ...pending, method: m ? m[1] : 'GET', url: (m ? m[2] : raw.trim()).replace(/\s+HTTP\/[\d.]+$/i, ''), headers: [], body: [], files: [] };
+        req = { ...pending, method: m ? m[1] : 'GET', url: dropVersion(m ? m[2] : raw.trim()), headers: [], body: [], files: [] };
         requests.push(req);
         pending = { title: '', notes: [] };
         state = 'headers';
