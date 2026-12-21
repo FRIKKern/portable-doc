@@ -26,6 +26,8 @@ const MARK = { '*': ['*', ''], _: ['_', ''], C: ['`', ''], S: ['#', 'line-throug
 // A mark written single (constrained) cannot open after these, nor close before a word character.
 const BEFORE = /[\p{L}\p{N}_;:}]/u;
 const AFTER = /[\p{L}\p{N}_]/u;
+// Written text that ends in a word character.
+const WORD_END = /[\p{L}\p{N}_]$/u;
 const USER = '*_`#^~+';
 // The doc's own backslash, as a LIT token of its own, so finish can tell it from the ones esc writes.
 const SLASH = lit('\\');
@@ -167,7 +169,10 @@ function inAddress(toks) {
     while (end < cap && !ADDRESS_STOP.test(seen[end])) end++;
     while (end > i + scheme.length && !ADDRESS_LAST.test(seen[end - 1])) end--;
     while (k < toks.length && at[k] < i) k++;
-    for (; k < toks.length && at[k] < end; k++) if (toks[k].k === LIT && toks[k].s === '\\') toks[k].bare = true;
+    for (; k < toks.length && at[k] < end; k++) {
+      toks[k].address = true;
+      if (toks[k].k === LIT && toks[k].s === '\\') toks[k].bare = true;
+    }
     // Marks the address read through are no marks to import: their words are its.
     i = end - 1;
   }
@@ -191,7 +196,7 @@ function finish(raw, decoded = true) {
     } else toks.push({ k: '', ch });
   }
   const first = (t) => (!t ? '' : t.k === LIT ? (t.s[0] ?? '') : t.k === OPEN ? (MARK[t.key][1] ? '[' : MARK[t.key][0]) : t.k === CLOSE ? MARK[t.key][0] : t.ch);
-  const last = (t) => (!t ? '' : t.ref ? ';' : t.k === LIT ? (t.s.at(-1) ?? '') : t.k === '' ? t.ch : MARK[t.key][0]);
+  const last = (t) => (!t ? '' : t.ref || t.hash === true ? ';' : t.k === LIT ? (t.s.at(-1) ?? '') : t.k === '' ? t.ch : MARK[t.key][0]);
   // Whether `t` closes a mark written with `ch`.
   const closes = (t, ch) => t?.k === CLOSE && MARK[t.key][0] === ch;
   const has = (t, ch) => (t.k === LIT ? t.s.includes(ch) : first(t) === ch || last(t) === ch);
@@ -230,7 +235,18 @@ function finish(raw, decoded = true) {
       const o = stack.pop();
       const n = BEFORE.test(last(toks[o - 1])) || AFTER.test(first(toks[i + 1])) ? 2 : 1;
       toks[o].n = n;
+      toks[o].mate = t;
       t.n = n;
+      // The doc's own run of # just after a single # mark's closer: each a character reference, as
+      // [.underline]#a#&#35;, since [.underline]#a## reads as a mark with no end. Not \#: a doc's own
+      // * _ or # after it would open a mark, where after the ; it stays its words. The last one just
+      // before a mark of ours is \#, as main wrote it: no doc's * _ or # follows it there, and a ; would
+      // make that mark's opener double.
+      if (n === 1 && MARK[t.key][0] === '#') {
+        let k = i + 1;
+        for (; toks[k]?.k === '' && toks[k].ch === '#' && !toks[k].address; k++) toks[k].hash = true;
+        if (k > i + 1 && toks[k]?.k === OPEN) toks[k - 1].hash = 'slash';
+      }
     }
   });
   const parts = [];
@@ -244,14 +260,40 @@ function finish(raw, decoded = true) {
     if (t.ref) {
       parts.push('&#92;');
       refs = true;
-    } else if (t.k === LIT) parts.push(t.s);
-    else if (t.k === OPEN) parts.push(`${MARK[t.key][1] ? `[.${MARK[t.key][1]}]` : ''}${MARK[t.key][0].repeat(t.n ?? 1)}`);
+    } else if (t.k === LIT) {
+      // A link or xref macro of ours just after a word character: {empty} first, which fromAsciiDoc reads
+      // as the macro's edge, as it opens none after a word (so a doc's own blink:x[y] stays its words).
+      // Asciidoctor reads the same: the link, after the word.
+      if (/^(?:link|xref):/.test(t.s) && WORD_END.test(parts.at(-1) ?? '')) parts.push('{empty}');
+      parts.push(t.s);
+    }
+    else if (t.k === OPEN) {
+      // A mark just after a character reference of ours (a pair as &#35;&#35;, chosen only here): its ;
+      // is a word to the reader, so a single * _ or # opener would stay its words. Written double, both
+      // ends. Inline code opens after a ; as it is, so it is left single.
+      if (t.mate && t.n === 1 && t.key !== 'C' && (parts.at(-1) ?? '').endsWith(';')) t.n = t.mate.n = 2;
+      parts.push(`${MARK[t.key][1] ? `[.${MARK[t.key][1]}]` : ''}${MARK[t.key][0].repeat(t.n ?? 1)}`);
+    }
     else if (t.k === CLOSE) parts.push(MARK[t.key][0].repeat(t.n ?? 1));
+    // The doc's own ; just after a character reference of ours: &#59;, since ;; before a space or the
+    // line's end starts a description list. It ends in a ; too, so a run of them is written alike.
+    else if (t.ch === ';' && afterRefs) {
+      parts.push('&#59;');
+      refs = true;
+    }
     else if (!USER.includes(t.ch)) parts.push(t.ch);
+    // The doc's own ^ ~ + * _ ` # inside a bare address: import reads the address whole, escapes and
+    // all, so a backslash or a character reference here would stay in its link (http://x.y\~a~).
+    else if (t.address && toks[i + 1]?.k !== CLOSE) parts.push(t.ch);
     else {
       const ch = t.ch;
       const next = first(toks[i + 1]);
-      if (next === '' || /\s/.test(next)) parts.push(ch);
+      if (t.hash === 'slash') parts.push('\\#');
+      else if (t.hash) {
+        parts.push('&#35;');
+        refs = true;
+      }
+      else if (next === '' || /\s/.test(next)) parts.push(ch);
       else if (toks[i + 1].k === '' && next === ch) {
         // A pair of the doc's own, both written here: as two character references when a pair or a
         // single mark could close after it. A backslash keeps neither: \** opens *…* at its second *,

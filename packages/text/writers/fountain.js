@@ -6,7 +6,8 @@
 // paragraphs as action, a capitals line ending TO: as a > transition; a note callout as a = synopsis,
 // others as [[notes]]; dividers as ===. Other blocks have no Fountain form: their plain text is action.
 // Doc text goes through one escape, esc (\ before * _ \, a zero-width space in [[ ]] and longer runs); guard forces
-// with ! each action line that would read as other syntax. This file is the whole of the writer.
+// with ! each action line that would read as other syntax; apart puts a zero-width space between a / and a * side by side, so no
+// /* boneyard */ forms where a mark meets a /. This file is the whole of the writer.
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { codeValue, inlineText, leafValue, objectText, unknownRun } from '../inline.js';
 import { body } from '../blocks-prose.js';
@@ -26,6 +27,8 @@ const SCENE = /^(?:INT\.?\/EXT|INT|EXT|EST|I\/E)[. ]/i;
 const caps = (s) => /\p{Lu}/u.test(s) && !/\p{Ll}/u.test(s);
 // An action line that Fountain would read as other syntax gets the ! that forces action.
 const guard = (l) => (/^[.!@~>=#]/.test(l.trimStart()) || SCENE.test(l.trimStart()) || caps(l) ? `!${l}` : l);
+// A line fromFountain reads as the start of a title page: Key: value, the key letters and spaces.
+const KEY_LINE = /^[A-Za-z][A-Za-z ]*:/;
 const oneLine = (s) => s.replace(/\s+/g, ' ').trim();
 const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
 const linesOf = (s) => s.split('\n').map((l) => l.trim()).filter(Boolean);
@@ -289,6 +292,11 @@ function titlePage(doc) {
   return rows.filter(Boolean).join('\n');
 }
 
+// A / and a * side by side, past any zero-width spaces, get one zero-width space more between them, so
+// a / before a mark's * and a * after it before a / never meet in a /* or */ that reads as a boneyard and
+// drops the words between; fromFountain, taking that one space out, reads the doc's own spaces back as they were.
+const apart = (s) => s.replace(/\/(?=\u200b*\*)/g, '/\u200b').replace(/\*(?=\u200b*\/)/g, '*\u200b');
+
 /**
  * The document as a Fountain screenplay: the title page, a blank line, then the script. `body: true`
  * leaves the title page out, as Zim's body does: the script alone, for a writer that reads only the
@@ -300,9 +308,11 @@ export function toFountain(doc, { body: bare = false } = {}) {
   // The scene level, read once: a level written as a long run of digits is read in one pass.
   const scene = first ? levelOf(first) : 4;
   const out = join(all.map((b) => block(b, { depth: 0, scene })));
-  const text = out === '' ? '' : `${out}\n`;
   const page = bare || !isMap(doc) ? '' : titlePage(doc);
-  return page ? `${page}\n\n${text}` : text;
+  // With no title page before it, a first line that reads as Key: value would open one and take the
+  // script's first block into the meta: it gets the ! that forces action, which fromFountain drops.
+  const text = out === '' ? '' : `${!page && KEY_LINE.test(out) ? '!' : ''}${out}\n`;
+  return apart(page ? `${page}\n\n${text}` : text);
 }
 
 export const writer = {
@@ -354,11 +364,9 @@ export const keeps = {
     words: {
       listed: [
         ['tone', "a setting, written as its label or its format's kind, which writers-keep-callouts.test.mjs checks; the schema types it as a plain string, so the test cannot tell its kind"],
-        ['verdict', 'a setting, written as the colour of the digits; the schema types it as a plain string, so the test cannot tell its kind'],
         ['lang', "a setting, written only as a fence's first word; the schema types it as a plain string, so the test cannot tell its kind"],
         ['kind', "a setting, written as the chart's shape; the schema types it as a plain string, so the test cannot tell its kind"],
         ['align', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
-        ['mode', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
         ['role', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
         ['id', "a block's name; the schema types it as a plain string, so the test cannot tell its kind"],
         ['source', 'a reference, written as an address or a short commit; the schema types it as a plain string, so the test cannot tell its kind'],

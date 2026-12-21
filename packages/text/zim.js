@@ -141,9 +141,11 @@ const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.cont
 const MARKS = { strong: ['**'], em: ['//'], s: ['~~'], u: ['__'], sup: ['^{', '}'], sub: ['_{', '}'] };
 const wrapMark = (w, s) => effect(MARKS[w][0], s, MARKS[w][1]);
 // Code on one line, its words as written: ''code''; one holding '' is escaped text, as verbatim cannot hold it.
+// A space at its edge stays inside, as fromZim keeps it: code ' ab' between x and y is x'' ab''y, not x''ab''y,
+// which reads back as xaby.
 function mono(v) {
-  const s = oneLine(str(v));
-  if (s === '') return v === '' ? '' : ' ';
+  const s = str(v).replace(/\s+/g, ' ');
+  if (s.trim() === '') return v === '' ? '' : ' ';
   return s.includes("''") || s.startsWith("'") || s.endsWith("'") ? esc(s) : `''${part(s)}''`;
 }
 
@@ -173,8 +175,31 @@ function leaf(n, linked) {
       default: break;
     }
   }
-  let out = inMarks(wraps, () => (href !== undefined ? link(href, text) : code ? mono(text) : esc(text)));
-  for (const w of wraps) out = wrapMark(w, out);
+  const write = (words, ws) => {
+    let out = inMarks(ws, () => (href !== undefined ? link(href, words) : code ? mono(words) : esc(words)));
+    for (const w of ws) out = wrapMark(w, out);
+    return out;
+  };
+  // Zim closes ^{sup} and _{sub} at the first } and has no escape for one, so words holding a } are written in
+  // pieces: each run between the }s with the marks up to the outermost sup or sub, each } with those marks but
+  // sup and sub; a mark outside them wraps the pieces once. Sup a}b is ^{a}}^{b}, read back as sup a, }, sup b,
+  // never as sup a then the words }b} after it. The split is of the words, before they are escaped or wrapped:
+  // each piece is escaped as words of its own (an @ a piece opens is no tag), and a bold, code or link inside the
+  // sup is whole in each piece. One split, so linear time.
+  const last = Math.max(wraps.lastIndexOf('sup'), wraps.lastIndexOf('sub'));
+  if (last === -1 || !text.includes('}')) return write(text, wraps);
+  const inner = wraps.slice(0, last + 1);
+  const outer = wraps.slice(last + 1);
+  const shut = inner.filter((w) => w !== 'sup' && w !== 'sub');
+  let out = inMarks(outer, () => {
+    const pieces = [];
+    text.split('}').forEach((words, i) => {
+      if (i > 0) pieces.push(write('}', shut));
+      if (words !== '') pieces.push(write(words, inner));
+    });
+    return glue(pieces);
+  });
+  for (const w of outer) out = wrapMark(w, out);
   return out;
 }
 

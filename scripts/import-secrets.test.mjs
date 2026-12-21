@@ -58,12 +58,8 @@ const REQUIRED_FIXTURES = {
 // still leak: once its fix lands, the test fails until its line is taken out here (a stale entry would otherwise
 // let the leak come back unnoticed), and from then on the planted secret must stay hidden.
 const KNOWN_LEAKS = {
-  'bruno.bru': { 'client-secret': 'a secret JSON body field is kept; found by this guard, no task yet' },
   'caddyfile.caddyfile': { 'dsn-password': 'a reverse_proxy address keeps its password; found by this guard, no task yet' },
   'insomnia.json': { 'dsn-password': 'an environment DSN keeps its password; found by this guard, no task yet' },
-  'crontab.crontab': {
-    'dsn-password': 'a DSN in the Environment table keeps its password; found by this guard, no task yet',
-  },
 };
 
 const ids = new Set(INPUT_FORMATS.map((row) => row.id));
