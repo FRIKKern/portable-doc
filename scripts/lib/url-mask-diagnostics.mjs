@@ -118,7 +118,7 @@ export function diagnose(label, run, draw, reducer = reduce, position = [0, 0]) 
   const tag = result.invariant ?? 'threw';
   if (!draw) {
     const row = Number(label.match(/row (\d+)$/)?.[1] ?? 0);
-    report(tag + ' ' + row + ' 0 last safe selection 0');
+    report([tag, row || position[0], position[1], 'last safe selection 0'].join(' '));
     throw new Error(label + ': ' + tag);
   }
 

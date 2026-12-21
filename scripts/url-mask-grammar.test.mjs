@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// PR 3: compare the shadow renderer to independently emitted targets.
-// No new reader runs yet. Parent gaps are explicit, never exemptions from replay.
+// PR 6: activate shell masking and keep other routes under exact replay.
+// Parent gaps are explicit, never exemptions from replay.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
@@ -17,7 +17,10 @@ const { assertCheckout, baseline, exits, independent, load, postman, trace, trac
   child || privacyChild ? await import('./lib/url-userinfo-baseline.mjs') : {};
 const { renderProtected } = child ? await import('../packages/text/url-mask-map.js') : {};
 
-const parent = 'fff0ad7278f24f67d97f99c92d06d5feecf52e3c';
+const { jsonCases, jsonControls, shellBoundary, shellFields, shellControls, activated, textExits, addresses, addressControls, example, containers, regressions, policies, growth } = child || privacyChild ? await import('./lib/url-mask-activation.mjs') : {};
+const { readJsonTokens, readUrlTokens } = child ? await import('../packages/text/url-mask-readers.js') : {};
+// Pin the #3673 squash on main.
+const parent = '2990ddbc62ab4fcbfba4b77f3ac1ae2ad7593fb8';
 const seed = 0x3653;
 const kinds = [
   'duplicate', 'shared-slash', 'unicode', 'tail', 'assignment', 'bare', 'separate', 'joined', 'address', 'script', 'split',
@@ -67,8 +70,7 @@ function checkOutput(sample, actual, expected) {
   return actual;
 }
 
-// Build a copy/mask map from the actual exit trace. Only the grammar knows
-// the token bounds. PR 4 will supply reader candidates in local coordinates.
+// Build a copy/mask map from the actual exit trace.
 function mapped(size, { hidden, shown }, marker = '(hidden)', prefix = '', suffix = '') {
   const pieces = [];
   if (prefix) pieces.push(['insert', 0, prefix.length]);
@@ -84,23 +86,105 @@ function mapped(size, { hidden, shown }, marker = '(hidden)', prefix = '', suffi
   return { shown, size, pieces, marker: marker || '(hidden)' };
 }
 
-function shadow(sample, current) {
+let dropChecks = 0;
+function coldCheck(sample, cold, expected, path) {
+  protection(sample, expected.hidden, { hidden: cold.hidden, shown: cold.shown }, false);
+  protection(sample, [], cold, !path);
+  checkOutput(sample, cold, expected);
+}
+
+function shadow(sample, current, route, kind) {
   const trace = mapped(sample.source.length, current);
-  const tokens = sample.owners.map(([a, b]) => ({ layers: [[[a, b]]], matches: [[0, b - a]] }));
   checkOutput(sample, renderProtected(trace, []), current);
+  // Keep the original renderer exercise independently of eligibility.
+  const planted = sample.owners.map(([a, b]) => ({ layers: [[[a, b]]], matches: [[0, b - a]] }));
+  const target = renderProtected(trace, planted);
+  protection(sample, current.hidden, target);
+  checkOutput(sample, target, sample.target);
+
+  const tokens = readUrlTokens(sample.source, {
+    policy: route === 'shared' ? 'shared' : 'userinfo',
+    context: kind === 'address' ? 'address' : 'text',
+  });
+  const completeUrl = ['unicode', 'tail', 'strict', 'list-link'].includes(kind);
+  const ranges = completeUrl ? sample.owners.map(([a, b]) => [a + 2, b]) : [];
+  const cold = renderProtected(mapped(sample.source.length, { shown: sample.source, hidden: [] }), tokens);
+  const shown = ranges.length ? sample.source.slice(0, ranges[0][0]) + '(hidden)' + sample.source.slice(ranges[0][1]) : sample.source;
+  coldCheck(sample, cold, { shown, hidden: ranges }, true);
+  assert.deepEqual(tokens.map(t => t.layers[0][0]), ranges);
   const result = renderProtected(trace, tokens);
-  assert.ok(Array.isArray(result.added));
-  protection(sample, current.hidden, result);
-  checkOutput(sample, result, sample.target);
+  protection(sample, current.hidden, result, false);
   return result;
 }
 
-function checkLive(sample, actual, last) {
+// Twenty-eight productions per draw. The grammar supplies all source
+// positions. The archive independently supplies the previously hidden
+// positions. A different runner can regenerate these from the logged seed.
+function familyCases(p, n) {
+  const url = 'https://u:' + p + '@h';
+  return [
+    ['connection', 'jdbc:postgresql://h/db?password=' + p + '&user=public'],
+    ['connection', 'jdbc:postgresql://h/token?user=public'],
+    ['connection', 'Password=' + p + '\r\nUser=public;'],
+    ['connection', 'Server=h;Password="' + p + '";'],
+    ...[';', '|', ',', ' '].map(sep => ['address', 'u:' + p + '@h' + sep + 'v:q@j']),
+    ...[')', ']', '"', "'"].map(end => ['text', '//u:' + p + '@h' + end + 'mail@j']),
+    ['field', 'https://h?token=https://i/guide;public=visible'],
+    ['field', 'https://h?token=' + p + '\r\nUser=public'],
+    ['field', '{"url":"' + url + '","mail":"a@b"}'],
+    ['text', '[' + n + ',2]: /doc (https://h#token=' + p + ')'],
+    ['text', '["https://h#token=' + p + '"]: /doc'],
+    ...['|', ','].map(sep => ['text', 'https://h#token=' + p + sep + 'https://docs.example/guide']),
+    ['text', '[password=' + p + ']'],
+    ['text', JSON.stringify({ url, ok: true })],
+    ['text', 'read ' + url + ' now'],
+    ['field', 'jdbc:postgresql://h/token?user=public'],
+    ['text', 'https://h/token?user=public'],
+    ['text', 'https://u:', p, '@h/x'],
+    ['field', 'https://h?token=', p, '&user=public'],
+    ['text', 'https://u:', p, '@h?password=', p, '&name=public'],
+    ['text', 'https://h?token=', p, '&token=', p, '#public'],
+  ];
+}
+
+function families(previous) {
+  for (const [production, seed] of [[76, 0xd3a71b6c], [77, 0xdec20a57]]) {
+    let count = 0, active = 0;
+    for (const [i, draw] of draws(seed, 1000).entries()) {
+      diagnose('seed ' + seed.toString(16), d => {
+        for (const [context, ...parts] of familyCases(d.tail.join(''), i)) {
+          const owners = [];
+          let source = '';
+          for (const [j, part] of parts.entries()) {
+            if (j % 2) owners.push([source.length, source.length + part.length]);
+            source += part;
+          }
+          const sample = { source, owners, neighbours: [], separators: [] };
+          const before = previous.urlPasswords(source).map(({ start, end }) => [start, end]);
+          const prior = { shown: previous.hideUrlPassword(source), hidden: before };
+          const tokens = readUrlTokens(source, { context });
+          const actual = renderProtected(mapped(source.length, prior), tokens);
+          protection(sample, before, actual);
+          assert.deepEqual(tokens.map(t => t.layers[0][0]), owners);
+          if (owners.length) active++;
+          if (i < 36 && owners.length === 2) {
+            const incomplete = renderProtected(mapped(source.length, { hidden: [], shown: source }), tokens.slice(1));
+            assert.throws(() => protection(sample, owners, incomplete), /I1/);
+            dropChecks++;
+          }
+          count++;
+        }
+      }, draw, undefined, [i, production]);
+    }
+    assert.deepEqual([count, active], [28000, 4000]);
+  }
+}
+
+function checkLive(sample, actual, last, expected = last) {
   requireInvariant(!last.hidden.length || actual.shown !== sample.source, 'I1');
   if (!actual.hidden) actual.hidden = trace(sample.source, actual.shown).hidden;
   protection(sample, last.hidden, actual, false);
-  // Re-prove the mutated-reader controls when activation relaxes equality.
-  return checkOutput(sample, actual, last);
+  return checkOutput(sample, actual, expected);
 }
 
 function replay([old, previous, live], [route, kind, tree, depth]) {
@@ -108,10 +192,16 @@ function replay([old, previous, live], [route, kind, tree, depth]) {
   const before = checkOutput(sample, read(old, route, sample.source), sample.old);
   const last = checkOutput(sample, read(previous, route, sample.source), sample.parent);
   const actual = read(live, route, sample.source);
-  const current = checkLive(sample, actual, last);
+  let expected = kind === 'tail' ? sample.target : last;
+  if (kind === 'json-slash' || kind === 'json-unicode') {
+    const [[start, end]] = sample.owners;
+    const at = start + (kind === 'json-slash' ? 2 : 7);
+    expected = { shown: sample.source.slice(0, at) + '(hidden)' + sample.source.slice(end), hidden: [[at, end]] };
+  }
+  const current = checkLive(sample, actual, last, expected);
   const complete = sample.parent.shown === sample.target.shown;
   protection(sample, before.hidden, current, complete);
-  const result = shadow(sample, current);
+  const result = shadow(sample, current, route, kind);
   if (['json', 'array', 'nested', 'escaped', 'json-unicode', 'json-quote', 'json-slash'].includes(kind)) {
     for (let value of [sample.source, before.shown, current.shown, result.shown]) {
       for (let i = 0; i < (depth ?? 1); i++) value = JSON.parse(value).url;
@@ -192,6 +282,11 @@ function controls(apis, first) {
   const row = (name, draw = first) => productions(draw).find(([, kind]) => kind === name);
   const sample = emit(row('duplicate')[2]);
   checkLive(sample, read(live, 'shared', sample.source), sample.parent);
+  const added = example('xyz');
+  checkLive(added, read(live, 'shared', added.source), added.parent, added.target);
+  reject(() => checkLive(added, structuredClone(added.parent), added.parent, added.target), /unexpected output/);
+  reject(() => checkLive(added, { shown: added.source, hidden: [] }, added.parent, added.target), /I1/);
+  reject(() => checkLive(added, { shown: '(hidden)', hidden: [[0, added.source.length]] }, added.parent, added.target), /I2/);
   const [one, two] = sample.owners;
   const wrong = hidden => ({ hidden, shown: sample.parent.shown });
   // Dropping either occurrence, covering the separator, or lying about the
@@ -357,18 +452,31 @@ else if (child) {
   let runs = 0;
   await test('isolated URL grammar and shadow rendering', t => {
     runProbes(new URL(import.meta.url));
-    t.diagnostic('seed 0x3653, 1176 trees, 1080 field occurrences, 24 cuts, 22 known gap families');
+    t.diagnostic('seeds 0x7a50cafe and 0x701dbeef, 4096 JSON cases each');
+    t.diagnostic('seed 0x5e173673, 12000 document text occurrences');
+    t.diagnostic('seed 0xadd53673, 1152 address occurrences, 384 query-only changes');
+    t.diagnostic('seeds 0x3673cafe and 0xdec20a57, 1536 container regressions each, 456 activation exit checks');
+    t.diagnostic('seed 0x3653, 1176 trees, 1176 reader comparisons, 1080 field occurrences, 24 cuts, 21 known gap families, 288 shell and systemd occurrences');
+    t.diagnostic('seeds 0x3687c0de, 0xa176c0de, 0x3687f17e, 0x6a3687e1 and 0x71b3687e, 33000 shell boundary and count checks each');
     runs++;
   });
   await test('mapped escape units, opaque output, refusals and 4× growth', () => {
     runProbes(new URL('./url-mask-map-probes.mjs', import.meta.url));
     runs++;
   });
-  assert.equal(runs, 2, 'skipped URL probes');
+  await test('bounded URL, field and text readers, refusal and 4× growth', t => {
+    runProbes(new URL('./url-mask-reader-probes.mjs', import.meta.url));
+    t.diagnostic('seed 0x5e173673, 12000 planted Markdown grant and fallback cases');
+    t.diagnostic('seed 0x7a11b00c, 60000 reference twins, seed 0xd1ff0b17, 267226 comparisons outside Markdown');
+    t.diagnostic('seeds 0xd3a71b6c and 0xdec20a57, 28000 protected cases each, 4000 eligible per seed');
+    t.diagnostic('seed 0x3653, 178 literal comparisons, 432 list and connection probes, 576 references, 384 inline link cases, 912 uncertain, 360 malformed, 148 first-mask drops, 3 reader mutants, 5 limit refusals, 1 invalid option, 288 normalization cases');
+    runs++;
+  });
+  assert.equal(runs, 3, 'skipped URL probes');
 }
 
 async function suite() {
-  let reached = 0, placements = 0, rejected = 0, crossings = 0;
+  let activatedCount = 0, reached = 0, readers = 0, placements = 0, rejected = 0, crossings = 0;
   await test('generated masking grammar agrees with both archives at every exit', async t => {
     t.diagnostic('seed 0x' + seed.toString(16));
     const apis = await Promise.all([baseline(t), baseline(t, parent), load()]);
@@ -382,8 +490,47 @@ async function suite() {
     assert.throws(() => independent(apis[2], apis[2]), /identical reference/);
     const cases = diagnose('seed 0x3653 draws', () => draws(seed, 24));
     requireReach(cases.length);
+    families(apis[1]);
     requireReach(generated(0, cases[0], 'grammar', d => [...grammar(d)].length));
     rejected = runControls(apis, cases[0]) + privacy(cases[0]);
+    const systemd = await baseline(t, 'd7c1080b4804b52597e2b695ceda53b6c4eed5b3');
+    independent(systemd, apis[2]);
+    diagnose('JSON row 205', () => jsonControls(systemd, apis[2], readJsonTokens));
+    for (const [seed, production] of [[0x7a50cafe, 87], [0x701dbeef, 88]]) {
+      let count = 0;
+      for (const [i, draw] of draws(seed, 256).entries())
+        count += diagnose('JSON values', d => jsonCases([systemd, apis[2]], d, readJsonTokens), draw, undefined, [i, production]);
+      assert.equal(count, 4096);
+    }
+    diagnose('shell row 204', () => shellControls(apis));
+    let shellCount = 0;
+    for (const [i, draw] of cases.entries())
+      shellCount += diagnose('shell fields', d => shellFields(apis, encodeURIComponent(d.password.join(''))), draw, undefined, [i, 83]);
+    assert.equal(shellCount, 24 * 12);
+    for (const [seed, production] of [[0x3687c0de, 84], [0xa176c0de, 85], [0x3687f17e, 86], [0x6a3687e1, 89], [0x71b3687e, 90]]) {
+      let count = 0;
+      for (const [i, draw] of draws(seed, 1000).entries())
+        count += diagnose('shell boundaries', d => shellBoundary(apis, encodeURIComponent(d.password.join(''))), draw, undefined, [i, production]);
+      assert.equal(count, 33000);
+    }
+    diagnose('address row 203', () => addressControls(apis));
+    let texts = 0;
+    for (const [i, draw] of draws(0x5e173673, 1000).entries())
+      texts += diagnose('document text', d => textExits(apis, d.tail.join('')), draw, undefined, [i, 81]);
+    assert.equal(texts, 12000);
+    let addressCount = 0;
+    for (const [i, draw] of draws(0xadd53673, 32).entries())
+      addressCount += diagnose('address fields', d => addresses(apis, i, d.tail.join('')), draw, undefined, [i, 82]);
+    assert.equal(addressCount, 1152);
+    diagnose('container row 202', () => containers(apis));
+    for (const [production, seed] of [[72, 0x3673cafe], [77, 0xdec20a57]]) {
+      let count = 0;
+      for (const [i, leaf] of draws(seed, 512).entries())
+        count += diagnose('container regression', d => regressions(apis, i, d.tail.join('')), leaf, undefined, [i, production]);
+      assert.equal(count, 1536);
+    }
+    diagnose('policy row 200', () => policies(apis));
+    diagnose('growth row 201', () => growth(apis[2]));
     const gaps = new Set(), depths = new Set(), atoms = new Set();
     for (const [index, draw] of cases.entries()) {
       const rows = generated(index, draw, 'grammar', d => {
@@ -397,25 +544,30 @@ async function suite() {
         const gap = generated(index, draw, kind, d => {
           const sample = replay(apis, d === draw ? rows[i] : productions(d)[i]);
           if (siblings.includes(kind)) rejectCrossing(sample, d);
-          return sample.parent.shown !== sample.target.shown;
+          return kind !== 'tail' && sample.parent.shown !== sample.target.shown;
         });
         if (siblings.includes(kind)) crossings++;
+        readers++;
         if (gap) gaps.add(kind);
         reached++;
       }
+      activatedCount += generated(index, draw, 'shared-slash', d => activated(apis, example(d.tail.join(''))));
       placements += generated(index, draw, 'fields', d => fields(apis, d));
     }
     assert.equal(atoms.size, 7);
     assert.equal(depths.size, 3);
     assert.deepEqual([...gaps].sort(), [
-      'shared-slash', 'tail', 'encoded', 'array', 'json-unicode', 'json-quote', 'json-slash', 'network-query',
+      'shared-slash', 'encoded', 'array', 'json-unicode', 'json-quote', 'json-slash', 'network-query',
       'slash', 'network', 'jdbc', 'apostrophe', 'backslash', 'xml', 'after-escape',
       'list-comma', 'list-semicolon', 'list-fields', 'list-link', ';more=', '&more=', 'overlap',
     ].sort());
     t.diagnostic(`${reached} trees, ${placements} field occurrences, 24 cuts, ${gaps.size} known gap families, ${rejected} rejected controls, ${crossings} sibling crossings and ${crossings} value-only masks rejected`);
   });
   assert.equal(reached, 24 * 49, 'missing or skipped grammar');
+  assert.equal(dropChecks, 144, 'missing first-mask controls');
+  assert.equal(readers, 24 * 49, 'missing reader probes');
   assert.equal(placements, 24 * 45, 'missing field probes');
-  assert.equal(rejected, 36, 'missing negative controls');
+  assert.equal(activatedCount, 24 * 19, 'missing activated exits');
+  assert.equal(rejected, 39, 'missing negative controls');
   assert.equal(crossings, 24 * 6, 'missing sibling controls');
 }

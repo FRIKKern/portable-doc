@@ -15,7 +15,10 @@
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
-import { hideShellSecrets, hideValueSecrets, holdsJwt, secretName, shellWords, urlCredentials } from './shell-secrets.js';
+import { MaskingRefused } from './url-mask-map.js';
+import { commandLineEligible } from './url-mask-shell.js';
+import { maskedImport } from './url-secret.js';
+import { hideShellSecrets, hideSystemdText, holdsJwt, secretName, shellWords, previousCredentials } from './shell-secrets.js';
 import { safeUrl } from './util.js';
 
 /** The work of one line over its length. */
@@ -122,7 +125,11 @@ const envPairs = (value) => shellWords(value).map((w) => w.value);
  * A unit file's text as { doc, notices }, by the rules above; `name` the file's name. `limits` are the import's
  * limits or its meter. Never throws, reads no file and fetches nothing.
  */
-export function fromSystemd(source, limits, { name } = {}) {
+export function fromSystemd(source, limits, options) {
+  return maskedImport(readSystemd, source, limits, options);
+}
+
+function readSystemd(source, limits, { name } = {}) {
   const meter = meterFor(limits);
   const src = (typeof source === 'string' ? source : '').replace(/^﻿/, '');
   const base = (typeof name === 'string' ? name : '').replace(/^.*[/\\]/, '');
@@ -136,10 +143,15 @@ export function fromSystemd(source, limits, { name } = {}) {
     const here = line;
     // A line and the lines its trailing \ continues, each one charged before it is read.
     const parts = [];
+    let eligible = true;
     for (;;) {
       const nl = src.indexOf('\n', at) === -1 ? src.length : src.indexOf('\n', at);
       if (!meter.spend(LINE_WORK + nl - at)) break;
-      const text = src.slice(at, nl).replace(/\r$/, '');
+      const raw = src.slice(at, nl);
+      // The legacy parser also drops a final lone CR. Preserve its
+      // rendering, but only a physical LF can license that CR here.
+      const text = raw.replace(/\r$/, '');
+      if (!commandLineEligible(nl < src.length ? text : raw)) eligible = false;
       at = nl + 1;
       line++;
       const comment = /^[ \t]*[#;]/.test(text);
@@ -170,7 +182,7 @@ export function fromSystemd(source, limits, { name } = {}) {
       const had = section.byKey.get(key) ?? [];
       if (value === '') for (const k of had.splice(0)) k.gone = true;
       else {
-        const k = { key, value, note: note.join(' ') };
+        const k = { key, value, eligible, note: note.join(' ') };
         section.keys.push(k);
         had.push(k);
         section.byKey.set(key, had);
@@ -190,25 +202,39 @@ export function fromSystemd(source, limits, { name } = {}) {
   // hidden whole, never shown unread. The secrets in it are found by one linear pass (shell-secrets.js).
   const paid = (v) => pay(v.length) || ((hidden++, false));
   const hide = (v) => {
-    const out = urlCredentials(v);
+    const out = previousCredentials(v);
     if (out !== v) hidden++;
     return out;
   };
   const counted = ({ text, hidden: n }) => ((hidden += n), text);
-  const shownExec = (v) => (paid(v) ? counted(hideShellSecrets(v)) : '(hidden)');
+  // Keep the old grouping of Exec* settings. Only actual command keys
+  // may supply additional URL arguments.
+  const shownExec = ({ key, value, eligible }) => {
+    if (!paid(value)) return '(hidden)';
+    if (eligible && /^(?:ExecStart(?:Pre|Post)?|ExecReload|ExecStop(?:Post)?)$/.test(key)) {
+      try {
+        return counted(hideShellSecrets(value, 0, true));
+      } catch (error) {
+        // Only the extra URL masks are optional. Discard them together
+        // on local exhaustion and run the original pass on this command.
+        if (!(error instanceof MaskingRefused && error.code === 'masking_limit')) throw error;
+      }
+    }
+    return counted(hideSystemdText(value, true));
+  };
   // A credential set inline (SetCredential=id:data) shows its id only.
-  const shownValue = (k) => (!paid(k.value) ? '(hidden)' : /^SetCredential/.test(k.key) && k.value.includes(':') ? ((hidden++), `${k.value.slice(0, k.value.indexOf(':'))}:(hidden)`) : counted(hideValueSecrets(k.value)));
+  const shownValue = (k) => (!paid(k.value) ? '(hidden)' : /^SetCredential/.test(k.key) && k.value.includes(':') ? ((hidden++), `${k.value.slice(0, k.value.indexOf(':'))}:(hidden)`) : counted(hideSystemdText(k.value, false)));
   // An Environment pair's value: null when it is secret as a whole (by its name or shape, or unpaid), else its words
   // with any secret among them hidden (OPTS=--token X, JAVA_OPTS=-Dapp.password=X).
   const envValue = (n, value, has) => {
     if (!has) return value;
     if (!paid(value) || SECRET_VAR.test(n) || secretName(n) || holdsJwt(value) || cookieLike(value)) return hidden++, null;
-    return counted(hideShellSecrets(value));
+    return counted(hideSystemdText(value, true));
   };
   const valueCell = (k) => {
     if (SECRET_KEY.test(k.key)) return hidden++, t('(hidden)');
     // An Exec line in any section ([Socket], [Path]) is hidden as [Service]'s are.
-    if (/^Exec/.test(k.key)) return code(shownExec(k.value));
+    if (/^Exec/.test(k.key)) return code(shownExec(k));
     // An Environment line outside [Service] keeps each quoted pair whole, as [Service]'s table does.
     if (k.key === 'Environment')
       return code(envPairs(k.value).map((p) => {
@@ -249,7 +275,7 @@ export function fromSystemd(source, limits, { name } = {}) {
       table(HEAD, rest.map((k, i) => [k, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([k]) => row(k)));
       if (exec.length) {
         blocks.push({ type: 'heading', level: 2, content: t('Runs') });
-        blocks.push({ type: 'code', lang: 'ini', value: exec.map((k) => `${k.key}=${shownExec(k.value)}`).join('\n') });
+        blocks.push({ type: 'code', lang: 'ini', value: exec.map((k) => `${k.key}=${shownExec(k)}`).join('\n') });
       }
       if (env.length || files.length) blocks.push({ type: 'heading', level: 2, content: t('Environment') });
       table(['Name', 'Value', 'Note'].map(t), env.flatMap((k) => envPairs(k.value).map((p) => {

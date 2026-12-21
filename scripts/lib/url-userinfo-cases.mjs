@@ -139,14 +139,16 @@ export const verdicts = [
   [6, '', first + ';' + second, masked + ';' + other, shared + ';https://v:(hidden)@second/y'],
   [6, '', JSON.stringify({ url: 'https://h?token=Syn9\\', mail: 'a@b' }), '{"url":"https://h?token=(hidden)","mail":"a@b"}'],
   ['stopgap', '', 'url=https://u:p@h&token=abc@TAIL', 'url=https://(hidden)@h&token=(hidden)'],
-].map(([round, gaps, annotated, ...targets]) => {
+].map(([round, parentGaps, annotated, ...targets], i) => {
+  // PR 5 closes the shared exit only. Postman, shell and raw stay pinned.
+  const gaps = i + 1 === 15 ? parentGaps.replace(' shared', '') : parentGaps;
   const owners = [];
   const input = annotated.replace(/«([^»]+)»/g, (_, token, at) => {
     const start = at - 2 * owners.length;
     owners.push([start, start + token.length]);
     return token;
   });
-  return { round, gaps, owners, row: [input, ...targets] };
+  return { round, parentGaps, gaps, owners, row: [input, ...targets] };
 });
 
 // Reconstruct #3653's original order and its three obsolete whole-field targets.

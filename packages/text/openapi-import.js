@@ -17,7 +17,7 @@
 import { readMarkdown } from './heading-attrs.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
-import { hideUrlPassword } from './url-secret.js';
+import { hideUrlPassword, maskedImport } from './url-secret.js';
 
 /** The work of one operation, tag, media type or server over its words; finding an operation costs REF_WORK. */
 export const OP_WORK = 256;
@@ -57,7 +57,11 @@ export function openApiRoot(text) {
  * { doc: null, notices: [], failure: { kind: 'usage', message } }. `limits` are readMarkdown's, or the
  * import's meter. Never throws, reads no file and fetches nothing.
  */
-export function fromOpenApi(text, limits, { title } = {}) {
+export function fromOpenApi(text, limits, options = {}) {
+  return maskedImport(read, text, limits, options);
+}
+
+function read(text, limits, { title } = {}) {
   const meter = meterFor(limits);
   const src = str(text).replace(/^\uFEFF/, '');
   const lines = () => src.split('\n').length;

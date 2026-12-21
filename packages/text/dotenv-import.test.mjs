@@ -101,7 +101,10 @@ test('100,000 variables, a 5 MB quoted value with no closing quote and 50,000 co
     assert.equal(short(doc.blocks.at(-1)), "The rest of this file was not read: the import's work budget ran out.", name);
     assert.ok(doc.blocks.some((b) => b.type === 'table'), `${name}: what was read before the cut is kept`);
   }
-  // Under the default budget the 5 MB quote ends with a syntax notice, the comments as one description.
-  assert.deepEqual(underBudget(1000, () => fromDotenv(CASES.unclosed)).notices.map((n) => n.code), [SYNTAX]);
+  // The importer can admit a field larger than the masking budget.
+  assert.deepEqual(underBudget(1000, () => fromDotenv(CASES.unclosed)), {
+    doc: null, notices: [], failure: { kind: 'usage', message: 'URL masking could not finish' },
+  });
+  assert.deepEqual(underBudget(1000, () => fromDotenv(CASES.unclosed.slice(0, 1_900_000))).notices.map((n) => n.code), [SYNTAX]);
   assert.deepEqual(underBudget(1000, () => fromDotenv(CASES.comments)).notices, []);
 });
