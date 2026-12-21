@@ -169,8 +169,9 @@ test('round-trip mode keeps a block in a list item by a fence of the whole list,
     fenced++;
   }
   assert.deepEqual(native, NATIVE_IN_ITEM);
-  assert.equal(fenced, 58, 'list-item rows kept by a fence of the whole list');
-  assert.equal(quoted, 62, 'callout rows kept in the callout\'s own Markdown');
+  // Blanking the stats golden's verdict is invalid, so there is no stats whitespace form in either context.
+  assert.equal(fenced, 57, 'list-item rows kept by a fence of the whole list');
+  assert.equal(quoted, 61, 'callout rows kept in the callout\'s own Markdown');
 });
 
 test('round-trip mode keeps a whole doc of every keepable form, in order, and fences a block its neighbour would change', () => {

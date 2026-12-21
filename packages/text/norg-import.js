@@ -111,9 +111,21 @@ export function fromNorg(norg, limits) {
     // runs side by side and {url}[a]*b* for bold right after a link. Set as each is read, left to right.
     const after = new Uint8Array(s.length + 1);
     // What may stand before an opener at j, in words from lo: lo itself, a space, a bracket, a quote, another
-    // mark or the end of one, or a character a \ in those words keeps as text: punctuation, as toNorg escapes
-    // a modifier before a mark, so a \/ before _u_ leaves the underline to open.
-    const leads = (j, lo = 0) => j === lo || BEFORE.test(s[j - 1]) || (after[j] === 1 && j > lo) || (escaped[j - 1] === 1 && j - 2 >= lo);
+    // mark or the end of one, a character a \ in those words keeps as text (as toNorg escapes a modifier before
+    // a mark, so a \/ before _u_ leaves the underline to open), or any other sign but a letter or digit, as
+    // Neorg opens a mark after punctuation and toNorg writes one there: a? then bold b is a?*b*, bold in curly
+    // quotes “*x*”. A / or - that ends no mark stays text before one (--c-, https://a/`x`), and a letter
+    // outside the BMP (𝐀) is read whole, so it keeps a * after it as text as any letter does.
+    const signAt = (j) => {
+      const cp = s.codePointAt(j);
+      return cp >= 0xdc00 && cp <= 0xdfff && j > 0 && s.codePointAt(j - 1) > 0xffff ? s.codePointAt(j - 1) : cp;
+    };
+    const signLeads = (j) => {
+      const c = String.fromCodePoint(signAt(j));
+      return c !== '/' && c !== '-' && !WORD.test(c);
+    };
+    // `sign` false leaves that last rule out, for a ` that may close code the pass below cannot yet read.
+    const leads = (j, lo = 0, sign = true) => j === lo || BEFORE.test(s[j - 1]) || (after[j] === 1 && j > lo) || (escaped[j - 1] === 1 && j - 2 >= lo) || (sign && signLeads(j - 1));
     // The opener rule every mark shares, in words from lo to hi: after what leads (above), before a non-space
     // that is not its own sign.
     const opens = (j, c, lo = 0, hi = s.length, lead = leads(j, lo)) => lead && j + 1 < hi && !SPACE.test(s[j + 1]) && s[j + 1] !== c;
@@ -185,6 +197,12 @@ export function fromNorg(norg, limits) {
     const past = search(null);
     // Where each code or link the pass finds starts, left to right.
     const starts = [];
+    // Code a / or - may end a mark right before (/a/`?`. `b`, toNorg's italic run then code ?; /a/`|?`y|` with
+    // a ` in it): only reading the mark shows it is code, so here each ` up to and including its closing one
+    // opens code only by the rules without the sign before it, and the ` after the . is the next code's opener,
+    // as the read finds. Only a ` past it starts another wait, so it only moves forward, and a / or - before the
+    // closer (/a/`x-`. ?`b`) holds no ` after it: the ? still leads the code b.
+    let maybeCloses = -1;
     for (let j = 0; j < s.length; j++) {
       let stop = -1;
       if (s[j] === '\\' && escaped[j + 1]) j++;
@@ -201,12 +219,16 @@ export function fromNorg(norg, limits) {
         let t = j;
         while (t > 0 && j - t < 3 && MARKS[s[t - 1]] && !BEFORE.test(s[t - 1]) && !escaped[t - 1]) t--;
         const chain = s.slice(t, j);
-        const lead = leads(t) && new Set(chain).size === chain.length;
+        const lead = leads(t, 0, j > maybeCloses) && new Set(chain).size === chain.length;
         const code = opens(j, '`', 0, s.length, lead) ? codeAt(j, ahead, raw) : null;
         const end = code === null ? -1 : code[2] - 1;
         if (end !== -1 && [...chain].every((m) => past(m, end + 1) !== -1)) {
           codeEnd.set(j, code);
           stop = end + 1;
+        } else if (chain !== '' && j > maybeCloses && opens(j, '`', j, s.length, true)) {
+          // Only a ` past the code already waiting: one inside it or its closer is that code's, never a new one.
+          const later = codeAt(j, ahead, raw);
+          if (later !== null) maybeCloses = later[2] - 1;
         }
       }
       if (stop !== -1) {

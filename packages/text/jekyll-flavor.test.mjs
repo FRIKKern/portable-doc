@@ -116,3 +116,13 @@ test('a 2 MB hostile doc writes for Jekyll in under 1 s', () => {
   const md = underBudget(1000, () => toMarkdown(doc, JEKYLL));
   assert.equal(liquidReads(md.replace(/^---\n[\s\S]*?\n---\n/, '')).live.length, 2);
 });
+
+test('code with a filename holding a long run of line breaks before its last line is written in linear time, its last breaks cut', () => {
+  // /\n+$/ tried again from each break of the run, which took seconds here.
+  const n = 100_000;
+  const opts = { ...JEKYLL, frontMatter: false };
+  const code = (value) => ({ blocks: [{ type: 'code', lang: 'js', filename: 'a.js', value }] });
+  assert.equal(toMarkdown(code('x\n\n\ny\n\n'), opts), '**a.js**\n\n{% highlight js %}\nx\n\n\ny\n{% endhighlight %}\n');
+  const md = underBudget(250, () => toMarkdown(code(`x${'\n'.repeat(n)}y${'\n'.repeat(n)}`), opts));
+  assert.equal(md, `**a.js**\n\n{% highlight js %}\nx${'\n'.repeat(n)}y\n{% endhighlight %}\n`);
+});

@@ -274,7 +274,7 @@ function equation(b) {
 
 function quote(b, cite = nonblank(fieldOf(b, 'cite'))) {
   const t = inline(body(b)).split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
-  return quoted([t, cite && `— ${esc(oneLine(cite))}`]);
+  return quoted([!bare && readsAsCodeBlock(t) ? `${ZWSP}${t}` : t, cite && `— ${esc(oneLine(cite))}`]);
 }
 
 // [img]address[/img] for a web image, its alt in italics under it. An unsafe image is its alt
@@ -360,9 +360,27 @@ function readsAsHeading(s) {
   }
   return worded;
 }
+// fromBBCode reads a [code] as a code block when it is the first word of its paragraph and nothing
+// but spaces follow its [/code] on the line. A paragraph whose inline code would read so gets a
+// zero-width space before it, and the reader drops it again. Both read the line by one rule: one
+// run of zero-width spaces at its very start, then spaces and the tags that open a mark or a link,
+// then [code]; after its [/code], spaces to the line's end. One pass, no backtracking.
+const CODE_FIRST = /\u200b*(?:[ \t]|\[(?:b|i|u|s|strike|url=[^\]\n]*)\])*\[code\]/y;
+const LINE_END = /[ \t]*(?:\n|$)/y;
+function readsAsCodeBlock(s) {
+  CODE_FIRST.lastIndex = 0;
+  if (!CODE_FIRST.test(s)) return false;
+  const end = s.indexOf('[/code]', CODE_FIRST.lastIndex);
+  if (end < 0) return false;
+  LINE_END.lastIndex = end + 7;
+  return LINE_END.test(s);
+}
 const prose = (b, c) => {
   const s = lines(inline(body(b)));
-  return !bare && !c.boxed && readsAsHeading(s) ? `${ZWSP}${s}` : s;
+  if (bare) return s;
+  // In a list item or a callout the paragraph goes on the line under the item's or label's words,
+  // in the same paragraph as the reader reads it, where no [code] reads as a code block.
+  return !c.boxed && (readsAsHeading(s) || readsAsCodeBlock(s)) ? `${ZWSP}${s}` : s;
 };
 
 const HANDLERS = {

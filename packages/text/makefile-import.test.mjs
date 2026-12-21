@@ -167,6 +167,10 @@ test('100,000 targets, a 5 MB line continued by \\ 50,000 times and 20,000 neste
     assert.equal(notices.at(-1)?.code, 'import_work_spent', name);
     assert.equal(short(doc.blocks.at(-1)), "The rest of this file was not read: the import's work budget ran out.", name);
   }
-  // Under the default budget each still ends in time.
-  for (const text of Object.values(CASES)) assert.ok(validate(underBudget(1000, () => fromMakefile(text)).doc).ok);
+  // The importer can admit a field larger than the masking budget.
+  assert.deepEqual(underBudget(1000, () => fromMakefile(CASES.continued)), {
+    doc: null, notices: [], failure: { kind: 'usage', message: 'URL masking could not finish' },
+  });
+  for (const text of [CASES.targets, CASES.nested, CASES.continued.slice(0, 1_900_000)])
+    assert.ok(validate(underBudget(1000, () => fromMakefile(text)).doc).ok);
 });

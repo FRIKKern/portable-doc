@@ -10,6 +10,7 @@ import { parse as parseJs } from 'acorn';
 import { transformSync } from 'esbuild';
 import { underBudget } from './lib/cpu-budget.mjs';
 import { validate } from '@portable-doc/validate';
+import { renderPortableDocument } from '@portable-doc/react';
 import { bundlePlayground } from './playground/build.mjs';
 import { playgroundExamples } from './playground/examples.mjs';
 import { parseJson, prettyBytes, tidyJson } from './playground/parse.js';
@@ -363,16 +364,18 @@ const bundles = new Map();
 const pages = [];
 after(() => pages.forEach((window) => window.close()));
 /** The playground page built with `cap`, mounted in jsdom on `hash`, once the editor shows. */
-async function mountPage({ cap = SMALL, hash = '', examples = [TINY, OVER_EXAMPLE, AT_EXAMPLE] } = {}) {
+async function mountPage({ cap = SMALL, hash = '', storage, examples = [TINY, OVER_EXAMPLE, AT_EXAMPLE] } = {}) {
   if (!bundles.has(cap)) bundles.set(cap, bundlePlayground({ cap }).toString('utf8'));
   const dom = new JSDOM('<!doctype html><div id="playground"></div><script type="application/json" id="pd-examples"></script>', { url: `https://playground.example/${hash}`, runScripts: 'outside-only', pretendToBeVisual: true });
   const { window } = dom;
   const { document } = window;
   pages.push(window);
   document.getElementById('pd-examples').textContent = JSON.stringify(examples);
-  window.matchMedia = () => ({ matches: false, addEventListener() {} });
+  const dark = Object.assign(new window.EventTarget(), { matches: false });
+  window.matchMedia = (query) => query === '(prefers-color-scheme: dark)' ? dark : { matches: false, addEventListener() {} };
   document.execCommand = () => false; // as a browser that has no insertText command
   Object.assign(window, { TextDecoder, TextEncoder }); // browsers have them; jsdom does not
+  if (storage) Object.defineProperty(window, 'localStorage', { value: storage });
   window.eval(bundles.get(cap));
   const area = () => document.querySelector('textarea[aria-label="PortableDoc JSON"]');
   const page = {
@@ -402,6 +405,47 @@ const MB = (cap) => cap / 1_000_000;
 const refusal = (message) => `${message}. The editor still holds your doc.`;
 const tooBig = (cap) => refusal(`The doc is too big for the editor (over ${MB(cap)} MB)`);
 const typeIn = (page, text) => page.type(page.area(), text);
+
+// E01 in the mounted Playground. Drive real textarea input and let the save
+// effect settle. Only storage crosses into a fresh page. This checks local
+// drafts in jsdom, not native keystrokes, server sync or closing mid-debounce.
+test('E01 typing a paragraph saves the latest edit across a fresh opening', { timeout: 30_000 }, async () => {
+  const page = await mountPage({ examples: [TINY] });
+  const storage = page.window.localStorage;
+  const key = 'portable-doc:playground-draft';
+  const first = '{"blocks":[{"type":"paragraph","text":"Meet at noon"}]}';
+  const last = '{"blocks":[{"type":"paragraph","text":"Meet at noon by the café."}]}';
+  assert.deepEqual(JSON.parse(page.text()), TINY.doc);
+  assert.equal(storage.getItem(key), null);
+
+  typeIn(page, first);
+  await page.until(() => storage.getItem(key) === first, () => 'the first saved paragraph');
+  typeIn(page, last);
+  await page.until(() => storage.getItem(key) === last, () => 'the updated saved paragraph');
+
+  const reopened = await mountPage({ examples: [TINY], storage });
+  assert.equal(reopened.text(), last);
+  assert.equal(storage.getItem(key), last, 'opening a draft must not consume it');
+});
+
+// The Theme selector promises a choice kept in this browser. Start a fresh
+// page with a saved override opposite the light system. No painted-colour claim.
+test('E10 reopening the Playground honours a saved Dark choice', { timeout: 20_000 }, async () => {
+  // No live first page can overwrite this previous visit's saved choice.
+  const { window } = new JSDOM('', { url: 'https://playground.example/' });
+  pages.push(window);
+  const storage = window.localStorage;
+  const key = 'portable-doc:playground-theme';
+  storage.setItem(key, 'dark');
+  const reopened = await mountPage({ examples: [TINY], storage });
+  const { document } = reopened.window;
+  const label = [...document.querySelectorAll('label')].find((el) => el.querySelector('span')?.textContent === 'Theme');
+  assert.equal(label.querySelector('select').value, 'dark', 'restored toolbar choice');
+  assert.equal(document.documentElement.dataset.pgTheme, 'dark');
+  assert.equal(document.documentElement.dataset.theme, 'dark');
+  assert.equal(storage.getItem(key), 'dark');
+});
+
 /** Each door: how to send it a doc of `bytes`, what the page says over and at the cap, and the text that goes in. */
 const DOORS = [
   {
@@ -535,6 +579,47 @@ test('the README five-line example opens the same JSON and renders edits in the 
   example.blocks[0].text = 'Hello, reader!';
   typeIn(page, JSON.stringify(example));
   await page.until(() => preview.querySelector('h1')?.textContent === 'Hello, reader!', () => 'the edited heading');
+});
+
+// E09, semantic parity after a live Markdown edit. Both views use the React
+// renderer. Check the editor-only scroll markers before dropping block attributes,
+// then pin tags and text. This does not measure pixels or other hosts.
+test('E09 live Markdown preview and standalone reader show the same edited blocks', { timeout: 20_000 }, async () => {
+  const page = await mountPage({ examples: [TINY] });
+  const { document } = page.window;
+  const preview = document.querySelector('#pg-panel-render .bp-paper-article');
+  assert.ok(preview.querySelector('.bp-section-divider'), 'the starter divider rendered');
+  page.click('Edit as Markdown');
+  const editor = () => document.querySelector('textarea[aria-label="The doc as Markdown"]');
+  await page.until(editor, () => 'the Markdown editor');
+  const markdown = '## Ferry times\n\nLeave **early** for *Bergen*.';
+  page.type(editor(), markdown);
+  await page.until(() => preview.textContent.includes('Bergen'), () => 'the live edit before leaving Markdown mode');
+  assert.equal(editor().value, markdown);
+
+  const expected = '<h2>Ferry times</h2><p>Leave <span style="font-weight:bold">early</span> for <span style="font-style:italic">Bergen</span>.</p>';
+  const shape = (root) => Array.from(root.childNodes, (el) => {
+    assert.equal(el.nodeType, 1, 'each top-level node is a block');
+    assert.equal(el.matches('[hidden], [aria-hidden="true"]'), false, 'edited block hidden from readers');
+    const tag = el.localName;
+    return `<${tag}>${el.innerHTML}</${tag}>`;
+  }).join('');
+  assert.deepEqual(Array.from(preview.children, (el) => el.getAttribute('data-pg-block')), ['0', '1']);
+  assert.equal(shape(preview), expected, 'live editor');
+  page.click('Edit as JSON');
+  await page.until(page.area, () => 'the edited JSON');
+  const { blocks } = JSON.parse(page.text());
+  assert.deepEqual(blocks.map((block) => block.type), ['heading', 'paragraph']);
+  const reader = JSDOM.fragment(renderPortableDocument(blocks));
+  const checkReader = (root) => {
+    assert.equal(root.querySelector('[data-pg-block]'), null, 'reader contains preview markers');
+    assert.equal(shape(root), expected, 'standalone reader');
+  };
+  checkReader(reader);
+  // Both impostors have the right normalized HTML. A reference check alone
+  // would miss the second one.
+  assert.throws(() => checkReader(preview), /reader contains preview markers/);
+  assert.throws(() => checkReader(JSDOM.fragment(preview.innerHTML)), /reader contains preview markers/);
 });
 
 test('a share link on load holds the cap too: a byte over opens the first example and says why; a doc at the cap opens', async () => {
@@ -699,4 +784,96 @@ test('Shift+Tab with no selection outdents the whole caret line, the caret stayi
     Object.assign(globalThis, saved);
     window.close();
   }
+});
+
+// E10, the mounted Playground's dark mode. Change the OS signal independently
+// of the toolbar. The explicit override and the effective preview theme must
+// diverge in System mode. jsdom does not prove phone layout or painted colours.
+function themeMenu(document) {
+  const label = [...document.querySelectorAll('label')].find((el) => el.querySelector('span')?.textContent === 'Theme');
+  return label.querySelector('select');
+}
+
+async function checkTheme(page) {
+  const { window } = page;
+  const { document, localStorage } = window;
+  const system = window.matchMedia('(prefers-color-scheme: dark)');
+  const root = document.documentElement;
+  const menu = themeMenu(document);
+  assert.deepEqual([...menu.options].map((o) => o.value), ['system', 'light', 'dark']);
+  const key = 'portable-doc:playground-theme';
+  const check = (choice, effective) => {
+    const override = choice === 'system' ? null : choice;
+    assert.equal(menu.value, choice);
+    assert.equal(localStorage.getItem(key), override, 'stored choice');
+    assert.equal(root.getAttribute('data-pg-theme'), override, 'Playground override');
+    assert.equal(root.getAttribute('data-theme'), effective, 'effective preview theme for ' + choice);
+  };
+  const pick = async (choice) => {
+    assert.ok(menu.matches(':enabled') && !menu.closest('[inert], [hidden], [aria-disabled="true"]'), 'theme selector enabled');
+    menu.focus();
+    assert.ok(document.activeElement === menu, 'theme selector takes focus');
+    assert.ok([...menu.options].some((o) => o.value === choice && !o.disabled), 'theme option enabled');
+    menu.value = choice;
+    menu.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await page.until(() => localStorage.getItem(key) === (choice === 'system' ? null : choice), () => 'stored choice ' + choice);
+  };
+  const changeSystem = (matches) => {
+    system.matches = matches;
+    system.dispatchEvent(new window.Event('change'));
+  };
+
+  check('system', 'light');
+  await pick('dark');
+  check('dark', 'dark');
+  changeSystem(true);
+  changeSystem(false);
+  check('dark', 'dark');
+  await pick('system');
+  check('system', 'light');
+  changeSystem(true);
+  check('system', 'dark');
+  changeSystem(false);
+  check('system', 'light');
+  changeSystem(true);
+  check('system', 'dark');
+  await pick('light');
+  check('light', 'light');
+  changeSystem(false);
+  check('light', 'light');
+  changeSystem(true);
+  check('light', 'light');
+  await pick('system');
+  check('system', 'dark');
+  changeSystem(false);
+  check('system', 'light');
+}
+
+test('E10 Playground follows live system changes unless the user overrides the theme', { timeout: 20_000 }, async () => {
+  await checkTheme(await mountPage({ examples: [TINY] }));
+});
+
+// Run the same walk on fresh pages with one fault each. Require the intended
+// assertion, so a broken mount or a timeout cannot count as a caught fault.
+test('E10 rejects a one-shot OS listener, a lost Light override and a disabled selector', { timeout: 20_000 }, async () => {
+  const once = await mountPage({ examples: [TINY] });
+  const signal = once.window.matchMedia('(prefers-color-scheme: dark)');
+  const add = signal.addEventListener.bind(signal);
+  signal.addEventListener = (type, fn) => add(type, fn, { once: true });
+  await assert.rejects(checkTheme(once), { code: 'ERR_ASSERTION', message: /effective preview theme for system/ });
+
+  const light = await mountPage({ examples: [TINY] });
+  const os = light.window.matchMedia('(prefers-color-scheme: dark)');
+  const dispatch = os.dispatchEvent.bind(os);
+  os.dispatchEvent = (event) => {
+    const result = dispatch(event);
+    const root = light.window.document.documentElement;
+    if (root.dataset.pgTheme === 'light') root.dataset.theme = os.matches ? 'dark' : 'light';
+    return result;
+  };
+  await assert.rejects(checkTheme(light), { code: 'ERR_ASSERTION', message: /effective preview theme for light/ });
+
+  const disabled = await mountPage({ examples: [TINY] });
+  themeMenu(disabled.window.document).disabled = true;
+  await assert.rejects(checkTheme(disabled), { code: 'ERR_ASSERTION', message: /theme selector enabled/ });
 });

@@ -2312,6 +2312,7 @@ export function installRawHtmlScanner(parser) {
   });
 
   return {
+    spanOf,
     /** Run `parse` with every self-closed raw tag read closed (SELF_CLOSED_SHUT), as main read it. */
     shutSelfClosed(parse) {
       const was = shutAll;
