@@ -283,10 +283,12 @@ test('Kanban matches main for lone surrogates, runs and marker look-alikes acros
       const value = unit.repeat(length) + suffix;
       for (const shape of shapes) {
         // Make both candidate prefixes visible so main picks a different, absent character.
-        const make = () => card({ type: 'code', value: '\uE000\uE001\uE002' }, ...shape(value), ' {x} > 2026-03-14');
+        // A space keeps the prefix apart from code shapes: two code runs side by side now
+        // write one span, which main wrote as `a``b`. That join is tested on its own.
+        const make = () => card({ type: 'code', value: '\uE000\uE001\uE002' }, ' ', ...shape(value), ' {x} > 2026-03-14');
         const result = compare(make, JSON.stringify({ value, count }));
         assert.ok(result.out.includes('\\{x\\} \\> @{2026-03-14}'));
-        if (shape === textRun) assert.deepEqual(cards(result.out), ['- [ ] `\uE000\uE001\uE002`' + value + ' \\{x\\} \\> @{2026-03-14}']);
+        if (shape === textRun) assert.deepEqual(cards(result.out), ['- [ ] `\uE000\uE001\uE002` ' + value + ' \\{x\\} \\> @{2026-03-14}']);
         count++;
       }
     }
