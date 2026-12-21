@@ -130,10 +130,10 @@ export function fromBBCode(text, limits) {
     return words.length > 0 && words.every((p) => p.b && (sized || (!p.code && !p.href)) && p.size === words[0].size);
   };
   const boldLine = () => !para.lines && ['root', 'spoiler'].includes(box().name) && allBold(para.pieces.filter((p) => /\S/.test(p.text)));
-  // toBBCode's zero-width space before a paragraph all in bold, which says it is no heading: its piece,
-  // or none. Only at the top of the post, where toBBCode writes it (in no [quote], [list] or
-  // [spoiler]), and only a run of them as plain text at the line's very start, right before the
-  // bold words. The paragraph ends at its line's end, as a heading's would, and one space is dropped.
+  // toBBCode's zero-width space before a paragraph whose first line is all in bold, which says it is
+  // no heading: its piece, or none. Only at the top of the post, where toBBCode writes it (in no
+  // [quote], [list] or [spoiler]), and only a run of them as plain text at the line's very start,
+  // right before the bold words. One space is dropped, and the lines under it stay in the paragraph.
   const marked = () => {
     if (para.lines || box().name !== 'root') return null;
     const first = para.pieces[0];
@@ -189,8 +189,10 @@ export function fromBBCode(text, limits) {
   const newline = () => {
     line++;
     if (inCell()) piece('\n');
-    else if (blank || (!para.level && (boldLine() || marked()))) endPara();
+    else if (blank || (!para.level && boldLine())) endPara();
     else {
+      // A first line toBBCode marked as no heading: its space dropped, the paragraph goes on.
+      if (!para.level) unmark();
       piece('\n');
       para.lines = true;
     }
