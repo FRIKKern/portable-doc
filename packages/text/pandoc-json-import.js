@@ -142,6 +142,26 @@ export function fromPandocJson(json, limits) {
     if (out.at(-1)?.type === 'text' && !out.at(-1).marks) out[out.length - 1] = text(out.at(-1).value.trimEnd());
     return out.filter((n) => n.type !== 'text' || n.value !== '');
   }
+  // A mark's or a link's words, and the white space at their edges, which goes beside it: pandoc and
+  // toPandocJson write a Space inside a Strong at the edge of its words (a<b> b </b>c), and dropping it
+  // glued the words around, a, then bold b, then c reading back as abc.
+  function edges(nodes) {
+    const kids = merge(nodes);
+    const first = kids[0];
+    const last = kids.at(-1);
+    const lead = first?.type === 'text' && !first.marks ? first.value.slice(0, first.value.length - first.value.trimStart().length) : '';
+    const inner = trim(kids);
+    if (!inner.length) return { lead, inner, trail: '' };
+    const trail = last?.type === 'text' && !last.marks ? last.value.slice(last.value.trimEnd().length) : '';
+    return { lead, inner, trail };
+  }
+  // `node` round a mark's or a link's words, the white space at their edges beside it.
+  function edged(out, { lead, inner, trail }, node) {
+    if (lead) out.push(text(lead));
+    if (node) out.push(node);
+    else add(out, inner);
+    if (trail) out.push(text(trail));
+  }
 
   function inline(list, depth = 0, linked = false) {
     const out = [];
@@ -152,9 +172,10 @@ export function fromPandocJson(json, limits) {
       else if (n?.t === 'Str') out.push(text(str(c)));
       else if (n?.t === 'Space' || n?.t === 'SoftBreak') out.push(text(' '));
       else if (n?.t === 'LineBreak') out.push(text('\n'));
-      else if (MARKS[n?.t]) {
-        const children = trim(unfile(inline(c, depth + 1, linked)));
-        if (children.length) out.push({ type: MARKS[n.t], children });
+      // Own keys only: a node named constructor or __proto__ is no mark, but its words (keep, below).
+      else if (Object.hasOwn(MARKS, n?.t)) {
+        const run = edges(unfile(inline(c, depth + 1, linked)));
+        edged(out, run, run.inner.length ? { type: MARKS[n.t], children: run.inner } : null);
       } else if (n?.t === 'Superscript' || n?.t === 'Subscript') out.push({ type: 'text', value: words(c), marks: [n.t === 'Superscript' ? 'sup' : 'sub'] });
       else if (WRAPS.has(n?.t)) add(out, inline(n.t === 'Span' ? c?.[1] : c, depth + 1, linked));
       else if (n?.t === 'Cite') add(out, inline(c?.[1], depth + 1, linked));
@@ -169,10 +190,9 @@ export function fromPandocJson(json, limits) {
         maths.set(node, c?.[0]?.t === 'DisplayMath');
         out.push(node);
       } else if (n?.t === 'Link') {
-        const children = trim(unfile(inline(c?.[1], depth + 1, true)));
+        const run = edges(unfile(inline(c?.[1], depth + 1, true)));
         const href = linked ? null : address(c?.[2]?.[0]);
-        if (href === null) add(out, children);
-        else out.push({ type: 'link', href, children: children.length ? children : [text(href)] });
+        edged(out, run, href === null ? null : { type: 'link', href, children: run.inner.length ? run.inner : [text(href)] });
       } else if (n?.t === 'Image') {
         const alt = words(c?.[1]);
         const src = linked ? null : address(c?.[2]?.[0], true);

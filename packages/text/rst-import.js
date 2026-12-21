@@ -44,7 +44,9 @@ const blank = (l) => l === undefined || /^[ \t]*$/.test(l);
 const indent = (l) => /^[ \t]*/.exec(l)[0].length;
 const labelId = (label) => label.replace(/^`|`$/g, '').trim().replace(/\s+/g, '-');
 const norm = (label) => labelId(label).toLowerCase();
-const unescape = (s) => s.replace(/\\(.)/g, '$1');
+// A backslash keeps the character after it; an escaped space or line end is dropped (docutils: escaped
+// whitespace is removed), so toRst's x\ *a*\ y between a word and a mark reads back as x, em a, y.
+const unescape = (s) => s.replace(/\\(?:\s|(.))/g, (_, c) => c ?? '');
 
 /** A callout's title: a first paragraph all in bold, with more after it, shifted off `inner`; else ''. */
 function boldTitle(inner) {

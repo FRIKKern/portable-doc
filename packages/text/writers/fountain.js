@@ -5,8 +5,9 @@
 // .; a quote led by a name in capitals as a cue over its dialogue, italic lines as (parentheticals);
 // paragraphs as action, a capitals line ending TO: as a > transition; a note callout as a = synopsis,
 // others as [[notes]]; dividers as ===. Other blocks have no Fountain form: their plain text is action.
-// Doc text goes through one escape, esc (\ before * _ \, a zero-width space in [[ ]]); guard forces
-// with ! each action line that would read as other syntax. This file is the whole of the writer.
+// Doc text goes through one escape, esc (\ before * _ \, a zero-width space in [[ ]] and longer runs); guard forces
+// with ! each action line that would read as other syntax; apart puts a zero-width space between a / and a * side by side, so no
+// /* boneyard */ forms where a mark meets a /. This file is the whole of the writer.
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { codeValue, inlineText, leafValue, objectText, unknownRun } from '../inline.js';
 import { body } from '../blocks-prose.js';
@@ -15,12 +16,19 @@ import { fieldOf } from '../read-aliases.js';
 import { MAX_DEPTH, TOO_DEEP, asList, isMap, nonblank, safeUrl, str } from '../util.js';
 import { heldText } from '../confluence.js';
 
-/** Doc text as Fountain shows it as written: the one escape every word of the doc goes through. */
-const esc = (s) => str(s).replace(/[\\*_]/g, '\\$&').replace(/\[\[/g, '[\u200b[').replace(/\]\]/g, ']\u200b]');
+/**
+ * Doc text as Fountain shows it as written: the one escape every word of the doc goes through. Each [ or ]
+ * that the same bracket follows, past any zero-width spaces, gets one zero-width space more, so a run of
+ * brackets holds no [[ or ]] to read as a note and fromFountain, taking that one space out, reads the
+ * doc's own spaces back as they were. Where two texts meet, joinRuns does the same.
+ */
+const esc = (s) => str(s).replace(/[\\*_]/g, '\\$&').replace(/([[\]])(?=\u200b*\1)/g, '$1\u200b');
 const SCENE = /^(?:INT\.?\/EXT|INT|EXT|EST|I\/E)[. ]/i;
 const caps = (s) => /\p{Lu}/u.test(s) && !/\p{Ll}/u.test(s);
 // An action line that Fountain would read as other syntax gets the ! that forces action.
 const guard = (l) => (/^[.!@~>=#]/.test(l.trimStart()) || SCENE.test(l.trimStart()) || caps(l) ? `!${l}` : l);
+// A line fromFountain reads as the start of a title page: Key: value, the key letters and spaces.
+const KEY_LINE = /^[A-Za-z][A-Za-z ]*:/;
 const oneLine = (s) => s.replace(/\s+/g, ' ').trim();
 const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
 const linesOf = (s) => s.split('\n').map((l) => l.trim()).filter(Boolean);
@@ -37,6 +45,62 @@ function cut(s) {
   return [s.slice(0, lead), core, s.slice(lead + core.length)];
 }
 const wrap = (m, run) => (run[1] === '' ? run : [run[0], `${m}${run[1]}${m}`, run[2]]);
+// A run's ends: the first and last character of its core past any zero-width spaces, '' when the core is
+// zero-width spaces alone or empty. Read once from a run's own text and kept on the run, as r[3] and r[4]; a run joined from runs
+// gets its ends from theirs (joinRuns), so no text is read again at each level of nested inline nodes.
+function ends(r) {
+  if (r.length < 5) {
+    const core = r[1];
+    let i = 0;
+    while (core[i] === '\u200b') i++;
+    let j = core.length - 1;
+    while (j >= i && core[j] === '\u200b') j--;
+    r[3] = i < core.length ? core[i] : '';
+    r[4] = i < core.length ? core[j] : '';
+  }
+  return r;
+}
+// Runs side by side as one run, with one zero-width space more before a bracket that, past any zero-width
+// spaces, follows the same bracket where the runs before it end: what esc gives such a bracket in one text,
+// so two texts never meet in a [[ or ]]. One pass over the runs' kept ends, carrying the bracket the runs so
+// far end in; the joined run keeps its own ends, white space between runs being the end where one shows.
+function joinRuns(runs) {
+  const out = ['', '', ''];
+  let tail = '';
+  let first;
+  let last = '';
+  let seen = false;
+  let gap = false;
+  for (let r of runs) {
+    ends(r);
+    if (r[0] !== '') {
+      tail = '';
+      gap = seen;
+    }
+    if (r[1] !== '') {
+      if (r[3] !== '') {
+        if (r[3] === tail) r = [r[0], `\u200b${r[1]}`, r[2], r[3], r[4]];
+        tail = r[4] === '[' || r[4] === ']' ? r[4] : '';
+      }
+      if (gap) {
+        first ??= ' ';
+        last = ' ';
+      }
+      if (first === undefined && r[3] !== '') first = r[3];
+      if (r[4] !== '') last = r[4];
+      seen = true;
+      gap = false;
+    }
+    if (r[2] !== '') {
+      tail = '';
+      gap = seen;
+    }
+    append(out, r);
+  }
+  out[3] = first ?? '';
+  out[4] = last;
+  return out;
+}
 // Run b after run a, into a (a fresh run of the caller's).
 function append(a, b) {
   if (b[1] === '') a[a[1] === '' ? 0 : 2] += b[0];
@@ -99,7 +163,7 @@ function runOf(nodes, depth, linked) {
   if (typeof nodes === 'string' || typeof nodes === 'number') return cut(esc(str(nodes)));
   if (Array.isArray(nodes)) {
     const runs = unwrap(nodes).map((n) => runOf(n, depth + 1, linked));
-    return runs.reduce(append, ['', '', '']);
+    return joinRuns(runs);
   }
   if (!isMap(nodes)) return ['', '', ''];
   const n = nodes;
@@ -166,7 +230,15 @@ function callout(b, c) {
     const line = [esc(oneLine(nonblank(b.title))), words].filter(Boolean).join(' — ');
     return join([line && `= ${line}`, rest]);
   }
-  return join([`[[${esc(calloutLabel(b))}${words && `: ${words}`}]]`, rest]);
+  const inside = `${esc(calloutLabel(b))}${words && `: ${words}`}`;
+  return join([`[[${inside}${endsInBracket(inside) ? ' ' : ''}]]`, rest]);
+}
+// Whether `s` ends in a ], past any zero-width spaces: a note's ]] right after it would read as one ] too
+// many, so a space goes between.
+function endsInBracket(s) {
+  let j = s.length - 1;
+  while (s[j] === '\u200b') j--;
+  return s[j] === ']';
 }
 
 // A block Fountain has no form for: its plain text as action, each equation in it as its TeX.
@@ -220,6 +292,11 @@ function titlePage(doc) {
   return rows.filter(Boolean).join('\n');
 }
 
+// A / and a * side by side, past any zero-width spaces, get one zero-width space more between them, so
+// a / before a mark's * and a * after it before a / never meet in a /* or */ that reads as a boneyard and
+// drops the words between; fromFountain, taking that one space out, reads the doc's own spaces back as they were.
+const apart = (s) => s.replace(/\/(?=\u200b*\*)/g, '/\u200b').replace(/\*(?=\u200b*\/)/g, '*\u200b');
+
 /**
  * The document as a Fountain screenplay: the title page, a blank line, then the script. `body: true`
  * leaves the title page out, as Zim's body does: the script alone, for a writer that reads only the
@@ -231,9 +308,11 @@ export function toFountain(doc, { body: bare = false } = {}) {
   // The scene level, read once: a level written as a long run of digits is read in one pass.
   const scene = first ? levelOf(first) : 4;
   const out = join(all.map((b) => block(b, { depth: 0, scene })));
-  const text = out === '' ? '' : `${out}\n`;
   const page = bare || !isMap(doc) ? '' : titlePage(doc);
-  return page ? `${page}\n\n${text}` : text;
+  // With no title page before it, a first line that reads as Key: value would open one and take the
+  // script's first block into the meta: it gets the ! that forces action, which fromFountain drops.
+  const text = out === '' ? '' : `${!page && KEY_LINE.test(out) ? '!' : ''}${out}\n`;
+  return apart(page ? `${page}\n\n${text}` : text);
 }
 
 export const writer = {
@@ -285,11 +364,9 @@ export const keeps = {
     words: {
       listed: [
         ['tone', "a setting, written as its label or its format's kind, which writers-keep-callouts.test.mjs checks; the schema types it as a plain string, so the test cannot tell its kind"],
-        ['verdict', 'a setting, written as the colour of the digits; the schema types it as a plain string, so the test cannot tell its kind'],
         ['lang', "a setting, written only as a fence's first word; the schema types it as a plain string, so the test cannot tell its kind"],
         ['kind', "a setting, written as the chart's shape; the schema types it as a plain string, so the test cannot tell its kind"],
         ['align', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
-        ['mode', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
         ['role', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
         ['id', "a block's name; the schema types it as a plain string, so the test cannot tell its kind"],
         ['source', 'a reference, written as an address or a short commit; the schema types it as a plain string, so the test cannot tell its kind'],

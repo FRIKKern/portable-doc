@@ -224,10 +224,11 @@ test('code holding a backtick, which toNorg writes in free form as `|a`b|`, read
   const stops = { blocks: [{ type: 'paragraph', content: [code('|a'), t('. '), code('b|')] }] };
   assert.equal(toNorg(stops, { body: true }), '`|a`. `b|`\n');
   assert.deepEqual(fromNorg(toNorg(stops, { body: true })), { doc: stops, notices: [] });
-  // A |` whose | a \ escapes closes no free form (\\| still does), so toNorg's \| stays text.
+  // A |` whose | a \ escapes closes no free form (\\| still does), so toNorg's \| stays text, and the code
+  // after it opens there, as after any punctuation a \ keeps as text.
   const barred = { blocks: [{ type: 'paragraph', content: [code('|a'), t('.|'), code('x')] }] };
   assert.equal(toNorg(barred, { body: true }), '`|a`.\\|`x`\n');
-  assert.deepEqual(read(toNorg(barred, { body: true })), [code('|a'), t('.|`x`')]);
+  assert.deepEqual(fromNorg(toNorg(barred, { body: true })), { doc: barred, notices: [] });
   assert.deepEqual(read('`|a`b\\|` x|`'), [code('a`b\\|` x')]);
   assert.deepEqual(read('`|a`b\\\\|`'), [code('a`b\\\\')]);
   // With no |` after it, `| is the plain code it always was.
@@ -306,4 +307,71 @@ test('a quote\'s last > line "— name", which toNorg writes for its cite, reads
   const n = 60_000;
   const read = underBudget(1000, () => fromNorg(`${'> a\n'.repeat(n)}> — ${'b '.repeat(n)}c\n`));
   assert.equal(read.doc.blocks[0].cite, `${'b '.repeat(n)}c`);
+});
+
+test('a mark right after punctuation toNorg escapes (a \\/ before _u_, a \\$ before `c`) opens, so the mark reads back', () => {
+  const read = (s) => fromNorg(s).doc.blocks[0].content;
+  const mark = (type, value) => (type === 'code' ? { type, value } : { type, children: [t(value)] });
+  const MARK = { strong: 'strong', em: 'em', underline: 'underline', strike: 'strikethrough', code: 'code' };
+  // Every punctuation character toNorg writes with a \ before a mark that follows it, before every mark.
+  for (const ch of '!$%&,-/<>\\]|}') {
+    for (const [mark_, type] of Object.entries(MARK)) {
+      const blocks = [{ type: 'paragraph', content: [{ type: 'text', value: `a ${ch}` }, { type: 'text', value: 'b', marks: [mark_] }, t(' c')] }];
+      const norg = toNorg({ blocks }, { body: true });
+      assert.ok(norg.startsWith(`a \\${ch}`), norg);
+      assert.deepEqual(read(norg), [t(`a ${ch}`), mark(type, 'b'), t(' c')], norg);
+    }
+  }
+  // The same with two marks: the escaped - is never read as a third mark of the chain before the code.
+  assert.deepEqual(read('a \\-/`b`/ c'), [t('a -'), { type: 'em', children: [{ type: 'code', value: 'b' }] }, t(' c')]);
+  // A bare letter or digit before an opener still keeps it as text, and so does an escaped one at a mark's start.
+  assert.deepEqual(read('a\\b*c* 1*d*'), [t('a\\b*c* 1*d*')]);
+  assert.deepEqual(read('*\\/_u_*'), [{ type: 'strong', children: [t('/'), { type: 'underline', children: [t('u')] }] }]);
+  // Many escapes, each before a mark: read in linear time.
+  const n = 40_000;
+  const doc = underBudget(1000, () => fromNorg(`${'x \\/_u_ '.repeat(n)}end`));
+  assert.equal(doc.doc.blocks[0].content.filter((node) => node.type === 'underline').length, n);
+});
+
+test('a mark right after a mark, a link or code that toNorg writes (/a//b/, {url}[a]*b*, {url}[a]`c`) opens, so both read back', () => {
+  const read = (s) => fromNorg(s).doc.blocks[0].content;
+  const mark = (type, value) => (type === 'code' ? { type, value } : { type, children: [t(value)] });
+  const TYPES = ['strong', 'em', 'underline', 'strikethrough', 'code'];
+  const A = { link: link('https://example.com/', 'a'), ...Object.fromEntries(TYPES.map((k) => [k, mark(k, 'a')])) };
+  // Every mark or link, then every mark glued to it: written and read back as the same two pieces.
+  for (const [name, first] of Object.entries(A)) {
+    for (const type of TYPES) {
+      const content = [t('x '), first, mark(type, 'b'), t(' y')];
+      const norg = toNorg({ blocks: [{ type: 'paragraph', content }] }, { body: true });
+      assert.deepEqual(read(norg), content, `${name} then ${type}: ${norg}`);
+    }
+  }
+  // A letter, or a sign no mark closed, before an opener still keeps it as text.
+  assert.deepEqual(read('a/b/ x --c- y'), [t('a/b/ x --c- y')]);
+  // Before code too: a - or / that ends no mark is text, and code opens only after one that does.
+  assert.deepEqual(read('foo-`bar`'), [t('foo-`bar`')]);
+  assert.deepEqual(read('https://a/`x`'), [t('https://a/`x`')]);
+  assert.deepEqual(read('*a foo-`x* y`'), [{ type: 'strong', children: [t('a foo-`x')] }, t(' y`')]);
+  assert.deepEqual(read('/*a*/`b`'), [{ type: 'em', children: [mark('strong', 'a')] }, mark('code', 'b')]);
+  assert.deepEqual(read('a /b foo/`x`'), [t('a '), mark('em', 'b foo'), mark('code', 'x')]);
+  // A sign that only looks like a closer, as the marks it might end never open or end past it, leaves the code as text.
+  assert.deepEqual(read('/a -b /c/ d-`x`'), [mark('em', 'a -b /c'), t(' d-`x`')]);
+  assert.deepEqual(read('-/a/`x`'), [t('-/a/`x`')]);
+  assert.deepEqual(read('/a /-b-`x`/'), [mark('em', 'a /-b-`x`')]);
+  // Code right after a mark ends before the next code the line holds, and inside the mark around it.
+  assert.deepEqual(read('/a/`b `c` d`'), [mark('em', 'a'), t('`b '), mark('code', 'c'), t(' d`')]);
+  assert.deepEqual(read('*x /a/`b* c`*'), [{ type: 'strong', children: [t('x '), mark('em', 'a'), t('`b')] }, t(' c`*')]);
+  // Code holding a backtick, which toNorg writes in free form, reads back without its bars after a mark too.
+  const free = [mark('em', 'a'), mark('code', 'b`c')];
+  assert.equal(toNorg({ blocks: [{ type: 'paragraph', content: free }] }, { body: true }), '/a/`|b`c|`\n');
+  assert.deepEqual(read('/a/`|b`c|`'), free);
+  assert.deepEqual(read('/a/`|b|` x'), [mark('em', 'a'), mark('code', '|b|'), t(' x')]);
+  // Many italic runs side by side: read in linear time.
+  const n = 40_000;
+  const doc = underBudget(1000, () => fromNorg(`x ${'/a/'.repeat(n)} end`));
+  assert.equal(doc.doc.blocks[0].content.filter((node) => node.type === 'em').length, n);
+  // And many italic runs each with code right after it, or with a backtick that ends no code: linear too.
+  const coded = underBudget(1000, () => fromNorg(`x ${'/a/`b`'.repeat(n)} end`));
+  assert.equal(coded.doc.blocks[0].content.filter((node) => node.type === 'code').length, n);
+  underBudget(1000, () => fromNorg(`x ${'/a/`b '.repeat(n)}`));
 });

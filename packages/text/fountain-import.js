@@ -11,7 +11,9 @@
 //   !forced action, any other lines           action: paragraphs, line breaks kept, each line's leading ! dropped
 //   *i* **b** ***both*** _u_                  em, strong, both, underline
 //   ===                                       a page break: a divider
-//   [[notes]] /* boneyard */                  left out, one notice each
+//   [[notes]] /* boneyard */                  left out, one notice each; [\u200b[ and ]\u200b], as toFountain
+//                                             writes brackets in a doc's words, read as [[ and ]], and
+//                                             /\u200b* and *\u200b/ as /* and */
 // Every line is charged to the import's work meter (import-work.js) before it is read, every inline run
 // and every note or boneyard dropped as it is read; where the work passes the budget the rest is one plain
 // paragraph with the budget's notice. Each closer is searched for once from where the last search stopped,
@@ -52,6 +54,18 @@ function unnumbered(s) {
 // A cue's name: the @ that forces it and the ^ of dual dialogue dropped, its extensions kept.
 const cueName = (s) => (s.endsWith('^') ? s.slice(0, -1).trimEnd() : s).replace(/^@/, '');
 
+// Whether the [[ or ]] at `at` starts on the bracket that ends a pair toFountain escaped (zero-width spaces, then
+// the same bracket, before it) and the same bracket follows it, so the note's own [[ or ]] is the one after:
+// [\u200b[[[ opens at its last [[, ]\u200b]]] closes at its last ]], and ]\u200b]] still closes at its ]].
+// Each check walks back over the spaces just before one bracket, so the checks of a whole scan stay linear.
+function escapedAt(s, at) {
+  if (s[at + 2] !== s[at]) return false;
+  let i = at - 1;
+  if (s[i] !== '\u200b') return false;
+  while (s[i] === '\u200b') i--;
+  return s[i] === s[at];
+}
+
 /** A Fountain screenplay as { doc, notices }. `limits`: the import's limits or its work meter. Never throws. */
 export function fromFountain(fountain, limits) {
   const meter = meterFor(limits);
@@ -67,8 +81,13 @@ export function fromFountain(fountain, limits) {
     let from = 0;
     let count = 0;
     let first = -1;
+    const brackets = open === '[[';
     for (let at = src.indexOf(open); at !== -1; at = src.indexOf(open, from)) {
-      const end = src.indexOf(shut, at + open.length);
+      // A [ that ends toFountain's [\u200b[ is the doc's own, so no note opens there; likewise for ]\u200b].
+      while (brackets && at !== -1 && escapedAt(src, at)) at = src.indexOf(open, at + 1);
+      if (at === -1) break;
+      let end = src.indexOf(shut, at + open.length);
+      while (brackets && end !== -1 && escapedAt(src, end)) end = src.indexOf(shut, end + 1);
       if (end === -1 || !meter.spend(end + shut.length - from)) break;
       kept.push(src.slice(from, at));
       if (first === -1) first = kept.join('').split('\n').length;
@@ -79,6 +98,11 @@ export function fromFountain(fountain, limits) {
     src = kept.join('') + src.slice(from);
     notices.push({ code, importer: 'fountain', path: '', line: first, count, fix: `${what}; it is left out of the doc` });
   }
+  // The zero-width space toFountain writes after a [ or ] that the same bracket follows, past any more, taken
+  // out once the notes are cut: a [[ in the doc's words reads back as [[, and its own zero-width spaces stay.
+  src = src.replace(/([[\]])\u200b(?=\u200b*\1)/g, '$1');
+  // Likewise the one toFountain writes between a / and a * side by side, so no /* or */ it wrote is a boneyard.
+  src = src.replace(/\*\u200b(?=\u200b*\/)/g, '*').replace(/\/\u200b(?=\u200b*\*)/g, '/');
 
   const all = src.split('\n');
   if (all.at(-1) === '') all.pop();
@@ -151,7 +175,7 @@ export function fromFountain(fountain, limits) {
   for (const { key, values } of page) {
     const words = values.map((v) => plain(inline(v)).trim()).filter(Boolean);
     if (!words.length) continue;
-    const name = KEYS[key] ?? key.replace(/\s+/g, '_');
+    const name = Object.hasOwn(KEYS, key) ? KEYS[key] : key.replace(/\s+/g, '_');
     if (name === 'title') title = words.join(' ');
     else meta[name] = name === 'author' && words.length > 1 ? words : words.join(name === 'contact' ? '\n' : ' ');
   }

@@ -16,7 +16,10 @@ import { cellContent, heldText, itemContent, listChildren, tableParts } from '..
 // MoinMoin 1.9's smileys, which it draws as icons when they stand alone.
 const SMILEY = /(?<!\S)(?:X-\(|:D|<:\(|:o|:\)\)|:\(|:\)|B\)|;\)|\/!\\|<!>|\(!\)|:-\?|:\\|>:>|\|\)|:-\)\)|:-\(|:-\)|B-\)|;-\)|\|-\)|\(\.\/\))(?!\S)/u.source;
 // Runs MoinMoin reads as markup: quote runs, __ ,, ^ ` --( )-- ~- -~ ~+ +~ << >>, and each [ ] { } |.
-const RUN = /(?:'{2,}|_{2,}|,{2,}|-{2,}\(|\)-{2,}|~[-+]|[-+]~|<{2,}|>{2,}|[\^`[\]{}|])+/u.source;
+// A --( is looked for only where its run of - starts or right after a ~- (the one run that ends inside a run
+// of -): from any later - it is found only when it is from the first, so a long run of - is read once, not
+// once for each - in it.
+const RUN = /(?:'{2,}|_{2,}|,{2,}|(?<![^~]-)-{2,}\(|\)-{2,}|~[-+]|[-+]~|<{2,}|>{2,}|[\^`[\]{}|])+/u.source;
 // A ! before one is doubled: MoinMoin reads the second as the word's escape, the first as written. Only a
 // letter or digit after it goes on the word, as the importer reads it: a __ after it is wrapped, so it ends there.
 const CAMEL = /(?<![\p{L}\p{N}_])(?:\p{Lu}[\p{Ll}\p{N}]+){2,}(?![\p{L}\p{N}])/u.source;
@@ -54,6 +57,12 @@ function fenced(text, opener = '') {
 // A __ or ,, mark's own character at the end of its words would join its closer into a longer run, read early.
 // At the start it needs nothing: the closer is searched for after the opener, so ___x__ reads as _x.
 const EDGE = { __: '_', ',,': ',' };
+// A '' or ''' mark's words ending on a lone ' (a run of two or more is already wrapped, or is a mark inside
+// closing) would make its closer a longer run, not read as the closer; a lone ' at the start of an italic's
+// words would make its opener ''', read as bold. Those are wrapped. A bold's opener stays ''' before a lone ':
+// the importer and MoinMoin read '''' as ''' and a '.
+const QUOTE_END = /(?<!')'$/;
+const QUOTE_START = /^'(?!')/;
 // A mark around escaped text, spaces outside; a mark whose closer the text holds is left off, and its own
 // character at the end of the words is wrapped.
 function mark([open, close], s) {
@@ -61,7 +70,11 @@ function mark([open, close], s) {
   if (core === '' || (close[0] !== "'" && core.includes(close))) return s;
   const lead = s.length - s.trimStart().length;
   const edge = EDGE[open];
-  const words = edge && core.endsWith(edge) ? `${core.slice(0, -1)}${wrap(edge)}` : core;
+  let words = edge && core.endsWith(edge) ? `${core.slice(0, -1)}${wrap(edge)}` : core;
+  if (open[0] === "'") {
+    if (QUOTE_END.test(words)) words = `${words.slice(0, -1)}${wrap("'")}`;
+    if (open === "''" && QUOTE_START.test(words)) words = `${wrap("'")}${words.slice(1)}`;
+  }
   return `${s.slice(0, lead)}${open}${words}${close}${s.slice(lead + core.length)}`;
 }
 const BOLD = ["'''", "'''"];
@@ -88,10 +101,12 @@ function target(href) {
   const file = url.replace(/^\.\//, '');
   return OUTSIDE.test(file) ? null : `attachment:${encode(file)}`;
 }
-// [[target|words]]; words holding a | or ] (which would end them) put the link after them.
+// [[target|words]]; words holding a | or ] (which would end them) put the link after them. A link with no
+// words is [[target]], which MoinMoin shows as its address, so the address is not lost.
 function link(href, words) {
   const at = target(href);
-  if (at === null || words.trim() === '') return words;
+  if (at === null) return words;
+  if (words.trim() === '') return `${words}[[${at}]]`;
   return /[|\]]/.test(words) ? `${words} [[${at}]]` : `[[${at}|${words.trim()}]]`;
 }
 
@@ -122,7 +137,7 @@ const ADDRESS = /https?:\/\//gu;
 const ADDRESS_BEFORE = /(?:[\p{L}\p{N}]|(?<!_)_)$/u;
 function guard(s, next) {
   let out = s;
-  if ((out.endsWith('_') && next.startsWith('__')) || (out.endsWith(',') && next.startsWith(',,'))) out = `${out.slice(0, -1)}${wrap(out.at(-1))}`;
+  if ((out.endsWith('_') && next.startsWith('__')) || (out.endsWith(',') && next.startsWith(',,')) || (out.endsWith("'") && next.startsWith("''"))) out = `${out.slice(0, -1)}${wrap(out.at(-1))}`;
   if (next === '' || ADDRESS_STOP.test(next[0]) || out === '' || ADDRESS_STOP.test(out.at(-1))) return out;
   // The words since the last character an address cannot hold: an address the importer starts there runs to the end.
   let from = out.length;
@@ -138,16 +153,22 @@ function joined(pieces) {
   if (pieces.every((p) => p.raw !== undefined)) return bare(pieces.map((p) => p.raw).join(''));
   let out = '';
   let words = null;
+  // Whether out ends in a '' or ''' closer, kept from the last written piece: asking out.endsWith would flatten
+  // the whole paragraph so far on every piece, a square on a long run of marks and words.
+  let quoted = false;
   for (const p of pieces) {
     if (p.raw !== undefined) words = (words ?? '') + p.raw;
     else {
-      if (words !== null) out += guard(esc(words), p.out);
+      if (words !== null) out += guard(after(quoted, esc(words)), p.out);
       words = null;
       out += p.out;
+      quoted = p.out.endsWith("''");
     }
   }
-  return written(words === null ? out : out + esc(words));
+  return written(words === null ? out : out + after(quoted, esc(words)));
 }
+// Escaped words right after a '' or ''' closer: a ' they start with would make the closer a longer run, so it is wrapped.
+const after = (quoted, s) => (quoted && s.startsWith("'") ? `${wrap("'")}${s.slice(1)}` : s);
 
 function leaf(n, linked) {
   let text = leafValue(n);
@@ -294,8 +315,15 @@ function table(b) {
   }).join('||')}||`;
   return [...(head.length ? [row(head, true)] : []), ...cells.map((r) => row(r, false))].join('\n');
 }
+// The source without its last line ends, cut in one walk back from the end: /\n+$/ tried again from
+// each line end of a long run inside the source, so a hostile one took time squared.
+function trimEndNewlines(s) {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end -= 1;
+  return s.slice(0, end);
+}
 function code(b) {
-  const text = codeSource(b).replace(/\n+$/, '');
+  const text = trimEndNewlines(codeSource(b));
   if (text.trim() === '') return '';
   const named = str(fieldOf(b, 'lang')).trim();
   const lang = /^[\w+-]+$/.test(named) ? named : text.startsWith('#!') ? 'text' : '';
@@ -410,11 +438,9 @@ export const keeps = {
     words: {
       listed: [
         ['tone', "a setting, written as its label or its format's kind, which writers-keep-callouts.test.mjs checks; the schema types it as a plain string, so the test cannot tell its kind"],
-        ['verdict', 'a setting, written as the colour of the digits; the schema types it as a plain string, so the test cannot tell its kind'],
         ['lang', "a setting, written only as a fence's first word; the schema types it as a plain string, so the test cannot tell its kind"],
         ['kind', "a setting, written as the chart's shape; the schema types it as a plain string, so the test cannot tell its kind"],
         ['align', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
-        ['mode', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
         ['role', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
         ['id', "a block's name; the schema types it as a plain string, so the test cannot tell its kind"],
         ['source', 'a reference, written as an address or a short commit; the schema types it as a plain string, so the test cannot tell its kind'],

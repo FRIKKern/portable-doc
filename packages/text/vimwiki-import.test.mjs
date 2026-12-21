@@ -208,8 +208,8 @@ test('a quote\'s last line "— name", which toVimwiki writes for its cite, read
   assert.deepEqual(read(written), [quote([t('Leave no trace.')], 'Ranger Ada')]);
   // A cite holding markup toVimwiki escapes as `code` reads back as its words; a > quote and more blank lines too.
   const marked = toVimwiki({ blocks: [quote([t('Two lines\nof words')], 'A*B & [co]'), { type: 'paragraph', content: [t('After.')] }] });
-  assert.equal(marked, '    Two lines\n    of words\n\n    — A`*`B & `[`co`]`\n\nAfter.\n');
-  assert.deepEqual(read(marked), [quote([t('Two lines of words')], 'A*B & [co]'), { type: 'paragraph', content: [t('After.')] }]);
+  assert.equal(marked, '    Two lines<br>\n    of words\n\n    — A`*`B & `[`co`]`\n\nAfter.\n');
+  assert.deepEqual(read(marked), [quote([t('Two lines\nof words')], 'A*B & [co]'), { type: 'paragraph', content: [t('After.')] }]);
   assert.deepEqual(read('> Words.\n\n\n> — Ada\n'), [quote([t('Words.')], 'Ada')]);
   // Not a cite: a "—" line in the quote itself, one with more quoted lines under it, an unquoted one, or a lone dash.
   assert.deepEqual(read('    Words.\n    — Ada\n'), [quote([t('Words. — Ada')])]);

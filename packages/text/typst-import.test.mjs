@@ -269,3 +269,48 @@ test('#super[…] and #sub[…] read back as text marked sup and sub, so H₂O a
   assert.equal(got.blocks[0].content.length, 2 * n + 1);
   assert.deepEqual(got.blocks[0].content.slice(0, 3), [t('x'), sup('2'), sub('3')]);
 });
+
+test('a / at the end of bold words, or of words before a bold run, is escaped, so no /* opens a comment that eats the rest of the line', () => {
+  const S = (value) => ({ type: 'strong', children: [{ type: 'text', value }] });
+  const cases = [
+    [S('a/')],
+    [S('//')],
+    [S('a//')],
+    [{ type: 'text', value: 'a/', marks: ['strong'] }],
+    [{ type: 'text', value: 'a/' }, S('b')],
+    [{ type: 'text', value: 'a/' }, S('/b')],
+  ];
+  for (const run of cases) {
+    const doc = { blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'Pack ' }, ...run, { type: 'text', value: ' before noon' }] }] };
+    const typst = toTypst(doc);
+    assert.doesNotMatch(typst, /(?<!\\)(?:\\\\)*\/\*/, typst);
+    const back = fromTypst(typst).doc;
+    assert.equal(toPlainText(back).trim(), toPlainText(doc).trim(), typst);
+  }
+});
+
+test('words ending in / before words opening with / read back with both, and 160,000 such pieces are written in linear time', () => {
+  const doc = { blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'a/' }, { type: 'text', value: '/b', marks: ['em'] }, { type: 'text', value: '/c' }] }] };
+  const typst = toTypst(doc);
+  assert.doesNotMatch(typst, /(?<!\\)(?:\\\\)*\/[/*]/, typst);
+  assert.equal(toPlainText(fromTypst(typst).doc).trim(), toPlainText(doc).trim(), typst);
+  const n = 160_000;
+  const content = Array.from({ length: n }, (_, i) => (i % 2 ? { type: 'strong', children: [{ type: 'text', value: 'b/' }] } : { type: 'text', value: 'a/' }));
+  const big = underBudget(1000, () => toTypst({ blocks: [{ type: 'paragraph', content }] }));
+  assert.doesNotMatch(big, /(?<!\\)(?:\\\\)*\/[/*]/);
+  assert.equal(big.split('\\/').length - 1, n);
+});
+
+test('an empty ** or __ between words leaves one text node: a mark turned off joins the words on each side', () => {
+  for (const [src, value] of [
+    ['a__b', 'ab'],
+    ['p *__* q', 'p  q'],
+    ['see ** here', 'see  here'],
+  ]) {
+    const { doc } = fromTypst(src);
+    assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [t(value)] }], src);
+    assert.ok(validate(doc).ok, src);
+  }
+  // A mark that is still on keeps its own node.
+  assert.deepEqual(fromTypst('a *b* c').doc.blocks, [{ type: 'paragraph', content: [t('a '), { type: 'strong', children: [t('b')] }, t(' c')] }]);
+});

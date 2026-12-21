@@ -161,3 +161,18 @@ test('code, a code tab, a diff or a displayed equation holding a long run of lin
   assert.equal(toNorg([{ type: 'code', value: run }]), '');
   assert.equal(toNorg([{ type: 'code', value: '' }]), '');
 });
+
+test('a modifier that ends a text run is escaped, as the mark or words after it decide whether it opens: the run reads back as written', async () => {
+  const { fromNorg } = await import('./norg-import.js');
+  const back = (content) => fromNorg(toNorg([p(...content)])).doc.blocks[0].content;
+  // A ` before a bold run opened code that ran to the next `, swallowing the bold and the words.
+  assert.equal(toNorg([p(t('a `'), t('b', ['strong']), t(' c` d'))]), 'a \\`*b* c` d\n');
+  assert.deepEqual(back([t('a `'), t('b', ['strong']), t(' c` d')]), [t('a `'), { type: 'strong', children: [t('b')] }, t(' c` d')]);
+  assert.deepEqual(back([t('a `'), t('b', ['em']), t(' c` d')]), [t('a `'), { type: 'em', children: [t('b')] }, t(' c` d')]);
+  // Inside a bold run too: its last ` was left bare and opened code past the run's end.
+  assert.equal(toNorg([p(t('x '), t('{``', ['strong']), t('!`)'))]), 'x *\\{\\`\\`*\\!\\`)\n');
+  assert.deepEqual(back([t('x '), t('{``', ['strong']), t('!`)')]), [t('x '), { type: 'strong', children: [t('{``')] }, t('!`)')]);
+  // A run's last ^ escapes the same way; one before a space inside a run is still written bare.
+  assert.equal(toNorg([p(t('a ^'), t('b', ['em']), t(' c^ d'))]), 'a \\^/b/ c\\^ d\n');
+  assert.equal(toNorg([p(t('a ^ b - c'))]), 'a ^ b - c\n');
+});

@@ -8,8 +8,8 @@
 //          and its [group('…')] (a [private] recipe or one named _x is left out, as just --list does);
 //   both   variable assignments (=, :=, ::=, ?=, +=, != in make; := in just) with a # comment after or above
 //          as their help, and include, -include, import and mod lines, listed as words and never read.
-//          A variable whose name holds KEY, TOKEN, SECRET or PASSWORD has its default shown as "(set)", and the
-//          password of a URL anywhere is shown as (hidden) (url-secret.js).
+//          A variable or a just recipe parameter whose name holds KEY, TOKEN, SECRET or PASSWORD has its default
+//          shown as "(set)", and the password of a URL anywhere is shown as (hidden) (url-secret.js).
 // Written: the file name as the title; a Targets (or Recipes) table, one more under a heading for each group;
 // a Variables table; an Includes list. Recipe bodies (lines led by a tab, or in a justfile any indented line)
 // are never shown. Every line is charged to the import's work meter (import-work.js) before it is read, and
@@ -18,7 +18,7 @@
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
-import { hideUrlPassword } from './url-secret.js';
+import { hideUrlPassword, maskedImport } from './url-secret.js';
 
 /** The work of one source line over its length. */
 export const LINE_WORK = 8;
@@ -35,6 +35,13 @@ const MAKE_SKIP = /^(?:ifn?eq|ifn?def|else|endif|vpath|unexport|undefine)\b/;
 const JUST_SKIP = /^(?:set|alias|unexport)\s/;
 // A variable named so holds a secret: its default is shown as (set), as the Dockerfile import does.
 const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD/i;
+// A just recipe parameter as written, its default shown as (set) when its name (after a + * or $) is one of those.
+// Each is hidden on its own, so the , that joins them is never read as part of a name=value it follows.
+const paramOf = (p) => {
+  const eq = p.indexOf('=');
+  return eq !== -1 && SECRET_NAME.test(p.slice(0, eq)) ? `${p.slice(0, eq)}=(set)` : hideUrlPassword(p);
+};
+const shown = (value) => (value ? [{ type: 'text', value }] : []);
 
 // Where `#` starts a comment in `s` (quotes kept whole in a justfile; \# kept in a Makefile), or -1.
 function commentAt(s, just) {
@@ -88,7 +95,11 @@ export const isJustfile = (name) => /(?:^|[/\\])\.?justfile$|\.just$/i.test(type
  * Makefile; `title` the doc's title (the file name). `limits` are the import's limits or its meter. Never
  * throws, runs nothing, reads no file and fetches nothing.
  */
-export function fromMakefile(text, limits, { title, just = false } = {}) {
+export function fromMakefile(text, limits, options = {}) {
+  return maskedImport(read, text, limits, options);
+}
+
+function read(text, limits, { title, just = false } = {}) {
   const meter = meterFor(limits);
   const lines = (typeof text === 'string' ? text : '').replace(/^\uFEFF/, '').split(/\r\n?|\n/);
   const targets = new Map();
@@ -188,7 +199,7 @@ export function fromMakefile(text, limits, { title, just = false } = {}) {
           const rest = s.slice(colon + 1);
           const at = commentAt(rest, true);
           const help = words(attrs.doc ?? helpOf(''));
-          addTarget(head[0], { help, params: head.slice(1).join(', '), deps: words(at === -1 ? rest : rest.slice(0, at)), group: attrs.group ?? '' });
+          addTarget(head[0], { help, params: head.slice(1).map(paramOf).join(', '), deps: words(at === -1 ? rest : rest.slice(0, at)), group: attrs.group ?? '' });
         }
       } else {
         const colon = s.indexOf(':');
@@ -216,7 +227,7 @@ export function fromMakefile(text, limits, { title, just = false } = {}) {
   const table = (head, rows) => {
     if (rows.length && meter.spend((rows.length + 1) * head.length * CELL_WORK)) blocks.push({ type: 'table', head: head.map((h) => t(h)), rows });
   };
-  const rowOf = (name, r) => (just ? [code(name), t(r.help), t(r.params), t([...r.deps].join(' '))] : [code(name), t(r.help), t([...r.deps].join(' ')), t(phony.has(name) ? 'yes' : '')]);
+  const rowOf = (name, r) => (just ? [code(name), t(r.help), shown(r.params), t([...r.deps].join(' '))] : [code(name), t(r.help), t([...r.deps].join(' ')), t(phony.has(name) ? 'yes' : '')]);
   const head = just ? ['Recipe', 'Help', 'Parameters', 'Dependencies'] : ['Target', 'Help', 'Prerequisites', 'Phony'];
   if (targets.size) {
     blocks.push({ type: 'heading', level: 1, content: t(just ? 'Recipes' : 'Targets') });

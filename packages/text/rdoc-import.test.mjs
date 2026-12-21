@@ -209,3 +209,21 @@ test('anything at all reads without throwing, as a valid doc', () => {
     assert.equal(validate(fromRdoc(s).doc).ok, true, JSON.stringify(s) ?? 'undefined');
   }
 });
+
+test('a long run of words joined by _ . or - reads in linear time, a word[address] in it still a link', () => {
+  for (const unit of ['a_', 'ab.', 'a-']) {
+    const run = unit.repeat(200_000 / unit.length);
+    const { doc } = underBudget(250, () => fromRdoc(run));
+    assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [t(run)] }]);
+  }
+  const { doc } = fromRdoc('see a_b.c-d foo[https://x.example/] and x_y[https://y.example/] end');
+  assert.deepEqual(doc.blocks[0].content, [t('see a_b.c-d '), link('https://x.example/', 'foo'), t(' and '), link('https://y.example/', 'x_y'), t(' end')]);
+});
+
+test('an address RDoc will not link is passed over once: a link: inside it starts no new scan of the rest', () => {
+  const run = `https://x/a\\*${'link:/'.repeat(40_000)}`;
+  const { doc } = underBudget(250, () => fromRdoc(run));
+  assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [{ type: 'link', href: 'https://x/a', children: [t('https://x/a')] }, t(`*${'link:/'.repeat(40_000)}`)] }]);
+  // An address after a space is its own: the one before it, not linked, leaves it linked.
+  assert.deepEqual(fromRdoc('link:/a link:ok.html\n').doc.blocks[0].content, [t('link:/a '), { type: 'link', href: './ok.html', children: [t('ok.html')] }]);
+});
