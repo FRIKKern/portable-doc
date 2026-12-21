@@ -93,8 +93,7 @@ export interface PortableDocProps {
   /** With headingIds, written before every heading id (`post-1-install`), so two docs
    * on one page keep distinct anchors. Anything but letters, digits, - and _ is ignored. */
   idPrefix?: string
-  /** Write `loading="lazy" decoding="async"` on every image, so a long doc
-   * does not fetch all its pictures on open. Off by default. */
+  /** Load field images lazily too. Image blocks already load lazily. */
   lazyImages?: boolean
   /** Write each heading this many levels deeper (1: h1 becomes h2), capped at
    * h6, so a doc can sit under a page's own h1. A whole number 0 to 5; any
