@@ -10,8 +10,9 @@ import { threadMicros } from './thread-cpu.mjs';
 // fast machine, so the two runs of a pair often met different moments: on linear code under load, single pairs
 // read up to 7.6x, and row 205 failed once in CI on unchanged code. At 32 the small runs take several ms and the
 // same pairs read at most 5.0x. Sizes (256 and 1024), the 4x step and the 6x bar do not change.
-// scripts/url-mask-growth-runs.test.mjs keeps every small run above half the CPU reference's time.
-export const GROWTH_REPEATS = 32;
+// At 32 the small JSON run sometimes fell just below half the CPU reference time on CI. Double the work
+// at both sizes to give it room above the floor in scripts/url-mask-growth-runs.test.mjs.
+export const GROWTH_REPEATS = 64;
 
 // One run at size n: the reader GROWTH_REPEATS times, checked each time, in this thread's CPU microseconds.
 function repeated(read, source, expected) {
