@@ -100,7 +100,8 @@ async function replay(t) {
       }
       const before = traces(previous).shared.hidden;
       const after = next === shown ? before : trace(source, next).hidden;
-      const actual = live.urlPasswords(source).map(({ start, end }) => [start, end]);
+      // This step ends at the pinned shared revision. The live spans are checked in pairTail.
+      const actual = shared.urlPasswords(source).map(({ start, end }) => [start, end]);
       verify(before, actual, owners);
       assert.deepEqual(actual, after);
       expected.shared = [source, next, target];
@@ -170,6 +171,36 @@ async function replay(t) {
     }
     assert.deepEqual(current, expected);
   }
+  // A secret pair that starts inside a user:password span and runs past it (https://u:ab@h;password=x@Synth9) is
+  // hidden to its end, or to the | or , before the next URL. Only these rows change, only at the shared exit, and
+  // each only to its historical target. The pair's value owns every newly hidden character.
+  const pairTailRows = {
+    table: [193, 194, 195],
+    sweep: [5208, 5212, 5216, 5220, 5224, 5228, ...Array.from({ length: 12 }, (_, k) => 5256 + 4 * k)],
+    verdict: [],
+    history: [7, 8, 9, 10, 11, 12],
+  };
+  const pairTails = { table: 0, sweep: 0, verdict: 0, history: 0 };
+  function pairTail(group, i, previous, current) {
+    if (!previous.shared) return previous;
+    const [source, prior, target] = previous.shared;
+    const before = traces({ shared: previous.shared }).shared.hidden;
+    const actual = live.urlPasswords(source).map(({ start, end }) => [start, end]);
+    if (!pairTailRows[group].includes(i)) {
+      verify(before, actual, []);
+      assert.deepEqual(actual, before);
+      return previous;
+    }
+    const next = current.shared[1];
+    assert.notEqual(next, prior);
+    assert.equal(next, target);
+    const value = source.indexOf('=') + 1;
+    assert.match(source.slice(value), /^[^&;#\s"'`<>\\]+$/);
+    verify(before, actual, [[value, source.length]]);
+    assert.deepEqual(actual, trace(source, next).hidden);
+    pairTails[group]++;
+    return { ...previous, shared: [source, next, target] };
+  }
   function check(row, fixture, hash, delta, index, group = 'verdict') {
     const before = matrix(old, row);
     hash?.update(JSON.stringify(before));
@@ -179,7 +210,7 @@ async function replay(t) {
     const current = matrix(live, row);
     const prior = matrix(shared, row);
     activate(group, index, previous, prior);
-    shell(group, index, prior, current);
+    shell(group, index, pairTail(group, index, prior, current), current);
     if (!fixture) return gaps;
     assert.equal(gaps, fixture.parentGaps);
     return Object.entries(traces(current)).filter(([, exit]) => exit.shown !== exit.target).map(([key]) => key).join(' ');
@@ -226,7 +257,8 @@ async function replay(t) {
       const previous = historicalOutputs(parent, row);
       const prior = historicalOutputs(shared, row);
       activate('history', ++historyIndex, previous, prior);
-      shell('history', historyIndex, prior, historicalOutputs(live, row));
+      const current = historicalOutputs(live, row);
+      shell('history', historyIndex, pairTail('history', historyIndex, prior, current), current);
       return compare(before, previous);
     }));
     assert.equal(changed.length, differences);
@@ -234,6 +266,7 @@ async function replay(t) {
   assert.equal(jsonChanges, 42);
   assert.deepEqual(shellChanges, { table: 22, sweep: 88, verdict: 3, history: 4 });
   assert.deepEqual(changed, { table: 1, sweep: 0, verdict: 1, history: 0 });
+  assert.deepEqual(pairTails, { table: 3, sweep: 18, verdict: 0, history: 6 });
   assert.equal(historyHash.digest('hex'), '75f37ae119d87356db86fc8ab9fc1ef9d829a9afa510fc361054efdcfbaa868a');
   const fields = diagnose('archived fields', () => exits(old));
   const names = [
@@ -259,7 +292,7 @@ if (process.argv.includes('--mask-worker')) {
   let ran = false;
   await test(title, t => {
     runProbes(new URL(import.meta.url));
-    t.diagnostic('42 JSON changes, 117 shell changes and 2 shared changes (table 204 and verdict 15), 14,882 comparisons including 4,635 shell counts, 209 table and 5,314 sweep inputs');
+    t.diagnostic('42 JSON changes, 117 shell changes, 2 shared changes (table 204 and verdict 15) and 27 pair tails, 14,882 comparisons including 4,635 shell counts, 209 table and 5,314 sweep inputs');
     ran = true;
   });
   assert.ok(ran, 'skipped baseline');

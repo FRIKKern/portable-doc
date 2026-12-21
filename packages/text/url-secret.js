@@ -13,11 +13,19 @@ const PASSWORD_CHAR = /[A-Za-z0-9+_.~%-]/;
 const WORD_END = /[\s"'`<>\\]/;
 // A password already shown hidden, by these importers or by redact: not one to find again.
 const SHOWN_HIDDEN = /^(?:\(hidden\)|%28hidden%29|hidden|\[redacted [a-z]+\])$/i;
+const SHOWN_HIDDEN_AT = /(?:\(hidden\)|%28hidden%29|hidden|\[redacted [a-z]+\])/iy;
 // A pair whose name holds a secret word, and its value: after ? & or ; (spaces allowed after it) or at a word's start
 // (libpq "host=h password=x", ADO "Password=x;Server=h", Azure AccountKey=, a ?sig=). Its name is bounded.
 // One separator character before the name, never a run of them, so a long run of white space is not rescanned.
 const PAIR = /(^|[?&;\s])([A-Za-z_][\w.-]{0,64})=([^&;#\s"'`<>\\]*)/g;
 const SECRET_PAIR = /pass(?:word|wd)?$|^pwd$|secret|token|api[-_]?key|^key$|^auth$|credential|accountkey|accesskey|^sig$|signature/i;
+// A pair read again inside another pair's value: only a ? starts one there (a value holds no & ; or white space).
+const INNER_PAIR = /\?([A-Za-z_][\w.-]{0,64})=/y;
+
+// A name that names the secret (SharedAccessKeyName, PasswordFile) is not one.
+function secretPair(name, value) {
+  return !!value && SECRET_PAIR.test(name) && !/(?:name|file|path)$/i.test(name) && !SHOWN_HIDDEN.test(value);
+}
 
 /** The secret spans of the URLs in `text`: [{ start, end }], in order, not overlapping; one shown hidden already is left out. */
 function previousPasswords(text) {
@@ -25,6 +33,8 @@ function previousPasswords(text) {
   if (typeof text !== 'string') return spans;
   // The user-part spans found only by reading through a // (none would be found without it).
   const readThrough = new Set();
+  // Where each URL with a scheme starts, in order: the next URL of a list.
+  const urlStarts = [];
   for (let at = text.indexOf('://'); at !== -1; ) {
     let s = at;
     while (s > 0 && SCHEME.test(text[s - 1])) s--;
@@ -72,6 +82,7 @@ function previousPasswords(text) {
     // A : before the first / that is only a port (h:8443/u/@me) is no password.
     const portOnly = colonBeforeSlash !== -1 && atBeforeSlash === -1 && firstSlash !== -1 && /^\d+$/.test(text.slice(colonBeforeSlash + 1, firstSlash));
     const userEnd = colonBeforeSlash !== -1 && lastAtBeforeSlash !== -1 && colonBeforeSlash < lastAtBeforeSlash ? lastAtBeforeSlash : atBeforeSlash !== -1 ? atBeforeSlash : colonBeforeSlash !== -1 && !portOnly ? lastAt : -1;
+    if (s !== at) urlStarts.push(s);
     if (s !== at && userEnd > at + 3) {
       const colon = text.indexOf(':', at + 3);
       // The password after user:, or the whole user part when it has no : and reads as a token (a digit and 8 or more
@@ -91,21 +102,79 @@ function previousPasswords(text) {
   PAIR.lastIndex = 0;
   const pairs = [];
   for (let m; (m = PAIR.exec(text)); ) {
-    // A name that names the secret (SharedAccessKeyName, PasswordFile) is not one.
-    if (!m[3] || !SECRET_PAIR.test(m[2]) || /(?:name|file|path)$/i.test(m[2]) || SHOWN_HIDDEN.test(m[3])) continue;
+    if (!secretPair(m[2], m[3])) continue;
     const start = m.index + m[1].length + m[2].length + 1;
     pairs.push({ start, end: start + m[3].length });
   }
   if (!pairs.length) return spans;
   // Merge the two ordered lists, dropping a pair inside a user-part span. A pair that starts inside a span found by
   // reading through a // and ends past it grows that span to the pair's end: without the read-through the pair was
-  // hidden whole, so none of its value is shown now either.
+  // hidden whole, so none of its value is shown now either. Any other pair that starts inside a span and ends past
+  // it is kept aside: its tail is hidden below.
   const all = [];
+  const dropped = [];
   for (let a = 0, b = 0; a < spans.length || b < pairs.length; ) {
-    const take = b >= pairs.length || (a < spans.length && spans[a].start <= pairs[b].start) ? spans[a++] : pairs[b++];
+    const isPair = !(b >= pairs.length || (a < spans.length && spans[a].start <= pairs[b].start));
+    const take = isPair ? pairs[b++] : spans[a++];
     const last = all.at(-1);
     if (last && take.start < last.end) {
       if (readThrough.has(last) && take.end > last.end) all[all.length - 1] = { start: last.start, end: take.end };
+      else if (isPair && take.end > last.end) dropped.push(take);
+      continue;
+    }
+    all.push(take);
+  }
+  if (!dropped.length) return all;
+  return union(all, pairTails(text, dropped, spans, readThrough, urlStarts));
+}
+
+// The tails of the pairs that start inside a user-part span (https://u:ab@h;password=x@tail) and run past it. Such
+// a pair's value is hidden up to the next URL of a list and its | or , separator, never into them, and the pairs that
+// value held from that URL on are read again, as if the value had ended before it (|https://a:p@d/x?token=t2 hides t2).
+// Only spans are added: every position hidden before stays hidden. A value holds no & ; # or white space, so each
+// pair read again ends where the dropped pair ends, and every walk below moves forward only: linear time.
+function pairTails(text, dropped, spans, readThrough, urlStarts) {
+  const tails = [];
+  let k = 0;
+  let u = 0;
+  for (const { start, end } of dropped) {
+    let from = start;
+    let secret = true;
+    for (;;) {
+      while (k < spans.length && spans[k].end <= from) k++;
+      const inside = k < spans.length && spans[k].start <= from && !readThrough.has(spans[k]);
+      while (u < urlStarts.length && urlStarts[u] <= from) u++;
+      const cut = inside && u < urlStarts.length ? Math.min(urlStarts[u], end) : end;
+      // The list's | or , just before the next URL stays shown (u:(hidden)|https://docs.example/guide).
+      const hideTo = cut < end && cut - 1 > from && (text[cut - 1] === '|' || text[cut - 1] === ',') ? cut - 1 : cut;
+      if (secret && from < hideTo) tails.push({ start: from, end: hideTo });
+      if (cut === end) break;
+      // The next pair from that URL on, after a ?.
+      let m = null;
+      for (let q = cut; q < end && !m; q++) {
+        if (text[q] !== '?') continue;
+        INNER_PAIR.lastIndex = q;
+        m = INNER_PAIR.exec(text);
+      }
+      if (!m) break;
+      from = m.index + m[0].length;
+      // As secretPair, without copying the value: one shown hidden already fills it from here to its end.
+      SHOWN_HIDDEN_AT.lastIndex = from;
+      const shownHidden = SHOWN_HIDDEN_AT.test(text) && SHOWN_HIDDEN_AT.lastIndex === end;
+      secret = from < end && SECRET_PAIR.test(m[1]) && !/(?:name|file|path)$/i.test(m[1]) && !shownHidden;
+    }
+  }
+  return tails;
+}
+
+// Two ordered span lists as one: in order, overlaps joined.
+function union(a, b) {
+  const all = [];
+  for (let i = 0, j = 0; i < a.length || j < b.length; ) {
+    const take = j >= b.length || (i < a.length && a[i].start <= b[j].start) ? a[i++] : b[j++];
+    const last = all.at(-1);
+    if (last && take.start < last.end) {
+      if (take.end > last.end) all[all.length - 1] = { start: last.start, end: take.end };
       continue;
     }
     all.push(take);
