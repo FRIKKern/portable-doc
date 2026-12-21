@@ -37,18 +37,25 @@ function esc(s) {
 const babel = (s) => s.replace(/(?<![\p{L}\p{N}])(?:(s)(?=rc_)|(c)(?=all_))/giu, `$1$2${ZW}`);
 // Openers Org reads across two runs written side by side.
 const OPENERS = ['src_', 'call_', '{{{', '[[', ']]', '[fn:', '<<', '@@'];
-/** Written runs joined, a zero-width space at a join that would open one of OPENERS. */
+/**
+ * Written runs joined, a zero-width space at a join that would open one of OPENERS. Only the last
+ * four characters written are kept to look at, so a long run of joins stays linear.
+ */
 function glue(parts) {
-  let out = '';
+  const out = [];
+  let tail = '';
   for (const part of parts) {
-    if (out !== '' && part !== '') {
-      const k = Math.min(out.length, 4);
-      const w = (out.slice(-k) + part.slice(0, 5)).toLowerCase();
-      if (OPENERS.some((o) => { for (let i = Math.max(0, k - o.length + 1); i < k; i++) if (w.startsWith(o, i)) return true; return false; })) out += ZW;
+    if (part === '') continue;
+    let zw = '';
+    if (tail !== '') {
+      const k = tail.length;
+      const w = (tail + part.slice(0, 5)).toLowerCase();
+      if (OPENERS.some((o) => { for (let i = Math.max(0, k - o.length + 1); i < k; i++) if (w.startsWith(o, i)) return true; return false; })) zw = ZW;
     }
-    out += part;
+    out.push(zw, part);
+    tail = (tail + zw + part.slice(-4)).slice(-4);
   }
-  return out;
+  return out.join('');
 }
 /** A line that would open a heading, a comment or keyword, a table, a drawer, a list item or a rule shows as written. */
 const atStart = (l) => (/^(?:\*+(?:\s|$)|[#|:]|[-+](?:\s|$)|\d+[.)](?:\s|$)|-{5,})/.test(l) ? `${ZW}${l}` : l);
