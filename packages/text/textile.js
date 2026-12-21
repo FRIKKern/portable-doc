@@ -44,14 +44,24 @@ const esc = (s, marked = false) => {
   }
   return out + escRun(t.slice(at));
 };
-const oneLine = (s) => s.replace(/\s+/g, ' ').trim();
+// Words on one line: each run of line breaks, tabs and spaces one space, cut at both ends. A no-break
+// space (U+00A0, U+202F) or another Unicode space is a character of the words, kept as written: \s
+// takes them too, so 10 km in a heading, an item, a cell or an alt read back with a plain space.
+const LINE_SPACE = /[ \t\n\v\f\r\u2028\u2029]+/g;
+const oneLine = (s) => s.replace(LINE_SPACE, ' ').replace(/^ | $/g, '');
+// trim, trimStart and trimEnd for the same characters, walked by hand: a no-break space at an edge, or
+// alone, is the words too. /[…]+$/ would try again from each space of a long run inside: a square.
+const SPACE = new Set([' ', '\t', '\n', '\v', '\f', '\r', '\u2028', '\u2029']);
+const lineStart = (s) => { let i = 0; while (i < s.length && SPACE.has(s[i])) i++; return s.slice(i); };
+const lineEnd = (s) => { let j = s.length; while (j > 0 && SPACE.has(s[j - 1])) j--; return s.slice(0, j); };
+const lineTrim = (s) => lineEnd(lineStart(s));
 const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
 // A line that opens a block: a signature with its attributes and one or two dots. fn takes one digit: the
 // attributes run takes the rest, where fn\d+ would hand each digit back and forth with it, a square on a long one.
 const SIGNATURE = /^(?:h[1-6]|p|bq|bc|pre|notextile|fn\d|table|div|clear)[^\s.]*\.\.?(?:\s|$)/;
 // Inline content as one paragraph: its lines kept, a blank one dropped, p. first when it would open a block.
 function para(s) {
-  const out = s.split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
+  const out = s.split('\n').map(lineTrim).filter(Boolean).join('\n');
   return SIGNATURE.test(out) ? `p. ${out}` : out;
 }
 // Escaped plain text as paragraphs: a blank line parts them.
@@ -106,15 +116,24 @@ const markAttr = (m, k) => (isMap(m) ? str((isMap(m.attrs) ? m.attrs[k] : undefi
 const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.content) && n.content.length ? n.content : [n]));
 const MARKS = { strong: '*', em: '_', s: '-', u: '+' };
 // Inline code on one line: @code@ as written, <code> when it holds an @, else escaped text.
-// Code of only spaces is a space, so the words beside it stay apart.
-function mono(v) {
-  const s = oneLine(str(v).replace(/[\u0001\u0002\u0003]/g, ''));
-  if (s === '') return v === '' ? '' : ' ';
-  if (!s.includes('@')) return effect('@', s);
-  return /<\/?code/i.test(s) ? esc(s) : `<code>${s.replace(/[&<>]/g, (c) => NAMED[c])}</code>`;
+// Code of only spaces is a space, so the words beside it stay apart. A space at an edge of the code
+// is kept beside it, outside the marks and link `dress` puts round the code: a, code " b" and c reads
+// back a b c, not abc. The one before it is &#32;, never a space: after a stop a space would open
+// a block (intro, then h1. and code " b" on the next line) or a cell's attributes (|[@Total@]. [@b@]|).
+// The one after it follows the code's closer, never a stop, so it is a space.
+function mono(v, dress = (s) => s) {
+  const raw = str(v).replace(/[\u0001\u0002\u0003]/g, '');
+  const s = oneLine(raw);
+  if (s === '') return dress(v === '' ? '' : ' ');
+  const lead = SPACE.has(raw[0]) ? '&#32;' : '';
+  const trail = SPACE.has(raw[raw.length - 1]) ? ' ' : '';
+  const core = !s.includes('@') ? effect('@', s) : /<\/?code/i.test(s) ? esc(s) : `<code>${s.replace(/[&<>]/g, (c) => NAMED[c])}</code>`;
+  return `${lead}${dress(core)}${trail}`;
 }
 
-function leaf(n, linked, marked) {
+// `open`: the mark signs already open round this text. A mark open again inside itself is written once:
+// Textile reads _a [_b_] c_ as an italic that ends at the inner closer, with its [ and ] left as words.
+function leaf(n, linked, marked, open = '') {
   let text = leafValue(n);
   let code = false;
   const wraps = [];
@@ -138,27 +157,32 @@ function leaf(n, linked, marked) {
       default: break;
     }
   }
-  let out = code ? mono(text) : esc(text, marked || wraps.length > 0);
-  for (const w of wraps) out = effect(MARKS[w], out);
-  return url === undefined ? out : link(url, out);
+  const dress = (s) => {
+    let out = s;
+    for (const w of new Set(wraps)) if (!open.includes(MARKS[w])) out = effect(MARKS[w], out);
+    return url === undefined ? out : link(url, out);
+  };
+  return code ? mono(text, dress) : dress(esc(text, marked || wraps.length > 0));
 }
 
 /** Inline content as Textile, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
 // `marked`: the nodes are in a mark's words, so an address in them ends before a closer of its (esc).
-function inline(nodes, depth = 0, linked = false, marked = false) {
+// `open`: the mark signs already open round them; a mark open again inside itself adds only its words.
+function inline(nodes, depth = 0, linked = false, marked = false, open = '') {
   const say = (s) => esc(s, marked);
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
   if (typeof nodes === 'string' || typeof nodes === 'number') return say(str(nodes));
-  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, depth + 1, linked, marked)).join('');
+  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, depth + 1, linked, marked, open)).join('');
   if (!isMap(nodes)) return '';
   const n = nodes;
-  const kids = (inLink = linked, inMark = marked) => inline(asList(n.children), depth + 1, inLink, inMark);
+  const kids = (inLink = linked, inMark = marked, inOpen = open) => inline(asList(n.children), depth + 1, inLink, inMark, inOpen);
+  const mark = (m) => (open.includes(m) ? kids(linked, true) : effect(m, kids(linked, true, open + m)));
   switch (str(n.type)) {
-    case 'text': return leaf(n, linked, marked);
-    case 'strong': case 'bold': return effect('*', kids(linked, true));
-    case 'em': case 'italic': return effect('_', kids(linked, true));
-    case 'strike': case 's': case 'strikethrough': return effect('-', kids(linked, true));
-    case 'underline': return effect('+', kids(linked, true));
+    case 'text': return leaf(n, linked, marked, open);
+    case 'strong': case 'bold': return mark('*');
+    case 'em': case 'italic': return mark('_');
+    case 'strike': case 's': case 'strikethrough': return mark('-');
+    case 'underline': return mark('+');
     case 'code': return mono(codeValue(n));
     case 'link': return linked ? kids() : link(safeUrl(str(n.href)), kids(true));
     case 'wikilink': return say((str(n.alias) || inlineText(n.children) || str(n.target)).trim());
@@ -169,7 +193,7 @@ function inline(nodes, depth = 0, linked = false, marked = false) {
     default: {
       // A node of a type no writer knows: every word it holds, read as the plain-text writer reads it.
       const run = unknownRun(n);
-      return run ? inline(run, depth + 1, linked, marked) : say(objectText(n));
+      return run ? inline(run, depth + 1, linked, marked, open) : say(objectText(n));
     }
   }
 }
@@ -200,7 +224,7 @@ function list(b, c, ordered = b.ordered === true) {
   const out = [];
   for (const it of asList(b.items)) {
     const box = b.task === true ? (isMap(it) && it.checked === true ? '☒ ' : '☐ ') : '';
-    let line = `${prefix} ${box}${oneLine(inline(itemContent(it)))}`.trimEnd();
+    let line = lineEnd(`${prefix} ${box}${oneLine(inline(itemContent(it)))}`);
     for (const k of listChildren(it)) {
       const nested = LIST_TYPES.includes(k.type);
       const s = block(k, { ...c, depth: c.depth + 1, prefix: nested ? prefix : '' });
@@ -217,7 +241,7 @@ function list(b, c, ordered = b.ordered === true) {
     }
     if (line !== '') out.push(line);
   }
-  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return lineTrim(out.join('\n').replace(/\n{3,}/g, '\n\n'));
 }
 
 // Textile has no callout: its tone's label (and title) in bold, its content, then every block of its body.
@@ -250,7 +274,7 @@ function equation(b) {
 }
 
 function quote(b, cite = nonblank(fieldOf(b, 'cite'))) {
-  const t = inline(body(b)).split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
+  const t = inline(body(b)).split('\n').map(lineTrim).filter(Boolean).join('\n');
   if (t === '' && !cite) return '';
   return `bq. ${join([t, cite && `— ${esc(oneLine(cite))}`], '\n')}`;
 }
@@ -325,7 +349,7 @@ function block(b, c) {
   if (c.depth >= MAX_DEPTH) return esc(TOO_DEEP);
   const type = str(b.type);
   try {
-    return (Object.hasOwn(HANDLERS, type) ? HANDLERS[type] : fallback)(b, c).trim();
+    return lineTrim((Object.hasOwn(HANDLERS, type) ? HANDLERS[type] : fallback)(b, c));
   } catch {
     return '';
   }

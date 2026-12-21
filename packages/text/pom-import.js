@@ -27,9 +27,11 @@ const SECRET = /key|token|secret|password/i;
 const SCOPES = ['compile', 'provided', 'runtime', 'test', 'system', 'import'];
 const JAVA = ['maven.compiler.release', 'java.version', 'maven.compiler.target', 'maven.compiler.source'];
 
-// The user and password before each URL's host as (hidden). Each try starts only at a "://" and stops at
-// the next "/", so a 5 MB value is one pass (a scheme pattern before "://" would retry from every letter).
-const hideCredentials = (s) => s.replace(/:\/\/[^/@?#\s;]*@/g, `://${HIDDEN}@`);
+// The user and password before each URL's host as (hidden): everything up to the last "@" before the
+// next "/", "?" or "#", since a password may hold "@" itself; an "@" in the path, query or fragment stays.
+// Each try starts only at a "://" and stops at the next "/", and each repeat ends at one "@" no other repeat
+// can take, so a 5 MB value is one pass (a scheme pattern before "://" would retry from every letter).
+const hideCredentials = (s) => s.replace(/:\/\/(?:[^/@?#\s;]*@)+/g, `://${HIDDEN}@`);
 const t = (value) => (value ? [{ type: 'text', value }] : []);
 const code = (value) => (value ? [{ type: 'code', value }] : []);
 const squash = (s) => s.replace(/\s+/g, ' ').trim();

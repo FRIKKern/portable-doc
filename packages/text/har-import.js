@@ -118,7 +118,12 @@ export function fromHar(text, limits, { title } = {}) {
   // A query or fragment with each secret parameter's value hidden; a part with no = is kept as written.
   const hideQuery = (q) => (meter.spend(q.length) ? q.split('&').map((part) => (part.includes('=') && secret(decode(part.slice(0, part.indexOf('='))))) ? `${part.slice(0, part.indexOf('='))}=${HIDDEN}` : part).join('&') : '');
   function hideUrl(url) {
-    const at = url.replace(/^([a-z][\w+.-]*:\/\/)[^/?#@]*@/i, `$1${HIDDEN}@`);
+    // The userinfo runs to the last @ before the host's end, so a password holding an @ is hidden whole.
+    const scheme = /^[a-z][\w+.-]*:\/\//i.exec(url);
+    const end = scheme ? url.slice(scheme[0].length).search(/[/?#]/) : -1;
+    const auth = scheme ? (end < 0 ? url.slice(scheme[0].length) : url.slice(scheme[0].length, scheme[0].length + end)) : '';
+    const cut = auth.lastIndexOf('@');
+    const at = cut < 0 ? url : `${scheme[0]}${HIDDEN}${url.slice(scheme[0].length + cut)}`;
     const hash = at.indexOf('#');
     const rest = hash < 0 ? at : at.slice(0, hash);
     const frag = hash < 0 ? '' : `#${hideQuery(at.slice(hash + 1))}`;

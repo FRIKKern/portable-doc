@@ -49,6 +49,18 @@ const release = (nodes) => {
   append(out, nodes.map((n) => (n.type === 'char' ? text(n.value) : n.children ? { ...n, children: release(n.children) } : n)));
   return out;
 };
+// POD's whitespace is ASCII (perlpodspec): a no-break space, U+00A0 as UTF-8 POD writes it, is a word
+// character, never collapsed, trimmed or read as the space after C<<. JavaScript's \s and trim() take it.
+const POD_SPACE = /[ \t\n\r\f]+/g;
+const isSpace = (c) => c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\f';
+// The value without the ASCII spaces at its start or end, each character looked at once.
+function trimSpace(v, start, end) {
+  let a = 0;
+  let b = v.length;
+  if (start) while (a < b && isSpace(v[a])) a++;
+  if (end) while (b > a && isSpace(v[b - 1])) b--;
+  return v.slice(a, b);
+}
 function flat(nodes) {
   const out = [];
   for (const node of nodes) {
@@ -56,8 +68,8 @@ function flat(nodes) {
     if (n.type === 'text' && out.at(-1)?.type === 'text') out.at(-1).value += n.value;
     else if (n.type !== 'text' || n.value !== '') out.push(n);
   }
-  if (out[0]?.type === 'text') out[0] = text(out[0].value.trimStart());
-  if (out.at(-1)?.type === 'text') out[out.length - 1] = text(out.at(-1).value.trimEnd());
+  if (out[0]?.type === 'text') out[0] = text(trimSpace(out[0].value, true, false));
+  if (out.at(-1)?.type === 'text') out[out.length - 1] = text(trimSpace(out.at(-1).value, false, true));
   return out.filter((n) => (n.type === 'text' || n.type === 'code' ? n.value !== '' : n.children.length));
 }
 
@@ -163,7 +175,7 @@ export function fromPod(src, limits) {
   }
   // A paragraph's formatting codes as inline nodes, in one pass: each character is looked at once.
   function inline(s) {
-    s = s.replace(/\s+/g, ' ');
+    s = s.replace(POD_SPACE, ' ');
     const stack = [{ nodes: [] }];
     let links = 0; // open L<> codes
     let ghosts = 0; // codes past MOST_CODES, kept as words: their closers are words too
@@ -178,7 +190,7 @@ export function fromPod(src, limits) {
       if (c >= 'A' && c <= 'Z' && s[i + 1] === '<') {
         let n = 1;
         while (s[i + 1 + n] === '<') n++;
-        n = n > 1 && /\s/.test(s[i + 1 + n] ?? '') ? n : 1;
+        n = n > 1 && s[i + 1 + n] === ' ' ? n : 1;
         if (stack.length > MOST_CODES) {
           ghosts++;
           ghostN.push(n);
@@ -188,11 +200,11 @@ export function fromPod(src, limits) {
           if (c === 'L') links++;
         }
         i += n;
-        if (n > 1) while (/\s/.test(s[i + 1] ?? '')) i++;
+        if (n > 1) while (s[i + 1] === ' ') i++;
       } else if (c === '>' && stack.length > 1) {
         const n = ghosts ? ghostN.at(-1) : stack.at(-1).n;
         let run = 0;
-        if (n > 1 && /\s/.test(s[i - 1])) while (run < n && s[i + run] === '>') run++;
+        if (n > 1 && s[i - 1] === ' ') while (run < n && s[i + run] === '>') run++;
         if (n > 1 && run < n) add(c);
         else if (ghosts) {
           ghosts--;
@@ -203,7 +215,7 @@ export function fromPod(src, limits) {
           const f = stack.pop();
           if (f.code === 'L') links--;
           const last = f.nodes.at(-1);
-          if (n > 1 && last?.type === 'text') last.value = last.value.trimEnd();
+          if (n > 1 && last?.type === 'text') last.value = trimSpace(last.value, false, true);
           close(f, stack.at(-1).nodes, links > 0);
           i += n - 1;
         }

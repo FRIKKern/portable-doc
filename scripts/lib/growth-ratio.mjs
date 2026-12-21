@@ -27,19 +27,36 @@ export function growthRatio(measure, small, large, pairs = PAIRS) {
   if (!(small > 0) || !(large > small)) throw new RangeError(`growthRatio: ${large} is not larger than ${small}`);
   if (!Number.isInteger(pairs) || pairs < 1 || pairs % 2 === 0) throw new RangeError(`growthRatio: pairs must be an odd whole number, not ${pairs}`);
   const ratios = [];
-  for (let pair = 0; pair < pairs; pair++) {
-    let smallRun;
-    let largeRun;
-    if (pair % 2 === 0) {
-      smallRun = measure(small);
-      largeRun = measure(large);
-    } else {
-      largeRun = measure(large);
-      smallRun = measure(small);
-    }
+  inPairs(() => measure(small), () => measure(large), pairs, ({ first: smallRun, second: largeRun }) => {
     // A run that measured no CPU checked nothing (Z8): it fails rather than reading as 0x or Infinity.
     if (!(smallRun > 0) || !(largeRun > 0)) throw new RangeError(`growthRatio: a run measured ${smallRun > 0 ? largeRun : smallRun} CPU`);
     ratios.push(largeRun / smallRun);
-  }
+  });
   return median(ratios);
+}
+
+/**
+ * `pairs` pairs of runs, `first()` and `second()` back to back, the order alternating: first then second in the
+ * 1st, 3rd, 5th… pair, second then first in the others, so a drift inside a pair counts once each way. Returns
+ * [{ first, second }], what each returned, in pair order; `each`, when given, sees each pair as it ends.
+ * growthRatio pairs a small and a large input with it; scripts/rerun-guard.mjs pairs a test's run on a change's
+ * base and on its head (decision 0024).
+ */
+export function inPairs(first, second, pairs = PAIRS, each = () => {}) {
+  if (!Number.isInteger(pairs) || pairs < 1 || pairs % 2 === 0) throw new RangeError(`inPairs: pairs must be an odd whole number, not ${pairs}`);
+  const out = [];
+  for (let pair = 0; pair < pairs; pair++) {
+    let a;
+    let b;
+    if (pair % 2 === 0) {
+      a = first();
+      b = second();
+    } else {
+      b = second();
+      a = first();
+    }
+    out.push({ first: a, second: b });
+    each(out[pair], pair);
+  }
+  return out;
 }

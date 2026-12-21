@@ -2,7 +2,8 @@
 // fromDita: a DITA topic, concept, task or reference, as DITA-OT reads it, as a doc.
 //   <title>, xml:lang, <prolog>          the doc's title and meta.lang; author as meta.author, critdates'
 //                                        created as meta.date and its last revised as meta.modified
-//   shortdesc, p, cmd                    a paragraph; a p of outputclass hN (toDita's deeper heading) a heading
+//   shortdesc, p, cmd                    a paragraph; a p of outputclass hN (toDita's deeper heading) a heading;
+//                                        a plain shortdesc of just the first words after it, as toDita writes, none
 //   section, example, refsyn, topic      a heading one level down (h2 first), its id kept, then its blocks
 //   ul, ol, sl, dl, steps, substeps,     a list; ol, steps and substeps numbered, each step its cmd then
 //   choices, related-links               its info; a ul of outputclass checklist a checklist
@@ -11,6 +12,7 @@
 //   simpletable, table (CALS)            a table, the thead or sthead row its head
 //   lq                                   a quote; a last <p> of only a <cite> its cite
 //   xref href, link                      a link: #topic/id as #id, file.dita#id kept as a relative address
+//                                        (a space, < or > in an address kept as its percent escape)
 //   image href alt, fig title            an image, kept only as a relative address inside the folder or a web
 //                                        address (never fetched or read); a fig's title a caption under it
 //   b uicontrol, i cite, codeph and kin  bold, italic, code; line-through struck; fn a footnote
@@ -20,6 +22,7 @@
 // the words past the budget are one paragraph. A table is charged its whole grid before it is built, and one
 // past the budget is its words. The tree is written as Markdown and read with readMarkdown on the same meter.
 
+import { firstWords } from './dita.js';
 import { xmlTree } from './docbook-import.js';
 import { readMarkdown } from './heading-attrs.js';
 import { importMeta } from './import-meta.js';
@@ -208,17 +211,22 @@ const codeSpan = (s) => {
   const ticks = '`'.repeat(longest(t, /`+/g) + 1);
   return t && `${ticks}${/^`|`$/.test(t) ? ` ${t} ` : t}${ticks}`;
 };
+// A < > or white space in an address is written as its percent escape (a space as %20), the same address:
+// the Markdown the tree is written as holds an address in <...>, which none of them may break.
+const encoded = (url) => url.replace(/[<>\s]/g, (c) => encodeURIComponent(c));
 // A link's address: #topic/id (toDita's) as #id; a path with no scheme (file.dita#id) as ./file.dita#id; else safeUrl's.
 function address(href) {
   const h = href.trim();
-  if (!h || /[<>\s]/.test(h)) return null;
+  if (!h || (h.startsWith('#') && /[<>\s]/.test(h))) return null;
   if (h.startsWith('#')) return h.length > 1 ? `#${h.slice(1).split('/').at(-1)}` : null;
-  return barePath(h) ? `./${h}` : safeUrl(h);
+  const url = barePath(h) ? `./${h}` : safeUrl(h);
+  return url && encoded(url);
 }
 // An image's address: a web one safeImageUrl keeps, or a relative path inside the folder; never read.
 function picture(href) {
-  const url = safeImageUrl(href.trim().replace(/^(?:\.\/)+/, ''));
-  if (!url || /[<>\r\n]/.test(url)) return null;
+  const kept = safeImageUrl(href.trim().replace(/^(?:\.\/)+/, ''));
+  const url = kept && encoded(kept);
+  if (!url) return null;
   if (/^https?:\/\//i.test(url)) return url;
   return barePath(url) && !/(?:^|[/\\])\.\.(?:[/\\]|$)/.test(url) ? `./${url}` : null;
 }
@@ -491,6 +499,20 @@ export function fromDita(text, limits) {
   const revised = squash(all(dates, 'revised').at(-1)?.attrs.get('modified') ?? '');
   const lang = squash(root.attrs.get('xml:lang') ?? '');
   const meta = { ...(lang ? { lang } : {}), ...(names.length ? { author: names.length === 1 ? names[0] : names } : {}), ...(created ? { date: created } : {}), ...(revised ? { modified: revised } : {}) };
-  const doc = importMeta({ ...(title ? { title } : {}), ...(Object.keys(meta).length ? { meta } : {}), blocks: read.blocks });
-  return { doc, notices: [...notices, ...read.notices.map(back)] };
+  // toDita writes the doc's first words (firstWords) as a <shortdesc> ahead of its body. A plain shortdesc
+  // ahead of every other block, holding just those words of the blocks read after it, is that summary: it
+  // reads as no paragraph of its own, so a doc reads back with its first paragraph once. A shortdesc of other
+  // words, or holding markup, is a paragraph; one with any attribute (an id, an outputclass hN that makes it
+  // a heading), which toDita never writes, is read as the block it names.
+  let { blocks: body, notices: said } = read;
+  const lead = root.kids.find((k) => (isEl(k) ? !SKIP.has(k.name) : k.trim() !== ''));
+  if (lead !== undefined && isEl(lead) && lead.name === 'shortdesc' && lead.attrs.size === 0 && !lead.kids.some(isEl) && body.length > 1 && body[0].type === 'paragraph' && !said.some((n) => /^\/blocks\/0(?:\/|$)/.test(n.path ?? ''))) {
+    const words = squash(textOf(lead));
+    if (words !== '' && firstWords(body.slice(1)) === words) {
+      body = body.slice(1);
+      said = said.map((n) => (typeof n.path === 'string' && /^\/blocks\/\d/.test(n.path) ? { ...n, path: n.path.replace(/^\/blocks\/(\d+)/, (_, k) => `/blocks/${k - 1}`) } : n));
+    }
+  }
+  const doc = importMeta({ ...(title ? { title } : {}), ...(Object.keys(meta).length ? { meta } : {}), blocks: body });
+  return { doc, notices: [...notices, ...said.map(back)] };
 }
