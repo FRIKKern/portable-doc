@@ -195,7 +195,8 @@ function joined(list, depth, linked) {
       else if (COLON_WORD_START.test(head)) piece = `\\${piece}`;
     }
     parts.push(piece);
-    closes = edgeMark(piece, m, true);
+    // Code whose ` could not wrap it is written as its escaped words: the ` it ends with closes nothing.
+    closes = (m !== '`' || opens) && edgeMark(piece, m, true);
   }
   return parts.join('');
 }

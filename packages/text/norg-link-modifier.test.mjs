@@ -59,6 +59,15 @@ test('the words : beside a mark and a letter are written \\: and read back as :,
   assert.deepEqual(read('?:*b*:.'), [t('?:'), node('strong', 'b'), t(':.')]);
 });
 
+test('code written as its escaped words, as a ` cannot wrap it, gets no : after its last `', () => {
+  const tick = { type: 'code', value: '`' };
+  assert.equal(write(t('use '), tick, t('s')), 'use \\`s\n');
+  assert.deepEqual(back(t('use '), tick, t('s')), [t('use `s')]);
+  assert.equal(write(t('a'), { type: 'code', value: 'x`' }, t('b')), 'ax`b\n');
+  assert.deepEqual(back(t('a'), { type: 'code', value: 'x`' }, t('b')), [t('ax`b')]);
+  assert.deepEqual(back(t('a'), tick, t(':b')), [t('a`:b')]);
+});
+
 test('a link, and sub, which fromNorg reads no mark for (it keeps H,2,O as its words), are written beside a letter as before', () => {
   assert.equal(write(t('a'), t('b', [{ type: 'link', attrs: { href: 'https://e.x/' } }]), t('c')), 'a{https://e.x/}[b]c\n');
   assert.equal(write(t('H'), t('2', ['sub']), t('O')), 'H,2,O\n');
