@@ -157,14 +157,17 @@ function leaf(n, linked, held = '') {
 // *a**b*), and as well between two = or two _ (=a= then =b= as =a=PARTED=b=, not =a==b=, which the
 // reader takes for one code holding a==b). Doc text never ends or opens with a bare * = or _, which esc
 // puts in <verbatim>, so only a mark's own edge is parted. Each piece's last character is kept as it is
-// joined, so no joined text is looked at again.
+// joined, so no joined text is looked at again. A mark that opens right after a letter or digit is
+// parted from it too (ab then bold c as ab<verbatim></verbatim>**c**, not ab**c**): Muse opens a mark
+// only after no letter, so ab**c** reads as the words ab**c** and the mark is lost.
 const MEETS = new Set(['*', '=', '_']);
+const WORD = /[\p{L}\p{N}]/u;
 function joinParted(pieces) {
   let out = '';
   let last = '';
   for (const p of pieces) {
     if (p === '') continue;
-    out += last === p[0] && MEETS.has(last) ? PARTED + p : p;
+    out += MEETS.has(p[0]) && (last === p[0] || WORD.test(last)) ? PARTED + p : p;
     last = p.at(-1);
   }
   return out;
@@ -419,11 +422,9 @@ export const keeps = {
     words: {
       listed: [
         ['tone', "a setting, written as its label or its format's kind, which writers-keep-callouts.test.mjs checks; the schema types it as a plain string, so the test cannot tell its kind"],
-        ['verdict', 'a setting, written as the colour of the digits; the schema types it as a plain string, so the test cannot tell its kind'],
         ['lang', "a setting, written only as a <src> block's lang; the schema types it as a plain string, so the test cannot tell its kind"],
         ['kind', "a setting, written as the chart's shape; the schema types it as a plain string, so the test cannot tell its kind"],
         ['align', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
-        ['mode', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
         ['role', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
         ['id', "a block's name; the schema types it as a plain string, so the test cannot tell its kind"],
         ['source', 'a reference, written as an address or a short commit; the schema types it as a plain string, so the test cannot tell its kind'],

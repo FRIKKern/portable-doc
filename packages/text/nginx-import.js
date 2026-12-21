@@ -178,7 +178,7 @@ export function fromNginx(text, limits, { title } = {}) {
     blocks.push({ type: 'heading', level: 2, content: t('Locations') });
     table(['Match', 'Path', 'Does', 'Note'], locations.map((l) => () => {
       const named = l.args.length === 1 && l.args[0].startsWith('@');
-      const match = l.args.length > 1 ? (MATCH[l.args[0]] ?? l.args[0]) : named ? 'named' : 'prefix';
+      const match = l.args.length > 1 ? (Object.hasOwn(MATCH, l.args[0]) ? MATCH[l.args[0]] : l.args[0]) : named ? 'named' : 'prefix';
       const does = l.kids.filter((d) => !d.kids).flatMap((d) => {
         const all = creds(d.args.join(' '));
         if (d.name === 'proxy_pass') return [[...t('proxy to '), ...code(all)]];

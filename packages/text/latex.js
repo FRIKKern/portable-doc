@@ -227,7 +227,9 @@ const verbatim = (source, name) => dropTrailingBreaks(source).replaceAll(`\\end{
 function code(b) {
   const source = codeSource(b);
   if (source.trim() === '') return '';
-  const lang = LISTINGS[str(fieldOf(b, 'lang')).trim().toLowerCase()];
+  const key = str(fieldOf(b, 'lang')).trim().toLowerCase();
+  // Only a name LISTINGS holds itself, so a lang of constructor or __proto__ names no language.
+  const lang = Object.hasOwn(LISTINGS, key) ? LISTINGS[key] : undefined;
   // listings reads bytes, so a source past ASCII names no language.
   const named = lang && /^[\x09\x0a\x0d\x20-\x7e]*$/.test(source);
   const ends = (name) => source.includes(`\\end{${name}}`);
@@ -302,7 +304,7 @@ function table(b, c) {
   const { head, cells, n, types } = parts;
   if (n === 0) return '';
   const align = Array.from({ length: n }, (_, j) => {
-    const own = [head[j], ...cells.map((r) => r[j])].map((x) => (isMap(x) ? ALIGN[str(x.align)] : undefined)).find(Boolean);
+    const own = [head[j], ...cells.map((r) => r[j])].map((x) => (isMap(x) && Object.hasOwn(ALIGN, str(x.align)) ? ALIGN[str(x.align)] : undefined)).find(Boolean);
     return own ?? (types[j] === 'num' ? 'r' : 'l');
   });
   const row = (r) => `${guard(Array.from({ length: n }, (_, j) => oneLine(inline(cellContent(r[j] ?? ''), c))).join(' & '))} \\\\`;

@@ -174,7 +174,7 @@ export function fromTei(xml, limits) {
       if (rend.some((r) => r === 'code' || r === 'monospace' || r === 'tt')) return edged(textOf(n), codeNode);
       const sup = rend.find((r) => /^(?:sup|superscript|sub|subscript)$/.test(r));
       if (sup) return edged(textOf(n), (value) => ({ ...text(value), marks: [sup.slice(0, 3)] }));
-      return [...new Set(rend.map((r) => RENDS[r]).filter(Boolean))].reduceRight((children, type) => [{ type, children }], inline(n));
+      return [...new Set(rend.map((r) => Object.hasOwn(RENDS, r) && RENDS[r]).filter(Boolean))].reduceRight((children, type) => [{ type, children }], inline(n));
     }
     if (n.name === 'ref' || n.name === 'ptr') {
       // A <ptr> to a footnote read already is its [n] marker again, as toTei writes a note's marker that comes twice.

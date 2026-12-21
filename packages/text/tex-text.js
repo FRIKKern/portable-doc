@@ -24,18 +24,22 @@ const SUB = charMap('0123456789+-=()aehijklmnoprstuvx', '₀₁₂₃₄₅₆�
 const wrap = (s) => (/[\s+\-=*/<>,±∓×÷·]/.test(s) ? `(${s})` : s);
 
 function script(s, map, mark) {
+  // A control space (\ before a space, a tab or a line break) is one token: its white space is the point.
+  if (/^\\\s$/u.test(s)) return mark + s;
   const tight = s.replace(/\s+/g, '');
   if (tight !== '' && [...tight].every((c) => map[c])) return [...tight].map((c) => map[c]).join('');
   return tight === '' ? '' : [...tight].length === 1 ? mark + tight : `${mark}(${s})`;
 }
 
-const TOKEN = /(\s+)|(\\[a-zA-Z]+)|[\s\S]/uy;
+// A \ before one character that is not a letter is TeX's control symbol, one token kept as written: \{ is a
+// brace to show, not a group to open, and \_ is no subscript, so \{x\} reads \{x\}, not \x\.
+const TOKEN = /(\s+)|(\\[a-zA-Z]+)|(\\[\s\S])|[\s\S]/uy;
 
 function tokenize(tex) {
   const tokens = [];
   TOKEN.lastIndex = 0;
   for (let m; (m = TOKEN.exec(tex)); ) {
-    tokens.push({ v: m[0], at: m.index, kind: m[1] ? 'space' : m[2] ? 'macro' : m[0] });
+    tokens.push({ v: m[0], at: m.index, kind: m[1] ? 'space' : m[2] ? 'macro' : m[3] ? 'symbol' : m[0] });
   }
   return tokens;
 }

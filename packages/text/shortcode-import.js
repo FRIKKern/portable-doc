@@ -16,9 +16,12 @@ export const SHORTCODE_KEPT_AS_TEXT = 'shortcode_kept_as_text';
 /** The code of the notice that a shortcode was read without some of its options: no block field holds them. */
 export const SHORTCODE_OPTIONS_DROPPED = 'shortcode_options_dropped';
 
-// A shortcode line is short; a cap keeps the scan of a long one linear.
+// A shortcode line is short; a cap keeps the scan of a long one bounded. The pattern is linear in it too:
+// a run of white space is one step of the arguments, the name ends where its characters do, and each
+// \s* before or after a slash is the only one there. With \s*\/?\s* twice and the arguments taken one
+// space at a time, a line of spaces that is no shortcode cost a cube: 2,000 of them took seconds.
 const MAX_LINE = 2048;
-const LINE = /^\{\{([<%])\s*(\/?)\s*([A-Za-z][\w./-]*)((?:[^"`<>%]|"(?:[^"\\]|\\.)*"|`[^`]*`)*?)\s*\/?\s*([>%])\}\}$/;
+const LINE = /^\{\{([<%])\s*(\/?)(?:(?<=\/)\s*)?([A-Za-z][\w./-]*)(?![\w./-])((?:[^"`<>%\s]|\s+(?!\s)|"(?:[^"\\]|\\.)*"|`[^`]*`)*?)\s*(?:\/\s*)?([>%])\}\}$/;
 const ARG = /(?:([A-Za-z_][\w-]*)\s*=\s*)?("(?:[^"\\]|\\.)*"|`[^`]*`|[^\s"`]+)/g;
 const PAIRED = new Set(['notice', 'alert', 'hint', 'callout', 'admonition']);
 
