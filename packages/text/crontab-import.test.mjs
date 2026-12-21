@@ -115,8 +115,12 @@ test('100,000 jobs, a field of 50,000 values and a 5 MB command end with the bud
   }
   // What was read before the cut is kept.
   assert.ok(fromCrontab(CASES.jobs, { budget: 100_000 }).doc.blocks[1].rows.length > 100);
-  // Under the default budget each ends in time.
-  for (const text of Object.values(CASES)) assert.ok(validate(underBudget(1000, () => fromCrontab(text)).doc).ok);
+  // The importer can admit a field larger than the masking budget.
+  assert.deepEqual(underBudget(1000, () => fromCrontab(CASES.command)), {
+    doc: null, notices: [], failure: { kind: 'usage', message: 'URL masking could not finish' },
+  });
+  for (const text of [CASES.jobs, CASES.list, CASES.command.slice(0, 1_900_000)])
+    assert.ok(validate(underBudget(1000, () => fromCrontab(text)).doc).ok);
 });
 
 test("a job's leading secret-named setting has its value hidden, in a user crontab and a system file", () => {
@@ -127,5 +131,6 @@ test("a job's leading secret-named setting has its value hidden, in a user cront
   const system = fromCrontab(`0 4 * * * root DB_PASSWORD="s3cr3t pass" LANG=C /usr/bin/dump API_KEY=kept\n`, undefined, { system: true }).doc;
   assert.ok(validate(system).ok);
   assert.equal(JSON.stringify(system).includes('s3cr3t'), false);
-  assert.equal(system.blocks[1].rows[0][3][0].value, 'DB_PASSWORD=(hidden) LANG=C /usr/bin/dump API_KEY=kept');
+  // A secret-named pair later in the command is hidden too, by the one URL and pair masker (url-secret.js).
+  assert.equal(system.blocks[1].rows[0][3][0].value, 'DB_PASSWORD=(hidden) LANG=C /usr/bin/dump API_KEY=(hidden)');
 });

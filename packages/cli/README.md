@@ -3867,7 +3867,9 @@ checklist"`), gives the doc that title, and its first h1 too when it read
 the old title, and rewrites each `[[Old title]]`, `[[Old title#Heading]]`
 or `[[Old title|words]]` that names it, as `links --check` resolves one
 (case and outer spaces ignored), to the new title, keeping the `#Heading`
-and the words. It prints `title: old -> new` after the move line. An old
+and any stored alias. Plain links display the new title. Markdown import
+treats `[[Plan|Plan]]` as `[[Plan]]`, so both follow a title change.
+It prints `title: old -> new` after the move line. An old
 title that another doc has too, as its title or file name, is refused
 naming both, as is a new title another doc has: the links could not be told
 apart.

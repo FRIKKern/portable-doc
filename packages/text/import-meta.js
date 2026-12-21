@@ -55,11 +55,13 @@ export function langTag(value) {
     .join('-');
 }
 
-// Year, month and day as YYYY-MM-DD when they name a real day, else undefined.
+// Year, month and day as YYYY-MM-DD when they name a real day, else undefined. The year is set on its own,
+// as Date.UTC reads a year 0 to 99 as 1900 to 1999, and written in four digits, as ISO 8601 asks: 0999, not 999.
 function ymd(y, m, d) {
   const [year, month, day] = [Number(y), Number(m), Number(d)];
-  const at = new Date(Date.UTC(year, month - 1, day));
-  return at.getUTCFullYear() === year && at.getUTCMonth() === month - 1 && at.getUTCDate() === day ? `${year}-${pad(month)}-${pad(day)}` : undefined;
+  const at = new Date(0);
+  at.setUTCFullYear(year, month - 1, day);
+  return at.getUTCFullYear() === year && at.getUTCMonth() === month - 1 && at.getUTCDate() === day ? `${`${year}`.padStart(4, '0')}-${pad(month)}-${pad(day)}` : undefined;
 }
 
 /** A date as ISO 8601 when it reads as one, else as written. An ISO date or date-time is kept as it is. */
