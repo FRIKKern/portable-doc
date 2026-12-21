@@ -1,6 +1,6 @@
 {
   "repo": "FRIKKern/barkpark",
-  "commit": "27cf7de9383638a802540c4a5c1066f8db6635fe",
+  "commit": "a78823ddacc6377cf41d1a27485da64298aaaba1",
   "path": "api/priv/portable_doc",
   "license": "Apache-2.0",
   "files": {
@@ -188,7 +188,7 @@
     "path": "api/assets/paper-editor",
     "files": {
       ".gitignore": "31cee89aa49f4b27098c5bb7e6817132413059c8baaba198c3c69fce5c45ff93",
-      "EMBED-CONTRACT.md": "11ff338dcadd52dfdc39ddc8e2b692a98acace0a016c51d865f5ddae701c991d",
+      "EMBED-CONTRACT.md": "ff01dbf93f0f4cd53485d6777eb86875df993116bc5b333b12ba0a7f96e2fa1e",
       "LICENSE": "cb2e26cecee438bcdee6b09e1e9b2df2187750996ddd69d85e12eb652e198ca2",
       "README.md": "9ef00c36fd017ce1df6f0cbf95acf86ae582b21fc1be26dc015b42a52e7dabde",
       "THIRD-PARTY-NOTICES.txt": "4a5b8db1b79be6d9c707a2b90d8a74f7956190a30ae7382e3d3c590bfb109ea3",
@@ -234,7 +234,8 @@
       "src/__build_ownership.test.mjs": "fbc607571e93c8e3353bb5ab465b3c854d0cea33879cde5de2baf4fa83c494b3",
       "src/__callout_parity.test.mjs": "ff253cff3880a242ed85d7f4039d367c473245954c839ece2dd046efd86e0e9a",
       "src/__callout_shorthand.test.mjs": "a25005ea7afcdc832858c20d1e012d8b4a2347442a66e63a11128bb9d2ae5de9",
-      "src/__canvas_http_host.test.mjs": "acfdd30f2a624088396ae242bb8d3c79e4abf3d3bd7febb740b33f688683288f",
+      "src/__canvas_http_host.test.mjs": "4acba1dae5c1e88622988decd72c1547d1939a7b427b58acad0c22bf5998292b",
+      "src/__canvas_http_settlement.test.mjs": "632df982816897185caaafbc7194d246d4f4dae80d5fb9fa3598ac67e484fda4",
       "src/__card_action_label_inline.test.mjs": "08ec91330c74e6c16787ced55aad7b54c3985701236e9d54f3aaafd1e8d6200d",
       "src/__card_inline_body.test.mjs": "28227fb6cca9471ee3b0110314937b9826dc0952bef6b3900de13db1a79e4547",
       "src/__card_parity.test.mjs": "584ce92139f9dbc89d5dc6b6f08a51a1ec3443b1f81c38dfa528d432fdfdf77b",
@@ -262,6 +263,7 @@
       "src/__heading_carriers.test.mjs": "f8667452bed1929ab88b6ebfbbff2da9cdb114159e2a59bf3622be7872cd7efb",
       "src/__heading_levels.test.mjs": "22ec3465b6433d4bb1e76b9c753fb56cff2dbab282d6f4008b20e48815cc0a4e",
       "src/__host_profiles.test.mjs": "72c124fec17f006326b05b38e931b80d583f2a62e2922ff2de13e244d371f19d",
+      "src/__http_host.mjs": "40bfbc4ebd48d0e1417c830807084d1a4ab2e80d8bcd0db1a2424748f21be25a",
       "src/__image.test.mjs": "70c3352b4312fcca87218f5f98f45647a33d34b52a7cf4cba503e78e20217d95",
       "src/__inline_opaque.test.mjs": "da27c716d3eeb36212838ceb8ed15d3157727b0bac2957d9a79cd93171ef738a",
       "src/__inline_source_reuse.test.mjs": "ffb102194ba15913fa49ff8c2b0eab5648cf99a432c7bb7ab934210a908b827d",

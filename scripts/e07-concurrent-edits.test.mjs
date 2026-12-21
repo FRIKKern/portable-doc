@@ -4,9 +4,13 @@
 // host"), run as written. Window B saves first, so window A's next batch is
 // fenced on a stale revision. A must re-read before any retry, keep an
 // independent remote edit, and never overwrite an overlapping one.
-// The server stands in for the /ops route: 412 on a stale ifRev, patch-block
-// applied in place. No browser, trusted keys, live push or conflict UI.
+// The server stands in for the /ops route as the recipe's table describes it:
+// /open hands out a request ID, a write { requestId, save: { ifRev, ops } } is
+// decided once (committed, or retired by a 412 on a stale ifRev) and every
+// decision hands out the next ID. patch-block is applied in place.
+// No browser, trusted keys, live push or conflict UI.
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { mountAfter } from './lib/journey-canvas.mjs';
@@ -27,6 +31,13 @@ function createServer() {
   const server = { n: 1, blocks: [para('departure', 'Meet'), para('arrival', 'Oslo')], log: [] };
   const rev = () => `r${server.n}`;
   const json = (status, body) => ({ ok: status < 400, status, json: async () => body });
+  // Each ID is handed to one window and decided at most once.
+  const issued = new Map();
+  const issue = (who) => {
+    const id = randomUUID();
+    issued.set(id, { who, decided: false });
+    return id;
+  };
   server.fetchFor = (who) => async (url, init = {}) => {
     if (init.method !== 'POST') {
       server.log.push(`${who} GET`);
@@ -34,17 +45,40 @@ function createServer() {
       if (new URL(url).searchParams.get('perspective') !== 'drafts') return json(400, {});
       return json(200, { result: { _id: 'drafts.trip-1', _rev: rev(), blocks: structuredClone(server.blocks) } });
     }
+    const path = String(url);
+    assert.ok(path.startsWith('/v1/data/doc/production/trip/trip-1/ops'), `${who}: writes go to opsUrl`);
+    const route = path.slice('/v1/data/doc/production/trip/trip-1/ops'.length);
     const body = JSON.parse(init.body);
-    server.log.push(`${who} POST ${body.ifRev}`);
-    if (body.ifRev !== rev()) {
-      return json(412, { error: { code: 'precondition_failed', details: { expected: body.ifRev, actual: rev() } } });
+    if (route === '/open') {
+      server.log.push(`${who} OPEN`);
+      assert.deepEqual(body, {}, 'open carries no body');
+      return json(200, { result: { next: issue(who) } });
     }
-    for (const op of body.ops) {
+    if (route === '/close') {
+      server.log.push(`${who} CLOSE`);
+      return json(204, null);
+    }
+    if (route === '/settle') {
+      server.log.push(`${who} SETTLE`);
+      return json(404, {});
+    }
+    assert.equal(route, '', `${who}: no other ops route`);
+    const { requestId, save } = body;
+    server.log.push(`${who} POST ${save.ifRev}`);
+    const slot = issued.get(requestId);
+    assert.ok(slot && slot.who === who && !slot.decided, `${who}: each write rides an unused ID the server handed out`);
+    slot.decided = true;
+    if (save.ifRev !== rev()) {
+      return json(412, { error: { code: 'precondition_failed', details: {
+        requestId, outcome: 'retired', next: issue(who), expected: save.ifRev, actual: rev(),
+      } } });
+    }
+    for (const op of save.ops) {
       assert.equal(op.op, 'patch-block', 'the canvas emits server-shaped ops');
       server.blocks = server.blocks.map((b) => (b.id === op.id ? { ...b, ...op.patch } : b));
     }
     server.n += 1;
-    return json(200, { result: { results: body.ops.map(() => ({})), rev: rev() } });
+    return json(200, { result: { requestId, outcome: 'committed', next: issue(who), rev: rev(), no_op: false } });
   };
   return server;
 }
@@ -90,8 +124,8 @@ test('E07 a remote edit arrives while I type; my keys win', { timeout: 15000 }, 
     await a.type(0, ' at noon');
     assert.deepEqual(server.blocks.map(textOf), ['Meet at noon', 'Oslo Central'], 'both writers survive on the server');
     assert.equal(server.n, 3);
-    assert.deepEqual(server.log, ['A POST r1', 'A GET', 'A POST r2', 'A GET'],
-      'the 412 is followed by a read, never a blind resend; the retry rides the revision it read');
+    assert.deepEqual(server.log, ['A OPEN', 'A POST r1', 'A GET', 'A POST r2', 'A GET'],
+      'the 412 is followed by a read, never a blind resend; the retry rides the revision it read and the ID the 412 handed out');
     assert.deepEqual(a.screen(), ['Meet at noon', 'Oslo Central'], 'my keys and the remote edit are both on screen');
     assert.equal(a.canvas.hasPendingChanges(), false, 'the retried batch was acknowledged');
     assert.deepEqual([a.errors, b.errors], [[], []]);
@@ -107,7 +141,7 @@ test('E07 a remote edit arrives while I type; my keys win', { timeout: 15000 }, 
     server.log.length = 0;
     await a.type(0, ' at noon');
     assert.deepEqual([textOf(server.blocks[0]), server.n], ['Meet at dawn', 2], 'the remote edit is never overwritten');
-    assert.deepEqual(server.log, ['A POST r1', 'A GET'], 'the 412 is followed by a read and no resend');
+    assert.deepEqual(server.log, ['A OPEN', 'A POST r1', 'A GET'], 'the 412 is followed by a read and no resend');
     assert.equal(a.errors.length, 1);
     assert.equal(a.errors[0].code, 'conflict');
     assert.equal(a.errors[0].rev, 'r2');
@@ -117,7 +151,7 @@ test('E07 a remote edit arrives while I type; my keys win', { timeout: 15000 }, 
 
     await a.type(0, ' sharp');
     assert.equal(a.screen()[0], 'Meet at noon sharp', 'I can keep typing');
-    assert.deepEqual(server.log, ['A POST r1', 'A GET'], 'typing does not retry the conflict');
+    assert.deepEqual(server.log, ['A OPEN', 'A POST r1', 'A GET'], 'typing does not retry the conflict');
     assert.deepEqual([textOf(server.blocks[0]), server.n], ['Meet at dawn', 2]);
     assert.deepEqual(b.errors, []);
   });
