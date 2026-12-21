@@ -1,6 +1,6 @@
 {
   "repo": "FRIKKern/barkpark",
-  "commit": "de0c9789a92e8aef73506f3fc04aab65ba6c25ec",
+  "commit": "812743838eda4d384d0c3574e5155369a995ed1e",
   "path": "api/priv/portable_doc",
   "license": "Apache-2.0",
   "files": {
@@ -173,22 +173,22 @@
     "goldens/place/08-relations.json": "a99aa7798e94f7576b4318a64586cf83ab5b7843d23b8619ac38a39d0aa3ae49",
     "goldens/place/09-focal.json": "374c13024a5f49ed2948b2b0d2d9f54b9df9263cf26ae95a6485fd699c4162ca",
     "goldens/place/10-nested.json": "140be6fc1130047a6ef96c85e5ea2bb9dc777545823c1168a3d1e2a4c8b61fd5",
-    "goldens/stamp.json": "85cd568baaf38faecf6a57666de57a955c0fbae144ee9d5754577b6e9c834d6e",
+    "goldens/stamp.json": "34a901583e22be2ef650f617008a38538cb88fba36eadae9d2e842ba01eb4024",
     "conformance/CONFORMANCE.md": "63c5bb87d617ba318e028598dbc7e3f5434efd70c9fb4b14ad8c2004def637cc",
     "conformance/conformance.d.mts": "20145a1fb63cf349135ddb5555c66313b8efa41bc409dd550db3aaa1d2664112",
     "conformance/conformance.mjs": "cf50e0eb847633c6ab709da3fcfce59c85ca31b91d60b7a0150d63a5a7e271c8",
-    "conformance/editor-canvas.json": "34c8d8d02f33394c3daeae63d8b3c3c8cf5a220c5b9d81c485e23770145843ce",
-    "conformance/elixir.json": "5e8d70cdfc1a50d1a506e42a5b8fd151b901d7630e4e113385b3cec71906feb5",
-    "conformance/mobile.json": "4f5a2ed59d514fdf4d48f7bd921c68d2e546675d0a897c347a770328824566f2",
-    "conformance/pdrender-wasm.json": "02ee4552d7e4ca389d4e4a4a52d30c290af74cb6c299993a89adb03246d33dd4",
-    "conformance/pdrender.json": "6fd8dbe162ffd2703cdc1191968ae92a48709b8c87f0830afcd1596d2a6f6e1f",
-    "conformance/react.json": "3d42fd6fef5d780df836f3a44a3b6e7f8b58b333f071183f3e9599248f32926f"
+    "conformance/editor-canvas.json": "074fc8e4b7204acbb3a87569a582872a6742996998a561e13538e02b9eab000d",
+    "conformance/elixir.json": "f3aa093791ffd8da6f86975e8c71eb343b8a7b237b9ec297867e449680fe77bc",
+    "conformance/mobile.json": "52ff4bad5893a1b8883abe5b8a2bacda24e00da78db395da0afbede414887215",
+    "conformance/pdrender-wasm.json": "78592dc79e3c0a04ca8924a8fe63b3cf17fb37f365f673f308162a6d0db7e2b0",
+    "conformance/pdrender.json": "a850dfd1ffd1ecf2bc8f3805e4e66f456f196d34c1f8cd5bcdd82388af606473",
+    "conformance/react.json": "8abc30ef425b0ce9131b1a9b646a087aff88dd7b3a84511820cdb159696d3fea"
   },
   "editor": {
     "path": "api/assets/paper-editor",
     "files": {
       ".gitignore": "31cee89aa49f4b27098c5bb7e6817132413059c8baaba198c3c69fce5c45ff93",
-      "EMBED-CONTRACT.md": "3550d99330a6e755a8b649bdf2e52f8be1a35bba778921523a83316887a5ee67",
+      "EMBED-CONTRACT.md": "a91400d84c1a7958fc7f5e1308b281dd18beacdfea29ce9682c84d1bde1e1e11",
       "LICENSE": "cb2e26cecee438bcdee6b09e1e9b2df2187750996ddd69d85e12eb652e198ca2",
       "README.md": "9ef00c36fd017ce1df6f0cbf95acf86ae582b21fc1be26dc015b42a52e7dabde",
       "THIRD-PARTY-NOTICES.txt": "4a5b8db1b79be6d9c707a2b90d8a74f7956190a30ae7382e3d3c590bfb109ea3",
