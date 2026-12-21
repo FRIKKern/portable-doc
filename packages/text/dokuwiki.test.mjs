@@ -183,3 +183,20 @@ test('a link to a long run of ../ is read for its page id in linear time', () =>
   assert.equal(toDokuWiki([para(linked('up', './../../a/b.json'))]), '[[..:..:a:b|up]]\n');
   assert.equal(toDokuWiki([para(linked('dots', '.../a.json'))]), '[[.:...:a|dots]]\n');
 });
+
+test('link words or an image alt that end in ] or } read back whole, and the words after stay out of them', () => {
+  const doc = [
+    para(linked('a]', 'https://example.com/a'), t(' next')),
+    para(linked('see [1]', './ref.json'), t(' then')),
+    { type: 'image', src: 'img/a.png', alt: 'set {a}' },
+  ];
+  const out = toDokuWiki(doc);
+  assert.equal(out, '[[https://example.com/a|a] ]] next\n\n[[ref|see [1] ]] then\n\n{{img:a.png|set {a} }}\n');
+  assert.deepEqual(fromDokuWiki(out, undefined, { page: '' }).doc.blocks, [
+    { type: 'paragraph', content: [{ type: 'link', href: 'https://example.com/a', children: [t('a]')] }, t(' next')] },
+    { type: 'paragraph', content: [{ type: 'link', href: './ref.json', children: [t('see [1]')] }, t(' then')] },
+    { type: 'image', src: './img/a.png', alt: 'set {a}' },
+  ]);
+  // A ] inside the words, or none at the end, is written as before.
+  assert.equal(toDokuWiki([para(linked('a] b', 'https://example.com/a'))]), '[[https://example.com/a|a] b]]\n');
+});

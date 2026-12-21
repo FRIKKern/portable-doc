@@ -4,7 +4,7 @@
 // quadratic one reads far over it, so the reading hides no square.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { growthRatio } from './lib/growth-ratio.mjs';
+import { growthRatio, inPairs } from './lib/growth-ratio.mjs';
 import { threadMicros } from './lib/thread-cpu.mjs';
 
 test('the ratio is the median, over the pairs, of the large run over the small one', () => {
@@ -18,6 +18,18 @@ test('the ratio is the median, over the pairs, of the large run over the small o
   const order = [];
   growthRatio((n) => (order.push(n), n), 1, 2, 3);
   assert.deepEqual(order, [1, 2, 2, 1, 1, 2]);
+});
+
+test('inPairs runs the two back to back, the order alternating, and returns each pair in order', () => {
+  const order = [];
+  let n = 0;
+  const seen = [];
+  const out = inPairs(() => (order.push('a'), ++n), () => (order.push('b'), ++n), 3, (pair, i) => seen.push([i, pair.first, pair.second]));
+  assert.deepEqual(order, ['a', 'b', 'b', 'a', 'a', 'b']);
+  assert.deepEqual(out, [{ first: 1, second: 2 }, { first: 4, second: 3 }, { first: 5, second: 6 }]);
+  assert.deepEqual(seen, [[0, 1, 2], [1, 4, 3], [2, 5, 6]]);
+  assert.equal(inPairs(() => 0, () => 0).length, 7);
+  assert.throws(() => inPairs(() => 0, () => 0, 2), /pairs must be an odd/);
 });
 
 test('a large size no larger than the small, an even count of pairs, or a run of no CPU is refused', () => {

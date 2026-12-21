@@ -2024,6 +2024,7 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `redirects` | _redirects file | `.redirects` | `formats/redirects.js` | yes |
 | `vercel` | Vercel vercel.json | `.vercel`, `.json` | `formats/vercel.js` | yes |
 | `gemfile` | Ruby Gemfile | `.gemfile` | `formats/gemfile.js` | yes |
+| `podfile` | CocoaPods Podfile | `.podfile` | `formats/podfile.js` | yes |
 | `renovate` | Renovate config | `.renovaterc`, `.json` | `formats/renovate.js` | yes |
 | `tsconfig` | TypeScript tsconfig.json | `.tsconfig`, `.json` | `formats/tsconfig.js` | yes |
 | `turbo` | Turborepo turbo.json | `.turbo`, `.json` | `formats/turbo.js` | yes |

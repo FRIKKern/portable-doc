@@ -90,7 +90,9 @@ const MARK_OF = { bold: 'strong', strong: 'strong', italic: 'em', em: 'em', unde
 const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');
 const markAttr = (m, k) => (isMap(m) ? str((isMap(m.attrs) ? m.attrs[k] : undefined) ?? m[k]) : '');
 const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.content) && n.content.length ? n.content : [n]));
-const code = (v) => node('Code', [attr(), oneLine(v)]);
+// Inline code's words as written, its spaces kept, as Pandoc's Code holds them and import reads them back: each line
+// end only is a space, as Pandoc reads one in a code span.
+const code = (v) => node('Code', [attr(), str(v).replace(/\r\n?|\n/g, ' ')]);
 /** A link to a safe address, else its words alone. */
 function link(href, inlines) {
   const url = safeUrl(href);

@@ -68,7 +68,7 @@ test('a paragraph starting with . or > and text holding { } < > * _ [[ stays tex
   assert.equal(out, '!.not a scene\n\n!> not a transition\n\n!# no section\n\nKeep {x} <b> a\\*b\\*c snake\\_case [\u200b[no note]\u200b] as written\n');
   const { doc } = fromFountain(out);
   assert.deepEqual(doc.blocks.map((b) => b.type), ['paragraph', 'paragraph', 'paragraph', 'paragraph']);
-  assert.equal(doc.blocks[3].content.map((n) => n.value).join(''), 'Keep {x} <b> a*b*c snake_case [\u200b[no note]\u200b] as written');
+  assert.equal(doc.blocks[3].content.map((n) => n.value).join(''), 'Keep {x} <b> a*b*c snake_case [[no note]] as written');
 });
 
 test('a mark holding its own sign, escaped, reads back as written', () => {

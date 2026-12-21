@@ -20,9 +20,13 @@ const WORDY = /[\p{L}\p{N}]/u;
 /** Text as rst shows it as written: every \ and each * ` _ | not inside a word escaped. */
 const esc = (s) => str(s).replace(/\\|[*`_|]/g, (ch, i, all) => (ch === '\\' || !(WORDY.test(all[i - 1] ?? '') && WORDY.test(all[i + 1] ?? '')) ? `\\${ch}` : ch));
 // A line rst reads as a list, a field, a comment or directive, a doctest or a transition.
-const OPENS = /^(?:\.\.(?:\s|$)|[-+•‣⁃]|:|>>>|\(?(?:\d+|[A-Za-z]|[ivxlcdmIVXLCDM]+|#)[.)](?:\s|$)|([!"#$%&'()*+,\-./:;<=>?@[\]^_`{|}~])\1{3,}$)/;
-/** A line that would open a block shows its first character as written (a role we wrote stays); a closing :: is no literal block. */
-const atStart = (s) => (OPENS.test(s) && !/^:(?:ref|doc|math):`/.test(s) ? `\\${s}` : s).replace(/::$/, ':\\:');
+const OPENS = /^(?:\.\.(?:\s|$)|[-+•‣⁃]|:|>>>|\(?(?:\d+|[A-Za-z]|[ivxlcdmIVXLCDM]+|#)[.)](?:\s|$)|([!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~])\1{3,}$)/;
+/**
+ * A line that would open a block shows its first character as written (a role we wrote stays); a closing :: is no literal block.
+ * A line of backslashes only (text of \\ escaped) gets an escaped space in front, which rst reads as nothing: one more
+ * backslash would leave the line all backslashes, still a transition.
+ */
+const atStart = (s) => (OPENS.test(s) && !/^:(?:ref|doc|math):`/.test(s) ? `${s[0] === '\\' ? '\\ ' : '\\'}${s}` : s).replace(/::$/, ':\\:');
 const oneLine = (s) => str(s).replace(/\s+/g, ' ').trim();
 const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
 /** Text inside interpreted text (a link's words, a role's title): only \ ` < > are read there. */
@@ -250,9 +254,11 @@ function list(b, c, ordered = b.ordered === true) {
 const ADMONITIONS = new Set(['attention', 'caution', 'danger', 'error', 'hint', 'important', 'note', 'tip', 'warning']);
 const TONES = { info: 'note', neutral: 'note', success: 'tip', check: 'tip', question: 'hint', warn: 'warning', alert: 'warning', loss: 'danger', critical: 'danger', failure: 'error', fail: 'error' };
 // .. note:: and its kin: the title in bold, the content, then every block of the body, indented.
+// A tone is looked up among TONES' own names only, so constructor or __proto__ is a note, not a directive
+// named after an inherited member.
 function callout(b, c) {
   const tone = str(b.tone).trim().toLowerCase();
-  const kind = ADMONITIONS.has(tone) ? tone : TONES[tone] ?? 'note';
+  const kind = ADMONITIONS.has(tone) ? tone : Object.hasOwn(TONES, tone) ? TONES[tone] : 'note';
   const inner = { ...c, depth: c.depth + 1, top: false };
   const title = oneLine(nonblank(b.title));
   const parts = join([title && bold(title, c), para(body(b), c), ...asList(isMap(b.slots) ? b.slots.body : []).map((k) => block(k, inner))]);

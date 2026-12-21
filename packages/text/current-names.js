@@ -164,23 +164,25 @@ function foldObject(v, own, path, tree, onDrop, at) {
     const next = tree.keys.get(k) ?? tree.any;
     return next ? walk(x, next, `${path}.${k}`, onDrop, `${at}/${k}`) : x;
   };
-  const out = {};
+  // Pairs, not out[k] = …: a key written "__proto__" (JSON.parse keeps it as its own) stays a key,
+  // where an assignment would set the copy's prototype and lose the key.
+  const out = [];
   const written = new Set();
   for (const [k, x] of Object.entries(v)) {
     if (!foldsKey(own, k) || isFlag(own, k, x)) {
-      out[k] = inner(k, x);
+      out.push([k, inner(k, x)]);
       continue;
     }
     const f = fieldOf(k);
     if (f && !isFlag(own, f.name, v[f.name])) {
       if (written.has(f.field)) continue;
       written.add(f.field);
-      out[f.field] = inner(f.field, f.value);
+      out.push([f.field, inner(f.field, f.value)]);
       for (const name of f.dropped) onDrop({ path: `${at}/${name}`, name, field: f.field });
       continue;
     }
     // No value of k's field is written (each name is null or of the wrong type): k's own goes.
     if (!holdsNothing(x)) onDrop({ path: `${at}/${k}`, name: k, field: currentName(own, k) ?? k });
   }
-  return out;
+  return Object.fromEntries(out);
 }

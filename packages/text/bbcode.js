@@ -8,7 +8,8 @@
 // is read as the plain-text writer reads it, as toTextile does, so the word test
 // (writers-keep-words.test.mjs) holds this writer to the same words. A [ of the doc's text that
 // could open a tag has a zero-width space after it, so no forum reads it as a tag, and code has
-// one in each [/code. Nothing is fetched or read.
+// one in each [/code. A paragraph all in bold has one before it, so it reads back as no heading.
+// Nothing is fetched or read.
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { codeValue, inlineText, leafValue, objectText, unknownRun } from './inline.js';
@@ -238,7 +239,7 @@ function list(b, c, ordered = b.ordered === true) {
   const out = [];
   for (const it of asList(b.items)) {
     const box = b.task === true ? (isMap(it) && it.checked === true ? '☒ ' : '☐ ') : '';
-    const kids = listChildren(it).map((k) => block(k, { ...c, depth: c.depth + 1 })).filter((s) => s !== '');
+    const kids = listChildren(it).map((k) => block(k, { ...c, depth: c.depth + 1, boxed: true })).filter((s) => s !== '');
     out.push(join([`[*]${box}${oneLine(inline(itemContent(it)))}`.trimEnd(), ...kids], '\n'));
   }
   if (!out.length) return '';
@@ -250,7 +251,7 @@ const quoted = (parts) => {
   return inner === '' ? '' : `[quote]\n${inner}\n[/quote]`;
 };
 // A callout: a [quote] led by its tone's label (and title) in bold, then its content and body.
-const callout = (b, c) => quoted([bold(calloutLabel(b)), lines(inline(body(b))), blocks(isMap(b.slots) ? asList(b.slots.body) : [], c)]);
+const callout = (b, c) => quoted([bold(calloutLabel(b)), lines(inline(body(b))), blocks(isMap(b.slots) ? asList(b.slots.body) : [], { ...c, boxed: true })]);
 
 // A reader drops one line end right after [code], as posts write [code] on a line of its own; a
 // source that starts with a line end gets one more, so its blank lines read back whole. The last
@@ -273,7 +274,7 @@ function equation(b) {
 
 function quote(b, cite = nonblank(fieldOf(b, 'cite'))) {
   const t = inline(body(b)).split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
-  return quoted([t, cite && `— ${esc(oneLine(cite))}`]);
+  return quoted([!bare && readsAsCodeBlock(t) ? `${ZWSP}${t}` : t, cite && `— ${esc(oneLine(cite))}`]);
 }
 
 // [img]address[/img] for a web image, its alt in italics under it. An unsafe image is its alt
@@ -336,14 +337,60 @@ const footnote = (b, c) => (b === c.notesBlock ? '' : notesOf(b).map((t, i) => (
 // Another block: its plain text as paragraphs, each equation in it kept as its TeX in [code].
 const fallback = (b) => heldText(b, (t) => lines(esc(t)), mono);
 
+// fromBBCode reads a line all in bold, with no link or code, as a heading where it reads headings:
+// at the top of the post, in no [quote] or [list]. A paragraph there that would read so gets a
+// zero-width space before it, as a [ of the text gets one after it, and the reader drops it again.
+// Both read the line by one rule: one run of zero-width spaces at its very start, right before a
+// tag, is no word; every other word must be in [b], and no [url] or [code] be in the line.
+const MARK_TAGS = /\[(\/?)(b|i|u|s|strike|url|code)(?:=[^\]]*)?\]|\s+|[^[\s]+|\[/gy;
+const LEAD_MARK = /^\u200b+(?=\[)/;
+function readsAsHeading(s) {
+  if (s === '' || s.includes('\n')) return false;
+  let b = 0;
+  let worded = false;
+  MARK_TAGS.lastIndex = LEAD_MARK.exec(s)?.[0].length ?? 0;
+  for (let m; (m = MARK_TAGS.exec(s)); ) {
+    if (m[2]) {
+      if (m[2] === 'url' || m[2] === 'code') return false;
+      if (m[2] === 'b') b += m[1] ? -1 : 1;
+    } else if (/\S/.test(m[0])) {
+      if (b <= 0) return false;
+      worded = true;
+    }
+  }
+  return worded;
+}
+// fromBBCode reads a [code] as a code block when it is the first word of its paragraph and nothing
+// but spaces follow its [/code] on the line. A paragraph whose inline code would read so gets a
+// zero-width space before it, and the reader drops it again. Both read the line by one rule: one
+// run of zero-width spaces at its very start, then spaces and the tags that open a mark or a link,
+// then [code]; after its [/code], spaces to the line's end. One pass, no backtracking.
+const CODE_FIRST = /\u200b*(?:[ \t]|\[(?:b|i|u|s|strike|url=[^\]\n]*)\])*\[code\]/y;
+const LINE_END = /[ \t]*(?:\n|$)/y;
+function readsAsCodeBlock(s) {
+  CODE_FIRST.lastIndex = 0;
+  if (!CODE_FIRST.test(s)) return false;
+  const end = s.indexOf('[/code]', CODE_FIRST.lastIndex);
+  if (end < 0) return false;
+  LINE_END.lastIndex = end + 7;
+  return LINE_END.test(s);
+}
+const prose = (b, c) => {
+  const s = lines(inline(body(b)));
+  if (bare) return s;
+  // In a list item or a callout the paragraph goes on the line under the item's or label's words,
+  // in the same paragraph as the reader reads it, where no [code] reads as a code block.
+  return !c.boxed && (readsAsHeading(s) || readsAsCodeBlock(s)) ? `${ZWSP}${s}` : s;
+};
+
 const HANDLERS = {
   heading,
   h1: heading,
   h2: heading,
   h3: heading,
-  paragraph: (b) => lines(inline(body(b))),
-  ingress: (b) => lines(inline(body(b))),
-  eyebrow: (b) => lines(inline(body(b))),
+  paragraph: prose,
+  ingress: prose,
+  eyebrow: prose,
   blockquote: (b) => quote(b),
   quote: (b) => quote(b),
   pullquote: (b) => quote(b, ''),
