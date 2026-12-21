@@ -193,6 +193,31 @@ test("a ]] that <verbatim> holds in a link's words or an image's alt is words, s
   assert.deepEqual(read.doc.blocks, [{ type: 'paragraph', content: [t('[[a ]] '.repeat(n).trimEnd())] }]);
 });
 
+test('a quote\'s last paragraph "— name", which toMuse writes for its cite, reads back as that cite', () => {
+  const blocks = [
+    { type: 'blockquote', content: [t('Go '), { type: 'em', children: [t('slowly')] }, t('.')], cite: 'Ada *Example*' },
+    { type: 'blockquote', content: [t('— not a cite, the only paragraph')] },
+  ];
+  const muse = toMuse({ blocks });
+  assert.ok(muse.includes('<quote>\nGo *slowly*.\n\n— Ada <verbatim>*</verbatim>Example<verbatim>*</verbatim>\n</quote>'), muse);
+  const { doc } = fromMuse(muse);
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(doc.blocks, blocks);
+  // Words, then a — line not a paragraph of its own: all words, no cite.
+  assert.deepEqual(fromMuse('<quote>\nGo.\n— Ada\n</quote>\n').doc.blocks, [{ type: 'blockquote', content: [t('Go. — Ada')] }]);
+  // A last paragraph that is no cite is read once: its notices count once, as for any quote.
+  const center = (s) => fromMuse(s).notices.filter((n) => n.kind === '<center>').map((n) => n.count);
+  assert.deepEqual(center('<quote>\nA\n\nB <center>x</center>\n</quote>\n'), [2]);
+  assert.deepEqual(center('<quote>\nA\n\n— *B* <center>x</center>\n</quote>\n'), [2]);
+  assert.deepEqual(center('<quote>\nA\n\n— B <center>x</center>\n</quote>\n'), [2]);
+  // A trial read that runs out of budget is undone: its words, unread, are no cite.
+  assert.deepEqual(fromMuse('<quote>\nA\n\n— *B*\n</quote>\n', { budget: 62 }), { doc: { blocks: [{ type: 'blockquote', content: [t('A — *B*')] }] }, notices: [] });
+  // Many paragraphs, many spaces: read in linear time.
+  const n = 60_000;
+  const read = underBudget(1000, () => fromMuse(`<quote>\n${'a\n \t\n'.repeat(n)}${' '.repeat(n)}\n\n— Ada\n</quote>\n`));
+  assert.equal(read.doc.blocks[0].cite, 'Ada');
+});
+
 test("an ordered list starts at its first item's number, so the start toMuse writes reads back", () => {
   const blocks = [
     { type: 'list', ordered: true, start: 3, items: [[t('three')], { content: [t('four')], children: [{ type: 'list', ordered: true, start: 7, items: [[t('seven')], [t('eight')]] }] }] },
