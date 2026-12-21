@@ -4,6 +4,7 @@
 // os and cpu lines and the title, not only the code cells and links. Values are synthetic.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { fromPackageJson } from './packagejson-import.js';
 
 const SECRETS = /s3cret|hunter2|abc123|zzz999|qq77/;
@@ -69,5 +70,35 @@ test('a password holding @ is hidden up to the last @ of the authority', () => {
 test('ordinary addresses read as before: IPv6, a port, a registry tarball, a scoped package', () => {
   for (const url of ['http://[::1]:8080/a?b=c#d', 'https://example.org:8443/u/@me', 'https://registry.npmjs.org/pkg/-/pkg-1.0.0.tgz', 'npm:@scope/pkg@^1.0.0']) {
     assert.ok(shown(url).split(url).length - 1 >= 4, url);
+  }
+});
+
+// The stand-in hide uses for a shielded // is made only when needed and grows until it is not in the text, so text
+// holding every code unit (the private-use ones too) ends quickly and keeps every ( and / as written.
+test('text holding every code unit still ends, and a hidden password reads (hidden)', () => {
+  let all = '';
+  for (let c = 0; c <= 0xffff; c++) all += String.fromCharCode(c);
+  const value = `${all}${all.slice(0xe000)} https://example.org?package=@babel/core https://alice:s3cret@registry.example.com/demo`;
+  const text = underBudget(400, () => shown(value));
+  assert.doesNotMatch(text, /s3cret/);
+  assert.ok(text.includes('https://(hidden)@registry.example.com/demo'));
+  assert.ok(text.includes('https://example.org?package=@babel/core'));
+});
+
+test('a password holding ? or # before its @ is hidden in words, code and links, and makes no link', () => {
+  for (const url of ['https://alice:p?ss@registry.example.com/demo', 'https://alice:p#ss@registry.example.com/demo', 'https://TOKEN?x@registry.example.com/demo']) {
+    const doc = read({ name: 'demo', version: '1.0.0', description: url, homepage: url, repository: { url }, scripts: { fetch: `curl ${url}` } });
+    const text = JSON.stringify(doc);
+    assert.doesNotMatch(text, /alice|p\?ss|p#ss|TOKEN\?x/, `${url}: ${text}`);
+    assert.doesNotMatch(text, /"type":"link"/, `${url}: ${text}`);
+    assert.ok(text.split('https://(hidden)@registry.example.com/demo').length - 1 >= 4, `${url}: ${text}`);
+  }
+});
+
+test('an @ in the query of a host with a port, or of an IPv6 host, is no user part either', () => {
+  for (const url of ['https://example.org?package=@babel/core', 'https://example.org:8443?package=@babel/core', 'https://[::1]:8080?package=@babel/core', 'http://localhost:3000#@scope']) {
+    const text = shown(url);
+    assert.doesNotMatch(text, /\(hidden\)/, url);
+    assert.ok(text.split(url).length - 1 >= 4, `${url}: ${text}`);
   }
 });

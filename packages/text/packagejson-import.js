@@ -33,18 +33,29 @@ const fail = (message) => ({ doc: null, notices: [], failure: { kind: 'usage', m
 
 // A URL's user part ends at the last @ of its authority: the text after // up to the first / ? # or space. So
 // https://alice:s3c@ret@host is (hidden)@host, and an @ in a query or fragment (?package=@babel/core) is no user part.
-// hideSecrets' own //…@ rule runs past a ? or #, so such a // is a stand-in character while it reads the text.
+// hideSecrets' own //…@ rule runs past a ? or #, so such a // is a stand-in while it reads the text, but only when
+// the authority reads as a host: a dotted name, localhost or an [IPv6], with at most a :port. Anything else
+// (alice:p?ss@host, TOKEN?x@host) may be a user part holding ? or #, and is left to hideSecrets to hide.
 const AUTHORITY = /\/\/([^\s/?#"'`<>\\]*)([?#][^\s/@]*@)?/g;
+const HOST = /^(?:\[[0-9A-Fa-f:.]*\]|localhost|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)(?::\d*)?$/i;
+// The stand-in: \ue000 then a run of \ue001 not in `s`, made only when a // is shielded. It never wraps into ASCII,
+// it cannot overlap itself, and its run doubles until free, so it takes O(log |s|) scans.
+function standIn(s) {
+  let run = 1;
+  while (s.includes(`\ue000${'\ue001'.repeat(run)}`)) run *= 2;
+  return `\ue000${'\ue001'.repeat(run)}`;
+}
 function hide(s, opts) {
-  let mark = 0xe000;
-  while (s.includes(String.fromCharCode(mark))) mark++;
-  const stand = String.fromCharCode(mark);
+  let stand = '';
   const users = s.replace(AUTHORITY, (all, authority, past = '') => {
     const at = authority.lastIndexOf('@');
     const head = at <= 0 || authority.slice(0, at) === '(hidden)' ? `//${authority}` : `//(hidden)${authority.slice(at)}`;
-    return `${past && !/@/.test(authority) ? stand : head.slice(0, 2)}${head.slice(2)}${past}`;
+    if (!past || at !== -1 || !HOST.test(authority)) return `${head}${past}`;
+    stand ||= standIn(s);
+    return `${stand}${head.slice(2)}${past}`;
   });
-  return hideSecrets(users, opts).replaceAll(stand, '//');
+  const hidden = hideSecrets(users, opts);
+  return stand ? hidden.replaceAll(stand, '//') : hidden;
 }
 
 /** True when the first 16 kB of `text` are a JSON object with name and version strings and a scripts, dependencies, exports or bin key. */
