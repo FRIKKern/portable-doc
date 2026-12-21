@@ -84,6 +84,7 @@ test('F02: CLI and MCP reopen each other’s lossless Markdown before and after 
     const edited = await tool('set_doc', { doc: opened.doc, set: { title: 'Fjordtur', 'meta.lang': 'nb' } });
     const revised = note('Fjordtur', 'nb');
     assert.deepEqual(edited.doc, revised, 'MCP edit');
+    assert.deepEqual(edited.changed, ['title', 'meta.lang'], 'set_doc reports changed keys in request order');
     const output = await tool('render', { doc: edited.doc, format: 'markdown', mode: 'round-trip' });
     assert.deepEqual(output.lost, []);
     assert.notEqual(output.markdown, saved, 'stale save');
