@@ -321,7 +321,8 @@ const IMG_START = /^<im(?:g|age)(?=[\t\n\f\r />])/i;
 // A <br>, or a block tag opening or closing: the words on each side of it are apart.
 // The block tags are CommonMark's HTML-block names (kinds 1 and 6).
 const GAP = new RegExp(`^</?(?:br|pre|${BLOCK_TAGS.join('|')})(?=[\\s/>])`, 'i');
-const { shutSelfClosed, keepRawWhole } = installRawHtmlScanner(parser);
+const { shutSelfClosed, keepRawWhole, spanOf } = installRawHtmlScanner(parser);
+export { spanOf as markdownTokenSpan };
 
 const tagSpace = (c) => c === ' ' || c === '\t' || c === '\n' || c === '\f' || c === '\r';
 // The tag states of a browser's tokenizer (HTML spec 13.2.5.8-13.2.5.40), as tagEnd follows them.

@@ -43,7 +43,7 @@ function shape(b) {
 
 /** The types wikitext says: each comes back as one block of the same shape. A list here holds only lists. */
 const onlyLists = (b) => asList(b.items).every((it) => listChildren(it).every((k) => LIST_TYPES.includes(k.type) && onlyLists(k)));
-const said = (b) => Object.hasOwn(HEADS, b.type) || ['paragraph', 'code', 'divider'].includes(b.type) || (LIST_TYPES.includes(b.type) && onlyLists(b)) || (b.type === 'table' && tableParts(b) !== null);
+const said = (b) => Object.hasOwn(HEADS, b.type) || ['paragraph', 'code', 'divider', 'blockquote'].includes(b.type) || (LIST_TYPES.includes(b.type) && onlyLists(b)) || (b.type === 'table' && tableParts(b) !== null);
 
 // What wikitext cannot say, each with what it comes back as and why. Any other type has no
 // wikitext form: toWikitext writes its words, which come back as paragraphs.
@@ -51,7 +51,7 @@ const ABSOLUTE = /^[a-z][a-z0-9+.-]*:/i;
 const LOSSES = [
   { name: 'ingress', when: (b) => b.type === 'ingress', as: ['paragraph'], why: 'wikitext has no lead paragraph' },
   { name: 'eyebrow', when: (b) => b.type === 'eyebrow', as: ['paragraph'], why: 'wikitext has no kicker line' },
-  { name: 'blockquote', when: (b) => b.type === 'blockquote' || b.type === 'pullquote', as: ['paragraph'], why: '<blockquote> is HTML a wiki passes through; fromWikitext reads it as words' },
+  { name: 'pullquote', when: (b) => b.type === 'pullquote', as: ['blockquote'], why: 'wikitext has one quote, <blockquote>, so a pull quote comes back as a quote' },
   { name: 'equation', when: (b) => b.type === 'equation', as: ['paragraph'], why: '<math> needs a wiki extension; fromWikitext reads it as words' },
   { name: 'callout', when: (b) => b.type === 'callout', as: ['paragraph', 'list'], why: 'a callout is a <div> (or a template the wiki defines); its label, words and body come back on their own' },
   { name: 'expandable', when: (b) => b.type === 'expandable', as: ['paragraph'], why: 'a fold is its summary in bold over its blocks' },
@@ -86,7 +86,7 @@ function outline(blocks) {
 
 test('every golden and shared case, written with toWikitext and read with fromWikitext, comes back as the same block types, headings, lists, tables and code, but for the listed losses', () => {
   // No skip-pass (Z8): a case of each type wikitext says, and of each loss listed.
-  for (const type of ['heading', 'paragraph', 'list', 'table', 'code', 'divider']) assert.ok(CASES.some(({ block }) => block.type === type && said(block)), `no case of ${type}`);
+  for (const type of ['heading', 'paragraph', 'list', 'table', 'code', 'divider', 'blockquote']) assert.ok(CASES.some(({ block }) => block.type === type && said(block)), `no case of ${type}`);
   assert.deepEqual(LOSSES.filter((l) => !CASES.some(({ block }) => l.when(block))).map((l) => l.name), [], 'a listed loss no case shows');
   const wrong = [];
   for (const { file, block } of CASES) {

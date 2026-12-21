@@ -4,6 +4,7 @@
 // escape, so { } < > and MoinMoin's markup in it stay text.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { fromMoinMoin } from './moinmoin-import.js';
 import { toMoinMoin, writer } from './writers/moinmoin.js';
 
@@ -140,6 +141,37 @@ test("a __ or ,, mark whose words end on its own character keeps every character
   for (const words of ['x,', ',x', ',', 'a,b']) assert.deepEqual(back(t(words, ['sub']), t('y')), [p(t(words, ['sub']), t('y'))], words);
 });
 
+test("a ' at the edge of a bold or italic's words, or beside one, keeps the mark: its closer is not read as a longer run", () => {
+  const code = (value) => ({ type: 'code', value });
+  const strong = (...children) => ({ type: 'strong', children });
+  const em = (...children) => ({ type: 'em', children });
+  const q = code("'");
+  assert.equal(toMoinMoin([p(t("x'", ['bold']))]), "'''x{{{'}}}'''\n");
+  assert.deepEqual(back(t("x'", ['bold'])), [p(strong(t('x'), q))]);
+  assert.deepEqual(back(t("x'", ['italic'])), [p(em(t('x'), q))]);
+  assert.deepEqual(back(t("'", ['italic'])), [p(em(q))]);
+  assert.deepEqual(back(t("'x", ['italic'])), [p(em(q, t('x')))]);
+  assert.deepEqual(back(t("x'", ['bold', 'italic'])), [p(strong(em(t('x'), q)))]);
+  // A bold's opener before a lone ' needs nothing: '''' reads as ''' and a '.
+  assert.equal(toMoinMoin([p(t("'x", ['bold']))]), "''''x'''\n");
+  assert.deepEqual(back(t("'x", ['bold'])), [p(strong(t("'x")))]);
+  assert.deepEqual(back(t("it's", ['bold'])), [p(strong(t("it's")))]);
+  // A ' in the text beside the mark.
+  assert.deepEqual(back(t("a'"), t('b', ['bold'])), [p(t('a'), q, strong(t('b')))]);
+  assert.deepEqual(back(t('b', ['bold']), t("'s")), [p(strong(t('b')), q, t('s'))]);
+  assert.deepEqual(back(t("a'"), t('b', ['italic'])), [p(t('a'), q, em(t('b')))]);
+  assert.deepEqual(back(t('b', ['italic']), t("'s"), t('c', ['bold'])), [p(em(t('b')), q, t('s'), strong(t('c')))]);
+  assert.deepEqual(back(t("'"), t('b', ['bold']), t("'")), [p(q, strong(t('b')), q)]);
+});
+
+test("a long run of marks and words side by side writes in linear time: the ' check beside a closer looks at the last piece only", () => {
+  const content = [];
+  for (let i = 0; i < 100_000; i++) content.push(t('b', ['bold']), t('x'));
+  const out = underBudget(500, () => toMoinMoin([{ type: 'paragraph', content }]));
+  assert.equal(out, `${"'''b'''x".repeat(100_000)}\n`);
+  assert.equal(toMoinMoin([p(t('b', ['bold']), t("'x"), t('c', ['italic']), t("'y"))]), "'''b'''{{{'}}}x''c''{{{'}}}y\n");
+});
+
 test('text split over neighbouring nodes is escaped as the importer reads it: as one text, and apart from the marks beside it', () => {
   const code = (value) => ({ type: 'code', value });
   const url = 'https://example.com/!WikiWord';
@@ -161,4 +193,32 @@ test('text split over neighbouring nodes is escaped as the importer reads it: as
 
 test('the same doc writes the same bytes twice', () => {
   assert.equal(toMoinMoin(structuredClone(GUIDE)), toMoinMoin(structuredClone(GUIDE)));
+});
+
+test('a long run of - writes in linear time: the --( of a strike is looked for once a run, from its first - or a ~- before it', () => {
+  const dashes = '-'.repeat(100_000);
+  const write = (value) => toMoinMoin([p(t(value))]);
+  // A run of - that ends in no ( is text as written; its first - is wrapped only where a line opening ---- would be a rule.
+  assert.equal(underBudget(100, () => write(dashes)), `{{{-}}}${dashes.slice(1)}\n`);
+  assert.equal(underBudget(100, () => write(`a ${dashes} b`)), `a ${dashes} b\n`);
+  // One that ends in a ( would open a strike, so it is wrapped whole, from its first - to the (.
+  assert.equal(underBudget(100, () => write(`a ${dashes}( b`)), `a {{{${dashes}(}}} b\n`);
+  // A ~ before the run joins it as ~-, and the --( after that ~- is the same wrapped run.
+  assert.equal(underBudget(100, () => write(`a ~${dashes}( b`)), `a {{{~${dashes}(}}} b\n`);
+  // A ~ after it: only the -~ at its end is markup.
+  assert.equal(underBudget(100, () => write(`a ${dashes}~ b`)), `a ${dashes.slice(1)}{{{-~}}} b\n`);
+  // A ) before it: )-- closes a strike, so the run is wrapped with the ) and the ( after it is text.
+  assert.equal(underBudget(100, () => write(`a )${dashes}( b`)), `a {{{)${dashes}}}}( b\n`);
+  // Short runs read back as written.
+  const code = (value) => ({ type: 'code', value });
+  for (const [value, written, read] of [
+    ['a --- b', 'a --- b\n', [t('a --- b')]],
+    ['a ---( b', 'a {{{---(}}} b\n', [t('a '), code('---('), t(' b')]],
+    ['a ~---( b', 'a {{{~---(}}} b\n', [t('a '), code('~---('), t(' b')]],
+    ['a -~--( b', 'a {{{-~--(}}} b\n', [t('a '), code('-~--('), t(' b')]],
+    ['x---(y)---z', 'x{{{---(}}}y{{{)---}}}z\n', [t('x'), code('---('), t('y'), code(')---'), t('z')]],
+  ]) {
+    assert.equal(write(value), written, value);
+    assert.deepEqual(fromMoinMoin(written).doc.blocks, [p(...read)], value);
+  }
 });

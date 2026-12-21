@@ -2,7 +2,8 @@
 // fromDocBook: a DocBook 5 article, book, chapter or section as a doc.
 //   <info><title>, author, pubdate      the doc's title, meta.author and meta.date
 //   section, chapter, sectN, appendix  a heading by its depth (h2 first), its xml:id the heading's id
-//   para, simpara, formalpara           a paragraph; emphasis (role="strong" bold), literal and kin as code
+//   para, simpara, formalpara           a paragraph; emphasis (role="strong" bold, role="strikethrough" struck
+//                                       through, role="underline" its words, never italic), literal and kin as code
 //   link xlink:href, link/xref linkend  a link, or a #link to the id in the doc
 //   itemizedlist, orderedlist           a list (startingnumber kept), variablelist a list of terms;
 //                                       role="checklist" a checklist, a listitem role="checked" ticked;
@@ -52,8 +53,32 @@ const PUNCT = /[!-/:-@[-`{-~]/g;
 const HOLD = '\uffff';
 const HOLD_REF = /&#(?:0*65535|x0*ffff);/i;
 
-const squash = (s) => s.replace(/\s+/g, ' ').trim();
+// XML's whitespace is space, tab, CR and LF only: a no-break space (U+00A0) or any other Unicode space is a
+// character of the text, kept as written, never collapsed or trimmed as JavaScript's \s and trim() would.
+const squash = (s) => s.replace(/[ \t\r\n]+/g, ' ').replace(/^ | $/g, '');
+// Markdown trims every Unicode space at a line's edge, so a no-break space (or other non-XML space) at the
+// edge of words bound for a Markdown line is written as its character reference, which is read back as
+// that character. Each edge is walked once from its end, never rescanned.
+const UNI = /[^\S \t\r\n]/;
+const ref = (c) => `&#${c.codePointAt(0)};`;
+function edgeRefs(s) {
+  let a = 0;
+  while (a < s.length && UNI.test(s[a])) a++;
+  if (a === s.length) return Array.from(s, ref).join('');
+  let b = s.length;
+  while (b > a && UNI.test(s[b - 1])) b--;
+  return Array.from(s.slice(0, a), ref).join('') + s.slice(a, b) + Array.from(s.slice(b), ref).join('');
+}
+// Words for a Markdown line: squashed, a Unicode space at either edge kept as a reference. A footnote's text is
+// read as written, never as Markdown, so its edges are trimmed instead (Markdown would not read the note).
+const mdWords = (s) => edgeRefs(squash(s));
+// Words opening or closing on a code point that is not a letter, digit or mark: ** or * beside it need not flank.
+const EDGE_START = /^[^\p{L}\p{N}\p{M}]/u;
+const EDGE_END = /[^\p{L}\p{N}\p{M}]$/u;
 const strong = (n) => /^(?:strong|bold)$/i.test(n.attrs.get('role') ?? '');
+// toDocBook writes a strike as role="strikethrough" and an underline as role="underline": neither is italic.
+const struck = (n) => /^(?:strikethrough|strike|line-through)$/i.test(n.attrs.get('role') ?? '');
+const underlined = (n) => /^underline$/i.test(n.attrs.get('role') ?? '');
 const esc = (s) => s.replace(PUNCT, '\\$&');
 const newlines = (s, from, to) => {
   let n = 0;
@@ -236,8 +261,56 @@ export function fromDocBook(text, limits) {
 
   // An element's children as one line of Markdown. Kids of one mark side by side, as <emphasis>a</emphasis><emphasis>b</emphasis>,
   // are one run: written apart they touch as *a**b* or `a``b`, and Markdown reads those markers as words.
-  const runOf = (k) => (typeof k === 'string' ? '' : k.name === 'emphasis' ? (strong(k) ? '**' : '*') : CODE.has(k.name) ? '`' : '');
-  const wordsOf = (kids) => {
+  // A strike is written <del>, which Markdown reads as a strike wherever it stands: ~~ beside punctuation and a
+  // letter (a~~!~~b) is no strike. An underline, and a strike inside a strike, add nothing Markdown can say, so
+  // they are their kids, read in their parent's row: `a` then an underlined `b` is one code run, and their
+  // spaces stay. `striking` counts the strikes being written.
+  let striking = 0;
+  const STRIKE = '<del>';
+  const see = (k) => typeof k !== 'string' && k.name === 'emphasis' && !strong(k) && (underlined(k) || (struck(k) && striking > 0));
+  const flat = (kids, out = []) => {
+    for (const k of kids) {
+      if (see(k)) flat(k.kids, out);
+      else out.push(k);
+    }
+    return out;
+  };
+  // A strike's words, its edge spaces kept outside it: a<del> b </del>c is a b c, with b struck.
+  const strike = (kids) => {
+    striking++;
+    const raw = wordsOf(kids);
+    striking--;
+    const said = squash(raw);
+    const lead = /^[ \t\r\n]/.test(raw) ? ' ' : '';
+    if (!said) return lead;
+    return `${lead}<del>${said}</del>${/[ \t\r\n]$/.test(raw) ? ' ' : ''}`;
+  };
+  // A bold or italic whose words open or close on punctuation is written <strong> or <em>: ** or * between a letter
+  // and punctuation (x**<del>a</del>**, a**/**b) is no mark, as ~~ beside punctuation is none. Tags pair wherever
+  // they stand, nested in any order. Only the first and last code points are looked at, so a word is read once.
+  const TAGS = { '**': 'strong', '*': 'em' };
+  const wrap = (run, said) => (EDGE_START.test(said) || EDGE_END.test(said) ? `<${TAGS[run]}>${said}</${TAGS[run]}>` : `${run}${said}${run}`);
+  // A bold or italic's words, its edge spaces kept outside it: a<emphasis> / </emphasis>b is a / b, with / marked.
+  // Only the first and last characters are looked at, so a mark's words are not scanned again.
+  const SPACE = /[ \t\r\n]/;
+  const edged = (run, raw) => {
+    const said = squash(raw);
+    const lead = raw && SPACE.test(raw[0]) ? ' ' : '';
+    if (!said) return lead;
+    return `${lead}${wrap(run, said)}${SPACE.test(raw.at(-1)) ? ' ' : ''}`;
+  };
+  // Inline code's or a link's words, their edge spaces kept beside them, as a bold's are: a<literal> b </literal>c
+  // and a<link> b </link>c are a b c. Only the first and last characters are looked at.
+  const beside = (raw, write) => {
+    const said = write(raw);
+    const lead = raw && SPACE.test(raw[0]) ? ' ' : '';
+    if (!said) return lead;
+    return `${lead}${said}${SPACE.test(raw.at(-1)) ? ' ' : ''}`;
+  };
+  const emphasisRun = (k) => (strong(k) ? '**' : struck(k) ? STRIKE : '*');
+  const runOf = (k) => (typeof k === 'string' ? '' : k.name === 'emphasis' ? emphasisRun(k) : CODE.has(k.name) ? '`' : '');
+  const wordsOf = (given) => {
+    const kids = flat(given);
     const out = [];
     for (let i = 0; i < kids.length; ) {
       const k = kids[i];
@@ -245,11 +318,11 @@ export function fromDocBook(text, limits) {
       let j = i + 1;
       while (run && j < kids.length && runOf(kids[j]) === run) j++;
       if (j - i === 1) out.push(typeof k === 'string' ? esc(k) : mark(k));
-      else if (run === '`') out.push(codeSpan(kids.slice(i, j).map(textOf).join('')));
+      else if (run === '`') out.push(beside(kids.slice(i, j).map(textOf).join(''), codeSpan));
+      else if (run === STRIKE) out.push(strike(kids.slice(i, j).flatMap((e) => e.kids)));
       else {
         // Their kids as one row, read once, so kids of one mark inside them join too: *`ab`*, not *`a``b`*.
-        const said = squash(wordsOf(kids.slice(i, j).flatMap((e) => e.kids)));
-        if (said) out.push(`${run}${said}${run}`);
+        out.push(edged(run, wordsOf(kids.slice(i, j).flatMap((e) => e.kids))));
       }
       i = j;
     }
@@ -262,11 +335,17 @@ export function fromDocBook(text, limits) {
     const end = n.attrs.get('linkend') ?? '';
     if (SKIP.has(n.name)) return '';
     if (n.name === 'emphasis') {
-      const said = words(); // once: a second read would double each level's work, and its footnotes
-      return said && (strong(n) ? `**${said}**` : `*${said}*`);
+      // An underline, or a strike in a strike, read alone (a cell's only kid) is its words.
+      if (see(n)) return inline(n);
+      const run = emphasisRun(n);
+      if (run === STRIKE) return strike(n.kids);
+      return edged(run, inline(n)); // read once: a second read would double each level's work, and its footnotes
     }
-    if (CODE.has(n.name)) return codeSpan(textOf(n));
-    if ((n.name === 'link' || n.name === 'ulink' || n.name === 'xref') && (href || end) && !/[<>\s]/.test(href || end)) return `[${words() || esc(href || end)}](<${href || `#${end}`}>)`;
+    if (CODE.has(n.name)) return beside(textOf(n), codeSpan);
+    if ((n.name === 'link' || n.name === 'ulink' || n.name === 'xref') && (href || end) && !/[<>\s]/.test(href || end)) {
+      const raw = inline(n);
+      return beside(raw, () => `[${squash(raw) || esc(href || end)}](<${href || `#${end}`}>)`);
+    }
     if (n.name === 'quote') return `“${words()}”`;
     // A note's text is taken as written, never read as markdown: its words plain, not escaped.
     if (n.name === 'footnote') return `[^${numberOf(n)}]`;
@@ -282,7 +361,9 @@ export function fromDocBook(text, limits) {
   }
 
   // A block is { lines: [{ md, at }], list, para }; blocks are written with a blank line between.
-  const para = (md, at) => (squash(md) ? [{ lines: [{ md: squash(md), at }], para: true }] : []);
+  // Words that are only spaces, a no-break one too, are no paragraph: Markdown reads none, and drops a task item of
+  // them with its list, so a checklist item of only those is written as its held box, as an empty one is.
+  const para = (md, at) => (squash(md).trim() ? [{ lines: [{ md: mdWords(md), at }], para: true }] : []);
   const join = (blocks) => blocks.flatMap((b, k) => (k ? [{ md: '', at: b.lines[0]?.at ?? 1 }, ...b.lines] : b.lines));
   const indent = (lines, first, pad) => lines.map((l, k) => ({ md: k ? (l.md ? pad + l.md : '') : first + l.md, at: l.at }));
 
@@ -315,13 +396,13 @@ export function fromDocBook(text, limits) {
     if (SECTIONS.has(n.name)) {
       const title = titleOf(n);
       const id = n.attrs.get('xml:id') ?? n.attrs.get('id') ?? '';
-      const head = title ? squash(inline(title)) : '';
+      const head = title ? mdWords(inline(title)) : '';
       const heading = head ? [{ lines: [{ md: `${'#'.repeat(Math.min(level, 6))} ${head}${/^[^\s{}]+$/.test(id) ? ` {#${id}}` : ''}`, at: n.line }] }] : [];
       return [...heading, ...blocks(n.kids, level + 1)];
     }
     if (n.name === 'para' || n.name === 'simpara' || n.name === 'formalpara') {
       const title = kid(n, 'title');
-      return [...(title ? para(`**${squash(inline(title))}**`, n.line) : []), ...blocks(n.kids, level)];
+      return [...(title ? para(wrap('**', squash(inline(title))), n.line) : []), ...blocks(n.kids, level)];
     }
     if (n.name === 'itemizedlist' || n.name === 'orderedlist' || n.name === 'variablelist') {
       const ordered = n.name === 'orderedlist';
@@ -332,7 +413,7 @@ export function fromDocBook(text, limits) {
       const lines = items.flatMap((item) => {
         const marker = ordered ? `${num++}. ` : '- ';
         const term = item.name === 'varlistentry' ? squash(item.kids.filter((k) => k.name === 'term').map(inline).join(', ')) : '';
-        const read = item.name === 'varlistentry' ? [...(term ? para(`**${term}**`, item.line) : []), ...blocks(kid(item, ['listitem'])?.kids ?? [], 0)] : blocks(item.kids, 0);
+        const read = item.name === 'varlistentry' ? [...(term ? para(wrap('**', term), item.line) : []), ...blocks(kid(item, ['listitem'])?.kids ?? [], 0)] : blocks(item.kids, 0);
         const box = checklist ? (/^checked$/i.test(item.attrs.get('role') ?? '') ? '[x] ' : '[ ] ') : '';
         const body = join(read);
         const pad = ' '.repeat(marker.length);
@@ -345,14 +426,14 @@ export function fromDocBook(text, limits) {
         return body.length ? indent(body, marker, pad) : [{ md: marker.trim(), at: item.line }];
       });
       const title = kid(n, 'title');
-      return [...(title ? para(`**${squash(inline(title))}**`, n.line) : []), ...(lines.length ? [{ lines, list: true }] : [])];
+      return [...(title ? para(wrap('**', squash(inline(title))), n.line) : []), ...(lines.length ? [{ lines, list: true }] : [])];
     }
     if (n.name === 'table' || n.name === 'informaltable') {
       const head = [];
       const body = [];
       // Every | in a cell is escaped, one already escaped too: a GFM row takes one \ off each \| before
       // the cell is read, so a code span's own \| (grep a\|b) keeps its \, and escaped text reads as it did.
-      const cell = (c) => squash(inline(c)).replace(/\|/g, '\\|');
+      const cell = (c) => mdWords(inline(c)).replace(/\|/g, '\\|');
       const rows = (e, into) => {
         for (const k of e.kids) {
           if (typeof k === 'string') continue;
@@ -369,10 +450,12 @@ export function fromDocBook(text, limits) {
       const [first, ...rest] = all;
       const title = kid(n, 'title') ?? kid(n, 'caption');
       const lines = first ? [first, null, ...rest].map((r) => ({ md: r ? row(r) : `|${' --- |'.repeat(width)}`, at: n.line })) : [];
-      return [...(title ? para(`**${squash(inline(title))}**`, n.line) : []), ...(lines.length ? [{ lines }] : [])];
+      return [...(title ? para(wrap('**', squash(inline(title))), n.line) : []), ...(lines.length ? [{ lines }] : [])];
     }
     if (n.name === 'programlisting' || n.name === 'screen' || n.name === 'literallayout' || n.name === 'synopsis') {
-      const code = textOf(n).replace(/\r\n?/g, '\n').replace(/^[ \t]*\n/, '').replace(/\s+$/, '');
+      // trimEnd, not /\s+$/: the two drop the same characters, but the regex tries again from every space of a
+      // run inside the code and scans to its end, a square in the run's length.
+      const code = textOf(n).replace(/\r\n?/g, '\n').replace(/^[ \t]*\n/, '').trimEnd();
       const fence = '`'.repeat(Math.max(3, longest(code, /`+/g) + 1));
       const lang = /^[\w+#.-]{1,32}$/.test(n.attrs.get('language') ?? '') ? n.attrs.get('language') : '';
       const lines = [fence + lang, ...code.split('\n'), fence].map((md, k) => ({ md, at: n.line + Math.max(0, k - 1) }));
@@ -404,7 +487,7 @@ export function fromDocBook(text, limits) {
           add(out, para(alt, p.line));
         }
       }
-      if (title && pics.length) add(out, para(`*${squash(inline(title))}*`, n.line));
+      if (title && pics.length) add(out, para(wrap('*', squash(inline(title))), n.line));
       return out.length ? out : para(alt, n.line);
     }
     if (n.name === 'blockquote' || n.name === 'epigraph') {
@@ -420,7 +503,7 @@ export function fromDocBook(text, limits) {
   const out = join(blocks(root.kids, 2));
   if (notes.length) {
     const at = out.at(-1)?.at ?? 1;
-    add(out, [{ md: '', at }, ...notes.map((t, k) => ({ md: `[^${k + 1}]: ${t || '-'}`, at }))]);
+    add(out, [{ md: '', at }, ...notes.map((t, k) => ({ md: `[^${k + 1}]: ${t.trim() || '-'}`, at }))]);
   }
   if (file.deep) notices.push({ code: 'nesting_flattened', importer: 'docbook', path: '/blocks', line: file.deep, fix: `elements nested past ${LIMIT} levels are read as their parent's; every word is kept` });
   if (file.doctype) notices.push({ code: 'docbook_doctype_ignored', path: '/blocks', line: file.doctype, fix: 'the DOCTYPE is never read: no entity it declares is expanded and nothing it names is fetched' });

@@ -448,3 +448,26 @@ test('a single *, _, ` or # after ; : or } opens no mark, as Asciidoctor reads i
   const doc = { blocks: [{ type: 'paragraph', content: [t('run a:`b` and x:*y* now, '), t('key:'), { type: 'text', value: 'bold', marks: ['bold'] }] }] };
   assert.deepEqual(read(toAsciiDoc(doc)), [t('run a:`b` and x:*y* now, key:'), strong('bold')]);
 });
+
+test('a link holds no link: a link toAsciiDoc writes with its address as words, link:https://x[https://x], reads back as that one link', () => {
+  const linked = (href, value, marks = []) => ({ type: 'text', value, marks: [...marks, { type: 'link', attrs: { href } }] });
+  const doc = {
+    blocks: [
+      { type: 'paragraph', content: [t('See '), linked('https://example.com/a', 'https://example.com/a'), t(' now.')] },
+      { type: 'paragraph', content: [linked('https://example.com/b', 'mirror at https://example.org/b', ['bold'])] },
+    ],
+  };
+  const adoc = toAsciiDoc(doc);
+  assert.match(adoc, /link:https:\/\/example\.com\/a\[https:\/\/example\.com\/a\]/);
+  const back = fromAsciiDoc(adoc).doc;
+  assert.deepEqual(back.blocks, [
+    { type: 'paragraph', content: [t('See '), { type: 'link', href: 'https://example.com/a', children: [t('https://example.com/a')] }, t(' now.')] },
+    { type: 'paragraph', content: [{ type: 'link', href: 'https://example.com/b', children: [strong('mirror at https://example.org/b')] }] },
+  ]);
+  assert.equal(toAsciiDoc(back), adoc);
+  // The same for an xref's words and a bare address's [words]; an address outside a link is still one.
+  const read = (s) => fromAsciiDoc(s).doc.blocks[0].content;
+  assert.deepEqual(read('<<top,see https://example.com>>\n'), [{ type: 'link', href: '#top', children: [t('see https://example.com')] }]);
+  assert.deepEqual(read('https://example.com[link:https://example.org[]]\n'), [{ type: 'link', href: 'https://example.com', children: [t('link:https://example.org[')] }, t(']')]);
+  assert.deepEqual(read('go https://example.com now\n'), [t('go '), { type: 'link', href: 'https://example.com', children: [t('https://example.com')] }, t(' now')]);
+});

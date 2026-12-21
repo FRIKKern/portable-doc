@@ -97,8 +97,6 @@ export const UNTYPED = Object.freeze({
   'inline:text.value': { types: ['string'], why: 'main read str(value) || str(text): text' },
   'notes.items[].content': { types: ['array'], why: 'main read a note\'s non-empty content array, else its text' },
   'notes.items[].text': { types: ['string'], why: 'main read a note\'s non-empty content array, else str(text)' },
-  'table.columns[].label': { types: ['string', 'array', 'object'], why: 'main showed a column\'s text ?? label as text or as the words of an array' },
-  'table.columns[].text': { types: ['string', 'array', 'object'], why: 'main showed a column\'s text ?? label as text or as the words of an array' },
   'task-detail.criteria[].criterion': { types: ['string'], why: 'main read str(text) || str(criterion): text' },
   'task-detail.criteria[].text': { types: ['string'], why: 'main read str(text) || str(criterion): text' },
   'task-detail.task.criteria[].criterion': { types: ['string'], why: 'main read str(text) || str(criterion): text' },

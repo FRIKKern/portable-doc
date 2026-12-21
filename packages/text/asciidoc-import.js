@@ -28,7 +28,21 @@ const ATTR_ENTRY = /^:(!?[\w][\w-]*!?):(?:[ \t]+(.*))?$/;
 const ANCHOR = /^\[\[([\w:.-]+)(?:,[^\]]*)?\]\]$/;
 const ATTRS = /^\[([^[\]].*)?\]$/;
 const BLOCK_TITLE = /^\.([^.\s].*)$/;
-const ADMONITION = /^(NOTE|TIP|IMPORTANT|WARNING|CAUTION):[ \t]+(.*)$/;
+const HARD_BREAK = /[ \t]\+$/;
+/**
+ * Lines of one paragraph, cell or list item as its text, in one pass: a line ending in " +" (AsciiDoc's
+ * hard line break) joins the next with a "\n", any other line with a space. `dropLast` drops a last " +".
+ */
+function joinLines(ls, dropLast = false) {
+  let out = '';
+  for (let i = 0; i < ls.length; i++) {
+    const last = i === ls.length - 1;
+    const hard = HARD_BREAK.test(ls[i]);
+    out += (hard && (!last || dropLast) ? ls[i].replace(HARD_BREAK, '') : ls[i]).trim() + (last ? '' : hard ? '\n' : ' ');
+  }
+  return out;
+}
+const ADMONITION = /^(NOTE|TIP|IMPORTANT|WARNING|CAUTION):[ \t]+(.*)$/s;
 const ITEM = /^[ \t]*(\*{1,5}|-|\.{1,5}|\d+\.)[ \t]+(\S.*)$/;
 const MACRO_START = /^([a-z][\w-]*)::/;
 const LINE_END = /[\n\r\u2028\u2029]/;
@@ -69,14 +83,22 @@ const comment = (l) => /^\/\/(?!\/\/)/.test(l);
 
 /* ── inline ── */
 
-const WORD = /[\p{L}\p{N}_]/u;
+// A word character. The edge before a macro name (MACRO_EDGE) is one too: it stands just before the
+// name's first letter, so every mark, role and code span reads the characters around it as main did.
+const WORD = /[\p{L}\p{N}_\u0001]/u;
 // A single (constrained) mark opens after none of these, as in Asciidoctor and as toAsciiDoc writes it:
 // a word character, or ; : } (so a:*b* stays as written; a mark there is written double, a:**b**).
 const NO_OPEN = /[\p{L}\p{N}_;:}]/u;
 const XREF = /<<([\w:.#/-]+)(?:,[ \t]*([^>]*?))?>>/y;
 const MACRO_NAME = /(link|mailto|xref):/y;
 const MACRO_LINK = /(link|mailto|xref):([^\s[\]]+)\[((?:\\[\s\S]|[^\]\\])*)\]/y;
-const BARE_URL = /(?:https?|ftp|irc):\/\/[^\s[\]<>]*[^\s[\]<>.,;:!?)'"]/y;
+const BARE_URL = /(?:https?|ftp|irc):\/\/[^\s[\]<>\u0001]*[^\s[\]<>.,;:!?)'"\u0001]/y;
+// What a {empty} just before link:, mailto: or xref: is read as in a run: no character of the text, and
+// the one place the macro after it opens though a word comes before (toAsciiDoc writes a link just after
+// a word as a{empty}link:u[w]; Asciidoctor, which replaces {empty} before it reads macros, reads the
+// link there too). A doc's own blink:x[y] still opens no macro.
+const MACRO_EDGE = '\u0001';
+const EDGE_BEFORE = /(?<!\\)\{empty\}(?=(?:link|mailto|xref):)/g;
 const BRACKET = /\[((?:\\[\s\S]|[^\]\\])*)\]/y;
 // The two roles toAsciiDoc writes on a # mark: [.underline]#u# and [.line-through]#s#.
 const ROLE = /\[\.(underline|line-through)\](?=#)/y;
@@ -107,12 +129,19 @@ function link(href, words, fallback, meter, depth) {
   // Words holding = come in double quotes, a \" inside them a quote.
   const quoted = words.includes('=') ? /^"([\s\S]*)"$/.exec(words.trim()) : null;
   const label = (quoted ? quoted[1].replace(/\\"/g, '"') : words.replace(/\^$/, '')).trim();
-  const children = label ? asciidocInline(label, meter, depth + 1) : [text(fallback)];
+  // A link holds no link: an address or macro in its words is their text (toAsciiDoc writes a link
+  // whose words are its address as link:https://x[https://x]).
+  const children = label ? asciidocInline(label, meter, depth + 1, true) : [text(fallback)];
   return href === null ? children : [{ type: 'link', href, children }];
 }
 
+// A run's words with no macro edge in them: the edge is no character of the text, so what is copied out
+// of a run whole (code as written, a run past the work budget or the depth) holds none.
+const bare = (s) => (s.includes(MACRO_EDGE) ? s.replaceAll(MACRO_EDGE, '') : s);
+
 // Code's literal forms: `++code++`, `+code+` and `pass:c[code]` hold the code as written.
-const literal = (inner) => {
+const literal = (raw) => {
+  const inner = bare(raw);
   const pass = /^pass:c?\[([\s\S]*)\]$/.exec(inner);
   return pass ? pass[1].replace(/\\\]/g, ']') : inner.replace(/^(\+\+?)([\s\S]+)\1$/, '$2');
 };
@@ -220,10 +249,11 @@ function passthrough(s, i, prev, find) {
 /**
  * One run of AsciiDoc text, attributes already replaced, as inline nodes. `meter` is the import's
  * (import-work.js): each run is charged its length, and past the budget a run is its text as written.
- * Marks and link words nested past validate's MAX_DEPTH are their text.
+ * Marks and link words nested past validate's MAX_DEPTH are their text. In a link's words (`linked`)
+ * an xref, link macro or bare address is its text, as a link holds no link.
  */
-export function asciidocInline(s, meter = null, depth = 0) {
-  if ((meter && !meter.spend(s.length + 1)) || depth >= MAX_DEPTH) return s ? [text(s)] : [];
+export function asciidocInline(s, meter = null, depth = 0, linked = false) {
+  if ((meter && !meter.spend(s.length + 1)) || depth >= MAX_DEPTH) return s ? [text(bare(s))] : [];
   const find = closers(s);
   const out = [];
   let plain = '';
@@ -243,6 +273,11 @@ export function asciidocInline(s, meter = null, depth = 0) {
   for (let i = 0; i < s.length;) {
     const c = s[i];
     const prev = i > 0 ? s[i - 1] : ' ';
+    if (c === MACRO_EDGE) {
+      flush();
+      i++;
+      continue;
+    }
     // A character reference after a run of backslashes: the last one escapes it, so it stays as
     // written, and the others are the text's own, as Asciidoctor reads them (toAsciiDoc writes one
     // more before a doc's own &#43;). The run's end is found once, however many of its backslashes
@@ -270,7 +305,7 @@ export function asciidocInline(s, meter = null, depth = 0) {
       continue;
     }
     // An xref's >> is at the first > after it (its words hold none), so with none there it is no xref.
-    const gt = c === '<' && s[i + 1] === '<' ? find.next('>', i + 2) : -1;
+    const gt = !linked && c === '<' && s[i + 1] === '<' ? find.next('>', i + 2) : -1;
     const x = gt !== -1 && s[gt + 1] === '>' ? at(XREF, i) : null;
     if (x) {
       const id = x[1].replace(/^#/, '');
@@ -280,16 +315,19 @@ export function asciidocInline(s, meter = null, depth = 0) {
       continue;
     }
     // A link macro's target runs to its [, and its words to a ] no backslash escapes: without both it is no macro.
-    const name = WORD.test(prev) ? null : at(MACRO_NAME, i);
+    const name = linked || (WORD.test(prev) && prev !== MACRO_EDGE) ? null : at(MACRO_NAME, i);
     const t = name ? i + name[0].length : -1;
     const open = name ? find.targetEnd(t) : -1;
     const m = open > t && s[open] === '[' && find.closes(open) ? at(MACRO_LINK, i) : null;
     if (m) {
-      put(link(address(m[1], m[2]), m[3], m[2], meter, depth + roles.length));
+      // A macro edge in its target (a doc's own link: whose target runs on into a link of ours) is no
+      // character of it, as {empty} is none: the target as main read it.
+      const target = m[2].includes(MACRO_EDGE) ? m[2].replaceAll(MACRO_EDGE, '') : m[2];
+      put(link(address(m[1], target), m[3], target, meter, depth + roles.length));
       i += m[0].length;
       continue;
     }
-    const url = WORD.test(prev) || name ? null : at(BARE_URL, i);
+    const url = linked || WORD.test(prev) || name ? null : at(BARE_URL, i);
     if (url) {
       const end = i + url[0].length;
       const words = s[end] === '[' && find.closes(end) ? at(BRACKET, end) : null;
@@ -336,7 +374,7 @@ export function asciidocInline(s, meter = null, depth = 0) {
       else if (!NO_OPEN.test(prev) && s[i + 1] && !/\s/.test(s[i + 1])) j = find.closer(c, i + 1);
       if (j > i + width) {
         const inner = s.slice(i + width, j);
-        put(type === 'code' ? [{ type: 'code', value: literal(inner) }] : [{ type, children: asciidocInline(inner, meter, depth + roles.length + 1) }]);
+        put(type === 'code' ? [{ type: 'code', value: literal(inner) }] : [{ type, children: asciidocInline(inner, meter, depth + roles.length + 1, linked) }]);
         i = j + width;
         continue;
       }
@@ -421,7 +459,8 @@ export function fromAsciiDoc(adoc, limits) {
   const offset = [0];
   for (const l of lines) offset.push(offset.at(-1) + l.length + 1);
   const attrs = new Map();
-  const meta = {};
+  // A Map, so an entry named __proto__ or constructor is kept as its own key, not set on Object.prototype.
+  const meta = new Map();
   const notices = [];
   const kinds = new Set();
   const ids = new Set();
@@ -468,7 +507,9 @@ export function fromAsciiDoc(adoc, limits) {
     subs.cut = true;
     return out.slice(0, cap);
   };
-  const inline = (s) => asciidocInline(subs(s), meter);
+  // A {empty} just before a macro name is its edge, unless the doc gives empty a value of its own.
+  const edges = (s) => (attrs.has('empty') ? s : s.replace(EDGE_BEFORE, MACRO_EDGE));
+  const inline = (s) => asciidocInline(subs(edges(s)), meter);
   const kept = (kind, i, fix) => {
     if (kinds.has(kind)) return;
     kinds.add(kind);
@@ -486,12 +527,12 @@ export function fromAsciiDoc(adoc, limits) {
     const name = m[1].replace(/!/g, '');
     if (unset) {
       attrs.delete(name);
-      delete meta[name];
+      meta.delete(name);
     } else {
       const value = subs(m[2] ?? '', MAX_ATTRIBUTE);
       if (subs.cut) kept('attribute value', i, 'an attribute value past 65,536 characters (MAX_ATTRIBUTE) is cut there');
       attrs.set(name, value);
-      meta[name] = value;
+      meta.set(name, value);
     }
     return true;
   };
@@ -507,7 +548,7 @@ export function fromAsciiDoc(adoc, limits) {
     title = subs(head[2]).trim();
     const implicit = [];
     for (i++; i < lines.length && !blank(lines[i]); i++) if (!comment(lines[i]) && !entry(lines[i], i)) implicit.push(lines[i]);
-    if (implicit[0] && !attrs.has('author')) meta.author = subs(implicit[0]).replace(/<[^>]*>/g, '').replace(/;.*$/, '').trim();
+    if (implicit[0] && !attrs.has('author')) meta.set('author', subs(implicit[0]).replace(/<[^>]*>/g, '').replace(/;.*$/, '').trim());
   }
 
   /**
@@ -563,7 +604,7 @@ export function fromAsciiDoc(adoc, limits) {
     };
     const sec = SECTION.exec(line);
     if (sec) {
-      const words = subs(sec[2]);
+      const words = subs(edges(sec[2]));
       const inner = /^\[\[([\w:.-]+)\]\][ \t]*(.*)$/.exec(words);
       const level = sec[1].length;
       if (inner && !pend.id) pend = { ...pend, id: inner[1] };
@@ -678,7 +719,7 @@ export function fromAsciiDoc(adoc, limits) {
     const words = [line];
     let k = i + 1;
     for (; k < to && !ends(lines[k]); k++) if (!comment(lines[k])) words.push(lines[k]);
-    const joined = words.map((w) => w.replace(/[ \t]\+$/, '').trim()).join(' ');
+    const joined = joinLines(words, true);
     const adm = ADMONITION.exec(joined);
     const tone = adm ? adm[1] : STYLES.has(style.toUpperCase()) ? style.toUpperCase() : '';
     if (tone) {
@@ -715,7 +756,7 @@ export function fromAsciiDoc(adoc, limits) {
     const n = named > 0 && named <= MAX_COLUMNS ? named : Math.max(firstLine.length, 1);
     // Every cell the rows will hold, the padding of the last one too, is charged before they are built.
     if (!meter.spend(Math.ceil(cells.length / n) * n * CELL_WORK)) return null;
-    const asCell = (c) => inline(c.join(' ').trim());
+    const asCell = (c) => inline(joinLines(c).trim());
     const rows = [];
     for (let k = 0; k < cells.length; k += n) {
       const row = cells.slice(k, k + n).map(asCell);
@@ -775,7 +816,7 @@ export function fromAsciiDoc(adoc, limits) {
         }
         group.push(items[at++]);
       }
-      const shaped = group.map((it) => (it.blocks.length + it.children.length ? { content: inline(it.words.join(' ')), children: [...it.blocks, ...it.children] } : inline(it.words.join(' '))));
+      const shaped = group.map((it) => (it.blocks.length + it.children.length ? { content: inline(joinLines(it.words)), children: [...it.blocks, ...it.children] } : inline(joinLines(it.words))));
       const start = lvl === 0 ? Number(pend.named.start ?? first.number ?? 1) : first.number ?? 1;
       return { type: 'list', ordered: first.ordered, ...(first.ordered && Number.isSafeInteger(start) && start !== 1 ? { start } : {}), items: shaped };
     };
@@ -784,6 +825,6 @@ export function fromAsciiDoc(adoc, limits) {
   }
 
   read(i, lines.length, top, 0);
-  const doc = importMeta({ ...(title ? { title } : {}), ...(Object.keys(meta).length ? { meta } : {}), blocks: top });
+  const doc = importMeta({ ...(title ? { title } : {}), ...(meta.size ? { meta: Object.fromEntries(meta) } : {}), blocks: top });
   return { doc, notices };
 }
