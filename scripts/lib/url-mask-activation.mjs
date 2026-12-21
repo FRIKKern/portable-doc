@@ -5,8 +5,7 @@ import { requireInvariant } from './url-mask-diagnostics.mjs';
 import assert from 'node:assert/strict';
 import { documentExits, postman, sharedImports, trace, traces } from './url-userinfo-baseline.mjs';
 import { protection } from './url-mask-checks.mjs';
-import { growthRatio } from './growth-ratio.mjs';
-import { threadMicros } from './thread-cpu.mjs';
+import { growthMeasures, linear } from './url-mask-growth.mjs';
 
 // Plant the query owner in source coordinates, separately from the
 // password already covered by the parent. Neither parser supplies it.
@@ -110,16 +109,7 @@ export function policies([, parent, api]) {
 }
 
 export function growth(api) {
-  const measure = n => {
-    const text = 'https://h?' + '%74oken=abc&'.repeat(n);
-    const expected = 'https://h?' + '%74oken=(hidden)&'.repeat(n);
-    return threadMicros(() => {
-      for (let i = 0; i < 4; i++) assert.equal(api.hideUrlPassword(text), expected);
-    });
-  };
-  measure(256);
-  const ratio = growthRatio(measure, 256, 1024);
-  assert.ok(ratio > 0 && ratio <= 6);
+  linear(growthMeasures(api).url);
 }
 
 // Legacy-only regions have no new owner. Test the exact previous
@@ -416,16 +406,7 @@ export function shellControls([, parent, api]) {
     assert.ok(expected.doc && expected.notices.length === 1);
     assert.deepEqual(api.fromSystemd(source), expected);
   }
-  const measure = n => {
-    const command = ('curl ' + url + ' ').repeat(n);
-    const expected = ('curl ' + masked + ' ').repeat(n);
-    return threadMicros(() => {
-      for (let i = 0; i < 4; i++) assert.equal(api.hideShellSecrets(command).text, expected);
-    });
-  };
-  measure(256);
-  const ratio = growthRatio(measure, 256, 1024);
-  assert.ok(ratio > 0 && ratio <= 6);
+  linear(growthMeasures(api).shell);
 }
 
 // Planted owners are empty for scripts, comments, heredocs and free text.
@@ -592,14 +573,5 @@ export function jsonControls(previous, api, readJsonTokens) {
   const prefix = '{"url":"https://h?%74oken=';
   const saved = prefix + 'x'.repeat(4100) + '","ok":"OMITTED"}';
   assert.equal(exampleBody(api, saved), prefix + '(hidden)\n...');
-  const measure = n => {
-    const source = '[' + (input + ',').repeat(n) + '0]';
-    const expected = '[' + '{"token":"(hidden)","ok":1},'.repeat(n) + '0]';
-    return threadMicros(() => {
-      for (let i = 0; i < 4; i++) assert.equal(api.hideUrlPassword(source), expected);
-    });
-  };
-  measure(256);
-  const ratio = growthRatio(measure, 256, 1024);
-  assert.ok(ratio > 0 && ratio <= 6);
+  linear(growthMeasures(api).json);
 }
