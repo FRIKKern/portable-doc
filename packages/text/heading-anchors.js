@@ -9,10 +9,15 @@ export const slug = (text) =>
     .replace(/^-+|-+$/g, '');
 
 /** A heading's anchor: its own non-blank id, else a slug of its text, else `section`; `-2`, `-3` once `seen` holds it. */
-export function anchor(seen, id, text) {
+export function anchor(seen, id, text, next = null) {
   const base = (typeof id === 'string' ? id.trim() : '') || slug(text) || 'section';
   let out = base;
-  for (let n = 2; seen.has(out); n++) out = `${base}-${n}`;
+  if (seen.has(out)) {
+    let n = next ? (next.get(base) ?? 2) : 2;
+    while (seen.has(`${base}-${n}`)) n++;
+    out = `${base}-${n}`;
+    if (next) next.set(base, n + 1);
+  }
   seen.add(out);
   return out;
 }

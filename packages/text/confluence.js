@@ -258,9 +258,12 @@ function hold(x, found, depth = 0) {
   return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, hold(v, found, depth + 1)]));
 }
 /** A block's plain text, put through `escape`, with each equation in it as `math(tex)`. */
-export function heldText(b, escape, math) {
+export function heldText(b, escape, math, depth = 0) {
+  if (depth >= MAX_DEPTH) return escape(TOO_DEEP);
   const found = [];
-  const text = toPlainText([hold(b, found)]);
+  let cur = hold(b, found);
+  for (let i = 0; i < depth; i++) cur = { type: 'section', blocks: [cur] };
+  const text = toPlainText([cur]);
   return escape(text).replace(HELD, (held, i) => (!found[i] ? held : math(str(found[i].tex).trim())));
 }
 const fallback = (b) => heldText(b, (text) => lines(esc(text)), (tex) => `<code>${esc(tex)}</code>`);
