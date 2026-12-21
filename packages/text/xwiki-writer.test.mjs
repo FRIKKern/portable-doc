@@ -117,6 +117,20 @@ test('the same doc writes the same bytes twice', () => {
   assert.equal(toXWiki([]), '');
 });
 
+test('fallback code keeps indented block markers as text, including inside a callout', () => {
+  const lines = ['  = foo', '  * item', '  1. item', '  ; term', '\t: definition', '  |= header', '  | cell'];
+  for (const macro of ['code', 'warning']) {
+    const source = [`{{/${macro}}}`, ...lines];
+    const code = { type: 'code', value: source.join('\n') };
+    const block = macro === 'code' ? code : { type: 'callout', tone: 'warning', slots: { body: [code] } };
+    const out = toXWiki([block]);
+    const { blocks } = fromXWiki(out).doc;
+    const body = macro === 'code' ? blocks : blocks[0].slots.body;
+    assert.deepEqual(body, [p(t(source.join('\n\n')))], out);
+    for (const line of lines) assert.ok(out.includes(line.replace(/\S/, '~$&')), out);
+  }
+});
+
 test('P2-1: inline code, code blocks, and callouts neutralize {{{/}}}, {{code}}/{{/code}}, and callout closing macros', () => {
   const inlineTriple = toXWiki([p(t('{{{open', ['code']), t(' '), t('close}}}', ['code']), t(' '), t('{{/warning}}', ['code']))]);
   assert.ok(!inlineTriple.includes('{{{'), `must not leave raw {{{: ${inlineTriple}`);
