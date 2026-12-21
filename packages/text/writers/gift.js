@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // render --format gift: a doc's quiz sections as Moodle GIFT questions. Its row of the render formats
 // (formats.js); this file is the whole of it. A question is a heading that ends in "?" and the block
-// under it: a task list is multiple choice (one checked item =right ~wrong, more each ~%n% with the
-// weights summing to 100), a task list of just True and False is {T} or {F}, a definition list (a bold
+// under it: a task list is multiple choice (one checked item =right ~wrong, more each ~%n% with n
+// 100 split evenly, to 5 decimals: Moodle's import takes only grades on its list, 33.33333 not 34 or
+// 33), a task list of just True and False is {T} or {F}, a definition list (a bold
 // term over its definition) is matching {=term -> definition}, and one paragraph alone is short answer
 // {=paragraph}. A paragraph after the answers that starts with "Feedback:" is the question's general
 // feedback (####). Each question is named ::the heading path::, and a change of parent section writes a
@@ -65,10 +66,10 @@ function answersOf(section) {
     if (!right.length) return null;
     const names = choices.map((c) => c.text.toLowerCase()).sort().join();
     if (names === 'false,true') return right.length === 1 ? [`${right[0].text.toLowerCase() === 'true' ? 'T' : 'F'}${feedback}`] : null;
-    // Each right answer's share of 100, whole numbers that still sum to 100: the first ones take what is over.
-    const share = Math.floor(100 / right.length);
-    let over = 100 - share * right.length;
-    const weight = () => (right.length === 1 ? '=' : `~%${share + (over-- > 0 ? 1 : 0)}%`);
+    // Each right answer's even share of 100, to 5 decimals as Moodle's grade list writes it (33.33333, 16.66667,
+    // 14.28571, 12.5): its import refuses a grade not on the list, so whole numbers such as 34 and 33 fail it.
+    const share = Number((100 / right.length).toFixed(5));
+    const weight = () => (right.length === 1 ? '=' : `~%${share}%`);
     return ['', ...choices.map((c) => (c.right ? weight() : '~') + esc(c.text)), ...(feedback ? [feedback] : []), ''];
   }
   if (isList(first) && first.ordered !== true && items.length && items.every((it) => termOf(it) !== null)) {

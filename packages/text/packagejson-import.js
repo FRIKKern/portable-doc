@@ -31,6 +31,42 @@ const t = (value) => [{ type: 'text', value }];
 const para = (value) => ({ type: 'paragraph', content: t(value) });
 const fail = (message) => ({ doc: null, notices: [], failure: { kind: 'usage', message: `not a package.json: ${message}` } });
 
+// A URL's user part ends at the last @ of its authority: the text after // up to the first / ? # or space. So
+// https://alice:s3c@ret@host is (hidden)@host, and an @ in a query or fragment (?package=@babel/core) is no user part.
+// hideSecrets' own //…@ rule runs past a ? or #, so such a // is a stand-in while it reads the text, but only when
+// the authority reads as a host: a dotted name, localhost or an [IPv6], with at most a :port. Anything else
+// (alice:p?ss@host, TOKEN?x@host) may be a user part holding ? or #, and is left to hideSecrets to hide.
+const AUTHORITY = /\/\/([^\s/?#"'`<>\\]*)([?#][^\s/@]*@)?/g;
+const HOST = /^(?:\[[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*\]|localhost|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)(?::\d{1,5})?$/i;
+// The stand-in: \ue000\ue001 when that is not in `s`, else \ue000 and the first three code units of \ue001-\uf000
+// that follow no \ue000 in `s` (4096^3 choices, more than any string's length). It is made only when a // is
+// shielded, takes one scan, never wraps into ASCII, holds \ue000 only at its start so it cannot overlap itself,
+// and is at most four code units, so the shielded text is at most twice as long as `s`.
+const PUA = (c) => c >= 0xe001 && c <= 0xf000;
+function standIn(s) {
+  if (!s.includes('\ue000\ue001')) return '\ue000\ue001';
+  const used = new Set();
+  for (let i = s.indexOf('\ue000'); i !== -1; i = s.indexOf('\ue000', i + 1)) {
+    if (PUA(s.charCodeAt(i + 1)) && PUA(s.charCodeAt(i + 2)) && PUA(s.charCodeAt(i + 3))) used.add(s.slice(i + 1, i + 4));
+  }
+  for (let n = 0; ; n++) {
+    const tail = String.fromCharCode(0xe001 + Math.floor(n / 0x1000000), 0xe001 + (Math.floor(n / 0x1000) % 0x1000), 0xe001 + (n % 0x1000));
+    if (!used.has(tail)) return `\ue000${tail}`;
+  }
+}
+function hide(s, opts) {
+  let stand = '';
+  const users = s.replace(AUTHORITY, (all, authority, past = '') => {
+    const at = authority.lastIndexOf('@');
+    const head = at <= 0 || authority.slice(0, at) === '(hidden)' ? `//${authority}` : `//(hidden)${authority.slice(at)}`;
+    if (!past || at !== -1 || !HOST.test(authority)) return `${head}${past}`;
+    stand ||= standIn(s);
+    return `${stand}${head.slice(2)}${past}`;
+  });
+  const hidden = hideSecrets(users, opts);
+  return stand ? hidden.replaceAll(stand, '//') : hidden;
+}
+
 /** True when the first 16 kB of `text` are a JSON object with name and version strings and a scripts, dependencies, exports or bin key. */
 export function packageJsonRoot(text) {
   const s = str(text).slice(0, ROOT_BYTES);
@@ -64,14 +100,16 @@ export function fromPackageJson(text, limits, { title } = {}) {
   if (!isObject(pkg)) return fail('its root is not an object');
 
   const blocks = [];
-  const words = (v) => (meter.spend(str(v).length) ? str(v).replace(/\s+/g, ' ').trim() : '');
+  // Every shown word through hide (hideSecrets), as composer-import.js's words: a description, a license, a repository
+  // directory, the engines, os and cpu lines and the title hide a URL's password and a TOKEN=value too.
+  const words = (v) => (meter.spend(str(v).length) ? hide(str(v).replace(/\s+/g, ' ').trim()) : '');
   const cell = (v) => {
     const w = words(v);
     return w ? t(w) : [];
   };
-  const code = (v) => (str(v) && meter.spend(str(v).length) ? [{ type: 'code', value: hideSecrets(str(v), { code: true }) }] : []);
+  const code = (v) => (str(v) && meter.spend(str(v).length) ? [{ type: 'code', value: hide(str(v), { code: true }) }] : []);
   const link = (v) => {
-    const shown = hideSecrets(words(v));
+    const shown = words(v);
     const href = shown === str(v).trim() && /^https?:/i.test(shown) ? safeUrl(shown) : null;
     return href ? [{ type: 'link', href, children: t(shown) }] : shown ? t(shown) : [];
   };

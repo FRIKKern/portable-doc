@@ -13,7 +13,7 @@
 // render --format pod's row and its registry writer are at the end. This file is the whole of it.
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
-import { anchor, slug } from '../heading-anchors.js';
+import { slug } from '../heading-anchors.js';
 import { codeValue, leafValue, objectText, unknownRun } from '../inline.js';
 import { LIST_TYPES, body, codeSource } from '../blocks-prose.js';
 import { calloutLabel } from '../callout-tone.js';
@@ -73,20 +73,28 @@ const verbatim = (s) => normNl(s).split('\n').map((l) => (l.trim() === '' ? '' :
 
 // A file name or a path, which F<> marks, else code in C<>.
 const FILE = /^(?:~?\.{0,2}\/)?[\w.-]+(?:\/[\w.-]+)+\/?$|^[\w-]+\.(?:pm|pl|pod|t|json|md|txt|ya?ml|toml|js|mjs|sh|conf|cfg|ini|xml|html|csv)$/i;
+// A space at either edge of a code's or a link's words goes beside it, so a, then " b ", then c reads a b c, not abc.
+const beside = (raw, out) => `${/^\s/.test(raw) ? ' ' : ''}${out}${/\s$/.test(raw) ? ' ' : ''}`;
 // C<code>, or C<< code >> when the code holds a >: as many brackets as end no run of > in it.
 function mono(v) {
   const s = oneLine(str(v));
   if (s === '') return v === '' ? '' : ' ';
   const code = FILE.test(s) ? 'F' : 'C';
-  if (!s.includes('>')) return `${code}<${esc(s)}>`;
+  if (!s.includes('>')) return beside(str(v), `${code}<${esc(s)}>`);
   const n = Math.max(2, maxOf((s.match(/>+/g) ?? []).map((r) => r.length + 1), 0));
-  return `${code}${'<'.repeat(n)} ${esc(s, { gt: false })} ${'>'.repeat(n)}`;
+  return beside(str(v), `${code}${'<'.repeat(n)} ${esc(s, { gt: false })} ${'>'.repeat(n)}`);
 }
 
 const urlEsc = (u) => u.replace(/[\s|<>"]/g, (ch) => encodeURIComponent(ch));
 // L<words|address> for an address with a scheme, L<words|/"section"> for a heading section of this doc,
 // the words and the address in F<> for a relative one, and the words alone for a refused or missing one.
 function link(href, label, c) {
+  const raw = str(label);
+  const out = linkWords(href, label, c);
+  // Words all spaces with nothing to show still part the words around them.
+  return out === '' ? (/\s/.test(raw) ? ' ' : '') : beside(raw, out);
+}
+function linkWords(href, label, c) {
   const words = oneLine(str(label));
   const url = safeUrl(href);
   if (url === null || url === '') return esc(words);
@@ -396,6 +404,22 @@ function block(b, c) {
 
 const blocks = (list, c) => join(asList(list).map((b) => block(b, { ...c, depth: c.depth + 1 })));
 
+/**
+ * A heading's anchor as heading-anchors.js's anchor() gives it (its id, else a slug of its words, else
+ * section; -2, -3 once taken), with each base's next suffix kept in `next`: anchor() tries -2, -3, ...
+ * again from -2 for each heading, so a thousand headings alike took time squared in their count.
+ */
+function sectionAnchor(seen, next, id, text) {
+  const base = (typeof id === 'string' ? id.trim() : '') || slug(text) || 'section';
+  let out = base;
+  for (let n = next.get(base) ?? 2; seen.has(out); n++) {
+    out = `${base}-${n}`;
+    next.set(base, n + 1);
+  }
+  seen.add(out);
+  return out;
+}
+
 function collectSections(list, sections, seen, depth = 0) {
   if (depth >= MAX_DEPTH) return;
   for (const b of asList(list)) {
@@ -403,7 +427,7 @@ function collectSections(list, sections, seen, depth = 0) {
     const type = str(b.type);
     if (type === 'heading' || Object.hasOwn(H_TYPES, type)) {
       const text = oneLine(plainInline(body(b)));
-      const id = anchor(seen, b.id, text);
+      const id = sectionAnchor(seen.taken, seen.next, b.id, text);
       if (text !== '') sections.set(id, text);
     } else if (type === 'section') collectSections(b.blocks, sections, seen, depth + 1);
     else if (type === 'expandable') collectSections(fieldOf(b, 'blocks'), sections, seen, depth + 1);
@@ -424,7 +448,7 @@ export function toPod(doc, { body: bare = false } = {}) {
   const notesBlock = all.find((b) => isMap(b) && b.type === 'footnote');
   // Each emitted heading's anchor (explicit id or slug) and plain words, so #links match POD section names.
   const sections = new Map();
-  collectSections(all, sections, new Set());
+  collectSections(all, sections, { taken: new Set(), next: new Map() });
   const c = { depth: 0, inOver: false, bold: false, notesBlock, sections };
   const out = join([...all.map((b) => block(b, c)), notesBlock ? noteList(notesOf(notesBlock)) : '']);
   if (bare) return out === '' ? '' : `${out}\n`;
@@ -482,11 +506,9 @@ export const keeps = {
     words: {
       listed: [
         ['tone', "a setting, written as its label or its format's kind, which writers-keep-callouts.test.mjs checks; the schema types it as a plain string, so the test cannot tell its kind"],
-        ['verdict', 'a setting, written as the colour of the digits; the schema types it as a plain string, so the test cannot tell its kind'],
         ['lang', "a setting, written only as =for highlighter's language; the schema types it as a plain string, so the test cannot tell its kind"],
         ['kind', "a setting, written as the chart's shape; the schema types it as a plain string, so the test cannot tell its kind"],
         ['align', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
-        ['mode', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
         ['role', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
         ['id', "a block's name; the schema types it as a plain string, so the test cannot tell its kind"],
         ['source', 'a reference, written as an address or a short commit; the schema types it as a plain string, so the test cannot tell its kind'],

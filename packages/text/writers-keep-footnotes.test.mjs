@@ -142,7 +142,8 @@ const FORMATS = {
   },
   rst: { plain: unBackslash, markers: (o) => own(o, /\[#note-(\d+)\]_|\[(\d+)\]/g), note: (o, n) => first(new RegExp(`^\\.\\. \\[#note-${n}\\] (.*(?:\\n {3}\\S.*)*)`, 'm'), o) },
   asciidoc: {
-    plain: (s) => unBackslash(s.replace(/\{empty\}/g, '')),
+    // Its backslash escapes and the numeric character references it writes for a doubled * _ ` #, read in one pass.
+    plain: (s) => s.replace(/\{empty\}/g, '').replace(/\\([!-/:-@[-`{-~ ])|&#(\d+);/g, (_, c, n) => c ?? String.fromCodePoint(Number(n))),
     markers: (o) => own(o.replace(/^(?:\{empty\})?\[\d+\] .*$/gm, ''), /footnote:fn-(\d+)\[|\[(\d+)\]/g),
     note: (o, n) => first(new RegExp(`footnote:fn-${n}\\[((?:\\\\.|[^\\]\\\\])+)\\]`), o) ?? first(new RegExp(`^(?:\\{empty\\})?\\[${n}\\] (.*)$`, 'm'), o),
   },

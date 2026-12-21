@@ -12,7 +12,8 @@
 // @handle, a #tag or a link (its words and its address). For Mastodon (limit 500) an address counts
 // as 23 characters, as Mastodon counts it; for any other limit, its whole length. A word or code line
 // alone over the limit is cut where it must, and a line under === after the thread says so. Doc text
-// is written as it is: the output is never HTML or Markdown, so nothing is escaped.
+// is written as it is: the output is never HTML or Markdown, so nothing is escaped, but a line of
+// just --- gets a zero-width space before it, so it is never read as the line between posts.
 import { LIST_TYPES } from '../blocks-prose.js';
 import { toPlainText } from '../index.js';
 import { renderInline } from '../inline.js';
@@ -22,6 +23,11 @@ const MASTODON = 500;
 const LINK = 23;
 // Spaces inside a link while its block is cut into words, so a link is one word.
 const GLUE = '\x01';
+// The line that separates posts. A doc line that is the same three dashes (a YAML document marker in
+// code, a paragraph of dashes) gets a zero-width space before them, so it never reads as a cut between posts.
+const SEPARATOR = '---';
+const ZWSP = '\u200b';
+const unseparate = (line) => (line.trim() === SEPARATOR ? line.replace(SEPARATOR, ZWSP + SEPARATOR) : line);
 const ADDRESS = /https?:\/\/[^\s()]+/g;
 const QUOTES = new Set(['quote', 'blockquote', 'pullquote']);
 const HEADINGS = new Set(['heading', 'h1', 'h2', 'h3']);
@@ -113,7 +119,8 @@ function tokensOf(doc, budget, mastodon) {
   let afterHeading = false;
   const add = (lines, { code = false, heading = false, post = false } = {}) => {
     let first = true;
-    for (const line of lines) {
+    for (const raw of lines) {
+      const line = unseparate(raw);
       const words = code ? [line] : (() => {
         const [, pad, rest] = /^(\s*)([\s\S]*)$/.exec(line);
         const parts = rest.split(/[ \t]+/).filter(Boolean);
@@ -211,7 +218,7 @@ export function toThread(doc, { limit = MASTODON, numbering = 'suffix' } = {}) {
     return numbered ? `${text} ${i + 1}/${posts.length}` : text;
   });
   if (!texts.length) return '';
-  return `${texts.join('\n---\n')}\n${notes.length ? `===\n${notes.map((n) => `Notice: ${n}`).join('\n')}\n` : ''}`;
+  return `${texts.join(`\n${SEPARATOR}\n`)}\n${notes.length ? `===\n${notes.map((n) => `Notice: ${n}`).join('\n')}\n` : ''}`;
 }
 
 export const writer = {
@@ -271,11 +278,9 @@ export const keeps = {
     words: {
       listed: [
         ['tone', "a setting, written as its label or its format's kind, which writers-keep-callouts.test.mjs checks; the schema types it as a plain string, so the test cannot tell its kind"],
-        ['verdict', 'a setting, written as the colour of the digits; the schema types it as a plain string, so the test cannot tell its kind'],
         ['lang', "a setting, written only as a fence's first word; the schema types it as a plain string, so the test cannot tell its kind"],
         ['kind', "a setting, written as the chart's shape; the schema types it as a plain string, so the test cannot tell its kind"],
         ['align', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
-        ['mode', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
         ['role', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
         ['id', "a block's name; the schema types it as a plain string, so the test cannot tell its kind"],
         ['source', 'a reference, written as an address or a short commit; the schema types it as a plain string, so the test cannot tell its kind'],

@@ -60,13 +60,30 @@ function labelOf(text) {
   while (index > 0 && (text[index - 1] === ' ' || text[index - 1] === '\t')) index--;
   return { id: label[1], index };
 }
-const same = (a, b) => !a.code && !b.code && a.b === b.b && a.i === b.i && a.s === b.s && a.u === b.u && a.sup === b.sup && a.sub === b.sub && a.href === b.href;
+// A mark turned off (false) is the same as one never on (undefined), so the words on each side of an empty
+// ** or __ join into one piece.
+const same = (a, b) => !a.code && !b.code && ['b', 'i', 's', 'u', 'sup', 'sub'].every((k) => !a[k] === !b[k]) && a.href === b.href;
 const spend = (c, n) => {
   if (!c.meter.spend(n)) throw CUT;
 };
 
+// Where the raw opened by a run of n backticks ending at s[from] closes: the first run of n or more after it,
+// as s.indexOf('`'.repeat(n), from) finds, but in one pass, as a search for a long run in runs a little
+// shorter is not. -1 when none.
+function rawEnd(s, from, n) {
+  for (let j = s.indexOf('`', from); j !== -1; j = s.indexOf('`', j)) {
+    const start = j;
+    while (s[j] === '`') j++;
+    if (j - start >= n) return start;
+  }
+  return -1;
+}
+
 // The index after the bracket or string opening at s[i]: [ ] content counts only its own brackets, ( ) and
-// { } code its brackets and strings. Each character costs the brackets open around it. -1 when it never closes.
+// { } code its brackets and strings. A `raw` span in [ ] content is passed whole, as inline reads it, so
+// the ] or [ in #link("u")[`a]b`] is the code's; one that never closes runs to the end, as it does there.
+// A #"string" or a call's ( ) in content is code, so the ` in #raw("a`b") opens no raw. Each character
+// costs the brackets open around it. -1 when it never closes.
 function closer(s, i, c) {
   const want = [s[i] === '"' ? '"' : PAIR[s[i]]];
   for (let j = i + 1; j < s.length; j++) {
@@ -74,7 +91,23 @@ function closer(s, i, c) {
     const ch = s[j];
     const top = want.at(-1);
     if (ch === '\\') j++;
-    else if (ch === top) {
+    else if (ch === '`' && top === ']') {
+      let n = 1;
+      while (s[j + n] === '`') n++;
+      const to = rawEnd(s, j + n, n);
+      if (to === -1) return (spend(c, (s.length - j) * want.length), -1);
+      spend(c, (to + n - j) * want.length);
+      j = to + n - 1;
+    } else if (ch === '#' && top === ']') {
+      NAME.lastIndex = j + 1;
+      const name = NAME.exec(s)[0];
+      const k = j + 1 + name.length;
+      if ((s[k] === '"' && !name) || (s[k] === '(' && !KEYWORD.has(name))) {
+        spend(c, name.length * want.length);
+        want.push(s[k] === '"' ? '"' : ')');
+        j = k;
+      }
+    } else if (ch === top) {
       want.pop();
       if (!want.length) return j + 1;
     } else if (top === '"') continue;
@@ -139,6 +172,11 @@ function maths(c, src) {
 // strong. Empty code is no piece: it holds no words, and the text on each side of it joins.
 const codePiece = (out, m, code) => code !== '' && out.push({ ...m, code });
 
+// Whether a line break's \ is at j: a \ at a line's end. Typst lays out no space on either side of one, so
+// toTypst's a \ then b on the next line reads back as a, a break and b, not as a, a space, a break and b.
+const breakAt = (s, j) => s[j] === '\\' && (s[j + 1] === '\n' || j + 1 === s.length);
+const isGap = (ch) => ch === ' ' || ch === '\t';
+
 // Markup as pieces { text, b, i, s, u, sup, sub, href } or { code, b, i, s, u, sup, sub, href }, read with the marks `m` around it.
 function inline(s, c, m = {}, out = [], depth = 0) {
   const add = (text, mm = m) => (out.length && same(out.at(-1), mm) ? (out.at(-1).text += text) : out.push({ ...mm, text }));
@@ -146,7 +184,17 @@ function inline(s, c, m = {}, out = [], depth = 0) {
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
     const flank = isWord(s[i - 1]) && isWord(s[i + 1]);
-    if (ch === '\\') add(s[i + 1] === '\n' || i + 1 === s.length ? (i++, '\n') : s[++i]);
+    if (breakAt(s, i)) {
+      add('\n');
+      for (i++; isGap(s[i + 1]); i++);
+    } else if (ch === '\\') add(s[++i]);
+    else if (isGap(ch)) {
+      // A run of spaces is read once, as written or, before a line break, as nothing.
+      let j = i + 1;
+      while (isGap(s[j])) j++;
+      if (!breakAt(s, j)) add(s.slice(i, j));
+      i = j - 1;
+    }
     else if (ch === '*' && !flank) m = { ...m, b: !m.b };
     else if (ch === '_' && !flank) m = { ...m, i: !m.i };
     else if (ch === '\n') add(' ');
@@ -154,7 +202,7 @@ function inline(s, c, m = {}, out = [], depth = 0) {
     else if (ch === '`') {
       let n = 1;
       while (s[i + n] === '`') n++;
-      const to = s.indexOf('`'.repeat(n), i + n);
+      const to = rawEnd(s, i + n, n);
       spend(c, (to === -1 ? s.length : to) - i);
       const raw = s.slice(i + n, to === -1 ? s.length : to);
       codePiece(out, m, (n >= 3 ? raw.replace(/^\w*\s/, '') : raw).trim());

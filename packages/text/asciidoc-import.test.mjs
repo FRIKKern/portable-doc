@@ -437,3 +437,37 @@ test('a quote block of 50,000 paragraphs, and 20,000 quote blocks, read in linea
   assert.equal(many.doc.blocks.length, 20_000);
   assert.ok(many.doc.blocks.every((b) => b.type === 'blockquote' && b.cite === 'Name'));
 });
+
+test('a single *, _, ` or # after ; : or } opens no mark, as Asciidoctor reads it, so the words toAsciiDoc writes there read back as written', () => {
+  const read = (adoc) => fromAsciiDoc(adoc).doc.blocks[0].content;
+  for (const words of ['key:*b* c', 'a;_b_ c', 'a}`b` c', 'time:[.underline]#u# x']) assert.deepEqual(read(`${words}\n`), [t(words)], words);
+  // The same marks after a space still open, and the writer's double form after a colon reads as the mark.
+  assert.deepEqual(read('key: *b* c\n'), [t('key: '), strong('b'), t(' c')]);
+  assert.deepEqual(read('key:**b** c\n'), [t('key:'), strong('b'), t(' c')]);
+  // Round trip: a doc's own a:`b` and a:*b* in words, and a strong mark right after a colon.
+  const doc = { blocks: [{ type: 'paragraph', content: [t('run a:`b` and x:*y* now, '), t('key:'), { type: 'text', value: 'bold', marks: ['bold'] }] }] };
+  assert.deepEqual(read(toAsciiDoc(doc)), [t('run a:`b` and x:*y* now, key:'), strong('bold')]);
+});
+
+test('a link holds no link: a link toAsciiDoc writes with its address as words, link:https://x[https://x], reads back as that one link', () => {
+  const linked = (href, value, marks = []) => ({ type: 'text', value, marks: [...marks, { type: 'link', attrs: { href } }] });
+  const doc = {
+    blocks: [
+      { type: 'paragraph', content: [t('See '), linked('https://example.com/a', 'https://example.com/a'), t(' now.')] },
+      { type: 'paragraph', content: [linked('https://example.com/b', 'mirror at https://example.org/b', ['bold'])] },
+    ],
+  };
+  const adoc = toAsciiDoc(doc);
+  assert.match(adoc, /link:https:\/\/example\.com\/a\[https:\/\/example\.com\/a\]/);
+  const back = fromAsciiDoc(adoc).doc;
+  assert.deepEqual(back.blocks, [
+    { type: 'paragraph', content: [t('See '), { type: 'link', href: 'https://example.com/a', children: [t('https://example.com/a')] }, t(' now.')] },
+    { type: 'paragraph', content: [{ type: 'link', href: 'https://example.com/b', children: [strong('mirror at https://example.org/b')] }] },
+  ]);
+  assert.equal(toAsciiDoc(back), adoc);
+  // The same for an xref's words and a bare address's [words]; an address outside a link is still one.
+  const read = (s) => fromAsciiDoc(s).doc.blocks[0].content;
+  assert.deepEqual(read('<<top,see https://example.com>>\n'), [{ type: 'link', href: '#top', children: [t('see https://example.com')] }]);
+  assert.deepEqual(read('https://example.com[link:https://example.org[]]\n'), [{ type: 'link', href: 'https://example.com', children: [t('link:https://example.org[')] }, t(']')]);
+  assert.deepEqual(read('go https://example.com now\n'), [t('go '), { type: 'link', href: 'https://example.com', children: [t('https://example.com')] }, t(' now')]);
+});

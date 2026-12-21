@@ -24,6 +24,8 @@ const CUT = "The rest of this file was not read: the import's work budget ran ou
 
 const t = (value) => (value ? [{ type: 'text', value }] : []);
 const code = (value) => (value ? [{ type: 'code', value }] : []);
+// A value's words from `table` only when the table names it itself, so constructor or __proto__ is no known value.
+const wordsOf = (table, v) => (Object.hasOwn(table, v) ? table[v] : '');
 const count = (s) => (/^[1-9]\d{0,3}$/.test(s) ? Number(s) : 0);
 
 const ENDINGS = { lf: 'LF line endings', crlf: 'CRLF line endings', cr: 'CR line endings' };
@@ -38,8 +40,8 @@ const KNOWN = {
     return s.indent_style === 'tab' ? `tabs, shown ${v} wide` : `indent levels are ${v} columns`;
   },
   tab_width: (v) => (count(v) ? `tabs, shown ${v} wide` : ''),
-  end_of_line: (v) => ENDINGS[v] ?? '',
-  charset: (v) => CHARSETS[v] ?? '',
+  end_of_line: (v) => wordsOf(ENDINGS, v),
+  charset: (v) => wordsOf(CHARSETS, v),
   trim_trailing_whitespace: (v) => (v === 'true' ? 'trim trailing spaces' : v === 'false' ? 'keep trailing spaces' : ''),
   insert_final_newline: (v) => (v === 'true' ? 'end with a newline' : v === 'false' ? 'no newline added at the end' : ''),
   max_line_length: (v) => (v === 'off' ? 'no line length limit' : count(v) ? `lines up to ${v} characters` : ''),

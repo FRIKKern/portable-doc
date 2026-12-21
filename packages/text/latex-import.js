@@ -3,7 +3,7 @@
 // the whole file) is read; \title, \author and \date, wherever they are, give the title and meta.
 //   \section to \subparagraph (starred too)       headings, a \label after one its id
 //   blank lines, \par                              paragraphs
-//   \textbf \emph \textit \texttt \sout \underline marks; \href{url}{words} and \url links, \ref a #link
+//   \textbf \emph \textit \texttt \sout \underline \uline marks; \href{url}{words} and \url links, \ref a #link
 //   itemize, enumerate, description                lists (a description item: its bold term, then its text;
 //                                                  an enumerate's \setcounter{enumi} its start)
 //   equation, align, gather, \[ \], $$ $$          display equations, their TeX kept (align as aligned)
@@ -12,10 +12,13 @@
 //   verbatim, lstlisting                           code, lstlisting's language= as lang
 //   figure and table floats                        a figure: \includegraphics an image, \caption the caption
 //   \footnote                                      [n] in the text and one footnote block at the end
+//   framed                                         a callout; a bold Warning: or Warning — Title: first, as
+//                                                  toLatex writes it, its tone and title
 // A % comment is dropped. Any other command keeps its arguments' words, and any other environment
 // its blocks, with one notice per name; \input and \include are not followed, a notice each.
 
 import { MAX_DEPTH } from '@portable-doc/validate';
+import { TONE_LABELS } from './callout-tone.js';
 import { inlineText } from './inline.js';
 import { importMeta } from './import-meta.js';
 import { budgetNotice, meterFor } from './import-work.js';
@@ -24,7 +27,7 @@ import { safeUrl } from './util.js';
 // A comment line's place: it keeps the line count for notices and never makes a blank line.
 const HIDDEN = '\uE000';
 const SECTIONS = { section: 1, subsection: 2, subsubsection: 3, paragraph: 4, subparagraph: 5 };
-const MARKS = { textbf: 'strong', emph: 'em', textit: 'em', sout: 'strikethrough', underline: 'underline' };
+const MARKS = { textbf: 'strong', emph: 'em', textit: 'em', sout: 'strikethrough', underline: 'underline', uline: 'underline' };
 const REFS = new Set(['ref', 'eqref', 'autoref', 'cref', 'Cref', 'pageref', 'nameref']);
 const META = new Set(['title', 'author', 'date']);
 // Commands that are their words, and accents that go on the next letter.
@@ -301,13 +304,15 @@ function pieces(s, list) {
   return out;
 }
 
-function merge(nodes) {
+/** Nodes with each run of text as one; `trim` drops the space at both ends, as a block's own edges do. */
+function merge(nodes, trim = true) {
   const out = [];
   for (const n of nodes) {
     const last = out.at(-1);
     if (n.type === 'text' && last?.type === 'text') last.value += n.value;
     else if (n.type !== 'text' || n.value !== '') out.push(n);
   }
+  if (!trim) return out;
   const [first, end] = [out[0], out.at(-1)];
   if (first?.type === 'text') first.value = first.value.trimStart();
   if (end?.type === 'text') end.value = end.value.trimEnd();
@@ -317,8 +322,11 @@ function merge(nodes) {
 // Plain words as a reader sees them: dashes and quotes, runs of space as one.
 const typeset = (s) => s.replace(/---/g, '—').replace(/--/g, '–').replace(/``/g, '“').replace(/''/g, '”').replace(/[ \t]+/g, ' ').replace(/ *\n */g, '\n');
 
-/** LaTeX words as inline nodes; `base` is the place of s[0] in the file, for notices. */
-function inline(s, base, c, depth) {
+/**
+ * LaTeX words as inline nodes; `base` is the place of s[0] in the file, for notices. `trim` drops the
+ * space at both ends; a mark reads its words untrimmed, to see the space at its own edges.
+ */
+function inline(s, base, c, depth, trim = true) {
   if (depth >= MAX_DEPTH || !c.meter.spend(s.length + 1)) return [text(clean(s))];
   const out = [];
   let plain = '';
@@ -375,8 +383,15 @@ function inline(s, base, c, depth) {
       if (key === '\\') i = (at$.group(s[i] === '*' ? i + 1 : i, '[') ?? { end: s[i] === '*' ? i + 1 : i }).end;
     } else if (Object.hasOwn(SKIP, key)) continue;
     else if (Object.hasOwn(MARKS, key)) {
-      const kids = merge(words(0, cmd));
+      // A space at a mark's edge is a space in the line (\\textbf{bold }word sets "bold word"): it
+      // stands outside the mark, so the words on either side stay apart.
+      const raw = inline(cmd.args[0] ?? '', base + (cmd.at[0] ?? 0), c, depth + 1, false);
+      const lead = raw[0]?.type === 'text' && /^\s/.test(raw[0].value);
+      const trail = raw.at(-1)?.type === 'text' && /\s$/.test(raw.at(-1).value);
+      const kids = merge(raw);
+      if (lead || (trail && !kids.length)) plain += ' ';
       if (kids.length) put([{ type: MARKS[key], children: kids }]);
+      if (trail && kids.length) plain += ' ';
     } else if (key === 'texttt') put([{ type: 'code', value: inlineText(words(0, cmd)) }]);
     else if (key === 'href' || key === 'url') {
       const href = safeUrl(unescape(cmd.args[0] ?? ''));
@@ -399,7 +414,7 @@ function inline(s, base, c, depth) {
     }
   }
   put([]);
-  return merge(out);
+  return merge(out, trim);
 }
 
 /** The line (from 1) of place `pos` in the file. */
@@ -613,10 +628,33 @@ function environment(s, i, name, base, c, depth, at$) {
   }
   if (name === 'framed') {
     const lead = inner[0]?.type === 'paragraph' ? inner.shift().content : [];
-    return blocks([{ type: 'callout', tone: 'info', content: lead, ...(inner.length ? { slots: { body: inner } } : {}) }]);
+    const { tone, title, content } = calloutLead(lead);
+    return blocks([{ type: 'callout', tone, ...(title ? { title } : {}), content, ...(inner.length ? { slots: { body: inner } } : {}) }]);
   }
   if (!FLAT.has(name)) notice(c, 'markup_kept_as_text', base + i, `env ${name}`, `\\begin{${name}} has no doc block; its contents are kept`);
   return blocks(inner);
+}
+
+// The tone a label names, as toLatex writes it from callout-tone.js: Warning for warning.
+const LABEL_TONE = new Map(Object.entries(TONE_LABELS).map(([tone, label]) => [label, tone]));
+const CALLOUT_LABEL = /^(\w+)(?: — (.+))?:$/;
+/**
+ * A framed box's first words as a callout: a bold label first, Warning: or Warning — Title: as
+ * toLatex writes it, gives the tone and the title, and the space after it goes with it. Any other
+ * lead keeps its words, an info callout as before.
+ */
+function calloutLead(lead) {
+  const first = lead[0];
+  const label = first?.type === 'strong' && first.children?.length === 1 && first.children[0].type === 'text' ? CALLOUT_LABEL.exec(first.children[0].value) : null;
+  const tone = label ? LABEL_TONE.get(label[1]) : undefined;
+  if (tone === undefined) return { tone: 'info', content: lead };
+  const content = lead.slice(1);
+  if (content[0]?.type === 'text') {
+    const rest = content[0].value.replace(/^[ \t\n]+/, '');
+    if (rest === '') content.shift();
+    else content[0] = { ...content[0], value: rest };
+  }
+  return { tone, title: label[2]?.trim() ?? '', content };
 }
 
 /** The source of the last paragraph of `s`: what follows its last blank line, each line looked at once from the end. */
