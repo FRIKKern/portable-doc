@@ -100,7 +100,8 @@ async function replay(t) {
       }
       const before = traces(previous).shared.hidden;
       const after = next === shown ? before : trace(source, next).hidden;
-      const actual = live.urlPasswords(source).map(({ start, end }) => [start, end]);
+      // This step ends at the pinned shared revision. The live spans are checked in pairTail.
+      const actual = shared.urlPasswords(source).map(({ start, end }) => [start, end]);
       verify(before, actual, owners);
       assert.deepEqual(actual, after);
       expected.shared = [source, next, target];
@@ -181,14 +182,22 @@ async function replay(t) {
   };
   const pairTails = { table: 0, sweep: 0, verdict: 0, history: 0 };
   function pairTail(group, i, previous, current) {
-    if (!pairTailRows[group].includes(i)) return previous;
+    if (!previous.shared) return previous;
     const [source, prior, target] = previous.shared;
+    const before = traces({ shared: previous.shared }).shared.hidden;
+    const actual = live.urlPasswords(source).map(({ start, end }) => [start, end]);
+    if (!pairTailRows[group].includes(i)) {
+      verify(before, actual, []);
+      assert.deepEqual(actual, before);
+      return previous;
+    }
     const next = current.shared[1];
     assert.notEqual(next, prior);
     assert.equal(next, target);
     const value = source.indexOf('=') + 1;
     assert.match(source.slice(value), /^[^&;#\s"'`<>\\]+$/);
-    verify(trace(source, prior).hidden, trace(source, next).hidden, [[value, source.length]]);
+    verify(before, actual, [[value, source.length]]);
+    assert.deepEqual(actual, trace(source, next).hidden);
     pairTails[group]++;
     return { ...previous, shared: [source, next, target] };
   }
