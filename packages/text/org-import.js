@@ -225,7 +225,7 @@ export function orgInline(s, numbers = new Map(), meter = null, depth = 0, held 
       continue;
     }
     const c = s[i];
-    if (Object.hasOwn(MARKS, c) && (i === 0 || PRE.test(s[i - 1])) && s[i + 1] && !/\s/.test(s[i + 1])) {
+    if (Object.hasOwn(MARKS, c) && (i === 0 || PRE.test(s[i - 1])) && s[i + 1] && !/\s/.test(s[i + 1]) && !(s[i + 1] === ORG_ZW && held && breaksCloser(s, i + 1, held))) {
       const j = closer(c, i + 2);
       if (j !== -1) {
         flush();

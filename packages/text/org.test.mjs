@@ -195,6 +195,17 @@ test('a marker inside a marked run that Org would read as its closer, before a s
     // A zero-width space the words hold where a break goes reads back too, and one at the end is kept.
     [[t(`a*${Z} b and c*${Z}`, ['bold'])], [strong(t(`a*${Z} b and c*${Z}`))]],
     [[t('a *, b', ['bold'])], [strong(t(`a ${Z}*, b`))]],
+    // A marker of its own kind opening the words, or after a ( or -, and closing them: no nested mark, no zero-width space left.
+    [[t('* b and d*', ['bold'])], [strong(t('* b and d*'))]],
+    [[t('/ b and d/', ['italic'])], [em(t('/ b and d/'))]],
+    [[t('_ b and d_', ['underline'])], [{ type: 'underline', children: [t('_ b and d_')] }]],
+    [[t('+ b and d+', ['strike'])], [{ type: 'strikethrough', children: [t('+ b and d+')] }]],
+    [[t('* b and d*', ['bold', 'italic'])], [strong(em(t('* b and d*')))]],
+    [[strong(em(t('* b and d*')))], [strong(em(t('* b and d*')))]],
+    [[t('(* b and d*', ['bold'])], [strong(t('(* b and d*'))]],
+    [[t('a-* b and d*', ['bold'])], [strong(t('a-* b and d*'))]],
+    [[strong(t('(* b '), em(t('it')), t(' and d*'))], [strong(t('(* b '), em(t('it')), t(' and d*'))]],
+    [[t('x '), t('(* b', ['bold']), t(' then '), t('bold', ['bold'])], [t('x '), strong(t('(* b')), t(' then '), strong(t('bold'))]],
   ];
   assert.ok(cases.length > 0);
   for (const [content, want] of cases) assert.deepEqual(back(...content), [p(...want)], JSON.stringify(content));
