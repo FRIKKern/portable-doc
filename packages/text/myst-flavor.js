@@ -96,7 +96,17 @@ export function mystCode(b, ctx, source, lang) {
   const file = ctx.text(oneLine(b.filename), { oneLine: true });
   if (file === '') return null;
   const word = /^[\w+#.-]+$/.test(lang) ? lang : '';
-  return directive('code-block', word, [['caption', file]], source.replace(/\n+$/, ''));
+  return directive('code-block', word, [['caption', file]], dropTrailingBreaks(source));
+}
+
+/**
+ * `s` without its trailing line breaks, as `s.replace(/\n+$/, '')` gives it, by a walk back from the end:
+ * that regex retries from each break of a long run in the middle of a source, a square on a hostile one.
+ */
+function dropTrailingBreaks(s) {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 10) end--;
+  return s.slice(0, end);
 }
 
 /** A figure of an image as a figure directive, its alt an option and its caption the body; else null. */
@@ -107,8 +117,12 @@ export function mystFigure(b, ctx) {
   return directive('figure', src.replace(/\s/g, (c) => encodeURIComponent(c)), [['alt', oneLine(child.alt)]], ctx.line(str(b.caption)));
 }
 
+// Each white-space run holding a line break is one space, other runs kept, as /\s*\n\s*/g wrote. Every run is
+// matched whole (\s+), so a long run with no break is read once, not again from each of its characters.
+const oneSpace = (s) => s.replace(/\s+/g, (r) => (r.includes('\n') ? ' ' : r));
+
 /** An equation: a math directive on display, else a {math} role. */
-export const mystEquation = (b, tex) => (b.display === true ? directive('math', '', [], tex) : role('math', tex.replace(/\s*\n\s*/g, ' ')));
+export const mystEquation = (b, tex) => (b.display === true ? directive('math', '', [], tex) : role('math', oneSpace(tex)));
 
 /** A heading's (id)= target line, with its line end; '' when it has no id a target can hold. */
 export const mystTarget = (ctx, b) => (mystOf(ctx) && typeof b.id === 'string' && LABEL.test(b.id) ? `(${b.id})=\n` : '');

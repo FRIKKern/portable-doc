@@ -42,7 +42,8 @@ const MARK = /^<\/?(?:a|b|strong|i|em|del|s|strike|code)(?:[\s/][^<>]*)?>$/i;
 const PUNCT = /[!-/:-@[-`{-~]/g;
 
 const decode = (s) => s.replace(ENTITY, (ref) => parser.utils.unescapeAll(ref));
-const squash = (s) => s.replace(/\s+/g, ' ').trim();
+// White space as XML has it (space, tab, CR, LF): a no-break space is a word character, never folded or trimmed.
+const squash = (s) => s.replace(/[ \t\n\r]+/g, ' ').replace(/^ | $/g, '');
 const plain = (s) => squash(s).replace(PUNCT, '\\$&');
 // An outline's text, inline HTML: mark tags kept for readMarkdown, <br> a space, other tags dropped, the
 // words between them with their references (&lt; &amp; &copy;) read, then escaped as Markdown text.

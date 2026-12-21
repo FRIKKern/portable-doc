@@ -51,11 +51,11 @@ const EXPECTED = `$CATEGORY: Harbour quiz/Tides
 }
 
 ::Harbour quiz / Tides / Which boats need a pilot?::Which boats need a pilot?{
-~%34%Tankers
+~%33.33333%Tankers
 ~Dinghies
-~%33%Ferries
+~%33.33333%Ferries
 ~Kayaks
-~%33%Cargo ships
+~%33.33333%Cargo ships
 ####big hulls need local knowledge.
 }
 
@@ -74,8 +74,20 @@ $CATEGORY: Harbour quiz/Mooring
 
 test('two sections of single choice, multi-answer, true/false, matching and short answer write the expected GIFT', () => {
   assert.equal(gift(DOC), EXPECTED);
-  const weights = [...gift(DOC).matchAll(/~%(\d+)%/g)].map((m) => Number(m[1]));
-  assert.equal(weights.reduce((a, b) => a + b, 0), 100);
+  const weights = [...gift(DOC).matchAll(/~%([\d.]+)%/g)].map((m) => Number(m[1]));
+  assert.ok(Math.abs(weights.reduce((a, b) => a + b, 0) - 100) < 0.001);
+});
+
+// Moodle's grade list (question_bank::fraction_options_full), as GIFT percentages: its import refuses any other grade.
+const MOODLE_GRADES = [100, 90, 83.33333, 80, 75, 70, 66.66667, 60, 50, 40, 33.33333, 30, 25, 20, 16.66667, 14.28571, 12.5, 11.11111, 10, 5];
+
+test("right answers of a multi-answer question each weigh a grade on Moodle's list, 100 split evenly", () => {
+  for (const [n, share] of [[2, 50], [3, 33.33333], [4, 25], [5, 20], [6, 16.66667], [7, 14.28571], [8, 12.5], [9, 11.11111], [10, 10], [20, 5]]) {
+    const items = Array.from({ length: n }, (_, i) => [`right ${i + 1}`, true]);
+    const weights = [...gift([h(2, `Pick ${n}?`), tasks(...items, ['wrong', false])]).matchAll(/~%([^%]*)%/g)].map((m) => Number(m[1]));
+    assert.deepEqual(weights, Array(n).fill(share), `${n} right answers`);
+    assert.ok(MOODLE_GRADES.includes(share), `${share} is on Moodle's list`);
+  }
 });
 
 test('a checked False writes {F}, and two right answers of three weigh 50 each', () => {

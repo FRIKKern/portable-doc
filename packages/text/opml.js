@@ -26,7 +26,8 @@ const NOT_XML = /[\x00-\x08\x0b\x0c\x0e-\x1f￾￿]|[\ud800-\udbff](?![\udc00-\u
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\n': '&#10;' };
 /** Text escaped for an XML attribute in double quotes; a line break as &#10;, which a parser keeps. */
 const esc = (s) => str(s).replace(NOT_XML, '�').replace(/[&<>"\n]/g, (c) => ESC[c]);
-const oneLine = (s) => s.replace(/\s+/g, ' ').trim();
+// White space as XML has it (space, tab, CR, LF): a no-break space is a word character, never folded or trimmed.
+const oneLine = (s) => s.replace(/[ \t\n\r]+/g, ' ').replace(/^ | $/g, '');
 /** An outline's words as the inline HTML its text attribute holds: only a tag-like < and a reference-like & escaped. */
 const asHtml = (s) => s.replace(/<(?=\/?[A-Za-z])|&(?=[A-Za-z#][A-Za-z0-9]{1,31};)/g, (c) => (c === '<' ? '&lt;' : '&amp;'));
 
@@ -51,7 +52,7 @@ function said(content) {
 
 const outline = ({ text, url = '' }, extra = {}) => ({ text, url, status: '', note: '', kids: [], ...extra });
 // A paragraph's words for a note: its lines as plain text writes them, each one line.
-const noteText = (b) => renderInline(body(b), false).split(/\n[ \t]*\n\s*/).map(oneLine).filter(Boolean).join('\n\n');
+const noteText = (b) => renderInline(body(b), false).split(/\n[ \t]*\n[ \t\n\r]*/).map(oneLine).filter(Boolean).join('\n\n');
 
 const LEVELS = { heading: undefined, h1: 1, h2: 2, h3: 3 };
 function levelOf(b) {

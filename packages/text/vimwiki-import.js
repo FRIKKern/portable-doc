@@ -368,7 +368,9 @@ export function fromVimwiki(wiki, limits) {
         if (stack.length >= MOST_LISTS && stack.at(-1).indent < indent) indent = stack.at(-1).indent;
         let last = stack.at(-1);
         if (!last || last.indent < indent || last.list.ordered !== ordered) {
-          const list = { type: 'list', ordered, items: [] };
+          // A numbered list starts at its first item's number, as toVimwiki writes it (3. 4. ...).
+          const start = /\d/.test(m[2]) ? Number(m[2].slice(0, -1)) : 1;
+          const list = { type: 'list', ordered, ...(Number.isSafeInteger(start) && start !== 1 ? { start } : {}), items: [] };
           if (last && last.indent === indent) stack.pop();
           const parent = stack.at(-1)?.list.items;
           if (!parent) lists.push(list);
