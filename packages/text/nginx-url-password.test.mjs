@@ -24,7 +24,7 @@ const [A, B] = HALVES;
 
 test('a password in an address is hidden in every place, with the signs such an address can hold', () => {
   const addresses = [`https://ghp_${A}${B}@h.example.test/x`, `https://a.example.test/x|https://bob:${A}${B}@h.example.test`, `postgres://bob:${A}${B}@db:5432/x`, `https://john.doe:1234?${A}@h.example.test/x`, `https://bob:${A}${'a'.repeat(300)}${B}@h.example.test`];
-  for (const sign of ['', '/', '?', '#', ',', '%', ':', '{', '}', '$', '&', ';', '+', '=']) {
+  for (const sign of ['', '/', '?', '#', ',', '%', '@', '//', ':', '{', '}', '$', '&', ';', '+', '=']) {
     for (const host of ['h.example.test/x', 'h.example.test:8443', '[::1]:8080/x']) addresses.push(`https://bob:${A}${sign}${B}@${host}`);
     if (!/[&;#]/.test(sign)) addresses.push(`https://h.example.test/x?token=${A}${sign}${B}&b=2`, `https://h.example.test/x?a=1&sig=${A}${sign}${B}`);
   }
@@ -68,6 +68,17 @@ test('what the reader hides stays hidden beside any address', () => {
     }
   }
   assert.ok(files > 1000, `${files} files`);
+});
+
+test('a user and password go together, and the rest of the address stays', () => {
+  const [proxy] = PLACES;
+  const shown = (address) => at(proxy, address).doc.blocks.at(-1).rows[0][2][1].value;
+  for (const sign of ['', '?', '@', '//', '@@', '=']) assert.equal(shown(`https://bob:${A}${sign}${B}@h.example.test/x`), 'https://(hidden)@h.example.test/x', sign);
+  assert.equal(shown(`https://bob:${A}/${B}@h.example.test/x`), 'https://bob:(hidden)@h.example.test/x');
+  assert.equal(shown(`https://bob:${A.repeat(60)}@h.example.test/x`), 'https://(hidden)@h.example.test/x');
+  assert.equal(shown(`https://h.example.test/x?token=${A}//${B}&mail=a@b.example`), 'https://h.example.test/x?token=(hidden)');
+  assert.equal(shown('https://$user:$pass@h.example.test/x'), 'https://(hidden)@h.example.test/x');
+  for (const address of ['https://h.example.test:8443/@scope/x', 'http://$host//a/b@2x.png']) assert.equal(shown(address), address);
 });
 
 test('common lines with no password are shown as written', () => {
