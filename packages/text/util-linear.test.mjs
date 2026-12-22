@@ -86,7 +86,7 @@ test('tableOut reads a `right` that is no list with its own includes, as it alwa
 });
 
 test('tableOut in text builds a short row under a wide one to its own last cell, not the width of the table', () => {
-  const cols = 2_000;
+  const cols = 4_000;
   const rows = [Array(cols).fill('x'), ...Array.from({ length: cols }, () => ['x'])];
   const expected = [Array(cols).fill('x').join('  '), ...Array(cols).fill('x')].join('\n');
   assert.equal(underBudget(250, () => tableOut(null, rows, false)), expected);
