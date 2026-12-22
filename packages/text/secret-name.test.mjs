@@ -29,6 +29,24 @@ test('a name is judged by its last part', () => {
   for (const value of ['$ecret', '$(shell cat a)', '${a}Zz9pw', '$(a']) assert.ok(shortSecret('DB_PWD', value), value);
 });
 
+// What is no password by its look, and what looks nearly like it and may be one.
+const ORDINARY = ['true', 'false', 'True', 'ok', 'OK', 'yes', 'no', '0', '1', '12', '/', '/workspace', '/home/user/my-app', './build', '../a', '.', '~', '~/work', 'C:\\work\\data', '$(CURDIR)', '$(CURDIR)/build', '${PROJECT_DIR}/out', '$PWD', '$HOME/work', '$(shell pwd)', '$(shell pwd)/build', '$(abspath ..)', '$(realpath $(TOP)/a)', '$(dir $(TOP))'];
+const NEARLY = ['ok123', 'ok!', 'okay', 'true1', 'truex', 'nope', '123', '1234', '12345678', '1.2', '-1', '/S3cr3t', '/hunter2', '/seCret', '/a/B2', '/Ab3/dE9x', '/a b', '//ok', 'x/y', './S3cr3t', '~S3cr3t', '~secret', 'C:S3cr3t', '$SECRET', '$HOMEsecret', '$(CURDIR)/S3cr3t', '$(CURDIR)secret', '$(shell pwd)Zz9', '$(shell cat a)', '$(shell pwd; cat a)', '$(abspath S3cr3t)', '${VAR:-hunter}', '..x', 'pass', 'secret', '(true)'];
+
+test('a value that is no password by its look is shown, and one that only looks nearly like it is not', () => {
+  for (const value of ORDINARY) for (const text of [value, `"${value}"`, `'${value}'`]) assert.ok(!shortSecret('DB_PWD', text), text);
+  for (const value of NEARLY) for (const text of [value, `"${value}"`, `'${value}'`, `"${value}`]) assert.ok(shortSecret('DB_PWD', text), text);
+});
+
+test('each file shows an ordinary value and hides one that is nearly like it', () => {
+  for (const [file, read] of Object.entries(FILES)) {
+    for (const value of ['ok', '1', 'true', '/workspace', './build']) assert.deepEqual(read('WORK_PWD', value), JSON.parse(JSON.stringify(read('WORK_DIR', value)).replaceAll('WORK_DIR', 'WORK_PWD')), `${file} ${value}`);
+    for (const value of ['ok123', '12345678', '/S3cr3t']) assert.ok(!JSON.stringify(read('WORK_PWD', value)).includes(value), `${file} ${value}`);
+  }
+  assert.match(JSON.stringify(fromMakefile('WORK_PWD := $(shell pwd)\nFIRST_PASS = 1\nall:\n\ttrue\n')), /shell pwd.*FIRST_PASS.*"1"/);
+  assert.match(JSON.stringify(fromCsproj('<Project Sdk="a"><PropertyGroup><MultiPass>true</MultiPass></PropertyGroup></Project>')), /MultiPass.*true/);
+});
+
 const FILES = {
   dotenv: (name, value) => fromDotenv(`# What it is.\n${name}=${value}\nPORT=8080\n`),
   Makefile: (name, value) => fromMakefile(`${name} ?= ${value} # What it is\nPORT = 8080\nall:\n\ttrue\n`),
@@ -56,6 +74,7 @@ test('its value is hidden in each file, and nothing else changes', () => {
   assert.ok(JSON.stringify(fromMakefile('all $pwd="Zz9dir":\n  true\n', undefined, { just: true })).includes('Zz9dir'));
 });
 
-test('a long name is judged in linear time', () => {
+test('a long name and a long value are judged in linear time', () => {
   for (const name of ['PASS_', 'pwd1.', '_PWD', 'aPass1']) underBudget(100, () => shortSecret(`${name.repeat(200_000)}x`, 'a'));
+  for (const piece of ['/a', 'a', '.a', '..', '/..', 'a-', '/', '$(A)', '\\', '"', '1']) for (const start of ['', '/', '$(abspath ', '$(', '${']) underBudget(100, () => shortSecret('DB_PWD', `${start}${piece.repeat(1_000_000 / piece.length)}!`));
 });

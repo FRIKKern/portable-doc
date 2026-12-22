@@ -12,7 +12,7 @@ const PASSWORD_CHAR = /[A-Za-z0-9+_.~%-]/;
 // Where a URL's word ends: white space, a quote or a character a written URL does not hold.
 const WORD_END = /[\s"'`<>\\]/;
 // A password already shown hidden, by these importers or by redact: not one to find again.
-const SHOWN_HIDDEN = /^(?:\(hidden\)|%28hidden%29|hidden|\[redacted [a-z]+\])$/i;
+export const SHOWN_HIDDEN = /^(?:\(hidden\)|%28hidden%29|hidden|\[redacted [a-z]+\])$/i;
 const SHOWN_HIDDEN_AT = /(?:\(hidden\)|%28hidden%29|hidden|\[redacted [a-z]+\])/iy;
 // A pair whose name holds a secret word, and its value: after ? & or ; (spaces allowed after it) or at a word's start
 // (libpq "host=h password=x", ADO "Password=x;Server=h", Azure AccountKey=, a ?sig=). Its name is bounded.
