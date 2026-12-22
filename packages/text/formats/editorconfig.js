@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // An .editorconfig file as a code style doc, read as text: no file is matched or read. One row of portable-doc import's table (packages/cli/import-formats.js): this file is the whole of it.
 import { fromEditorconfig } from '../editorconfig-import.js';
+import { hidesKeys } from '../hides-keys.js';
 
 export const format = {
   order: 267,
@@ -10,7 +11,7 @@ export const format = {
   // Only its own ending, which a file named .editorconfig has and convert --from editorconfig names its input by.
   root: (text, end) => end === 'editorconfig',
   browser: true,
-  read: (text, { name, limits } = {}) => fromEditorconfig(text, limits, { title: (typeof name === 'string' && name.replace(/^.*[/\\]/, '')) || undefined }),
+  read: hidesKeys((text, { name, limits } = {}) => fromEditorconfig(text, limits, { title: (typeof name === 'string' && name.replace(/^.*[/\\]/, '')) || undefined })),
   help: `An .editorconfig file (or another file with --from editorconfig) imports as a code style doc titled by
 its file name, read as text: no file is matched or read. A line says whether it is the root (root = true).
 Each [glob] section is a heading of its glob as written, its note (the # or ; lines right above it), and a

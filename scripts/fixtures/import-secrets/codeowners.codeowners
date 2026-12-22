@@ -1,0 +1,4 @@
+# The bot signs in with @@github-token@@
+* @acme/core
+/docs/ @acme/writers # see https://example.com/x?k=@@aws-key@@
+/keys/@@npm-token@@/ @acme/ops

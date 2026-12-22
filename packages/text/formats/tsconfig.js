@@ -4,6 +4,7 @@
 // package.json or another export's JSON. One row of portable-doc import's table (packages/cli/import-formats.js):
 // this file is the whole of it.
 import { fromTsconfig, tsconfigRoot } from '../tsconfig-import.js';
+import { hidesKeys } from '../hides-keys.js';
 
 export const format = {
   order: 491,
@@ -13,7 +14,7 @@ export const format = {
   ends: ['tsconfig', 'json'],
   root: (text, end) => end === 'tsconfig' || tsconfigRoot(text),
   browser: true,
-  read: (text, { name, limits } = {}) => fromTsconfig(text, limits, { title: typeof name === 'string' && name ? name.replace(/^.*[/\\]/, '') : 'tsconfig.json' }),
+  read: hidesKeys((text, { name, limits } = {}) => fromTsconfig(text, limits, { title: typeof name === 'string' && name ? name.replace(/^.*[/\\]/, '') : 'tsconfig.json' })),
   help: `A TypeScript tsconfig.json or jsconfig.json (a .json whose root has compilerOptions, or extends with include,
 exclude, files or references; convert --from tsconfig) imports as a settings doc titled by its file name. Its //
 and /* */ comments and trailing commas are allowed; a comment on its own line above an option is that option's

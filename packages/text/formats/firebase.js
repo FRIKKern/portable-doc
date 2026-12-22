@@ -4,6 +4,7 @@
 // doc, a package.json or another export's JSON. One row of portable-doc import's table
 // (packages/cli/import-formats.js): this file is the whole of it.
 import { firebaseRoot, fromFirebase } from '../firebase-import.js';
+import { hidesKeys } from '../hides-keys.js';
 
 export const format = {
   order: 497,
@@ -13,7 +14,7 @@ export const format = {
   ends: ['firebase', 'json'],
   root: (text, end) => end === 'firebase' || firebaseRoot(text),
   browser: true,
-  read: (text, { name, limits } = {}) => fromFirebase(text, limits, { title: typeof name === 'string' && name ? name.replace(/^.*[/\\]/, '') : undefined }),
+  read: hidesKeys((text, { name, limits } = {}) => fromFirebase(text, limits, { title: typeof name === 'string' && name ? name.replace(/^.*[/\\]/, '') : undefined })),
   help: `A Firebase firebase.json (a .json whose top keys are all firebase.json keys, with hosting, functions,
 firestore, database, storage or emulators; convert --from firebase; comments and trailing commas allowed) imports
 as a hosting and services doc titled by its file name. Each hosting site or target is a heading with a facts table

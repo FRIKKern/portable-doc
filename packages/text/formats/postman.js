@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // A Postman collection (v2.0 or v2.1 JSON): a .json file only when its info.schema names a getpostman.com collection v2.0 or v2.1 schema, so it never takes a doc or another export's JSON. One row of portable-doc import's table (packages/cli/import-formats.js): this file is the whole of it.
 import { stem } from '../format-kit.js';
+import { hidesKeys } from '../hides-keys.js';
 import { fromPostman, postmanRoot } from '../postman-import.js';
 
 export const format = {
@@ -11,7 +12,7 @@ export const format = {
   ends: ['postman_collection', 'json'],
   root: (text, end) => end === 'postman_collection' || postmanRoot(text),
   browser: true,
-  read: (text, { name, limits } = {}) => fromPostman(text, limits, { title: stem(name) }),
+  read: hidesKeys((text, { name, limits } = {}) => fromPostman(text, limits, { title: stem(name) })),
   help: `A Postman collection (v2.0 or v2.1: a .json whose info.schema is a schema.getpostman.com collection schema;
 --from postman) imports as an API usage doc: the collection's name as the title and its description (Markdown) as
 the intro, then its auth type and variables; each folder a heading nested as in Postman (at most six levels) with

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // A .env.example file (KEY=value lines and # comments) as a configuration reference. One row of portable-doc import's table (packages/cli/import-formats.js): this file is the whole of it.
 import { fromDotenv } from '../dotenv-import.js';
+import { hidesKeys } from '../hides-keys.js';
 
 export const format = {
   order: 265,
@@ -8,7 +9,7 @@ export const format = {
   name: 'dotenv example file',
   ends: ['env'],
   browser: true,
-  read: (text, { name, limits } = {}) => fromDotenv(text, limits, { name }),
+  read: hidesKeys((text, { name, limits } = {}) => fromDotenv(text, limits, { name })),
   help: `A dotenv example file (.env.example, .env.sample or .env.template with convert --from dotenv, or a
 name.env) imports as a configuration reference doc titled by the file name: KEY=value lines (export and quotes
 allowed), the # lines right above a key as its description, a ### line as a section, each section a heading and a

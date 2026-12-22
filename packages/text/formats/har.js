@@ -2,6 +2,7 @@
 // A HAR file (HTTP Archive 1.2, a browser's "Save all as HAR"). One row of portable-doc import's table (packages/cli/import-formats.js): this file is the whole of it.
 import { stem } from '../format-kit.js';
 import { fromHar } from '../har-import.js';
+import { hidesKeys } from '../hides-keys.js';
 
 export const format = {
   order: 480,
@@ -9,7 +10,7 @@ export const format = {
   name: 'HAR (HTTP Archive)',
   ends: ['har'],
   browser: true,
-  read: (text, { name, limits } = {}) => fromHar(text, limits, { title: stem(name) }),
+  read: hidesKeys((text, { name, limits } = {}) => fromHar(text, limits, { title: stem(name) })),
   help: `A HAR file (.har, HTTP Archive 1.2, as browser DevTools "Save all as HAR" writes it; convert --from har)
 imports as an API trace doc: the first page's title as the title, the recording tool and page titles as the
 intro; a summary of requests by status, the total size received and the five slowest; then each request in

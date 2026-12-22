@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // A Dockerfile. One row of portable-doc import's table (packages/cli/import-formats.js): this file is the whole of it.
 import { fromDockerfile } from '../dockerfile-import.js';
+import { hidesKeys } from '../hides-keys.js';
 
 export const format = {
   order: 264,
@@ -8,7 +9,7 @@ export const format = {
   name: 'Dockerfile',
   ends: ['dockerfile'],
   browser: true,
-  read: (text, { name, limits } = {}) => fromDockerfile(text, limits, { title: typeof name === 'string' ? name.replace(/^.*[/\\]/, '') : undefined }),
+  read: hidesKeys((text, { name, limits } = {}) => fromDockerfile(text, limits, { title: typeof name === 'string' ? name.replace(/^.*[/\\]/, '') : undefined })),
   help: `A Dockerfile (*.Dockerfile, or a file named Dockerfile with --from dockerfile) imports as an image reference
 doc titled by its file name: a Stages table (stage, base image, platform, RUN/COPY/ADD counts), Build args,
 Environment (a value whose name holds KEY, TOKEN, SECRET or PASSWORD shown as "(set)") and Labels tables, Ports,

@@ -3,6 +3,7 @@
 // and no plugin is loaded. A .json file only by its root, so it never takes a doc, a package.json or another
 // export's JSON. One row of portable-doc import's table (packages/cli/import-formats.js): this file is the whole of it.
 import { fromPrettierrc, prettierrcRoot } from '../prettierrc-import.js';
+import { hidesKeys } from '../hides-keys.js';
 
 export const format = {
   order: 495,
@@ -12,10 +13,10 @@ export const format = {
   ends: ['prettierrc', 'json'],
   root: prettierrcRoot,
   browser: true,
-  read: (text, { name, limits } = {}) => {
+  read: hidesKeys((text, { name, limits } = {}) => {
     const file = (typeof name === 'string' && name.replace(/^.*[/\\]/, '')) || undefined;
     return fromPrettierrc(text, limits, { title: file, name: file });
-  },
+  }),
   help: `A Prettier config (.prettierrc, or a .json holding two or more of printWidth, tabWidth, useTabs, semi,
 singleQuote and trailingComma; convert --from prettierrc) imports as a formatting style doc titled by its file
 name, read as JSON with comments and trailing commas allowed. An Options table gives each option as code, its

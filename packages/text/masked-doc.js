@@ -95,21 +95,27 @@ export function hideAll(text, variables) {
   return put(text, union(spans, importedKeySpans(text))).out;
 }
 
-/** `node`, an importer's finished { doc, notices } or a part of it, with every string in it through hideAll. */
-export function maskDoc(node, variables) {
-  if (typeof node === 'string') return hideAll(node, variables);
+/** `node`, an importer's finished { doc, notices } or a part of it, with every string in it through `change`. */
+function eachString(node, change) {
+  if (typeof node === 'string') return change(node);
   if (!node || typeof node !== 'object') return node;
   // Only a string that changes is written.
   if (Array.isArray(node)) {
     for (let i = 0; i < node.length; i++) {
-      const shown = maskDoc(node[i], variables);
+      const shown = eachString(node[i], change);
       if (shown !== node[i]) node[i] = shown;
     }
   } else {
     for (const key in node) {
-      const shown = maskDoc(node[key], variables);
+      const shown = eachString(node[key], change);
       if (shown !== node[key]) node[key] = shown;
     }
   }
   return node;
 }
+
+/** `node`, an importer's finished { doc, notices } or a part of it, with every string in it through hideAll. */
+export const maskDoc = (node, variables) => eachString(node, (text) => hideAll(text, variables));
+
+/** An importer's result with what has the shape of a key (plain-keys.js) shown as (hidden) in every string of it, and nothing else. */
+export const hideKeys = (result) => eachString(result, (text) => put(text, importedKeySpans(text)).out);

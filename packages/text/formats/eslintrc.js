@@ -3,6 +3,7 @@
 // extended config or plugin is loaded. A .json file only by its root, so it never takes a doc, a package.json or
 // another export's JSON. One row of portable-doc import's table (packages/cli/import-formats.js): this file is the whole of it.
 import { eslintrcRoot, fromEslintrc } from '../eslintrc-import.js';
+import { hidesKeys } from '../hides-keys.js';
 
 export const format = {
   order: 496,
@@ -13,10 +14,10 @@ export const format = {
   names: ['.eslintrc', '.eslintrc.json', '.eslintrc.js', '.eslintrc.cjs', '.eslintrc.mjs', '.eslintrc.yaml', '.eslintrc.yml'],
   root: eslintrcRoot,
   browser: true,
-  read: (text, { name, limits } = {}) => {
+  read: hidesKeys((text, { name, limits } = {}) => {
     const file = (typeof name === 'string' && name.replace(/^.*[/\\]/, '')) || undefined;
     return fromEslintrc(text, limits, { title: file, name: file });
-  },
+  }),
   help: `A legacy ESLint config (.eslintrc, or a .json whose root has a rules object and extends or plugins;
 convert --from eslintrc) imports as a lint rules doc titled by its file name, read as JSON with comments and
 trailing commas allowed. root and parser are facts; Extends and Plugins are lists, named only; Rules is a table

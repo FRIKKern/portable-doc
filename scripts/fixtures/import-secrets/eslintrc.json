@@ -1,0 +1,9 @@
+{
+  // Reads the plugin list with @@github-token@@
+  "root": true,
+  "extends": ["eslint:recommended"],
+  "rules": {
+    "no-console": ["warn", { "note": "@@api-key@@" }],
+    "acme/service": ["error", "@@aws-key@@"]
+  }
+}

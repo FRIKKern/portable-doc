@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // A CODEOWNERS file (GitHub or GitLab) as an ownership doc. One row of portable-doc import's table (packages/cli/import-formats.js): this file is the whole of it.
 import { fromCodeowners } from '../codeowners-import.js';
+import { hidesKeys } from '../hides-keys.js';
 
 export const format = {
   order: 266,
@@ -8,7 +9,7 @@ export const format = {
   name: 'CODEOWNERS file',
   ends: ['codeowners'],
   browser: true,
-  read: (text, { name, limits } = {}) => fromCodeowners(text, limits, { title: (typeof name === 'string' && name.replace(/^.*[/\\]/, '')) || undefined }),
+  read: hidesKeys((text, { name, limits } = {}) => fromCodeowners(text, limits, { title: (typeof name === 'string' && name.replace(/^.*[/\\]/, '')) || undefined })),
   help: `A CODEOWNERS file (GitHub or GitLab; .codeowners, or a file named CODEOWNERS with --from codeowners) imports
 as an ownership doc titled by its file name: one line saying the last matching pattern wins, then a table of
 each path pattern (escaped spaces kept), its owners (@user, @org/team or an email) and its note (the # lines
