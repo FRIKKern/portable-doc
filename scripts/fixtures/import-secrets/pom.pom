@@ -6,6 +6,8 @@
   <properties>
     <api.key>@@api-key@@</api.key>
     <db.password>@@password@@</db.password>
+    <db.pwd>@@tap-password@@</db.pwd>
+    <amqp.pass>@@plain-password@@</amqp.pass>
     <db.url>jdbc:postgresql://app:@@dsn-password@@@db.example.com:5432/app</db.url>
   </properties>
   <repositories>
