@@ -5,7 +5,8 @@
 // value kept as written, its ( [ { counted, never recursed into), "strings" with ${…} and %{…} kept as written,
 // <<EOF and <<-EOF heredocs (in both, $${ and %%{ read as the literal ${ and %{), and #, // and /* */ comments. Written, under the file name as the title:
 //   # Requirements   the terraform block's required_version and required_providers (name, source, version)
-//   # Variables      name, type as code, default as code or "required", sensitive, nullable, description; A to Z
+//   # Variables      name, type as code, default as code or "required", sensitive, nullable, description; A to Z;
+//                    a text in a default that is secret by its name or by sensitive = true is shown as (hidden)
 //   # Outputs        name, description, sensitive; A to Z; the value is never shown
 //   # Resources      resource and data blocks as type.name (data.type.name)
 //   # Modules        each module call's name and source; an https source a link when safeUrl takes it
@@ -31,6 +32,10 @@ const CUT = "The rest of this module was not read: the import's work budget ran 
 const TOKEN = /([ \t\r\uFEFF]+|#[^\n]*|\/\/[^\n]*)|(\n)|(\/\*)|(")|<<(-?)([A-Za-z_][\w-]*)[ \t]*\r?\n|([A-Za-z_][\w-]*)|(\d[\d.]*(?:[eE][+-]?\d+)?)|(==|!=|<=|>=|&&|\|\||=>|\.\.\.|[-+*/%!<>=?:.,(){}[\]])/y;
 // An expression that names a value (${var.token}, ${urlencode(var.token)}): no password to hide.
 const EXPRESSIONS = /^(?:\${1,2}\{[\w.()[\]*-]+\})+$/;
+
+// A variable or an object's field named so holds a secret.
+const SECRET_NAME = /(?:password|passwd|pwd|secret|token|(?:api|access|secret|private)[_-]?key)$/i;
+const YES = /^"?true"?$/;
 
 const t = (value) => [{ type: 'text', value }];
 const words = (s) => s.replace(/\s+/g, ' ').trim();
@@ -157,6 +162,32 @@ function fields(toks) {
   return out;
 }
 
+// A default (or a type, for the defaults in its optional()) as written, each text in it that is secret shown as
+// (hidden): every one when `secret`, else those under a field with a secret name. An empty text, a reference, a
+// number, a bool and null stay.
+function shownDefault({ raw, toks }, secret) {
+  const open = []; // for each ( [ {: what held around it
+  let all = secret; // everything here is secret
+  let own = secret; // this field is
+  let part = 'value'; // or 'name', where a field's name can stand, or '=', between the two
+  let out = '';
+  let at = toks[0].at;
+  const start = at;
+  for (let i = 0; i < toks.length; i++) {
+    const { k, v, end } = toks[i];
+    const is = (signs) => k === 'punct' && signs.includes(v);
+    if (is('([{')) (open.push([all, own]), (all = own), (part = 'name'));
+    else if (is(')]}')) ([all, own] = open.pop() ?? [all, own]), (part = 'value');
+    else if (is(',') || (k === 'nl' && part === 'value' && open.length)) (own = all), (part = 'name');
+    else if (part === 'name' && k !== 'nl' && toks[i + 1]?.k === 'punct' && '=:'.includes(toks[i + 1].v)) (own = all || SECRET_NAME.test(v)), (part = '=');
+    else if (k !== 'nl' && !(part === '=' && is('=:'))) {
+      part = 'value';
+      if (k === 'str' && own && v && !EXPRESSIONS.test(v)) (out += `${raw.slice(at - start, toks[i].at - start)}(hidden)`), (at = end);
+    }
+  }
+  return out + raw.slice(at - start);
+}
+
 /**
  * A Terraform .tf file's text as { doc, notices }, by the rules above; `title` the doc's title (the file name).
  * `limits` are the import's limits or its meter. Never throws (URL masking that cannot finish is a usage failure,
@@ -201,8 +232,8 @@ function readTerraform(text, limits, { title } = {}) {
     }
   }
   section('Requirements', ['Name', 'Source', 'Version'], requirements);
-  section('Variables', ['Name', 'Type', 'Default', 'Sensitive', 'Nullable', 'Description'], named('variable').map((v) => () => [
-    t(v.name), code(v.a.get('type')?.raw ?? ''), v.a.has('default') ? code(v.a.get('default').raw) : t('required'), flag(v.a, 'sensitive', 'true', 'yes'), flag(v.a, 'nullable', 'false', 'no'), desc(v.a),
+  section('Variables', ['Name', 'Type', 'Default', 'Sensitive', 'Nullable', 'Description'], named('variable').map((v) => ({ ...v, secret: SECRET_NAME.test(v.name) || YES.test(v.a.get('sensitive')?.raw) })).map((v) => () => [
+    t(v.name), v.a.has('type') ? code(shownDefault(v.a.get('type'), v.secret && v.a.get('type').toks.length > 1)) : [], v.a.has('default') ? code(shownDefault(v.a.get('default'), v.secret)) : t('required'), flag(v.a, 'sensitive', 'true', 'yes'), flag(v.a, 'nullable', 'false', 'no'), desc(v.a),
   ]));
   section('Outputs', ['Name', 'Description', 'Sensitive'], named('output').map((o) => () => [t(o.name), desc(o.a), flag(o.a, 'sensitive', 'true', 'yes')]));
   const resources = read.top.blocks.filter((b) => b.type === 'resource' || b.type === 'data');
