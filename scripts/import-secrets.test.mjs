@@ -50,6 +50,7 @@ const REQUIRED_FIXTURES = {
   'renovate.json': ['api-key', 'dsn-password', 'github-token', 'jwt', 'npm-token', 'password', 'tap-password'],
   'systemd-exec.service': ['api-key', 'api-key', 'api-key', 'aws-key', 'aws-key', 'basic-auth', 'basic-auth', 'client-secret', 'client-secret', 'client-secret', 'client-secret', 'client-secret', 'client-secret', 'cookie', 'cookie', 'cookie', 'dsn-password', 'dsn-password', 'flag-password', 'flag-password', 'github-token', 'github-token', 'github-token', 'jwt', 'jwt', 'jwt', 'npm-token', 'npm-token', 'password', 'password', 'password', 'password', 'plain-password', 'plain-password', 'plain-password', 'query-token', 'query-token', 'query-token', 'quoted-secret', 'quoted-secret', 'quoted-secret', 'raw-body-password', 'raw-body-password', 'raw-body-password', 'raw-body-password', 'response-password', 'response-password', 'response-password', 'session-id', 'session-id', 'session-id', 'tap-password', 'tap-password', 'tap-password', 'tap-password', 'variable-url-password', 'variable-url-password', 'variable-url-password'],
   'systemd.service': ['api-key', 'cookie', 'dsn-password', 'flag-password', 'github-token', 'npm-token', 'password', 'query-token', 'quoted-secret', 'session-id', 'tap-password'],
+  'terraform.tf': ['api-key', 'aws-key', 'client-secret', 'dsn-password', 'dsn-password', 'github-token', 'npm-token', 'password', 'plain-password', 'query-token'],
   'turbo.json': ['api-key', 'aws-key', 'dsn-password', 'github-token', 'jwt', 'npm-token', 'password', 'query-token'],
   'vercel.json': ['api-key', 'aws-key', 'bare-jwt', 'client-secret', 'cookie', 'dsn-password', 'flag-password', 'github-token', 'jwt', 'npm-token', 'password', 'query-token', 'session-id'],
 };
@@ -58,7 +59,6 @@ const REQUIRED_FIXTURES = {
 // still leak: once its fix lands, the test fails until its line is taken out here (a stale entry would otherwise
 // let the leak come back unnoticed), and from then on the planted secret must stay hidden.
 const KNOWN_LEAKS = {
-  'caddyfile.caddyfile': { 'dsn-password': 'a reverse_proxy address keeps its password; found by this guard, no task yet' },
   'insomnia.json': { 'dsn-password': 'an environment DSN keeps its password; found by this guard, no task yet' },
 };
 
