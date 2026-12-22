@@ -10,6 +10,7 @@
 // its table is built; where the budget runs out the rest is left out, said in a last paragraph and the budget
 // notice. No link is made and nothing is fetched or read.
 
+import { maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 
@@ -50,7 +51,11 @@ function ownersOf(rest) {
  * A CODEOWNERS file as { doc, notices }, by the rules above; `title` the doc's title (the file name).
  * `limits` are the import's limits or its meter. Never throws, reads no file and fetches nothing.
  */
-export function fromCodeowners(text, limits, { title = 'CODEOWNERS' } = {}) {
+export function fromCodeowners(text, limits, options) {
+  return maskedDoc(read, text, limits, options);
+}
+
+function read(text, limits, { title = 'CODEOWNERS' } = {}) {
   const meter = meterFor(limits);
   const lines = (typeof text === 'string' ? text : '').replace(/^﻿/, '').split(/\r\n?|\n/);
   const sections = [{ name: '', rows: [], defaults: [] }];

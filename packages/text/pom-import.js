@@ -17,6 +17,7 @@
 
 import { HIDDEN } from './csproj-import.js';
 import { xmlTree } from './docbook-import.js';
+import { maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { safeUrl } from './util.js';
@@ -50,7 +51,7 @@ const coords = (n, group = '') => [val(n, 'groupid') || group, val(n, 'artifacti
 const link = (n, ...path) => {
   const raw = walk(n, path) ? squash(textOf(walk(n, path))) : '';
   const shown = hideCredentials(raw);
-  const href = shown === raw && /^https?:\/\//i.test(raw) ? safeUrl(raw) : null;
+  const href = shown === raw && !raw.includes(HIDDEN) && /^https?:\/\//i.test(raw) ? safeUrl(raw) : null;
   return href ? [{ type: 'link', href, children: t(shown) }] : t(shown);
 };
 
@@ -60,6 +61,10 @@ const link = (n, ...path) => {
  * file and fetches nothing.
  */
 export function fromPom(text, limits) {
+  return maskedDoc(read, text, limits, undefined, { units: 'xml' });
+}
+
+function read(text, limits) {
   const meter = meterFor(limits);
   let file;
   try {

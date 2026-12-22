@@ -8,6 +8,7 @@
 // drawn from the import's work meter (import-work.js); where it runs out the rest is left out, said in a last
 // paragraph and the budget notice. No link is made, nothing is fetched and no other file is read.
 
+import { maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { stringOf } from './number-text.js';
@@ -80,7 +81,11 @@ const dropTrailingCommas = (src) => src.replace(/("(?:[^"\\\n]|\\.)*"?)|,(?=\s*[
  * that is not JSON, or not an object, gives { doc: null, notices: [], failure }. `limits` are the import's.
  * Never throws, runs nothing, loads no plugin, reads no file and fetches nothing.
  */
-export function fromPrettierrc(text, limits, { title = '.prettierrc', name = '' } = {}) {
+export function fromPrettierrc(text, limits, options) {
+  return maskedDoc(readSource, text, limits, options, { units: 'escaped' });
+}
+
+function readSource(text, limits, { title = '.prettierrc', name = '' } = {}) {
   const meter = meterFor(limits);
   const src = str(text).replace(/^﻿/, '');
   const lines = () => src.split('\n').length;

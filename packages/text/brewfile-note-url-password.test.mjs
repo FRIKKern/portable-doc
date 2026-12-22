@@ -25,7 +25,7 @@ test('a URL password in a note, an option or cask_args is shown hidden', () => {
   }
 });
 
-test("a tap address's token or password is hidden in the link's text and its href", () => {
+test("a tap address's token is hidden in the link's text and its href, and its user and password are left out", () => {
   for (const [src, password] of [
     [`tap "a/b", "https://git.example/a/b?token=${SECRET}"`, SECRET],
     ['tap "a/b", "https://bob:pa/ss@git.example/a/b"', 'pa/ss'],
@@ -36,6 +36,10 @@ test("a tap address's token or password is hidden in the link's text and its hre
     assert.ok(!out.includes(password), `${src} shows its password: ${out}`);
     const cell = doc.blocks.find((b) => b.type === 'table').rows[0][1];
     const link = cell.find((n) => n.type === 'link');
+    if (cell.at(-1).value === ' (user and password hidden)') {
+      assert.equal(link.href, 'https://git.example/a/b', src);
+      continue;
+    }
     if (link) {
       assert.ok(link.href.includes('(hidden)') || link.href.includes('%28hidden%29'), `${src}: ${link.href}`);
       assert.ok(link.children.every((n) => n.value.includes('(hidden)')), `${src}: ${JSON.stringify(link.children)}`);

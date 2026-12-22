@@ -16,9 +16,10 @@
 // every cell before its table is built; where the budget runs out the rest is left out, said in a last
 // paragraph and the budget notice. No link is made, nothing is fetched and no file is read.
 
+import { maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
-import { hideUrlPassword, maskedImport } from './url-secret.js';
+import { hideUrlPassword } from './url-secret.js';
 
 /** The work of one source line over its length. */
 export const LINE_WORK = 8;
@@ -34,7 +35,8 @@ const JUST_SET = /^(?:export\s+)?([A-Za-z_][\w-]*)\s*:=/;
 const MAKE_SKIP = /^(?:ifn?eq|ifn?def|else|endif|vpath|unexport|undefine)\b/;
 const JUST_SKIP = /^(?:set|alias|unexport)\s/;
 // A variable named so holds a secret: its default is shown as (set), as the Dockerfile import does.
-const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD/i;
+// (hidden): a name that is an address whose password was hidden may have held one of these words.
+const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD|\(hidden\)/i;
 // A just recipe parameter as written, its default shown as (set) when its name (after a + * or $) is one of those.
 // Each is hidden on its own, so the , that joins them is never read as part of a name=value it follows.
 const paramOf = (p) => {
@@ -96,7 +98,7 @@ export const isJustfile = (name) => /(?:^|[/\\])\.?justfile$|\.just$/i.test(type
  * throws, runs nothing, reads no file and fetches nothing.
  */
 export function fromMakefile(text, limits, options = {}) {
-  return maskedImport(read, text, limits, options);
+  return maskedDoc(read, text, limits, options);
 }
 
 function read(text, limits, { title, just = false } = {}) {

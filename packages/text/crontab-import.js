@@ -10,10 +10,11 @@
 // import's work meter (import-work.js) before it is read, every row before it is written. Nothing is run,
 // scheduled, fetched or read.
 
+import { hideInCommand, maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { numberText } from './number-text.js';
-import { hideUrlPassword, maskedImport, protectUrls } from './url-secret.js';
+import { hideUrlPassword, protectUrls } from './url-secret.js';
 
 /** The work of one line or one list item over its length. */
 export const ITEM_WORK = 8;
@@ -68,6 +69,12 @@ function hideSettings(command) {
   }
   return out + command.slice(at);
 }
+
+// A command whole, with its passwords hidden, and only then cut.
+const shownCommand = (command) => {
+  const whole = hideInCommand(command);
+  return whole === hideUrlPassword(command) ? protectUrls(command, { cut: COMMAND_CUT }) : { previous: whole, shown: whole.slice(0, COMMAND_CUT) };
+};
 
 /** A field's items, each { a, b, step, star }, or { bad } naming what is wrong; each item charged to `meter`, null when it ran out. */
 function field(text, f, meter) {
@@ -131,12 +138,23 @@ export function describe(parts, meter) {
   return { words: out.join(' ') };
 }
 
+// The commands in a crontab's text: what follows a job's five fields or its @word, and its user. Hidden where shown.
+const JOB = /(?:^|(?<=\n))\uFEFF?[ \t]*(?!#|[A-Za-z_]\w*[ \t]*=)(?:@\w+|(?:\S+[ \t]+){4}\S+)[ \t]+/g;
+const commands = (system) => (text) =>
+  Array.from(text.matchAll(JOB), (m) => {
+    let start = m.index + m[0].length;
+    const nl = text.indexOf('\n', start);
+    const end = nl === -1 ? text.length : nl;
+    if (system) while (start < end && !/\s/.test(text[start])) start++;
+    return [start, end, 'own'];
+  });
+
 /**
  * A crontab's text as { doc, notices }, by the rules above; `title` the doc's title (the file name), `system`
  * for a file whose jobs name a user. `limits` are the import's limits or its meter. Never throws.
  */
 export function fromCrontab(source, limits, options = {}) {
-  return maskedImport(read, source, limits, options);
+  return maskedDoc(read, source, limits, options, { commands: commands(options.system) });
 }
 
 function read(source, limits, { title, system = false } = {}) {
@@ -175,7 +193,7 @@ function read(source, limits, { title, system = false } = {}) {
       const bad = when.bad;
       if (bad) notices.push({ code: RANGE, path: '', line: line + 1, fix: `this job's schedule is not valid: ${bad}` });
       const [, user, command] = system ? /^(\S+)\s+([\s\S]*)$/.exec(m[2]) : [, '', m[2]];
-      jobs.push({ schedule: m[1].replace(/\s+/g, ' '), words: bad ? `not valid: ${bad}` : when.words, user, command: protectUrls(hideSettings(command), { cut: COMMAND_CUT }), desc: note.join(' ') });
+      jobs.push({ schedule: m[1].replace(/\s+/g, ' '), words: bad ? `not valid: ${bad}` : when.words, user, command: shownCommand(hideSettings(command)), desc: note.join(' ') });
       note = [];
     } else {
       notices.push({ code: SYNTAX, path: '', line: line + 1, fix: `this line is no job, setting or comment, so it is left out${system ? '' : ' (a /etc/crontab or cron.d file names a user before each command)'}` });

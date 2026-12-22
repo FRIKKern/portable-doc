@@ -11,6 +11,7 @@
 // Every line, word and row is drawn from the import's work meter (import-work.js) before it is read or
 // written; where it runs out the rest is left out, said in a last paragraph and the notice.
 
+import { maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { safeUrl } from './util.js';
@@ -26,7 +27,8 @@ export const SYNTAX = 'redirects_syntax';
 export const HIDDEN = '(hidden)';
 const CUT = "The rest of this file was not read: the import's work budget ran out.";
 const FIRST = 'Rules apply top to bottom: the first rule that matches a request wins.';
-const SECRET = /KEY|TOKEN|SECRET|PASSWORD/i;
+// (hidden): a name that is an address whose password was hidden may have held one of these words.
+const SECRET = /KEY|TOKEN|SECRET|PASSWORD|\(hidden\)/i;
 const ABSOLUTE = /^[a-z][\w+.-]*:\/\//i;
 const STATUS_WORD = /^(\d{3})(!?)$/;
 const STATUSES = {
@@ -89,7 +91,11 @@ function uses(source, query, to, meter) {
  * A _redirects file's text as { doc, notices }, by the rules above; `title` the doc's title (the file name).
  * `limits` are the import's limits or its meter. Never throws, reads no file and fetches nothing.
  */
-export function fromRedirects(source, limits, { title } = {}) {
+export function fromRedirects(source, limits, options) {
+  return maskedDoc(read, source, limits, options);
+}
+
+function read(source, limits, { title } = {}) {
   const meter = meterFor(limits);
   const src = (typeof source === 'string' ? source : '').replace(/^﻿/, '');
   const rules = [];

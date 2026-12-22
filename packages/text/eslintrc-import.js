@@ -10,6 +10,7 @@
 // a last paragraph and the budget notice. Nothing is fetched and no other file is read.
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
+import { maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { stringOf } from './number-text.js';
@@ -1331,7 +1332,11 @@ export function eslintrcRoot(text, end) {
  * `name` the file's name (a .js, .cjs or .mjs one is refused). Text that is not JSON, or not an object, gives
  * { doc: null, notices: [], failure }. `limits` are the import's. Never throws, runs nothing, loads nothing.
  */
-export function fromEslintrc(text, limits, { title = '.eslintrc.json', name = '' } = {}) {
+export function fromEslintrc(text, limits, options) {
+  return maskedDoc(readSource, text, limits, options, { units: 'escaped' });
+}
+
+function readSource(text, limits, { title = '.eslintrc.json', name = '' } = {}) {
   const meter = meterFor(limits);
   const src = str(text).replace(/^\uFEFF/, '');
   const lines = () => src.split('\n').length;

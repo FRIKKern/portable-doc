@@ -15,6 +15,7 @@
 
 import { call, scanRubyEscape, tokens } from './brewfile-import.js';
 import { hideSecrets } from './composer-import.js';
+import { maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { safeUrl } from './util.js';
@@ -25,7 +26,8 @@ export const LINE_WORK = 8;
 export const RUNTIME = 'podfile_runtime';
 const CUT = "The rest of this Podfile was not read: the import's work budget ran out.";
 const HIDDEN = '(hidden)';
-const SECRET = /KEY|TOKEN|SECRET|PASSWORD/i;
+// (hidden): a name that is an address whose password was hidden may have held one of these words.
+const SECRET = /KEY|TOKEN|SECRET|PASSWORD|\(hidden\)/i;
 const HOOKS = new Set(['pre_install', 'post_install', 'pre_integrate', 'post_integrate']);
 const WORDS = new Set(['pod', 'platform', 'source', 'workspace', 'project']);
 const SOURCE_KEYS = ['git', 'branch', 'tag', 'commit', 'path', 'podspec'];
@@ -2966,7 +2968,7 @@ function scrubCollectionTokens(tk) {
 // An address as inline nodes: a link when it is http(s), safe and holds no credentials or control chars; else text, credentials hidden.
 function address(s) {
   const [out, tainted] = scrubUrl(s);
-  const href = !tainted && /^https?:\/\//i.test(out) ? safeUrl(out) : null;
+  const href = !tainted && !out.includes(HIDDEN) && /^https?:\/\//i.test(out) ? safeUrl(out) : null;
   return href ? [{ type: 'link', href, children: t(out) }] : t(out);
 }
 
@@ -2985,7 +2987,12 @@ function whence(opts) {
  * A Podfile as { doc, notices }, by the rules above; `title` the doc's title (the file name, else "Podfile").
  * `limits` are the import's limits or its meter. Never throws, runs nothing, reads no file and fetches nothing.
  */
-export function fromPodfile(source, limits, { title } = {}) {
+export function fromPodfile(source, limits, options) {
+  // An address with Ruby inside it (#{…}) is read by quiet() below, which follows the expression's own quotes.
+  return maskedDoc(read, source, limits, options, { units: 'escaped', leave: /#\{/ });
+}
+
+function read(source, limits, { title } = {}) {
   const meter = meterFor(limits);
   const src = (typeof source === 'string' ? source : '').replace(/^\uFEFF/, '');
   const facts = { Platform: [], Sources: [], Flags: [], Workspace: [], Project: [] };

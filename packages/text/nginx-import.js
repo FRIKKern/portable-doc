@@ -14,6 +14,7 @@
 // as "(hidden)". Every character, token and cell is drawn from the import's work meter (import-work.js); where
 // it runs out the rest is left out, said in a last paragraph and the budget notice.
 
+import { maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { safeUrl } from './util.js';
@@ -108,7 +109,8 @@ function parse(tokens, meter) {
 
 // A header whose value is a credential: Authorization and Cookie ones, and any whose name holds key, token,
 // secret, password or auth (X-Api-Key, X-Auth-Token).
-const hiddenHeader = (args) => /^(?:authorization|cookie|proxy-authorization|set-cookie)$|key|token|secret|passw|auth/i.test(args[0] ?? '');
+// (hidden): a name that is an address whose password was hidden may have held one of these words.
+const hiddenHeader = (args) => /^(?:authorization|cookie|proxy-authorization|set-cookie)$|key|token|secret|passw|auth|\(hidden\)/i.test(args[0] ?? '');
 // A URL's user and password (proxy_pass http://user:password@host), from each //, bounded so the scan is linear.
 const creds = (s) => s.replace(/\/\/[^\s/@'"]{1,256}@/g, `//${HIDDEN}@`);
 
@@ -116,7 +118,11 @@ const creds = (s) => s.replace(/\/\/[^\s/@'"]{1,256}@/g, `//${HIDDEN}@`);
  * An nginx config's text as { doc, notices }, by the rules above; `title` the doc's title (the file name).
  * `limits` are the import's limits or its meter. Never throws, reads no file and fetches nothing.
  */
-export function fromNginx(text, limits, { title } = {}) {
+export function fromNginx(text, limits, options) {
+  return maskedDoc(readSource, text, limits, options, { variables: 'nginx' });
+}
+
+function readSource(text, limits, { title } = {}) {
   const meter = meterFor(limits);
   const src = (typeof text === 'string' ? text : '').replace(/^\uFEFF/, '');
   const { out: tokens, stop, line: last } = tokenize(src, meter);
@@ -187,7 +193,7 @@ export function fromNginx(text, limits, { title } = {}) {
         if (d.name === 'return') {
           // A return address is a link only when it holds no user or password; else it is code, with them hidden.
           const target = d.args.at(-1) ?? '';
-          const href = d.args.length > 1 && creds(target) === target && /^https?:\/\/[^$]*$/i.test(target) ? safeUrl(target) : null;
+          const href = d.args.length > 1 && creds(target) === target && !target.includes(HIDDEN) && /^https?:\/\/[^$]*$/i.test(target) ? safeUrl(target) : null;
           return [[...t('returns '), ...(href ? [...code(d.args.slice(0, -1).join(' ')), ...t(' '), { type: 'link', href, children: t(target) }] : code(all))]];
         }
         if (d.name === 'proxy_set_header' || d.name === 'add_header') return [[...t('header '), ...code(d.args[0] ?? ''), ...t(' '), ...(hiddenHeader(d.args) ? t(HIDDEN) : code(creds(d.args.slice(1).join(' '))))]];

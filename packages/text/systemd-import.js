@@ -13,13 +13,14 @@
 // with one notice counting them. Every line is drawn from the import's work meter
 // (import-work.js) before it is read, every table before it is written. Text only: nothing is started or read.
 
+import { maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { MaskingRefused } from './url-mask-map.js';
 import { commandLineEligible } from './url-mask-shell.js';
-import { maskedImport } from './url-secret.js';
 import { hideShellSecrets, hideSystemdText, holdsJwt, secretName, shellWords, previousCredentials } from './shell-secrets.js';
 import { safeUrl } from './util.js';
+import { hideUrlPassword } from './url-secret.js';
 
 /** The work of one line over its length. */
 export const LINE_WORK = 8;
@@ -120,13 +121,20 @@ export function calendarWords(value) {
 // An Environment line's pairs as the shell reads them: quotes anywhere in a word (DB_PASSWORD="a b", "A=a b") keep it one
 // pair, and are taken off. One pass (shellWords).
 const envPairs = (value) => shellWords(value).map((w) => w.value);
+// A name that is an address, whose password maskedDoc hid with no brackets.
+const named = (name) => name.replaceAll('%28hidden%29', '(hidden)');
+
+// Where a unit's settings are, as [start, end, how] places, each with the lines a \ continues it on: they have the shared
+// masking's rules for commands. 'unit': an Exec line or Environment, which shell-secrets.js reads below.
+const SETTING = /(?:^|(?<=\n))\uFEFF?[ \t]*(?!Description\b)([A-Za-z][\w-]*)[ \t]*=(?:[^\n]*\\\r?\n(?:[ \t]*[#;][^\n]*\n)*)*[^\n]*/g;
+const commands = (text) => Array.from(text.matchAll(SETTING), (m) => [m.index, m.index + m[0].length, /^(?:Exec|Environment$)/.test(m[1]) ? 'unit' : '']);
 
 /**
  * A unit file's text as { doc, notices }, by the rules above; `name` the file's name. `limits` are the import's
  * limits or its meter. Never throws, reads no file and fetches nothing.
  */
 export function fromSystemd(source, limits, options) {
-  return maskedImport(readSystemd, source, limits, options);
+  return maskedDoc(readSystemd, source, limits, options, { commands, optional: true });
 }
 
 function readSystemd(source, limits, { name } = {}) {
@@ -223,7 +231,7 @@ function readSystemd(source, limits, { name } = {}) {
     return counted(hideSystemdText(value, true));
   };
   // A credential set inline (SetCredential=id:data) shows its id only.
-  const shownValue = (k) => (!paid(k.value) ? '(hidden)' : /^SetCredential/.test(k.key) && k.value.includes(':') ? ((hidden++), `${k.value.slice(0, k.value.indexOf(':'))}:(hidden)`) : counted(hideSystemdText(k.value, false)));
+  const shownValue = (k) => (!paid(k.value) ? '(hidden)' : /^SetCredential/.test(k.key) && k.value.includes(':') ? ((hidden++), `${hideUrlPassword(k.value.slice(0, k.value.indexOf(':')))}:(hidden)`) : counted(hideSystemdText(k.value, false)));
   // An Environment pair's value: null when it is secret as a whole (by its name or shape, or unpaid), else its words
   // with any secret among them hidden (OPTS=--token X, JAVA_OPTS=-Dapp.password=X).
   const envValue = (n, value, has) => {
@@ -240,7 +248,7 @@ function readSystemd(source, limits, { name } = {}) {
       return code(envPairs(k.value).map((p) => {
         const [n, value, has] = splitPair(p);
         const shown = envValue(n, value, has);
-        return has ? `${n}=${shown ?? '(hidden)'}` : p;
+        return has ? `${named(n)}=${shown ?? '(hidden)'}` : named(p);
       }).join(' '));
     if (k.key !== 'Documentation') return code(shownValue(k));
     return k.value.split(/\s+/).flatMap((w, i) => {
@@ -281,7 +289,7 @@ function readSystemd(source, limits, { name } = {}) {
       table(['Name', 'Value', 'Note'].map(t), env.flatMap((k) => envPairs(k.value).map((p) => {
         const [n, value, has] = splitPair(p);
         const shown = envValue(n, value, has);
-        return [code(n), shown === null ? t('(hidden)') : code(shown), said(k.note)];
+        return [code(named(n)), shown === null ? t('(hidden)') : code(shown), said(k.note)];
       })));
       for (const f of files) blocks.push({ type: 'paragraph', content: [...t('Also reads its environment from '), ...code(f.value.replace(/^-/, '')), ...t(f.value.startsWith('-') ? ' when it exists (not read by this import).' : ' (not read by this import).')] });
       if (hard.length) blocks.push({ type: 'heading', level: 2, content: t('Hardening') });

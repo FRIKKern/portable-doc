@@ -14,6 +14,7 @@
 // header values are shown as "(hidden)". Every token and cell is drawn from the import's work meter
 // (import-work.js); where it runs out the rest is left out, said in a last paragraph and the budget notice.
 
+import { maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { safeUrl } from './util.js';
@@ -28,7 +29,8 @@ export const HIDDEN = '(hidden)';
 const CUT = "The rest of this Caddyfile was not read: the import's work budget ran out.";
 // Blanks; a line end; a comment; a quote opening a token; a word.
 const TOKEN = /([^\S\n]+)|(\n)|#([^\n]*)|(["`])|([^\s"`#]\S*)/y;
-const SECRET = /key|token|secret|password/i;
+// (hidden): a name that is an address whose password was hidden may have held one of these words.
+const SECRET = /key|token|secret|password|\(hidden\)/i;
 const CONTAINERS = new Set(['handle', 'handle_path', 'route', 'handle_errors']);
 const NEEDS_TARGET = new Set(['redir', 'root', 'rewrite', 'reverse_proxy', 'uri']);
 
@@ -133,7 +135,11 @@ function inBlock(d, spend) {
  * A Caddyfile's text as { doc, notices }, by the rules above; `title` the doc's title (the file name).
  * `limits` are the import's limits or its meter. Never throws, reads no file and fetches nothing.
  */
-export function fromCaddyfile(text, limits, { title } = {}) {
+export function fromCaddyfile(text, limits, options) {
+  return maskedDoc(readSource, text, limits, options);
+}
+
+function readSource(text, limits, { title } = {}) {
   const meter = meterFor(limits);
   const src = (typeof text === 'string' ? text : '').replace(/^﻿/, '').replace(/\r\n?/g, '\n');
   const { out: tokens, stop, line: last } = tokenize(src, meter);

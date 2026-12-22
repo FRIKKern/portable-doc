@@ -14,6 +14,7 @@
 
 import { hideSecrets } from './composer-import.js';
 import { describe } from './crontab-import.js';
+import { maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { numberText } from './number-text.js';
@@ -25,7 +26,8 @@ export const ROW_WORK = 2048;
 export const VALUE_CUT = 500;
 const ROOT_BYTES = 16_384;
 const HIDDEN = '(hidden)';
-const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD|^(?:set-)?cookie$|^(?:proxy-)?authorization$/i;
+// (hidden): a name that is an address whose password was hidden may have held one of these words.
+const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD|^(?:set-)?cookie$|^(?:proxy-)?authorization$|\(hidden\)/i;
 const SCHEMA = /^https?:\/\/openapi\.vercel\.sh\/vercel\.json\b/;
 // vercel.json's top-level keys, and those only it has: a .json is taken when every key is one and one is its own.
 const KEYS = new Set(['$schema', 'alias', 'build', 'buildCommand', 'builds', 'bunVersion', 'cleanUrls', 'crons', 'devCommand', 'env', 'fluid', 'framework', 'functions', 'git', 'github', 'headers', 'ignoreCommand', 'images', 'installCommand', 'name', 'outputDirectory', 'public', 'redirects', 'regions', 'functionFailoverRegions', 'rewrites', 'routes', 'scope', 'trailingSlash', 'version']);
@@ -60,7 +62,11 @@ export function vercelRoot(text) {
  * Text that is not JSON, or not an object, gives { doc: null, notices: [], failure }. `limits` are the import's.
  * Never throws, reads no file and fetches nothing.
  */
-export function fromVercel(text, limits, { title = 'vercel.json' } = {}) {
+export function fromVercel(text, limits, options) {
+  return maskedDoc(read, text, limits, options, { units: 'escaped' });
+}
+
+function read(text, limits, { title = 'vercel.json' } = {}) {
   const meter = meterFor(limits);
   const src = (typeof text === 'string' ? text : '').replace(/^\uFEFF/, '');
   const lines = () => src.split('\n').length;
@@ -88,7 +94,7 @@ export function fromVercel(text, limits, { title = 'vercel.json' } = {}) {
   // A destination: an http(s) address with nothing hidden is a link, anything else code.
   const target = (v) => {
     const s = shown(v, true);
-    const href = s === str(v) && /^https?:\/\//i.test(s) ? safeUrl(s) : null;
+    const href = s === str(v) && !s.includes(HIDDEN) && /^https?:\/\//i.test(s) ? safeUrl(s) : null;
     return href ? [{ type: 'link', href, children: t(s) }] : s ? [{ type: 'code', value: s }] : [];
   };
   const heading = (value, level = 2) => blocks.push({ type: 'heading', level, content: t(value) });

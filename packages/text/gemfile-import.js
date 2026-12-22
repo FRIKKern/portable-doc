@@ -8,10 +8,12 @@
 // them, variables, method calls, "#{…}") is kept as written in an "Evaluated at runtime" list, one notice.
 // Written: the file name as the title; a facts table (sources, Ruby version, gemspec); a table per group,
 // the default group first (gem, constraint, platforms, require, source, note). A user or password in an
-// address is left out. Every line is charged to the import's work meter (import-work.js) before it is read,
+// address is left out, and one in a note, an option, a name or a runtime line shows as (hidden) (import-mask.js).
+// Every line is charged to the import's work meter (import-work.js) before it is read,
 // every block frame before it is opened and every table before it is written.
 
 import { OPENS, call, hidden, tokens, unsecret } from './brewfile-import.js';
+import { maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { safeUrl } from './util.js';
@@ -59,7 +61,11 @@ function whence(o) {
  * "Gemfile"). `limits` are the import's limits or its meter. Never throws, runs nothing, reads no file
  * and fetches nothing.
  */
-export function fromGemfile(source, limits, { title } = {}) {
+export function fromGemfile(source, limits, options) {
+  return maskedDoc(read, source, limits, options, { units: 'escaped' });
+}
+
+function read(source, limits, { title } = {}) {
   const meter = meterFor(limits);
   const src = (typeof source === 'string' ? source : '').replace(/^﻿/, '');
   const sources = [];

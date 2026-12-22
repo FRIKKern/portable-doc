@@ -14,6 +14,7 @@
 // paragraph and the budget notice.
 
 import { hideSecrets } from './composer-import.js';
+import { maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, IMPORT_WORK, budgetNotice, meterFor } from './import-work.js';
 import { numberText } from './number-text.js';
@@ -30,7 +31,8 @@ for (const k of KEYS) MAX_KEY_LEN = Math.max(MAX_KEY_LEN, k.length);
 const MAX_ESCAPED_KEY_LEN = Math.max(128, MAX_KEY_LEN * 6);
 const SERVICES = new Set(['hosting', 'functions', 'firestore', 'database', 'storage', 'emulators']);
 const SHOWN = ['$schema', 'hosting', 'functions', 'firestore', 'database', 'storage', 'emulators', 'remoteconfig'];
-const SECRET = /KEY|TOKEN|SECRET|PASSWORD|COOKIE|AUTHORIZATION|(?:^|[_-])AUTH(?:$|[_-])/i;
+// (hidden): a name that is an address whose password was hidden may have held one of these words.
+const SECRET = /KEY|TOKEN|SECRET|PASSWORD|COOKIE|AUTHORIZATION|(?:^|[_-])AUTH(?:$|[_-])|\(hidden\)/i;
 const HIDDEN = '(hidden)';
 const CUT = "The rest of this firebase.json was not read: the import's work budget ran out.";
 
@@ -324,7 +326,11 @@ export function firebaseRoot(text) {
  * the doc's title (its file name). Text that is not JSON, or not an object, gives { doc: null, notices: [], failure }.
  * `limits` are the import's limits or its meter. Never throws, reads no file, runs nothing and fetches nothing.
  */
-export function fromFirebase(text, limits, { title = 'firebase.json' } = {}) {
+export function fromFirebase(text, limits, options) {
+  return maskedDoc(read, text, limits, options, { units: 'escaped' });
+}
+
+function read(text, limits, { title = 'firebase.json' } = {}) {
   const meter = meterFor(limits);
   const raw = str(text);
   const src = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw;
@@ -389,7 +395,7 @@ export function fromFirebase(text, limits, { title = 'firebase.json' } = {}) {
   // A path stays code; an absolute http(s) address that safeUrl keeps is a link.
   const target = (s) => {
     const w = words(s);
-    const href = w === s && /^https?:\/\//i.test(s) ? safeUrl(s) : null;
+    const href = w === s && !s.includes(HIDDEN) && /^https?:\/\//i.test(s) ? safeUrl(s) : null;
     return href ? [{ type: 'link', href, children: t(w) }] : code(s);
   };
   const where = (region) => {

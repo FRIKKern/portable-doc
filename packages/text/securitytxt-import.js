@@ -12,6 +12,7 @@
 // field, or the signature armour is not closed. Every line and every cell is drawn from the import's work
 // meter (import-work.js); where it runs out the rest is left out, said in a last paragraph and the notice.
 
+import { maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { safeUrl } from './util.js';
@@ -47,7 +48,11 @@ export const looksLikeSecurityTxt = (text) => /^(?:-----BEGIN PGP SIGNED MESSAGE
  * A security.txt's text as { doc, notices }, by the rules above. `limits` are the import's limits or its
  * meter; `now` the import's clock (ms), for Expires. Never throws, reads no file and fetches nothing.
  */
-export function fromSecurityTxt(text, limits, { now = Date.now() } = {}) {
+export function fromSecurityTxt(text, limits, options) {
+  return maskedDoc(read, text, limits, options);
+}
+
+function read(text, limits, { now = Date.now() } = {}) {
   const meter = meterFor(limits);
   const src = (typeof text === 'string' ? text : '').replace(/^﻿/, '');
   const fields = new Map(); // lower name -> [{ value, line }]

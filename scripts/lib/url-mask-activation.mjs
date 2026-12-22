@@ -437,7 +437,7 @@ export function shellBoundary([, parent, api], body) {
     'ExecStart=\rcurl ' + url, 'ExecStart=curl ' + url + '\r\r\n',
     'ExecStart=\u2028curl ' + url, 'ExecStart=\u00a0curl ' + url,
     'ExecStart=curl ' + url + '\r', '\ufeffExecStart=curl ' + url,
-    'ExecSearchPath=/bin ' + url, 'ExecSearchPath=curl ' + url, 'Environment="MSG=see ' + url + ' here"', 'Description=' + url]) {
+    'ExecSearchPath=/bin ' + url, 'ExecSearchPath=curl ' + url, 'Environment="MSG=see ' + url + ' here"', 'ExecCondition=/bin/true ' + url]) {
     const source = '[Service]\n' + line;
     const before = parent.fromSystemd(source);
     assert.ok(before.doc);
