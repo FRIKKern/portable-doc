@@ -50,7 +50,10 @@ export const AGAIN = 21;
 export function growthOver(bar, measure, small, large) {
   if (!(bar > 0)) throw new RangeError(`growthOver: ${bar} is no bar`);
   const ratio = growthRatio(measure, small, large);
-  return ratio < bar ? ratio : growthRatio(measure, small, large, AGAIN);
+  if (ratio < bar) return ratio;
+  const again = growthRatio(measure, small, large, AGAIN);
+  process.stderr.write(`TGA ${ratio.toFixed(2)} ${again.toFixed(2)}\n`);
+  return again;
 }
 
 /**

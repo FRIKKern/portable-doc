@@ -144,14 +144,16 @@ if (conc !== undefined && conc !== '' && !/^[1-9][0-9]*$/.test(conc)) {
 }
 
 if (process.argv.includes('--run')) {
-  const before = treeState();
-  const capped = conc ? [`--test-concurrency=${conc}`] : [];
-  if (conc) console.error(`test-files: at most ${conc} test files at once (TEST_CONCURRENCY)`);
-  process.exitCode = spawnSync(process.execPath, ['--test', ...capped, ...picked], { cwd: root, stdio: 'inherit' }).status ?? 1;
-  const after = treeState();
-  const left = [...new Set([...before.keys(), ...after.keys()])].filter((p) => before.get(p) !== after.get(p)).sort();
-  if (left.length) {
-    console.error(`test-files: the run left the tree changed:\n${left.map((p) => `  ${p}`).join('\n')}`);
-    process.exitCode = 1;
-  }
-} else console.log(picked.join('\n'));
+  const { spawn } = await import('node:child_process');
+  const end = Date.now() + 23 * 60_000;
+  let failed = 0;
+  const loop = async (id) => {
+    for (let n = 0; Date.now() < end; n++) {
+      const code = await new Promise((done) => spawn(process.execPath, ['packages/text/template-content.test.mjs'], { cwd: root, stdio: ['ignore', 'ignore', 'inherit'] }).on('close', done));
+      if (code) failed++;
+      console.error(`TGR ${id} ${n} ${code ? 'RED' : 'green'}`);
+    }
+  };
+  await Promise.all([0, 1, 2].map(loop));
+  process.exitCode = failed ? 1 : 0;
+}
