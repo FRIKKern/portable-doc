@@ -70,52 +70,68 @@ function standIn(word, units, slash) {
 }
 
 // A host, after its user and password with none of / ? and #, and its port; then a query's first field, or a # and an @.
-const HOST = /(?:[^/?#]*@)?(?:(\[[\da-f:.]+\])(?::\d{1,5})?(?=[/?#]|$)|(?:(?:[a-z\d-]+(?:\.[a-z\d-]+)+|localhost)(?::\d{1,5})?|[$\w-]+(?:\.[$\w-]+)*:(?:\d{1,5}|0+))(?=\?[\w.%~-]+=|#@))/iy;
+const HOST = /(?:[^/?#]*@)?(?:(?:[a-z\d-]+(?:\.[a-z\d-]+)+|localhost)(?::\d{1,5})?|[$\w-]+(?:\.[$\w-]+)*:(?:\d{1,5}|0+))(?=\?[\w.%~-]+=|#@)/iy;
+const IPV6 = /(?<=@|:\/\/)\[[\da-f:.]{2,45}\](?=[:/?#]|$)/gi;
+// A :// after no scheme, or before one more /, is inside a password.
+const NO_SCHEME = /(?<![a-z\d+.-]):\/\/|(?<!^[a-z\d+.:-]*|file):\/\/(?=\/)/gi;
+const NO_HOST = /@(?!(?:[\w.$-]+|\{\w+\})(?:[:/?#()[\]{},;|]|$))(?=[^@]*@)/g;
+
+// A user, its : and a password: what follows the : is no port.
+const PASSWORD = /([^/:]*):(?!(?:\d{1,5}|0+)(?:[/?#;,|&]|$))[^@]*@/y;
+
+// What is before the :// of a password that holds one: a user, or a user and the password's start. A list's next
+// address has only its scheme there, after a comma.
+const USER_THEN_SLASHES = /^(?:[^/?#@,|;]*|[^/]*:[^/:,|;]*)$/;
 
 // `text` with each address spelled so that its parts are plain to see:
-//   its host      an IPv6 host as letters, and an @ after a host, which ends no user, as a letter: /@scope/name,
+//   its host      an IPv6 host as a name, and an @ after a host, which ends no user, as a letter: /@scope/name,
 //                 ?package=@org/name, ?email=a@b.example
 //   its password  what follows user: and is no port is a password, so a sign in it that would end it is a letter, and so
 //                 is every @ before the last one that can end it
 function hostsRead(text) {
   if (!text.includes('@') && !text.includes('[')) return text;
   // An @ with no host after it is part of what comes before a later @.
-  text = text.replace(/@(?=[/?#][^@]*@)/g, 'v');
+  text = text.replace(IPV6, (host) => `v.${'v'.repeat(host.length - 2)}`).replace(NO_HOST, 'v').replace(NO_SCHEME, ':vv');
   const lastAt = text.lastIndexOf('@');
   let nextAt = -1;
   let out = '';
   let from = 0;
   const write = (to, change) => ((out += change ? change(text.slice(from, to)) : text.slice(from, to)), (from = to));
+  const plainHost = (end) => {
+    HOST.lastIndex = from;
+    if (!HOST.test(text)) return false;
+    write(HOST.lastIndex, (s) => s.replace(/@(?=[^@]*@)/g, 'v'));
+    write(end, (s) => s.replaceAll('@', 'v'));
+    return true;
+  };
   for (let at = text.indexOf('://'); at !== -1; ) {
     let next = text.indexOf('://', at + 3);
     write(at + 3);
     // user://password@host: the :// is the : after the user and a password that starts with //.
-    if (next !== -1 && /^[^/?#@,|;]*$/.test(text.slice(at + 3, next)) && lastAt > next) {
+    if (next !== -1 && USER_THEN_SLASHES.test(text.slice(at + 3, next)) && lastAt > next) {
       write(next + 1);
       write(next + 3, () => 'vv');
       next = text.indexOf('://', from);
     }
     const end = next === -1 ? text.length : next;
-    HOST.lastIndex = from;
-    const m = HOST.exec(text);
-    if (m) {
-      write(HOST.lastIndex, (s) => (m[1] ? s.replace(m[1], () => 'v'.repeat(m[1].length)) : s).replace(/@(?=[^@]*@)/g, 'v'));
-      write(end, (s) => s.replaceAll('@', 'v'));
-    } else {
+    if (/file:\/\/$/i.test(text.slice(Math.max(0, at - 4), at + 3))) write(end, (s) => s.replaceAll('@', 'v'));
+    else if (!plainHost(end)) {
       // As one piece up to the first @; then, before the next / ? or #, up to the last.
       if (nextAt < from) nextAt = lastAt < from ? text.length : text.indexOf('@', from);
-      const first = nextAt;
-      if (first < end) {
-        const user = text.slice(from, first);
-        const colon = user.indexOf(':');
-        const head = user.search(/[/?#;,|&]/);
-        if (colon !== -1 && head > colon && !/^(?:\d{0,5}|0+)$/.test(user.slice(colon + 1, head))) write(first, (s) => s.replace(/[/?#;,|&]/g, 'v'));
-        else if (!/[/?#]/.test(user)) write(first);
-        if (from === first) {
-          const rest = text.slice(first, end);
+      if (nextAt < end) {
+        PASSWORD.lastIndex = from;
+        const m = PASSWORD.exec(text);
+        if (m && PASSWORD.lastIndex <= end) {
+          write(from + m[1].length, (s) => s.replace(/[?#@]/g, 'v'));
+          write(PASSWORD.lastIndex - 1, (s) => s.replace(/[/?#;,|&]/g, 'v'));
+        } else if (!text.slice(from, nextAt).includes('/')) write(nextAt);
+        if (text[from] === '@') {
+          const rest = text.slice(from, end);
           const stop = rest.search(/[/?#,]/);
           const last = rest.lastIndexOf('@', stop === -1 ? rest.length : stop);
-          write(first + last, (s) => s.replaceAll('@', 'v'));
+          write(from + last, (s) => s.replaceAll('@', 'v'));
+          write(from + 1);
+          plainHost(end);
         }
       }
     }
@@ -169,7 +185,7 @@ function passwords(word, { text, at }, { variables = VARIABLES, command, unit })
     const from = bare.length - bare.trimStart().length;
     for (const m of bare.trim().matchAll(/[^;\s"'`<>]+?(?=[|,][a-z][a-z\d+.:-]*:\/\/|[;\s"'`<>]|$)/gi)) {
       const scheme = Math.max(0, m[0].search(/[a-z][a-z\d+.-]*:\/\//i));
-      read(m[0].slice(scheme).replace(/[()[\]{},|]/g, 'v'), from + m.index + scheme);
+      read(m[0].slice(scheme).replace(/[()[\]{},|]|%(?![\da-f]{2})/gi, 'v'), from + m.index + scheme);
     }
   }
   // The address after a name= is a whole one too.

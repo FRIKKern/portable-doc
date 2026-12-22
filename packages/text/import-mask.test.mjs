@@ -129,11 +129,11 @@ test('large files and long runs of the signs in an address are read in linear ti
   for (const text of [lines(20_000, (i) => `# note ${i}\ngem "g${i}", "~> ${i}"`), lines(12_000, (i) => `gem "g${i}" # https://u:pw${i}@h.example.test/${i}?token=t${i}`)]) {
     assert.ok(validate(underBudget(1000, () => fromGemfile(text)).doc).ok);
   }
-  const RUNS = ['$aa', '$A', '${', '${a}', '#{a', '{', '{a}', '{{', '%A', '%s', '(hidden)', 'a@:', '@/', '://', '://[', '://h?a=@', '://a.b:1?x=', 'a://b:c//', '=a://', 'a=https://h?b=', 'https://a:b@h/x?token=q|', '&token=a', '\\\\', '\\u002f', '&#47;', 'a.', '?', '/?'];
+  const RUNS = ['$aa', '$A', '${', '${a}', '#{a', '{', '{a}', '{{', '%A', '%s', '(hidden)', 'a@:', '@/', 'a:', 'a,', '://', ':///', '://[', '://h?a=@', '://a.b:1?x=', 'a://b:c//', '=a://', 'a=https://h?b=', 'https://a:b@h/x?token=q|', '&token=a', '\\\\', '\\u002f', '&#47;', 'a.', '?', '/?'];
   for (const format of [undefined, { units: 'escaped' }, { units: 'xml' }, { variables: 'nginx' }]) {
     for (const run of RUNS) {
       const long = run.repeat(Math.ceil(100_000 / run.length));
-      underBudget(400, () => [`https://${long}:x@h.example.test`, `${long}://x@h?token=a`, `/?a=${long}`].forEach((text) => hideInAddresses(text, format)));
+      underBudget(400, () => [`https://${long}:x@h.example.test`, `https://${long},://x@h`, `https://a:${long}/x@h`, `${long}://x@h?token=a`, `/?a=${long}`].forEach((text) => hideInAddresses(text, format)));
     }
   }
 });

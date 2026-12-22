@@ -6,14 +6,15 @@
 export const HALVES = ['Synth9pwQ', 'Zeta7kvRm'];
 const [A, B] = HALVES;
 const SIGNS = ['', '?', '#', '//', '/', ',', '%', '%25', '@', ':', '\\', '{', '}', '$', '&', ';', '|', '=', '+', '~', '(', ')', '[', ']', '//,', '?#', '@/', '{}', '\\/', '1234?', ':1234#'];
-const USERS = ['bob', 'john.doe', 'localhost', 'a-b', '', '1234'];
+// A user holds no / here: https://a/b:c@d is the host a and its path, as an image's name and digest are written.
+const USERS = ['bob', 'john.doe', 'localhost', 'a-b', '', '1234', 'alice@example.com', 'us?er', 'us#er', 'us,er', 'us%er', 'us{er}', 'us$er', 'us\\er'];
 const HOSTS = ['h.example.test', 'h.example.test:8443', 'registry:8080', '[::1]:8080', 'localhost', 'h'];
 const SCHEMES = ['https', 'https', 'postgres', 'git+https', 'jdbc:postgresql'];
 const FIELDS = ['token', 'password', 'sig', 'api_key', '%74oken'];
 const AFTER = ['', '/x', '/@scope/name', '?package=@babel/core', '/x?email=a@b.example&c=1', '/x#@y'];
-// A field's value ends at these, and a user with no : is a token only up to these, as the shared masking reads them.
+// A field's value ends at these, as the shared masking reads it. A user that is a token holds no : (that is a password).
 const ENDS_FIELD = /[&;#]/;
-const ENDS_TOKEN = /[/?#:\\&;|,=]/;
+const ENDS_TOKEN = /[/:]/;
 
 /** `count` addresses as { address, field }, `field` the name of a query field that holds a secret, if any. */
 export function addresses(seed, count, long = 0) {
