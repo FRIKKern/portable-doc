@@ -69,7 +69,6 @@
   "sql": "a schema or data format: example and default values are kept as written, and it promises to hide nothing (redact takes keys and tokens out)",
   "srt": "a document format: its words are kept as written, and it promises to hide nothing (redact takes keys and tokens out before a doc goes out)",
   "tei": "a document format: its words are kept as written, and it promises to hide nothing (redact takes keys and tokens out before a doc goes out)",
-  "terraform": "a schema or data format: example and default values are kept as written, and it promises to hide nothing (redact takes keys and tokens out)",
   "text": "a document format: its words are kept as written, and it promises to hide nothing (redact takes keys and tokens out before a doc goes out)",
   "textbundle": "an export, archive or folder of documents: notes are kept as written, and it promises to hide nothing (redact takes keys and tokens out)",
   "textile": "a document format: its words are kept as written, and it promises to hide nothing (redact takes keys and tokens out before a doc goes out)",
