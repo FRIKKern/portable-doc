@@ -13,7 +13,7 @@
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
-import { maskDoc } from './masked-doc.js';
+import { hideInText, maskDoc } from './masked-doc.js';
 import { maskedImport } from './url-secret.js';
 
 export const HIDDEN = '(hidden)';
@@ -32,8 +32,10 @@ const code = (value) => (value ? [{ type: 'code', value }] : []);
 // a password is hidden with the rest of it, not shown as part of the host.
 /** `url` with the user and password before its host shown as (hidden). */
 export const hideCredentials = (url) => url.replace(/^([a-z][\w+.-]*:\/\/)([^/?#]*)@/i, (all, scheme, user) => (user === 'git' ? all : `${scheme}${HIDDEN}@`));
+// Hidden in an address as written, before a part of it is taken: a password can hold a sign the parts are split at.
+const masked = (text) => hideInText(text, PIP_VARIABLES);
 /** The host (and port) of `url`, without user or password; '' when it has none. */
-const hostOf = (url) => /^[a-z][\w+.-]*:\/\/(?:[^/?#]*@)?([^/?#]*)/i.exec(url)?.[1] ?? '';
+const hostOf = (url) => /^[a-z][\w+.-]*:\/\/(?:[^/?#]*@)?([^/?#]*)/i.exec(masked(url))?.[1] ?? '';
 
 /** True when `text` reads as a requirements file: its first line that is not blank or a comment, in its first 4 kB, is a requirement or a pip option. */
 export function looksLikeRequirements(text) {
@@ -108,7 +110,7 @@ function readPyRequirements(text, limits, { title } = {}) {
       if (last && /^\s/.test(raw) && (via || /^via\b/.test(note))) {
         const names = via ? note : note.slice(3).trim();
         via = true;
-        for (const name of names.split(/,\s*/)) if (name.trim()) last.via.push(name.trim());
+        for (const name of masked(names).split(/,\s*/)) if (name.trim()) last.via.push(name.trim());
         continue;
       }
       last = null;
@@ -197,7 +199,7 @@ function requirement(text, editable, note) {
   if (m) {
     row.name = m[1];
     row.extras = (m[2] ?? '').split(',').map((e) => e.trim()).filter(Boolean).join(', ');
-    let rest = m[3];
+    let rest = m[3].startsWith('@') ? masked(m[3]) : m[3];
     const semi = rest.indexOf(';');
     if (semi >= 0) {
       row.marker = rest.slice(semi + 1).trim();
@@ -207,9 +209,11 @@ function requirement(text, editable, note) {
     if (rest.startsWith('@')) url = rest.slice(1).trim();
     else row.spec = rest.replace(/^\((.*)\)$/, '$1').trim();
   } else if (urlish) {
-    // Its name from #egg=, else the last part of its path up to a version, an ending or an @ref.
-    const egg = /[#&]egg=([A-Za-z0-9._-]+)/.exec(url);
-    const leaf = url.replace(/[?#].*$/, '').split(/[/\\:]/).filter(Boolean).at(-1) ?? '';
+    // Its name from #egg=, else the last part of its path (or its host) up to a version, an ending or an @ref.
+    url = hideCredentials(masked(url));
+    const named = url.replace(`${HIDDEN}@`, '');
+    const egg = /[#&]egg=([A-Za-z0-9._-]+)/.exec(named);
+    const leaf = named.replace(/[?#].*$/, '').split(/[/\\:]/).filter(Boolean).at(-1) ?? '';
     row.name = egg ? egg[1] : leaf.replace(/@.*$/, '').replace(/(?:\.git|\.whl|\.zip|\.tar\.gz)$/, '').replace(/-\d.*$/, '');
   } else {
     row.name = text;
