@@ -10,6 +10,7 @@
 // Text only: tsc never runs and no other file is read. All the work is drawn from the import's work meter
 // (import-work.js); where it runs out the rest is left out, said in a last paragraph and the budget notice.
 
+import { maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { numberText } from './number-text.js';
@@ -164,7 +165,11 @@ function clean(src, meter) {
  * title (its file name). Text that is not JSONC, or not an object, gives { doc: null, notices: [], failure }.
  * `limits` are the import's. Never throws, reads no file, runs nothing and fetches nothing.
  */
-export function fromTsconfig(text, limits, { title } = {}) {
+export function fromTsconfig(text, limits, options) {
+  return maskedDoc(read, text, limits, options);
+}
+
+function read(text, limits, { title } = {}) {
   const meter = meterFor(limits);
   const src = str(text).replace(/^\uFEFF/, '');
   const head = title ? { title } : {};

@@ -15,6 +15,7 @@
 
 import { call, scanRubyEscape, tokens } from './brewfile-import.js';
 import { hideSecrets } from './composer-import.js';
+import { maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { safeUrl } from './util.js';
@@ -2985,7 +2986,11 @@ function whence(opts) {
  * A Podfile as { doc, notices }, by the rules above; `title` the doc's title (the file name, else "Podfile").
  * `limits` are the import's limits or its meter. Never throws, runs nothing, reads no file and fetches nothing.
  */
-export function fromPodfile(source, limits, { title } = {}) {
+export function fromPodfile(source, limits, options) {
+  return maskedDoc(read, source, limits, options);
+}
+
+function read(source, limits, { title } = {}) {
   const meter = meterFor(limits);
   const src = (typeof source === 'string' ? source : '').replace(/^\uFEFF/, '');
   const facts = { Platform: [], Sources: [], Flags: [], Workspace: [], Project: [] };

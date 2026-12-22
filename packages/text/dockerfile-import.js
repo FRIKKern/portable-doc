@@ -10,10 +10,11 @@
 // the import's work meter (import-work.js) before it is read, every table before it is written. Nothing is
 // run, expanded, pulled, fetched or read.
 
+import { hideInAddresses, maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { numberText } from './number-text.js';
-import { hideUrlPassword, maskedImport, protectUrls } from './url-secret.js';
+import { hideUrlPassword, protectUrls } from './url-secret.js';
 import { safeUrl } from './util.js';
 
 /** The work of one line over its length. */
@@ -48,14 +49,15 @@ function shellWords(s, esc) {
   return out;
 }
 // "a=b" words as [name, value] pairs; a word with no = a name with no value.
-const pairs = (words) => words.map((w) => (w.includes('=') ? [w.slice(0, w.indexOf('=')), w.slice(w.indexOf('=') + 1)] : [w, '']));
+// An address where NAME= belongs would be split at its own first =, so its password is hidden before that.
+const pairs = (words) => words.map((w) => (/^[^=]*:\/\//.test(w) ? hideInAddresses(w) : w)).map((w) => (w.includes('=') ? [w.slice(0, w.indexOf('=')), w.slice(w.indexOf('=') + 1)] : [w, '']));
 
 /**
  * A Dockerfile as { doc, notices }, by the rules above; `title` the doc's title (the file name). `limits` are
  * the import's limits or its meter. Never throws, runs nothing, reads no file and fetches nothing.
  */
 export function fromDockerfile(source, limits, options = {}) {
-  return maskedImport(read, source, limits, options);
+  return maskedDoc(read, source, limits, options, { commands: true });
 }
 
 function read(source, limits, { title } = {}) {

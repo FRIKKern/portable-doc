@@ -14,6 +14,7 @@
 // paragraph and the budget notice.
 
 import { hideSecrets } from './composer-import.js';
+import { maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, IMPORT_WORK, budgetNotice, meterFor } from './import-work.js';
 import { numberText } from './number-text.js';
@@ -324,7 +325,11 @@ export function firebaseRoot(text) {
  * the doc's title (its file name). Text that is not JSON, or not an object, gives { doc: null, notices: [], failure }.
  * `limits` are the import's limits or its meter. Never throws, reads no file, runs nothing and fetches nothing.
  */
-export function fromFirebase(text, limits, { title = 'firebase.json' } = {}) {
+export function fromFirebase(text, limits, options) {
+  return maskedDoc(read, text, limits, options);
+}
+
+function read(text, limits, { title = 'firebase.json' } = {}) {
   const meter = meterFor(limits);
   const raw = str(text);
   const src = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw;

@@ -14,6 +14,7 @@
 // as "(hidden)". Every character, token and cell is drawn from the import's work meter (import-work.js); where
 // it runs out the rest is left out, said in a last paragraph and the budget notice.
 
+import { maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { safeUrl } from './util.js';
@@ -116,7 +117,11 @@ const creds = (s) => s.replace(/\/\/[^\s/@'"]{1,256}@/g, `//${HIDDEN}@`);
  * An nginx config's text as { doc, notices }, by the rules above; `title` the doc's title (the file name).
  * `limits` are the import's limits or its meter. Never throws, reads no file and fetches nothing.
  */
-export function fromNginx(text, limits, { title } = {}) {
+export function fromNginx(text, limits, options) {
+  return maskedDoc(readSource, text, limits, options, { dollar: true, linesFirst: true });
+}
+
+function readSource(text, limits, { title } = {}) {
   const meter = meterFor(limits);
   const src = (typeof text === 'string' ? text : '').replace(/^\uFEFF/, '');
   const { out: tokens, stop, line: last } = tokenize(src, meter);

@@ -13,11 +13,11 @@
 // with one notice counting them. Every line is drawn from the import's work meter
 // (import-work.js) before it is read, every table before it is written. Text only: nothing is started or read.
 
+import { hideInAddresses, maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { MaskingRefused } from './url-mask-map.js';
 import { commandLineEligible } from './url-mask-shell.js';
-import { maskedImport } from './url-secret.js';
 import { hideShellSecrets, hideSystemdText, holdsJwt, secretName, shellWords, previousCredentials } from './shell-secrets.js';
 import { safeUrl } from './util.js';
 
@@ -119,14 +119,15 @@ export function calendarWords(value) {
 /** The parts of an Environment= value: NAME=value words, each in "" or '' quotes or bare. */
 // An Environment line's pairs as the shell reads them: quotes anywhere in a word (DB_PASSWORD="a b", "A=a b") keep it one
 // pair, and are taken off. One pass (shellWords).
-const envPairs = (value) => shellWords(value).map((w) => w.value);
+// An address where NAME= belongs would be split at its own first =, so its password is hidden before that.
+const envPairs = (value) => shellWords(value).map((w) => (/^[^=]*:\/\//.test(w.value) ? hideInAddresses(w.value) : w.value));
 
 /**
  * A unit file's text as { doc, notices }, by the rules above; `name` the file's name. `limits` are the import's
  * limits or its meter. Never throws, reads no file and fetches nothing.
  */
 export function fromSystemd(source, limits, options) {
-  return maskedImport(readSystemd, source, limits, options);
+  return maskedDoc(readSystemd, source, limits, options);
 }
 
 function readSystemd(source, limits, { name } = {}) {

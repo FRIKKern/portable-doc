@@ -10,9 +10,10 @@
 // else. Every line is drawn from the import's work meter (import-work.js) before it is read, every table before it is
 // written. Text only: nothing is expanded, exported, fetched or read.
 
+import { maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
-import { hideUrlPassword, maskedImport } from './url-secret.js';
+import { hideUrlPassword } from './url-secret.js';
 
 /** The work of one line (or one hop to a closing quote) over its length. */
 export const LINE_WORK = 8;
@@ -58,7 +59,7 @@ export const realEnv = (name) => {
  * real .env is told). `limits` are the import's limits or its meter. Never throws, reads no file and fetches nothing.
  */
 export function fromDotenv(source, limits, options = {}) {
-  return maskedImport(read, source, limits, options);
+  return maskedDoc(read, source, limits, options);
 }
 
 function read(source, limits, { name } = {}) {

@@ -15,6 +15,7 @@
 // code, never read as Markdown, so { } < > in the file stay text.
 
 import { xmlTree } from './docbook-import.js';
+import { maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { safeUrl } from './util.js';
@@ -48,7 +49,11 @@ const when = (...conds) => conds.filter(Boolean).join(' and ');
  * when its root element is not <Project>. `title` is the file name; `limits` the import's limits or its
  * meter. Never throws, reads no file and fetches nothing.
  */
-export function fromCsproj(text, limits, { title } = {}) {
+export function fromCsproj(text, limits, options) {
+  return maskedDoc(read, text, limits, options, { linesFirst: true });
+}
+
+function read(text, limits, { title } = {}) {
   const meter = meterFor(limits);
   let file;
   try {

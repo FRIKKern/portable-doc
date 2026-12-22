@@ -10,10 +10,11 @@
 // import's work meter (import-work.js) before it is read, every row before it is written. Nothing is run,
 // scheduled, fetched or read.
 
+import { maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { numberText } from './number-text.js';
-import { hideUrlPassword, maskedImport, protectUrls } from './url-secret.js';
+import { hideUrlPassword, protectUrls } from './url-secret.js';
 
 /** The work of one line or one list item over its length. */
 export const ITEM_WORK = 8;
@@ -136,7 +137,7 @@ export function describe(parts, meter) {
  * for a file whose jobs name a user. `limits` are the import's limits or its meter. Never throws.
  */
 export function fromCrontab(source, limits, options = {}) {
-  return maskedImport(read, source, limits, options);
+  return maskedDoc(read, source, limits, options, { commands: true });
 }
 
 function read(source, limits, { title, system = false } = {}) {

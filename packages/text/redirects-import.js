@@ -11,6 +11,7 @@
 // Every line, word and row is drawn from the import's work meter (import-work.js) before it is read or
 // written; where it runs out the rest is left out, said in a last paragraph and the notice.
 
+import { maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { safeUrl } from './util.js';
@@ -89,7 +90,11 @@ function uses(source, query, to, meter) {
  * A _redirects file's text as { doc, notices }, by the rules above; `title` the doc's title (the file name).
  * `limits` are the import's limits or its meter. Never throws, reads no file and fetches nothing.
  */
-export function fromRedirects(source, limits, { title } = {}) {
+export function fromRedirects(source, limits, options) {
+  return maskedDoc(read, source, limits, options, { linesFirst: true });
+}
+
+function read(source, limits, { title } = {}) {
   const meter = meterFor(limits);
   const src = (typeof source === 'string' ? source : '').replace(/^﻿/, '');
   const rules = [];

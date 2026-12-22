@@ -11,6 +11,7 @@
 // before it is built; where the budget runs out the rest is left out, said in a last paragraph and the budget
 // notice. No link is made and nothing is fetched or read.
 
+import { maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 
@@ -61,7 +62,11 @@ const EXPECTED = {
  * An .editorconfig file as { doc, notices }, by the rules above; `title` the doc's title (the file name).
  * `limits` are the import's limits or its meter. Never throws, reads no file and fetches nothing.
  */
-export function fromEditorconfig(text, limits, { title = '.editorconfig' } = {}) {
+export function fromEditorconfig(text, limits, options) {
+  return maskedDoc(read, text, limits, options, { linesFirst: true });
+}
+
+function read(text, limits, { title = '.editorconfig' } = {}) {
   const meter = meterFor(limits);
   const lines = (typeof text === 'string' ? text : '').replace(/^\uFEFF/, '').split(/\r\n?|\n/);
   const sections = [];

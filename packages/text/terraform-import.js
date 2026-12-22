@@ -13,6 +13,7 @@
 // token and cell is drawn from the import's work meter (import-work.js); where it runs out the rest is left out,
 // said in a last paragraph and the budget notice. Text the reader stops at gives a syntax notice.
 
+import { maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { safeUrl } from './util.js';
@@ -156,7 +157,11 @@ function fields(toks) {
  * A Terraform .tf file's text as { doc, notices }, by the rules above; `title` the doc's title (the file name).
  * `limits` are the import's limits or its meter. Never throws, reads no file and fetches nothing.
  */
-export function fromTerraform(text, limits, { title } = {}) {
+export function fromTerraform(text, limits, options) {
+  return maskedDoc(readSource, text, limits, options, { linesFirst: true });
+}
+
+function readSource(text, limits, { title } = {}) {
   const meter = meterFor(limits);
   const src = (typeof text === 'string' ? text : '').replace(/^\uFEFF/, '');
   const { out: tokens, stop, line: last } = tokenize(src, meter);

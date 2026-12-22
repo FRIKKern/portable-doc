@@ -10,6 +10,7 @@
 // an index URL is shown by its host only. Every line, character and cell is drawn from the import's work
 // meter (import-work.js); where it runs out the rest is left out, said in a last paragraph and the notice.
 
+import { maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 
@@ -43,7 +44,11 @@ export function looksLikeRequirements(text) {
  * A requirements file's text as { doc, notices }, by the rules above; `title` the doc's title (the file name).
  * `limits` are the import's limits or its meter. Never throws, reads no file and fetches nothing.
  */
-export function fromPyRequirements(text, limits, { title } = {}) {
+export function fromPyRequirements(text, limits, options) {
+  return maskedDoc(read, text, limits, options, { linesFirst: true });
+}
+
+function read(text, limits, { title } = {}) {
   const meter = meterFor(limits);
   const src = (typeof text === 'string' ? text : '').replace(/^\uFEFF/, '');
   const sections = [{ title: '', words: [], rows: [] }];

@@ -11,9 +11,10 @@
 // is charged to the import's work meter (import-work.js) before it is read, every table before it is written.
 // Nothing is run, fetched or read.
 
+import { maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
-import { hideUrlPassword, maskedImport, protectUrls } from './url-secret.js';
+import { hideUrlPassword, protectUrls } from './url-secret.js';
 import { safeUrl } from './util.js';
 
 /** The work of one line over its length. */
@@ -281,7 +282,7 @@ export const unsecret = (line) => line.replace(/\b([a-z][a-z0-9+.-]{0,30}:\/\/)[
  * is a usage failure, decision 0022), runs nothing, reads no file and fetches nothing.
  */
 export function fromBrewfile(source, limits, options = {}) {
-  return maskedImport(read, source, limits, options);
+  return maskedDoc(read, source, limits, options);
 }
 
 function read(source, limits, { title } = {}) {
