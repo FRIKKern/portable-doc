@@ -15,9 +15,9 @@
 
 import { call, scanRubyEscape, tokens } from './brewfile-import.js';
 import { hideSecrets } from './composer-import.js';
-import { maskDoc } from './gemfile-import.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
+import { maskDoc } from './masked-doc.js';
 import { maskedImport } from './url-secret.js';
 import { safeUrl } from './util.js';
 
