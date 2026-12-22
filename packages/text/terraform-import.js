@@ -11,10 +11,13 @@
 //   # Modules        each module call's name and source; an https source a link when safeUrl takes it
 // Every other top-level block (locals, provider, …) is left out with one notice for its kind. Every character,
 // token and cell is drawn from the import's work meter (import-work.js); where it runs out the rest is left out,
-// said in a last paragraph and the budget notice. Text the reader stops at gives a syntax notice.
+// said in a last paragraph and the budget notice. Text the reader stops at gives a syntax notice. The finished doc
+// and its notices then go through the shared URL masking (maskDoc), which can only hide more.
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
+import { maskDoc } from './masked-doc.js';
+import { maskedImport } from './url-secret.js';
 import { safeUrl } from './util.js';
 
 /** The work of one token over its length. */
@@ -26,6 +29,8 @@ export const LEFT_OUT = 'terraform_left_out';
 const CUT = "The rest of this module was not read: the import's work budget ran out.";
 // Blanks and line comments (skipped); a line end; /*; a string; a heredoc; a name; a number; a punctuator.
 const TOKEN = /([ \t\r\uFEFF]+|#[^\n]*|\/\/[^\n]*)|(\n)|(\/\*)|(")|<<(-?)([A-Za-z_][\w-]*)[ \t]*\r?\n|([A-Za-z_][\w-]*)|(\d[\d.]*(?:[eE][+-]?\d+)?)|(==|!=|<=|>=|&&|\|\||=>|\.\.\.|[-+*/%!<>=?:.,(){}[\]])/y;
+// An expression that names a value (${var.token}, ${urlencode(var.token)}): no password to hide.
+const EXPRESSIONS = /^(?:\${1,2}\{[\w.()[\]*-]+\})+$/;
 
 const t = (value) => [{ type: 'text', value }];
 const words = (s) => s.replace(/\s+/g, ' ').trim();
@@ -154,9 +159,14 @@ function fields(toks) {
 
 /**
  * A Terraform .tf file's text as { doc, notices }, by the rules above; `title` the doc's title (the file name).
- * `limits` are the import's limits or its meter. Never throws, reads no file and fetches nothing.
+ * `limits` are the import's limits or its meter. Never throws (URL masking that cannot finish is a usage failure,
+ * decision 0022), reads no file and fetches nothing.
  */
-export function fromTerraform(text, limits, { title } = {}) {
+export function fromTerraform(text, limits, options) {
+  return maskedImport((source, budget, given) => maskDoc(readTerraform(source, budget, given), EXPRESSIONS), text, limits, options);
+}
+
+function readTerraform(text, limits, { title } = {}) {
   const meter = meterFor(limits);
   const src = (typeof text === 'string' ? text : '').replace(/^\uFEFF/, '');
   const { out: tokens, stop, line: last } = tokenize(src, meter);
