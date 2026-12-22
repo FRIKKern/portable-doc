@@ -60,8 +60,14 @@ export function fitsBudget(limitMs, usedMicros, slowdown = runnerSlowdown) {
   return allowance(limitMs, usedMicros, slowdown).fits;
 }
 
+const place = () => (/(?:packages|scripts)\/[^\s)]*\.test\.mjs:\d+/.exec(new Error().stack) ?? ['?'])[0];
 function allowance(limitMs, usedMicros, slowdown) {
   const usedMs = usedMicros / 1000;
+  // Readings only, on a branch that is never merged: what each budget used, and what this runner would be allowed now.
+  if (slowdown === runnerSlowdown && usedMs > limitMs * 0.5) {
+    const now = Math.min(MAX_SLOWDOWN, Math.max(1, referenceMs() / REFERENCE_MS));
+    process.stderr.write(`PDBUDGET ${place()} ${limitMs} ${usedMs.toFixed(1)} ${(limitMs * HEADROOM * now).toFixed(1)}\n`);
+  }
   if (usedMs < limitMs * HEADROOM) return { fits: true };
   // The slowdown measured last, only for the measure this file shares; a slowdown passed in is always asked.
   if (slowdown === runnerSlowdown && usedMs < limitMs * HEADROOM * lastSlowdown) return { fits: true };
