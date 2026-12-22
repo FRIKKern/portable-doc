@@ -24,13 +24,15 @@ test('growthOver reads again, from more pairs, only when the first reading is at
   // `first` is what the large run costs over the small in the first reading, `then` in every run after it.
   const read = (first, then) => {
     let runs = 0;
-    const ratio = growthOver(6, (n) => (++runs, n === 1 ? 1 : runs <= 2 * PAIRS ? first : then), 1, 4);
-    return { ratio, runs };
+    const said = [];
+    const ratio = growthOver(6, (n) => (++runs, n === 1 ? 1 : runs <= 2 * PAIRS ? first : then), 1, 4, (line) => said.push(line));
+    return { ratio, runs, said };
   };
-  assert.deepEqual(read(4, 99), { ratio: 4, runs: 2 * PAIRS });
-  assert.deepEqual(read(5.99, 99), { ratio: 5.99, runs: 2 * PAIRS });
-  assert.deepEqual(read(6, 4.1), { ratio: 4.1, runs: 2 * (PAIRS + AGAIN) });
-  assert.deepEqual(read(6.8, 6.1), { ratio: 6.1, runs: 2 * (PAIRS + AGAIN) });
+  assert.deepEqual(read(4, 99), { ratio: 4, runs: 2 * PAIRS, said: [] });
+  assert.deepEqual(read(5.99, 99), { ratio: 5.99, runs: 2 * PAIRS, said: [] });
+  assert.deepEqual(read(6, 4.1), { ratio: 4.1, runs: 2 * (PAIRS + AGAIN), said: ['growthOver: 6.00x from 7 pairs, at the bar of 6x or over; 4.10x from 21 fresh ones, which counts'] });
+  assert.equal(read(6.8, 6.1).ratio, 6.1);
+  assert.match(read(6.8, 6.1).said[0], /6\.80x from 7 pairs.*6\.10x from 21/);
   // Growth is read twice and stays over: a square, n to the power of 1.5, and linear work with a square in it.
   assert.equal(growthOver(6, (n) => n * n, 500, 2000), 16);
   assert.equal(growthOver(6, (n) => n ** 1.5, 500, 2000), 8);

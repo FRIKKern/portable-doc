@@ -41,16 +41,19 @@ export const AGAIN = 21;
 /**
  * growthRatio's reading, judged against a test's own `bar`: under it, that is the answer. At the bar or over, a
  * fresh reading of AGAIN pairs is the answer, whatever the first was, so one odd reading is not taken for growth and
- * growth is read twice. The bar is the test's own and does not move.
+ * growth is read twice. Both are given to `say`, which prints them. The bar is the test's own and does not move.
  *
  * 7 pairs do read 6x on linear code, now and then, on any shape: on GitHub's ubuntu runners 3 of 2,656 readings in
  * fresh processes did, so a test of 15 shapes failed about once in 60 runs. After the 34 first readings of 5x or
  * more there, 21 fresh pairs read at most 4.41x.
  */
-export function growthOver(bar, measure, small, large) {
+export function growthOver(bar, measure, small, large, say = console.log) {
   if (!(bar > 0)) throw new RangeError(`growthOver: ${bar} is no bar`);
   const ratio = growthRatio(measure, small, large);
-  return ratio < bar ? ratio : growthRatio(measure, small, large, AGAIN);
+  if (ratio < bar) return ratio;
+  const again = growthRatio(measure, small, large, AGAIN);
+  say(`growthOver: ${ratio.toFixed(2)}x from ${PAIRS} pairs, at the bar of ${bar}x or over; ${again.toFixed(2)}x from ${AGAIN} fresh ones, which counts`);
+  return again;
 }
 
 /**
