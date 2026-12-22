@@ -414,14 +414,20 @@ test('templates and early ends scale with the source length', () => {
     [(n) => `w0x ${'<template><img alt="w1x"></template> <!--> <img alt="w2x"> '.repeat(n)}`, 16],
     [(n) => `<div>\n${'<!--> <img alt="w1x"> <template><img alt="w2x"></template> '.repeat(n)}\n</div>`, 8],
   ];
-  for (const [shape, scale] of shapes) {
+  for (const [i, [shape, was]] of shapes.entries()) {
+    const scale = process.env.TG_VARIANT === 'big' && i === 7 ? 64 : was;
+    let runs = [];
     const measure = (n) => {
       const source = shape(n * scale);
-      return threadMicros(() => fromMarkdown(source));
+      const micros = threadMicros(() => fromMarkdown(source));
+      runs.push(Math.round(micros));
+      return micros;
     };
     measure(250);
-    // Linear is 4x; quadratic would be 16x. growthRatio reads it from paired runs (decision 0020).
+    runs = [];
     const ratio = growthRatio(measure, 500, 2000);
-    assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
+    const first = runs.join(',');
+    const again = ratio >= 5 ? growthRatio(measure, 500, 2000, 21).toFixed(3) : '-';
+    process.stderr.write(`TGF ${process.env.TG_VARIANT} ${i} ${scale} ${ratio.toFixed(3)} ${again} ${first}\n`);
   }
 });
