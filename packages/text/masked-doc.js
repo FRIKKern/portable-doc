@@ -3,7 +3,7 @@
 // (url-secret.js), then through a second step that hides more of what looks like a key (plain-keys.js). Both only put
 // (hidden) in the place of something, so what the importer hid stays hidden.
 
-import { fieldSpans, keySpans } from './plain-keys.js';
+import { fieldSpans, importedKeySpans } from './plain-keys.js';
 import { urlPasswords } from './url-secret.js';
 
 // A value that only names a variable, or is hidden already: no password to hide.
@@ -41,7 +41,7 @@ export function hideInText(text, variables) {
  * something, so after hideInText nothing that one hid can come back.
  */
 export function hideMore(text, variables) {
-  for (const spans of [fieldSpans, keySpans]) {
+  for (const spans of [fieldSpans, importedKeySpans]) {
     let out = '';
     let at = 0;
     for (const { start, end } of spans(text)) {

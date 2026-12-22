@@ -176,13 +176,10 @@ function shownDefault({ raw, toks }, secret) {
   for (let i = 0; i < toks.length; i++) {
     const { k, v, end } = toks[i];
     const is = (signs) => k === 'punct' && signs.includes(v);
-    // The sign after a name, past a comment over several lines: a line end longer than one character.
-    let sign = i + 1;
-    if (part === 'name' && k !== 'nl') while (toks[sign]?.k === 'nl' && toks[sign].end - toks[sign].at > 1) sign++;
     if (is('([{')) (open.push([all, own]), (all = own), (part = 'name'));
     else if (is(')]}')) ([all, own] = open.pop() ?? [all, own]), (part = 'value');
     else if (is(',') || (k === 'nl' && part === 'value' && open.length)) (own = all), (part = 'name');
-    else if (part === 'name' && k !== 'nl' && toks[sign]?.k === 'punct' && '=:'.includes(toks[sign].v)) (own = all || SECRET_NAME.test(v)), (part = '=');
+    else if (part === 'name' && k !== 'nl' && toks[i + 1]?.k === 'punct' && '=:'.includes(toks[i + 1].v)) (own = all || SECRET_NAME.test(v)), (part = '=');
     else if (k !== 'nl' && !(part === '=' && is('=:'))) {
       part = 'value';
       if (k === 'str' && own && v && !EXPRESSIONS.test(v)) (out += `${raw.slice(at - start, toks[i].at - start)}(hidden)`), (at = end);

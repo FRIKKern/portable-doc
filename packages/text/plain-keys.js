@@ -35,6 +35,12 @@ export function keySpans(text) {
   return spans;
 }
 
+/**
+ * As keySpans, for the imports: files name things sk-learn-extra-tools too, so what begins sk- is a key there only
+ * with a digit in it. redact, which takes out what must not be published, keeps every one.
+ */
+export const importedKeySpans = (text) => keySpans(text).filter(({ start, end }) => !/^sk-\D*$/.test(text.slice(start, end)));
+
 // The signs that matter in an address: what ends a word, :// and / before a query, what begins a
 // field, its =, and a , or | with the next address of a list after it.
 const SIGN = /[\s"'`<>]|:\/\/|[/?&;#=]|[,|](?=[a-z][a-z\d+.-]*:\/\/)/gi;

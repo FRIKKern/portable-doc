@@ -73,19 +73,51 @@ function sample(source) {
 }
 
 const HIDDEN = '(hidden)';
-/** Whether `after` is `before` with only some pieces put as (hidden): each piece between is there, in the same order. */
-function onlyHides(before, after) {
-  const pieces = after.split(HIDDEN);
-  let at = 0;
-  for (const [i, piece] of pieces.entries()) {
-    const found = i === 0 ? (before.startsWith(piece) ? 0 : -1) : i === pieces.length - 1 && piece ? before.lastIndexOf(piece) : before.indexOf(piece, at);
-    if (found < at || (i === 0 && found !== 0)) return false;
-    at = found + piece.length;
+const KEY = new RegExp(`(?<![\\w-])(?:${KEY_SHAPES.join('|')})[\\w-]*`, 'y');
+const VALUE = /[^&;#\s"'`<>\\]+/y;
+/**
+ * Where a piece of `text` that begins at `at` may end when it is one to take away: a key, whole, or the value of a
+ * secret field in an address, up to the next address of a list, with or without what closes something after it.
+ */
+function mayEnd(text, at) {
+  const ends = [];
+  KEY.lastIndex = at;
+  const key = KEY.exec(text)?.[0];
+  if (key?.startsWith('-----')) {
+    const line = text.indexOf('-----', text.indexOf('-----END', at + key.length) + 8);
+    ends.push(text.includes('-----END', at + key.length) && line !== -1 ? line + 5 : text.length);
+  } else if (key && !/^sk-\D*$/.test(key)) ends.push(at + key.length);
+  const word = /[^\s"'`<>]*$/.exec(text.slice(0, at))[0];
+  const name = /[?&;]([^&;=]*)=$/.exec(word)?.[1];
+  if (name !== undefined && word.includes('/') && [name, ...name.split('?').slice(1)].some((n) => secret([...new URLSearchParams(`${n}=`).keys()][0] ?? ''))) {
+    VALUE.lastIndex = at;
+    const value = VALUE.exec(text)?.[0] ?? '';
+    const next = value.search(/[,|][a-z][a-z\d+.-]*:\/\//i);
+    let end = at + (next === -1 ? value.length : next);
+    for (; end > at; end--) {
+      ends.push(end);
+      if (!')]},.:'.includes(text[end - 1])) break;
+    }
   }
-  return pieces.length > 1 ? !pieces.at(-1) || before.endsWith(pieces.at(-1)) : before === after;
+  return ends;
+}
+/** Whether `after` is `before` but for new (hidden)s, each in the place of one whole piece that mayEnd says to take. */
+function onlyTakes(before, after) {
+  const pieces = after.split(HIDDEN);
+  const tried = new Set();
+  const fits = (from, i) => {
+    if (tried.has(`${from} ${i}`) || !before.startsWith(pieces[i], from)) return false;
+    tried.add(`${from} ${i}`);
+    const at = from + pieces[i].length;
+    if (i === pieces.length - 1) return at === before.length;
+    if (before.startsWith(HIDDEN, at) && fits(at + HIDDEN.length, i + 1)) return true;
+    return mayEnd(before, at).some((end) => fits(end, i + 1));
+  };
+  return fits(0, 0);
 }
 
-const keys = KEY_SHAPES.flatMap((shape) => Array.from({ length: 12 }, () => sample(shape)));
+// What begins sk- is a key in an import only with a digit in it.
+const keys = KEY_SHAPES.flatMap((shape) => Array.from({ length: 12 }, () => sample(shape).replace(/^sk-\D*$/, '$&7')));
 const START = ['', '2', '1', '0_', '-', '.', '_', 'x', 'my.', 'a-', '%32', 'æ', '$', '!', `${'long_'.repeat(20)}`];
 /** `name` with one of its letters written as a % code. */
 const coded = (name) => {
@@ -146,19 +178,29 @@ test('a key is hidden wherever it stands: under any field name, in a path, in wo
   }
 });
 
-test('nothing the first step hid comes back, and all that differs is (hidden)', () => {
-  const pieces = [() => keys[pick(keys.length)], () => names[pick(names.length)], () => '=', () => '&', () => ';', () => '?', () => '/', () => '//', () => '://', () => '@', () => ':', () => '#', () => ',', () => '|', () => ' ', () => '"', () => "'", () => '\\', () => HIDDEN, () => '${NAME}', () => '{', () => '}', () => '%3D', () => 'http', () => 'h.example.test', () => '[::1]', () => 'word', () => 'token=x', () => `http://bob:pw@h.example.test/x?${names[pick(names.length)]}=Zz9pw&a=b`];
+test('all that differs from the first step is a (hidden) in the place of a key or a secret field', () => {
+  const pieces = [() => keys[pick(keys.length)], () => names[pick(names.length)], () => '=', () => '&', () => ';', () => '?', () => '/', () => '//', () => '://', () => '@', () => ':', () => '#', () => ',', () => '|', () => ' ', () => '"', () => "'", () => '\\', () => HIDDEN, () => '${NAME}', () => '{', () => '}', () => '%3D', () => 'http', () => 'h.example.test', () => '[::1]', () => 'word', () => 'token=x', () => 'sk-long-names-of-files-and-tools', () => `http://bob:pw@h.example.test/x?${names[pick(names.length)]}=Zz9pw&a=b`];
   let differs = 0;
   for (let n = 0; n < 60_000; n++) {
     const text = Array.from({ length: 1 + pick(14) }, () => pieces[pick(pieces.length)]()).join('');
     const first = hideInText(text);
     const shown = hideMore(first);
     if (shown !== first) differs++;
-    assert.ok(onlyHides(first, shown), `${text}\n${first}\n${shown}`);
+    assert.ok(onlyTakes(first, shown), `${text}\n${first}\n${shown}`);
   }
   assert.ok(differs > 10_000, `${differs} differ`);
-  // The check itself catches a step that gives something back, drops a word, or adds one.
-  for (const [before, wrong] of [[`a ${HIDDEN} b`, 'a pw b'], [`a ${HIDDEN} b`, 'a  b'], ['a b c', `a ${HIDDEN}`.replace('a', 'x')], ['a b c', `${HIDDEN} b x`], ['a b c', 'a c'], ['a b', `a b ${HIDDEN} c`]]) assert.ok(!onlyHides(before, wrong), `${before} | ${wrong}`);
+});
+
+test('the check of that catches every way to get it wrong', () => {
+  const url = 'see https://h.example.test/x?a=b&token=Zz9pw&c=d there';
+  const key = `see ${keys.find((k) => k.startsWith('gh'))}, or not`;
+  assert.ok(onlyTakes(url, url) && onlyTakes(url, url.replace('Zz9pw', HIDDEN)) && onlyTakes(key, `see ${HIDDEN}, or not`) && onlyTakes(`a ${HIDDEN} b`, `a ${HIDDEN} b`));
+  for (const [what, before, wrong] of [
+    ['a (hidden) put in for nothing', 'ab', `a${HIDDEN}b`], ['one put in beside another', `a ${HIDDEN} b`, `a ${HIDDEN}${HIDDEN} b`], ['one put in before a key', key, key.replace('see ', `see ${HIDDEN}`)],
+    ['all is hidden', url, HIDDEN], ['all is hidden, with a key in it', key, HIDDEN], ['a word goes along', key, `see ${HIDDEN} or not`], ['the next field goes along', url, url.replace('Zz9pw&c=d', HIDDEN)],
+    ['half a key is left', key, key.replace(/gh._.{9}/, HIDDEN)], ['half a value is left', url, url.replace('Zz9', HIDDEN)], ['an ordinary field is hidden', url, url.replace('a=b', `a=${HIDDEN}`)],
+    ['something hidden comes back', `a ${HIDDEN} b`, 'a pw b'], ['something hidden is lost', `a ${HIDDEN} b`, 'a  b'], ['a word is lost', 'a b c', 'a c'], ['a word is added', 'a b', 'a b c'], ['a name is hidden', 'sk-long-names-of-files-and-tools', HIDDEN],
+  ]) assert.ok(!onlyTakes(before, wrong), what);
 });
 
 test('each import hides them, in a doc that is still valid', () => {
@@ -177,8 +219,14 @@ test('each import hides them, in a doc that is still valid', () => {
 test('ordinary text stays as it was', () => {
   for (const text of [
     'https://h.example.test/x?a=1&b=2#top', 'https://h.example.test/x?page=1&sort=a&x=b', 'https://h.example.test/x?access_token=${TOKEN}', 'https://h.example.test/x?access_token=(hidden)', 'https://h.example.test/x?0_token_file=/run/a', 'a?access_token=x', 'access_token=x',
-    'sk-short', 'scikit-learn==1.4.0', 'risk-averse-and-other-long-words-here', 'task-runner-with-a-very-long-name', 'npm_config_registry', 'ghp_short', 'AKIA', 'eyJ', 'commit 3f2b953d96c08da42919132beaf378a423ba7572', 'sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
+    'sk-short', 'sk-production-configuration-file.yaml', 'sk-learn-extra-classifiers==1.4.0', 'https://sk-production-assets-cdn.example.com/bundle.js', '/etc/sk-production-configuration.conf', 'scikit-learn==1.4.0', 'risk-averse-and-other-long-words-here', 'task-runner-with-a-very-long-name', 'npm_config_registry', 'ghp_short', 'AKIA', 'eyJ', 'commit 3f2b953d96c08da42919132beaf378a423ba7572', 'sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
   ]) assert.equal(hideMore(text), text);
+  // Still a key with a digit in it, and still a secret field's value.
+  assert.equal(hideMore('see sk-production-configuration-file7.yaml'), `see ${HIDDEN}.yaml`);
+  assert.equal(hideMore('https://h.example.test/x?access_token=sk-production-configuration-file'), `https://h.example.test/x?access_token=${HIDDEN}`);
+  assert.equal(keySpans('sk-production-configuration-file.yaml').length, 1);
+  // A format's own variables.
+  assert.equal(hideMore('https://h.example.test/x?access_token=$arg_x&sig=$arg_y1', /^\$\w+$/), 'https://h.example.test/x?access_token=$arg_x&sig=$arg_y1');
   assert.equal(hideMore('{https://h.example.test/x?access_token=Zz9pw}, b'), `{https://h.example.test/x?access_token=${HIDDEN}}, b`);
 });
 
