@@ -14,6 +14,7 @@
 
 import { hideSecrets } from './composer-import.js';
 import { describe } from './crontab-import.js';
+import { maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { numberText } from './number-text.js';
@@ -60,7 +61,11 @@ export function vercelRoot(text) {
  * Text that is not JSON, or not an object, gives { doc: null, notices: [], failure }. `limits` are the import's.
  * Never throws, reads no file and fetches nothing.
  */
-export function fromVercel(text, limits, { title = 'vercel.json' } = {}) {
+export function fromVercel(text, limits, options) {
+  return maskedDoc(read, text, limits, options);
+}
+
+function read(text, limits, { title = 'vercel.json' } = {}) {
   const meter = meterFor(limits);
   const src = (typeof text === 'string' ? text : '').replace(/^\uFEFF/, '');
   const lines = () => src.split('\n').length;

@@ -16,9 +16,10 @@
 // every cell before its table is built; where the budget runs out the rest is left out, said in a last
 // paragraph and the budget notice. No link is made, nothing is fetched and no file is read.
 
+import { maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
-import { hideUrlPassword, maskedImport } from './url-secret.js';
+import { hideUrlPassword } from './url-secret.js';
 
 /** The work of one source line over its length. */
 export const LINE_WORK = 8;
@@ -96,7 +97,7 @@ export const isJustfile = (name) => /(?:^|[/\\])\.?justfile$|\.just$/i.test(type
  * throws, runs nothing, reads no file and fetches nothing.
  */
 export function fromMakefile(text, limits, options = {}) {
-  return maskedImport(read, text, limits, options);
+  return maskedDoc(read, text, limits, options, { linesFirst: true });
 }
 
 function read(text, limits, { title, just = false } = {}) {

@@ -217,7 +217,7 @@ test('a command over the URL budget keeps its old masks without disabling the ne
   const tail = ' ' + 'x'.repeat(2_000_001);
   const next = 'ExecStop=curl https://h?sig=';
   const { doc, notices } = fromSystemd('[Service]\n' + prefix + 'abc' + tail + '\n' + next + 'y');
-  assert.ok(doc?.blocks.at(-1).value === prefix + '(hidden)' + tail + '\n' + next + '(hidden)');
+  assert.ok(doc?.blocks.at(-1).value === prefix.replace('sig=x', 'sig=(hidden)') + '(hidden)' + tail + '\n' + next + '(hidden)');
   assert.equal(notices.length, 1);
   assert.equal(notices[0].code, HIDDEN);
   assert.match(notices[0].fix, /^2 values /);

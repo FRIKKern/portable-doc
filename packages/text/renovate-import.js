@@ -15,6 +15,7 @@
 
 import { hideSecrets } from './composer-import.js';
 import { describe } from './crontab-import.js';
+import { maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { numberText } from './number-text.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
@@ -98,7 +99,11 @@ export function renovateRoot(text) {
  * `title` the doc's title (its file name). Text that is not JSON, or not an object, gives { doc: null, notices: [],
  * failure }. `limits` are the import's limits or its meter. Never throws, reads no file and fetches nothing.
  */
-export function fromRenovate(text, limits, { title = 'renovate.json' } = {}) {
+export function fromRenovate(text, limits, options) {
+  return maskedDoc(read, text, limits, options);
+}
+
+function read(text, limits, { title = 'renovate.json' } = {}) {
   const meter = meterFor(limits);
   const src = str(text).replace(/^\uFEFF/, '');
   const lines = () => src.split('\n').length;

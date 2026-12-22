@@ -14,6 +14,7 @@
 // header values are shown as "(hidden)". Every token and cell is drawn from the import's work meter
 // (import-work.js); where it runs out the rest is left out, said in a last paragraph and the budget notice.
 
+import { maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { safeUrl } from './util.js';
@@ -133,7 +134,11 @@ function inBlock(d, spend) {
  * A Caddyfile's text as { doc, notices }, by the rules above; `title` the doc's title (the file name).
  * `limits` are the import's limits or its meter. Never throws, reads no file and fetches nothing.
  */
-export function fromCaddyfile(text, limits, { title } = {}) {
+export function fromCaddyfile(text, limits, options) {
+  return maskedDoc(readSource, text, limits, options);
+}
+
+function readSource(text, limits, { title } = {}) {
   const meter = meterFor(limits);
   const src = (typeof text === 'string' ? text : '').replace(/^﻿/, '').replace(/\r\n?/g, '\n');
   const { out: tokens, stop, line: last } = tokenize(src, meter);

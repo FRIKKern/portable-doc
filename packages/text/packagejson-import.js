@@ -16,6 +16,7 @@
 // where it runs out the rest is left out, said in a last paragraph and the budget notice.
 
 import { hideSecrets } from './composer-import.js';
+import { maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { numberText } from './number-text.js';
@@ -86,7 +87,11 @@ export function packageJsonRoot(text) {
  * name. Text that is not JSON, or not an object, gives { doc: null, notices: [], failure }. `limits` are the
  * import's. Never throws, reads no file, runs nothing and fetches nothing.
  */
-export function fromPackageJson(text, limits, { title } = {}) {
+export function fromPackageJson(text, limits, options) {
+  return maskedDoc(read, text, limits, options);
+}
+
+function read(text, limits, { title } = {}) {
   const meter = meterFor(limits);
   const src = str(text).replace(/^\uFEFF/, '');
   const lines = () => src.split('\n').length;

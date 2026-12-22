@@ -17,6 +17,7 @@
 
 import { HIDDEN } from './csproj-import.js';
 import { xmlTree } from './docbook-import.js';
+import { maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { safeUrl } from './util.js';
@@ -60,6 +61,10 @@ const link = (n, ...path) => {
  * file and fetches nothing.
  */
 export function fromPom(text, limits) {
+  return maskedDoc(read, text, limits, undefined, { linesFirst: true });
+}
+
+function read(text, limits) {
   const meter = meterFor(limits);
   let file;
   try {
