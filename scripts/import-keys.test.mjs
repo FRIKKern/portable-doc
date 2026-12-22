@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// Every import that hides secrets hides what has the shape of a key or token, wherever it stands in the file, and
-// changes nothing else (hides-keys.js). The imports are found from the registry: each one read from text that
-// fixtures/import-secrets/as-written.json does not name as keeping its words as written. So a new import is in this
-// test the day it lands. Its files are that guard's fixtures: here a made-up key stands in the place of each word in
+// An import that hides secrets hides what has the shape of a key or token in its finished doc, and changes nothing else
+// (hides-keys.js, masked-doc.js). The imports are found from the registry (those not in
+// fixtures/import-secrets/as-written.json), so a new text import is in this test the day it lands. Its files are that
+// guard's fixtures: here a made-up key stands in the place of each word in
 // turn, and an ordinary word stands there first, to see whether the doc shows that place at all.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -69,6 +69,11 @@ test('nothing but a key changes, and what is no string stays', () => {
   }
   assert.deepEqual(hideKeys({ doc: null, notices: [], failure: { kind: 'usage', message: `no ${KEYS[0]}` } }), { doc: null, notices: [], failure: { kind: 'usage', message: 'no (hidden)' } });
   assert.equal(hideKeys(`a ${PRIVATE_KEY} b c`), 'a (hidden)');
+  // It is one key to its last line.
+  const [rest, end] = [PRIVATE_KEY.slice(10), PRIVATE_KEY.replace('BEGIN', 'END')];
+  assert.equal(hideKeys(`a (hidden)${rest} b ${end} c`), 'a (hidden) c');
+  assert.equal(hideKeys(`https://h.example.test/x?k=(hidden)${`${rest} b ${end}`.replaceAll(' ', '%20')}&c=d`), 'https://h.example.test/x?k=(hidden)&c=d');
+  for (const text of ['a (hidden) b', 'a (hidden) PRIVATE', `a${rest}`]) assert.equal(hideKeys(text), text);
 });
 
 test('1 MB of keys, or of what is almost one, is read in linear time', () => {

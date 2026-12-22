@@ -12,34 +12,58 @@ export const KEY_SHAPES = [
 ];
 const KEY = new RegExp(`(?<![\\w-])(?:${KEY_SHAPES.join('|')})`, 'g');
 const KEY_TAIL = /[\w-]*/y;
+// In an import: a private key whatever stands before it, and a (hidden) and the lines of one after it, with spaces or %20.
+const PRIVATE_KEY = /(?:-----BEGIN|\(hidden\))(?: |%20)(?:[A-Z ]|%20){0,30}PRIVATE(?: |%20)KEY(?:(?: |%20)BLOCK)?-----/g;
+// In an import: a key right after a line end or a tab written as \n, \r or \t, or after the dashes that end a line.
+const KEY_AFTER = new RegExp(`(?<=\\\\[nrt]|-----)(?:${KEY_SHAPES.join('|')})`, 'g');
 
 /** Where the keys in `text` stand: [{ start, end }], in order, none overlapping. */
-export function keySpans(text) {
+export const keySpans = (text) => spansOf(text, KEY);
+
+function spansOf(text, pattern) {
   const spans = [];
   const lastEnd = text.lastIndexOf('-----END');
-  KEY.lastIndex = 0;
-  for (let m = KEY.exec(text); m; m = KEY.exec(text)) {
+  pattern.lastIndex = 0;
+  for (let m = pattern.exec(text); m; m = pattern.exec(text)) {
     let end = m.index + m[0].length;
-    if (m[0].startsWith('-----BEGIN')) {
+    let shared = 0;
+    if (/^(?:-----BEGIN|\()/.test(m[0])) {
       // To the end of its -----END line, or with no END after it, to the end of the string: never a key body left in.
       const close = lastEnd >= end ? text.indexOf('-----', text.indexOf('-----END', end) + 8) : -1;
       end = close === -1 ? text.length : close + 5;
+      // In an import, the next one may begin with the same dashes.
+      if (pattern === PRIVATE_KEY && close !== -1) shared = 5;
     } else {
       // A token longer than its pattern's bound is taken to its end, not cut with its tail left in.
       KEY_TAIL.lastIndex = end;
       end += KEY_TAIL.exec(text)[0].length;
     }
-    KEY.lastIndex = end;
+    pattern.lastIndex = end - shared;
     spans.push({ start: m.index, end });
   }
   return spans;
 }
 
+/** Two ordered lists of spans as one, those that overlap joined. */
+export function union(a, b) {
+  const all = [];
+  for (let i = 0, j = 0; i < a.length || j < b.length; ) {
+    const next = j >= b.length || (i < a.length && a[i].start <= b[j].start) ? a[i++] : b[j++];
+    const last = all.at(-1);
+    if (last && next.start < last.end) last.end = Math.max(last.end, next.end);
+    else all.push({ ...next });
+  }
+  return all;
+}
+
 /**
  * As keySpans, for the imports: files name things sk-learn-extra-tools too, so what begins sk- is a key there only
- * with a digit in it. redact, which takes out what must not be published, keeps every one.
+ * with a digit in it. redact, which takes out what must not be published, keeps every one. A private key is one key
+ * to its last line. Each kind has a walk of its own, and they are joined: so each only adds, and none jumps over another.
  */
-export const importedKeySpans = (text) => keySpans(text).filter(({ start, end }) => !/^sk-\D*$/.test(text.slice(start, end)));
+export function importedKeySpans(text) {
+  return [KEY, PRIVATE_KEY, KEY_AFTER].map((pattern) => spansOf(text, pattern).filter(({ start, end }) => !/^sk-\D*$/.test(text.slice(start, end)))).reduce(union);
+}
 
 // The signs that matter in an address: what ends a word, :// and / before a query, what begins a
 // field, its =, and a , or | with the next address of a list after it.

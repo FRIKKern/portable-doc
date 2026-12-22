@@ -3,7 +3,7 @@
 // (url-secret.js), then through steps that hide more of what looks like a key (plain-keys.js). They only put (hidden) in
 // the place of something, so what the importer hid stays hidden.
 
-import { fieldSpans, importedKeySpans } from './plain-keys.js';
+import { fieldSpans, importedKeySpans, union } from './plain-keys.js';
 import { SHOWN_HIDDEN, urlPasswords } from './url-secret.js';
 
 // A value that only names a variable, or is hidden already: no password to hide.
@@ -56,18 +56,6 @@ function back(marks, found) {
     return mark && mark.from < p + (isEnd ? 0 : 1) ? (isEnd ? mark.end : mark.start) : p + moved;
   };
   return found.map(({ start, end }) => ({ start: place(start, false), end: place(end, true) }));
-}
-
-/** Two ordered lists of spans as one, those that overlap joined. */
-function union(a, b) {
-  const all = [];
-  for (let i = 0, j = 0; i < a.length || j < b.length; ) {
-    const next = j >= b.length || (i < a.length && a[i].start <= b[j].start) ? a[i++] : b[j++];
-    const last = all.at(-1);
-    if (last && next.start < last.end) last.end = Math.max(last.end, next.end);
-    else all.push({ ...next });
-  }
-  return all;
 }
 
 /** The spans `find` gives in `text`, but for those that name a variable or are marked as hidden already. */
