@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import MarkdownIt from 'markdown-it';
 import { parseFragment } from 'parse5';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
-import { growthRatio } from '../../scripts/lib/growth-ratio.mjs';
+import { growthOver } from '../../scripts/lib/growth-ratio.mjs';
 import { threadMicros } from '../../scripts/lib/thread-cpu.mjs';
 import { seeded } from './import-work-cases.mjs';
 import { fromMarkdown } from './index.js';
@@ -256,8 +256,8 @@ test('following <svg> and <math> across blocks scales with the source length (#3
       return threadMicros(() => fromMarkdown(source));
     };
     measure(300);
-    // Linear is 4x; quadratic would be 16x. growthRatio reads it from paired runs (decision 0020).
-    const ratio = growthRatio(measure, 500, 2000);
+    // Linear is 4x; quadratic would be 16x. growthOver reads it from paired runs (decision 0020).
+    const ratio = growthOver(6, measure, 500, 2000);
     t.diagnostic(`${ratio.toFixed(2)}x: ${shape(1).slice(0, 60)}`);
     assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 60)}`);
   }
