@@ -17,7 +17,7 @@
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
-import { maskDoc } from './masked-doc.js';
+import { hideLogin, maskDoc } from './masked-doc.js';
 import { maskedImport } from './url-secret.js';
 import { safeUrl } from './util.js';
 
@@ -114,8 +114,8 @@ function parse(tokens, meter) {
 // A header whose value is a credential: Authorization and Cookie ones, and any whose name holds key, token,
 // secret, password or auth (X-Api-Key, X-Auth-Token).
 const hiddenHeader = (args) => /^(?:authorization|cookie|proxy-authorization|set-cookie)$|key|token|secret|passw|auth/i.test(args[0] ?? '');
-// A URL's user and password (proxy_pass http://user:password@host), from each //, bounded so the scan is linear.
-const creds = (s) => s.replace(/\/\/[^\s/@'"]{1,256}@/g, `//${HIDDEN}@`);
+// A URL's user and password (proxy_pass http://user:password@host), from each //.
+const creds = (s) => hideLogin(s, { start: '//', variables: NGINX_VARIABLES });
 
 /**
  * An nginx config's text as { doc, notices }, by the rules above; `title` the doc's title (the file name).
