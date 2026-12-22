@@ -244,7 +244,10 @@ const cells = (g) => {
   const cp = g.codePointAt(0);
   return WIDE.some(([lo, hi]) => cp >= lo && cp <= hi) || EMOJI.test(g) || g.includes('\ufe0f') ? 2 : 1;
 };
+// Printable ASCII: each character is one cell, with nothing to segment.
+const ASCII = /^[ -~]*$/;
 const width = (s) => {
+  if (ASCII.test(s)) return s.length;
   let n = 0;
   for (const { segment } of graphemes.segment(s)) n += cells(segment);
   return n;

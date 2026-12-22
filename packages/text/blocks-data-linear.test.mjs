@@ -111,10 +111,11 @@ test('a table with one long cell over many short rows does not pad each short ro
 test('a heatmap too wide for its width is cut into bands without writing the whole grid first', () => {
   const M = 5000;
   const cells = Array.from({ length: M }, () => [1, 1]);
-  const heat = { type: 'heatmap', cells, colLabels: ['h'.repeat(M), 'c'] };
+  // A label outside ASCII, so a row padded to the whole grid's width would be measured character by character.
+  const heat = { type: 'heatmap', cells, rowLabels: Array(M).fill('é'), colLabels: ['h'.repeat(M), 'c'] };
   const out = underBudget(250, () => toPlainText({ blocks: [heat] }, { width: 20 }));
-  const ones = Array(M).fill('1').join('\n');
-  assert.equal(out, `${'h'.repeat(M)}\n${'-'.repeat(M)}\n${ones}\n\nc\n-\n${ones}\n`);
+  const ones = Array(M).fill('é  1').join('\n');
+  assert.equal(out, `   ${'h'.repeat(M)}\n-  ${'-'.repeat(M)}\n${ones}\n\n   c\n-  -\n${ones}\n`);
 });
 
 test('many figures falling back to one long default source read it once', () => {
