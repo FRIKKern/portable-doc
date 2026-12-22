@@ -148,7 +148,7 @@ if (process.argv.includes('--run')) {
   const end = Date.now() + 22 * 60_000;
   const loop = async (variant) => {
     while (Date.now() < end) {
-      await new Promise((done) => spawn(process.execPath, ['--test', 'packages/text/template-content.test.mjs'], { cwd: root, stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, TG_VARIANT: variant } }).on('close', done));
+      await new Promise((done) => spawn(process.execPath, ['packages/text/template-content.test.mjs'], { cwd: root, stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, TG_VARIANT: variant } }).on('close', done));
     }
   };
   await Promise.all(['now', 'big', 'now'].map(loop));
