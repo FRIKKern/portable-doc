@@ -31,7 +31,8 @@ for (const k of KEYS) MAX_KEY_LEN = Math.max(MAX_KEY_LEN, k.length);
 const MAX_ESCAPED_KEY_LEN = Math.max(128, MAX_KEY_LEN * 6);
 const SERVICES = new Set(['hosting', 'functions', 'firestore', 'database', 'storage', 'emulators']);
 const SHOWN = ['$schema', 'hosting', 'functions', 'firestore', 'database', 'storage', 'emulators', 'remoteconfig'];
-const SECRET = /KEY|TOKEN|SECRET|PASSWORD|COOKIE|AUTHORIZATION|(?:^|[_-])AUTH(?:$|[_-])/i;
+// (hidden): a name that is an address whose password was hidden may have held one of these words.
+const SECRET = /KEY|TOKEN|SECRET|PASSWORD|COOKIE|AUTHORIZATION|(?:^|[_-])AUTH(?:$|[_-])|\(hidden\)/i;
 const HIDDEN = '(hidden)';
 const CUT = "The rest of this firebase.json was not read: the import's work budget ran out.";
 

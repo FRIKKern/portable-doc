@@ -25,8 +25,9 @@ const ROOT_BYTES = 16_384;
 const SCHEMA = /^https?:\/\/docs\.renovatebot\.com\/renovate-schema\.json$/i;
 // The first preset of a Renovate extends list: config:recommended, :semanticCommits, group:…, github>org/repo.
 const PRESET = /^(?:config|group|schedule|helpers|npm|docker|workarounds|replacements|monorepo|packages|customManagers|regexManagers|security|mergeConfidence|default|preview):|^:[A-Za-z]|^(?:github|gitlab|gitea|bitbucket|local)>/;
-const SECRET = /KEY|TOKEN|SECRET|PASSWORD/i;
-const HOST_SECRET = /KEY|TOKEN|SECRET|PASSWORD|ENCRYPTED/i;
+// (hidden): a name that is an address whose password was hidden may have held one of these words.
+const SECRET = /KEY|TOKEN|SECRET|PASSWORD|\(hidden\)/i;
+const HOST_SECRET = /KEY|TOKEN|SECRET|PASSWORD|ENCRYPTED|\(hidden\)/i;
 const HOST_NAMES = ['matchHost', 'hostName', 'domainName', 'baseUrl'];
 const SHOWN = ['$schema', 'extends', 'timezone', 'schedule', 'automerge', 'automergeType', 'rangeStrategy', 'prConcurrentLimit', 'labels', 'lockFileMaintenance', 'packageRules', 'hostRules', 'groupName'];
 const HIDDEN = '(hidden)';

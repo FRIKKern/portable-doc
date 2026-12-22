@@ -23,7 +23,8 @@ export const LINE_WORK = 8;
 export const UNKNOWN = 'dockerfile_unknown';
 const CUT = "The rest of this Dockerfile was not read: the import's work budget ran out.";
 const KNOWN = new Set(['SHELL', 'ONBUILD', 'STOPSIGNAL', 'MAINTAINER']);
-const HIDDEN = /KEY|TOKEN|SECRET|PASSWORD/i;
+// (hidden): a name that is an address whose password was hidden may have held one of these words.
+const HIDDEN = /KEY|TOKEN|SECRET|PASSWORD|\(hidden\)/i;
 const CODE = { ENTRYPOINT: 'Entrypoint', CMD: 'Command', HEALTHCHECK: 'Healthcheck' };
 
 const t = (value) => [{ type: 'text', value: hideUrlPassword(value) }];

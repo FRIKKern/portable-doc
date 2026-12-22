@@ -170,12 +170,20 @@ function passwords(word, { text, at }, { variables = VARIABLES, command, unit })
       while (b === text.length && b > a + 1 && opened.includes(text[b - 1])) b--;
       if (a <= address || (unit && /sig(?:nature)?=$/i.test(text.slice(Math.max(0, a - 12), a)))) continue;
       const place = at ? [at[a], at[b]] : [a, b];
-      if (onlyNames(word.slice(...place), variables)) continue;
+      const value = word.slice(place[0], place[1]);
+      if (onlyNames(value, variables)) continue;
       if (text[b] === '@') {
         const user = text.lastIndexOf('://', a) + 3;
         if (user > 2 && onlyNamesUser(word.slice(at ? at[user] : user, place[1]), variables)) continue;
       }
       found.push(place);
+      // A systemd command's reader hides what follows an = when a secret word is before it: here that word is hidden.
+      const equals = unit && text[b] === '@' && SECRET_WORD.test(value) ? text.indexOf('=', b) : -1;
+      if (equals !== -1) {
+        const stop = text.slice(equals).search(/[&;,\s]/);
+        const last = stop === -1 ? text.length : equals + stop;
+        if (last > equals + 1) found.push(at ? [at[equals + 1], at[last]] : [equals + 1, last]);
+      }
     }
   };
   read(text, 0);
@@ -195,6 +203,7 @@ function passwords(word, { text, at }, { variables = VARIABLES, command, unit })
   return found;
 }
 
+const SECRET_WORD = /key|token|secret|pass|pwd|auth|credential/i;
 const MAY_HOLD = /[@=\\]|&#/;
 
 /**
@@ -227,7 +236,7 @@ export function hideInAddresses(text, { units = 'written', variables, commands, 
       throw error;
     }
     // A comment in a format with escapes is written plainly, so a \ there is read as itself too.
-    if (units === 'escaped' && word.includes('\\')) found.push(...passwords(word, standIn(word, UNITS.written, '/'), format));
+    if (units === 'escaped' && word.includes('\\')) for (const place of passwords(word, standIn(word, UNITS.written, '/'), format)) found.push(place);
     if (!found.length) return word;
     found.sort((a, b) => a[0] - b[0]);
     let out = '';

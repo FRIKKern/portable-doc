@@ -35,7 +35,8 @@ const JUST_SET = /^(?:export\s+)?([A-Za-z_][\w-]*)\s*:=/;
 const MAKE_SKIP = /^(?:ifn?eq|ifn?def|else|endif|vpath|unexport|undefine)\b/;
 const JUST_SKIP = /^(?:set|alias|unexport)\s/;
 // A variable named so holds a secret: its default is shown as (set), as the Dockerfile import does.
-const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD/i;
+// (hidden): a name that is an address whose password was hidden may have held one of these words.
+const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD|\(hidden\)/i;
 // A just recipe parameter as written, its default shown as (set) when its name (after a + * or $) is one of those.
 // Each is hidden on its own, so the , that joins them is never read as part of a name=value it follows.
 const paramOf = (p) => {

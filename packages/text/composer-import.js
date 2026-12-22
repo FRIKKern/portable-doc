@@ -25,7 +25,7 @@ import { safeUrl } from './util.js';
 const ROOT_BYTES = 16_384;
 const NAME = /^[a-z0-9][a-z0-9_.-]*\/[a-z0-9][a-z0-9_.-]*$/i;
 const PLATFORM = /^(?:php(?:-64bit|-ipv6|-zts|-debug)?|hhvm|composer(?:-plugin-api|-runtime-api)?|(?:ext|lib)-.+)$/i;
-const SECRET = /KEY|TOKEN|SECRET|PASSWORD/i;
+const SECRET = /KEY|TOKEN|SECRET|PASSWORD|\(hidden\)/i;
 const HIDDEN = '(hidden)';
 const AUTOLOAD = ['psr-4', 'psr-0', 'classmap', 'files', 'exclude-from-classmap'];
 const CUT = "The rest of this composer.json was not read: the import's work budget ran out.";
@@ -37,7 +37,8 @@ const para = (value) => ({ type: 'paragraph', content: t(value) });
 const fail = (message) => ({ doc: null, notices: [], failure: { kind: 'usage', message: `not a composer.json: ${message}` } });
 
 // A name whose value is a secret: KEY, TOKEN, SECRET or PASSWORD in it, or an AUTH word (.npmrc's _auth).
-const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD|(?:^|[_-])AUTH(?:$|[_-])/i;
+// (hidden): a name that is an address whose password was hidden may have held one of these words.
+const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD|(?:^|[_-])AUTH(?:$|[_-])|\(hidden\)/i;
 // A flag whose whole last word is a secret (--password, --api-key, --token), not one that only holds it (--sort-keys).
 const SECRET_FLAG = /(?:^|-)(?:api-?key|key|token|secret|client-secret|password|passwd|pass)$/i;
 // A value: double or single quoted (escapes and line breaks kept inside, a PEM key too), a $( ) or ${ } expansion, else up to a space, quote or

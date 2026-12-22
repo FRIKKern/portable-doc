@@ -6,7 +6,7 @@
 //   unit     in a systemd command, as it is
 const at = (as, ...files) => files.map((file) => ({ as, file }));
 const each = (as, line, places) => places.map((place) => ({ as, file: line(place) }));
-const json = (...values) => at('json', ...values.map((v) => JSON.stringify(v, null, 2)));
+const json = (...values) => values.map((value) => ({ as: 'json', file: JSON.stringify(value, null, 2) }));
 const note = (after) => at('plain', `# see § there\n${after}`);
 
 export const PLACES = {
@@ -72,7 +72,10 @@ export const PLACES = {
   terraform: at('hcl', 'module "a" {\n  source = "§"\n}', 'variable "a" {\n  description = "§"\n}', 'variable "a" {\n  default = "§"\n}', 'variable "a" {\n  default = ["b", "§"]\n}', 'output "a" {\n  description = "§"\n  value = 1\n}', 'terraform {\n  required_providers {\n    a = {\n      source = "§"\n    }\n  }\n}', 'module "§" {\n  source = "a"\n}'),
   editorconfig: at('plain', '# see § there\n[*]\nindent_size = 2', '[*]\n# see § there\nindent_size = 2', '[*]\nother = §', '[§]\nindent_size = 2', '[*]\nindent_size = 2 ; see § there'),
   codeowners: at('plain', '# see § there\n* @a', '* @a # see § there', '§ @a', '* §', '# # §\n* @a', '[§]\n* @a'),
-  securitytxt: at('plain', ...['Contact', 'Encryption', 'Acknowledgments', 'Canonical', 'Policy', 'Hiring', 'Other'].map((name) => `Contact: mailto:a@b.example\nExpires: 2030-01-01T00:00:00Z\n${name}: §`), 'Contact: §'),
+  securitytxt: [
+    ...each('plain', (name) => `Contact: mailto:a@b.example\nExpires: 2030-01-01T00:00:00Z\n${name}: §`, ['Contact', 'Encryption', 'Acknowledgments', 'Canonical', 'Policy', 'Hiring', 'Other']),
+    ...at('plain', 'Contact: §'),
+  ],
   dotenv: at('plain', '# see § there\nA=1', 'A=§', 'A="§"', "A='§'", 'export A=§', 'A=1 # see § there'),
   dockerfile: [
     ...at('plain', '# see § there\nFROM a', 'FROM §', 'FROM a AS §', 'FROM a\nARG B=§', 'FROM a\nENV B=§', 'FROM a\nENV B §', 'FROM a\nENV B="§" C=1', 'FROM a\nLABEL b=§', 'FROM a\nLABEL b="see § there"', 'FROM a\nWORKDIR §', 'FROM a\nUSER §', 'FROM a\nVOLUME §', 'FROM a\nEXPOSE §', '# syntax=§\nFROM a', 'FROM a\nENV §'),

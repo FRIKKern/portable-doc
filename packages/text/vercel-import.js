@@ -26,7 +26,8 @@ export const ROW_WORK = 2048;
 export const VALUE_CUT = 500;
 const ROOT_BYTES = 16_384;
 const HIDDEN = '(hidden)';
-const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD|^(?:set-)?cookie$|^(?:proxy-)?authorization$/i;
+// (hidden): a name that is an address whose password was hidden may have held one of these words.
+const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD|^(?:set-)?cookie$|^(?:proxy-)?authorization$|\(hidden\)/i;
 const SCHEMA = /^https?:\/\/openapi\.vercel\.sh\/vercel\.json\b/;
 // vercel.json's top-level keys, and those only it has: a .json is taken when every key is one and one is its own.
 const KEYS = new Set(['$schema', 'alias', 'build', 'buildCommand', 'builds', 'bunVersion', 'cleanUrls', 'crons', 'devCommand', 'env', 'fluid', 'framework', 'functions', 'git', 'github', 'headers', 'ignoreCommand', 'images', 'installCommand', 'name', 'outputDirectory', 'public', 'redirects', 'regions', 'functionFailoverRegions', 'rewrites', 'routes', 'scope', 'trailingSlash', 'version']);

@@ -27,7 +27,8 @@ export const SYNTAX = 'redirects_syntax';
 export const HIDDEN = '(hidden)';
 const CUT = "The rest of this file was not read: the import's work budget ran out.";
 const FIRST = 'Rules apply top to bottom: the first rule that matches a request wins.';
-const SECRET = /KEY|TOKEN|SECRET|PASSWORD/i;
+// (hidden): a name that is an address whose password was hidden may have held one of these words.
+const SECRET = /KEY|TOKEN|SECRET|PASSWORD|\(hidden\)/i;
 const ABSOLUTE = /^[a-z][\w+.-]*:\/\//i;
 const STATUS_WORD = /^(\d{3})(!?)$/;
 const STATUSES = {

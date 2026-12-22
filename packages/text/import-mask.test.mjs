@@ -122,6 +122,18 @@ test('a hidden value is still counted, and an address with one is no link', () =
   }
 });
 
+test('a value whose name is an address stays hidden when the word that said so is hidden too', () => {
+  const name = 'https://bob:myTOKENpw1@h.example.test/x';
+  for (const { doc } of [
+    fromComposer(JSON.stringify({ require: {}, scripts: { [name]: 'VALUE' } })), fromPodfile(`pod "a", :x => { "${name}" => "VALUE" }`),
+    fromNginx(`http { server { listen 80; add_header ${name} VALUE; } }`), fromDockerfile('FROM a\nARG https://u:p@c@secret@h=VALUE'),
+    fromSystemd('[Service]\nExecStart=/bin/a https://u:p@c@secret@h=VALUE'), fromSystemd('[Service]\nEnvironment=https://u:p@c@secret@h=VALUE'),
+  ]) {
+    assert.match(JSON.stringify(doc), /\(hidden\)|\(set\)/);
+    assert.doesNotMatch(JSON.stringify(doc), /VALUE|TOKEN|secret/);
+  }
+});
+
 test('large files and long runs of the signs in an address are read in linear time', () => {
   const nginx = (address) => `http { server { listen 80; location / { proxy_pass ${address}; } } }`;
   underBudget(100, () => fromNginx(nginx(`https://${'$aa'.repeat(10_000)}:x@h.example.test`)));

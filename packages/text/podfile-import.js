@@ -26,7 +26,8 @@ export const LINE_WORK = 8;
 export const RUNTIME = 'podfile_runtime';
 const CUT = "The rest of this Podfile was not read: the import's work budget ran out.";
 const HIDDEN = '(hidden)';
-const SECRET = /KEY|TOKEN|SECRET|PASSWORD/i;
+// (hidden): a name that is an address whose password was hidden may have held one of these words.
+const SECRET = /KEY|TOKEN|SECRET|PASSWORD|\(hidden\)/i;
 const HOOKS = new Set(['pre_install', 'post_install', 'pre_integrate', 'post_integrate']);
 const WORDS = new Set(['pod', 'platform', 'source', 'workspace', 'project']);
 const SOURCE_KEYS = ['git', 'branch', 'tag', 'commit', 'path', 'podspec'];

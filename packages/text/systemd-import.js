@@ -121,6 +121,8 @@ export function calendarWords(value) {
 // An Environment line's pairs as the shell reads them: quotes anywhere in a word (DB_PASSWORD="a b", "A=a b") keep it one
 // pair, and are taken off. One pass (shellWords).
 const envPairs = (value) => shellWords(value).map((w) => w.value);
+// A name that is an address, whose password maskedDoc hid with no brackets.
+const named = (name) => name.replaceAll('%28hidden%29', '(hidden)');
 
 // Where a unit's settings are, as [start, end, how] places, each with the lines a \ continues it on: they have the shared
 // masking's rules for commands. 'unit': an Exec line or Environment, which shell-secrets.js reads below.
@@ -246,7 +248,7 @@ function readSystemd(source, limits, { name } = {}) {
       return code(envPairs(k.value).map((p) => {
         const [n, value, has] = splitPair(p);
         const shown = envValue(n, value, has);
-        return has ? `${n}=${shown ?? '(hidden)'}` : p;
+        return has ? `${named(n)}=${shown ?? '(hidden)'}` : named(p);
       }).join(' '));
     if (k.key !== 'Documentation') return code(shownValue(k));
     return k.value.split(/\s+/).flatMap((w, i) => {
@@ -287,7 +289,7 @@ function readSystemd(source, limits, { name } = {}) {
       table(['Name', 'Value', 'Note'].map(t), env.flatMap((k) => envPairs(k.value).map((p) => {
         const [n, value, has] = splitPair(p);
         const shown = envValue(n, value, has);
-        return [code(n), shown === null ? t('(hidden)') : code(shown), said(k.note)];
+        return [code(named(n)), shown === null ? t('(hidden)') : code(shown), said(k.note)];
       })));
       for (const f of files) blocks.push({ type: 'paragraph', content: [...t('Also reads its environment from '), ...code(f.value.replace(/^-/, '')), ...t(f.value.startsWith('-') ? ' when it exists (not read by this import).' : ' (not read by this import).')] });
       if (hard.length) blocks.push({ type: 'heading', level: 2, content: t('Hardening') });
