@@ -9,15 +9,20 @@
 // A requirement by URL or -e keeps its URL as text with any user or password in it shown as "(hidden)";
 // an index URL is shown by its host only. Every line, character and cell is drawn from the import's work
 // meter (import-work.js); where it runs out the rest is left out, said in a last paragraph and the notice.
+// The finished doc and its notices then go through the shared URL masking (maskDoc), which can only hide more.
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
+import { maskDoc } from './masked-doc.js';
+import { maskedImport } from './url-secret.js';
 
 export const HIDDEN = '(hidden)';
 const CUT = "The rest of this file was not read: the import's work budget ran out.";
 const NAME = /^([A-Za-z0-9][A-Za-z0-9._-]*)[^\S\n]*(?:\[([^\]]*)\])?[^\S\n]*([^]*)$/;
 const URLISH = /^(?:[a-z][\w+.-]*:\/\/|[a-z]+\+|\.{1,2}(?:[/\\]|$)|[/\\]|file:)/i;
 const OPTION = /^-{1,2}[A-Za-z]/;
+// A variable (${NAME}, the one form pip reads): no password to hide.
+const PIP_VARIABLES = /^(?:\$\{[A-Z0-9_]+\})+$/;
 const HEAD = ['Package', 'Version', 'Extras', 'Marker', 'Needed by', 'Note'];
 
 const t = (value) => (value ? [{ type: 'text', value }] : []);
@@ -41,9 +46,14 @@ export function looksLikeRequirements(text) {
 
 /**
  * A requirements file's text as { doc, notices }, by the rules above; `title` the doc's title (the file name).
- * `limits` are the import's limits or its meter. Never throws, reads no file and fetches nothing.
+ * `limits` are the import's limits or its meter. Never throws (URL masking that cannot finish is a usage failure,
+ * decision 0022), reads no file and fetches nothing.
  */
-export function fromPyRequirements(text, limits, { title } = {}) {
+export function fromPyRequirements(text, limits, options) {
+  return maskedImport((source, budget, given) => maskDoc(readPyRequirements(source, budget, given), PIP_VARIABLES), text, limits, options);
+}
+
+function readPyRequirements(text, limits, { title } = {}) {
   const meter = meterFor(limits);
   const src = (typeof text === 'string' ? text : '').replace(/^\uFEFF/, '');
   const sections = [{ title: '', words: [], rows: [] }];
