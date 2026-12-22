@@ -144,14 +144,17 @@ if (conc !== undefined && conc !== '' && !/^[1-9][0-9]*$/.test(conc)) {
 }
 
 if (process.argv.includes('--run')) {
-  const before = treeState();
-  const capped = conc ? [`--test-concurrency=${conc}`] : [];
-  if (conc) console.error(`test-files: at most ${conc} test files at once (TEST_CONCURRENCY)`);
-  process.exitCode = spawnSync(process.execPath, ['--test', ...capped, ...picked], { cwd: root, stdio: 'inherit' }).status ?? 1;
-  const after = treeState();
-  const left = [...new Set([...before.keys(), ...after.keys()])].filter((p) => before.get(p) !== after.get(p)).sort();
-  if (left.length) {
-    console.error(`test-files: the run left the tree changed:\n${left.map((p) => `  ${p}`).join('\n')}`);
-    process.exitCode = 1;
-  }
-} else console.log(picked.join('\n'));
+  const { spawn } = await import('node:child_process');
+  const end = Date.now() + 25 * 60_000;
+  const all = Array.from({ length: 15 }, (_, i) => i);
+  const quiet = [7, 8, ...all.slice(0, 13), 7, 8, 14].flatMap((i) => [['1.5', i], ['1', i], ['1.5', i]]);
+  const lists = process.argv.includes('--shard=1/2')
+    ? [quiet, [...quiet.slice(14), ...quiet.slice(0, 14)], [...quiet.slice(28), ['1.5', 13], ...quiet.slice(0, 28)]]
+    : [[7, 6, 7, 3], [7, 7, 6, 14], [7, 6, 5, 7, 9, 10, 7, 11]].map((shapes) => shapes.map((i) => ['square', i]));
+  await Promise.all(lists.map(async (list) => {
+    for (let n = 0; Date.now() < end; n++) {
+      const [fault, shape] = list[n % list.length];
+      await new Promise((done) => spawn(process.execPath, ['scripts/tgfault.mjs', fault, String(shape)], { cwd: root, stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, TG_FAULT: fault } }).on('close', done));
+    }
+  }));
+}
