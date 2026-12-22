@@ -5,7 +5,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { MaskingRefused, redactUrlText } from '@portable-doc/text/url-mask';
+import { MaskingRefused, keySpans, redactUrlText } from '@portable-doc/text/url-mask';
 import { MAX_VALUE_DEPTH, walkDepth } from '@portable-doc/validate';
 import { isHeading, levelOf } from '../block-walk.js';
 import { isFolder, jsonFiles } from '../check.js';
@@ -46,11 +46,6 @@ const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 // Keys whose strings name a shape, not words a reader sees: never scanned.
 const PLAIN = new Set(['type', 'id', 'lang', 'role', 'align', 'variant', 'level']);
 const ADDRESS = new Set(['href', 'src', 'poster', 'url']);
-const SECRET = new RegExp(`(?<![\\w-])(?:${[
-  '(?:AKIA|ASIA)[A-Z0-9]{16}', 'gh[pousr]_[A-Za-z0-9]{36,255}', 'github_pat_\\w{22,255}', 'xox[abprs]-[A-Za-z0-9-]{10,255}',
-  '[rs]k_(?:live|test)_[A-Za-z0-9]{16,255}', 'sk-[\\w-]{20,255}', 'AIza[\\w-]{35}', 'glpat-[\\w-]{20,255}', 'npm_[A-Za-z0-9]{36}',
-  'eyJ[\\w-]{8,}\\.eyJ[\\w-]{8,}\\.[\\w-]{8,}', '-----BEGIN [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----',
-].join('|')})`, 'g');
 const PHONE = /(?<![\w+])(?:\+\d[\d ().-]{6,22}\d|\(\d{2,4}\) ?\d{3,4}[-. ]\d{4})(?!\d)/g;
 const URL_IN_TEXT = /(?<![\w.+-])(?:https?|ftp):\/\/[^\s<>"'`]{1,2048}/gi;
 const RANDOM = /[\w+/=-]{32,}/g;
@@ -59,7 +54,6 @@ const DOMAIN_PART = /[A-Za-z0-9.-]/;
 const NOT_A_TLD = /^(?:png|jpe?g|gif|svg|webp|avif)$/i;
 const step = (key) => String(key).replace(/~/g, '~0').replace(/\//g, '~1');
 const isCode = (v) => v.type === 'code' || (Array.isArray(v.marks) && v.marks.some((m) => m === 'code' || (isMap(m) && m.type === 'code')));
-const TOKEN_TAIL = /[\w-]/;
 const isPrivate = (v) => isMap(v) && typeof v.type === 'string' && (v.role === 'private' || (isMap(v.meta) && v.meta.private === true));
 
 /** Bits per character of `s`: how random it looks. */
@@ -157,20 +151,7 @@ export function redactDoc(input, { keep = [], allow = [], allowHosts = [] } = {}
       if (start < at && domain.lastIndexOf('.') > 0 && /^[A-Za-z]{2,24}$/.test(tld) && !NOT_A_TLD.test(tld)) add(start, end, 'email');
     }
     each(PHONE, (m) => (m[0].startsWith('(') || (m[0].match(/\d/g).length >= 8 && m[0].match(/\d/g).length <= 15)) && add(m.index, m.index + m[0].length, 'phone'));
-    const lastEnd = text.lastIndexOf('-----END');
-    each(SECRET, (m) => {
-      let end = m.index + m[0].length;
-      if (m[0].startsWith('-----BEGIN')) {
-        // To the end of its -----END line, or with no END after it, to the end of the string: never a key body left in.
-        const close = lastEnd >= end ? text.indexOf('-----', text.indexOf('-----END', end) + 8) : -1;
-        end = close === -1 ? text.length : close + 5;
-      } else {
-        // A token longer than its pattern's bound is taken to its end, not cut with its tail left in.
-        while (end < text.length && TOKEN_TAIL.test(text[end])) end++;
-      }
-      SECRET.lastIndex = end;
-      add(m.index, end, 'secret');
-    });
+    for (const { start, end } of keySpans(text)) add(start, end, 'secret');
     // A URL's password (scheme://user:password@host), found by the masker the importers hide it with.
     for (const p of prior) add(p.start, p.end, 'secret');
     each(URL_IN_TEXT, (m) => {

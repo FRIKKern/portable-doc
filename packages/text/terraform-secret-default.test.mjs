@@ -59,6 +59,15 @@ test('each field of an object goes by its own name, at any depth', () => {
   assert.equal(shown('a', '["x", "y"]'), '["x", "y"]');
 });
 
+test('a comment over several lines between a name and its = or : is passed over', () => {
+  for (const [value, want] of [
+    ['{\n password /* prod\n now */ = "Zz9pw"\n user = "bob"\n}', '{ password /* prod now */ = (hidden) user = "bob" }'],
+    ['{\n "db-token" /* a\n b */ /* c\n d */ : "Zz9pw", user : "bob"\n}', '{ "db-token" /* a b */ /* c d */ : (hidden), user : "bob" }'],
+    ['{\n user /* a\n b */ = "bob"\n list = [\n "x",\n "y"\n ]\n}', '{ user /* a b */ = "bob" list = [ "x", "y" ] }'],
+  ]) assert.equal(shown('settings', value), want);
+  assert.equal(row('a', '  type = object({\n password /* prod\n now */ = optional(string, "Zz9pw")\n user = optional(string, "bob")\n })').type, 'object({ password /* prod now */ = optional(string, (hidden)) user = optional(string, "bob") })');
+});
+
 test('the default of an optional field in a type is one too', () => {
   assert.equal(row('a', '  type = object({ user = optional(string, "bob"), token = optional(string, "Zz9pw") })').type, 'object({ user = optional(string, "bob"), token = optional(string, (hidden)) })');
   assert.equal(row('a', '  type = object({ user = optional(string, "bob") })\n  sensitive = true').type, 'object({ user = optional(string, (hidden)) })');
@@ -73,5 +82,5 @@ test('brackets that do not match, and a file cut short, are read without a throw
 });
 
 test('a default of many fields, or of deep ones, is read in linear time', () => {
-  for (const value of [`{ ${'token = "a", '.repeat(40_000)} }`, `{ ${'a = "b"\n'.repeat(40_000)} }`, `${'['.repeat(60_000)}"a"${']'.repeat(60_000)}`]) underBudget(500, () => fromTerraform(`variable "a" {\n  default = ${value}\n}`));
+  for (const value of [`{ ${'token = "a", '.repeat(40_000)} }`, `{ ${'a = "b"\n'.repeat(40_000)} }`, `${'['.repeat(60_000)}"a"${']'.repeat(60_000)}`, `{ a ${'/*\n*/ '.repeat(60_000)}= "b" }`]) underBudget(500, () => fromTerraform(`variable "a" {\n  default = ${value}\n}`));
 });
