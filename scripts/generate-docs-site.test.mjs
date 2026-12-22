@@ -52,6 +52,10 @@ test('the site is deterministic, linked and carries exact synced evidence', () =
   }
   const build = JSON.parse(fs.readFileSync(path.join(out, 'build-manifest.json')));
   assert.equal(build.packStamp, stamp);
+  const head = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim();
+  assert.match(head, /^[0-9a-f]{40}$/);
+  assert.deepEqual(build.site, { repo: 'FRIKKern/portable-doc', commit: head }, 'the site says which commit it shows');
+  assert.ok(fs.readFileSync(path.join(out, 'index.html'), 'utf8').includes(`Built from commit <a href="https://github.com/FRIKKern/portable-doc/commit/${head}"><code>${head}</code></a>`));
   assert.equal(build.hosts.length, 7);
   assert.deepEqual(build.spec, { file: 'SPEC.md', sha256: createHash('sha256').update(fs.readFileSync(path.join(root, 'SPEC.md'))).digest('hex') });
   // The list follows the synced pages: every root-relative href, src and url() in their bytes, so a Barkpark sync that adds an asset still passes.

@@ -59,6 +59,13 @@ test('the bundled page has the Open file control, and a .md file dropped on the 
   const area = () => document.querySelector('textarea[aria-label="PortableDoc JSON"]');
   await until(area, () => 'the editor');
   assert.ok([...document.querySelectorAll('button')].some((b) => b.textContent === 'Open file'), 'no Open file button');
+  const button = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Open file');
+  const chooser = document.querySelector('input[type="file"][aria-describedby]');
+  for (const control of [button, chooser]) {
+    const note = document.getElementById(control.getAttribute('aria-describedby'));
+    assert.equal(note?.textContent, 'Check the document for passwords and keys before you share it.', `the line describes the ${control.localName}`);
+    assert.ok(!note.closest('[hidden], [aria-hidden]'), 'the line is shown');
+  }
   const input = document.querySelector('input[type="file"]');
   assert.ok(input?.hidden, 'a hidden file input');
   const drop = new window.Event('drop', { bubbles: true, cancelable: true });

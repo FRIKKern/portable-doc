@@ -82,6 +82,7 @@ const SLOW = {
   'packages/text/writers-keep-code.test.mjs': 11,
   'scripts/pack.test.mjs': 11,
   'packages/text/writers-keep-lists.test.mjs': 10,
+  'scripts/docs-site-inputs.test.mjs': 5,
 };
 /** Shard i (1-based) of n: the files in their list order. */
 function shard(list, i, n) {

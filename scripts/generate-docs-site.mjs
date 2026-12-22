@@ -42,6 +42,11 @@ const escapeHtml = (value) => String(value)
   .replaceAll('<', '&lt;')
   .replaceAll('>', '&gt;')
   .replaceAll('"', '&quot;');
+// The commit of this repository the site is built from, so the site can say which one it shows; null outside git.
+function siteCommit() {
+  const git = spawnSync('git', ['rev-parse', '--verify', 'HEAD'], { cwd: root, encoding: 'utf8' });
+  return git.status === 0 ? git.stdout.trim() : null;
+}
 const sha256 = (file) => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 const repoFileUrl = 'https://github.com/FRIKKern/portable-doc/blob/main/';
 const safeId = /^[a-z\d][a-z\d_-]*$/i;
@@ -645,6 +650,7 @@ export function generateDocsSite(output = defaultOutput, { bundle = true, before
   const out = safeOutput(output);
   const stamp = sha256(path.join(root, 'goldens', 'stamp.json'));
   const source = JSON.parse(fs.readFileSync(path.join(root, 'SOURCE.json'), 'utf8'));
+  const commit = siteCommit();
   const hostManifestFile = path.join(root, 'docs', 'images', 'hosts', 'manifest.json');
   const hosts = JSON.parse(fs.readFileSync(hostManifestFile, 'utf8')).hosts;
   if (!Array.isArray(hosts) || hosts.length === 0) throw new Error('docs/images/hosts/manifest.json: no hosts');
@@ -683,7 +689,7 @@ export function generateDocsSite(output = defaultOutput, { bundle = true, before
     const fixtureCards = variants.map(([id, label]) => `<article class="card"><h3>${escapeHtml(label)}</h3><p>Exact synced HTML snapshot. Barkpark-local assets are inventoried in the build manifest.</p><a href="fixtures/${id}.html" download>Download HTML snapshot</a></article>`).join('\n');
     const blockPages = writeBlockPages(staging, stamp);
     const playground = writePlayground(staging, { page, stamp, bundle });
-    const indexBody = `<h1>PortableDoc reference</h1><p class="lede">Browse the canonical format, exact golden HTML snapshots, and recorded synthetic host fixture captures from the existing manifest.</p><p class="lede"><a href="playground.html">Try the format in the playground</a>: edit a doc as JSON, see it render and get checked as you type.</p><p class="lede"><a href="recipes.html">Recipes</a>: start from a task, such as gating a pull request on new problems or moving a Notion export into docs, and see each command with what it prints.</p><p class="lede"><a href="manual.html">The whole manual on one page</a>: the spec, command line, MCP server, lint rules, formats and recipes in order under one contents list, to read offline or print to PDF.</p><p class="stamp">Pack stamp <code>${stamp}</code><br>Synced from Barkpark <code>${escapeHtml(source.commit)}</code><br><a href="build-manifest.json">Build manifest and unresolved fixture references</a></p>${blockPages.section}<h2 id="fixtures">Golden HTML snapshots</h2><section class="grid">${fixtureCards}</section><h2 id="hosts">Recorded host fixtures</h2><section class="grid">${hostCards}</section>`;
+    const indexBody = `<h1>PortableDoc reference</h1><p class="lede">Browse the canonical format, exact golden HTML snapshots, and recorded synthetic host fixture captures from the existing manifest.</p><p class="lede"><a href="playground.html">Try the format in the playground</a>: edit a doc as JSON, see it render and get checked as you type.</p><p class="lede"><a href="recipes.html">Recipes</a>: start from a task, such as gating a pull request on new problems or moving a Notion export into docs, and see each command with what it prints.</p><p class="lede"><a href="manual.html">The whole manual on one page</a>: the spec, command line, MCP server, lint rules, formats and recipes in order under one contents list, to read offline or print to PDF.</p><p class="stamp">Built from commit ${commit ? `<a href="https://github.com/FRIKKern/portable-doc/commit/${commit}"><code>${commit}</code></a>` : 'unknown'}<br>Pack stamp <code>${stamp}</code><br>Synced from Barkpark <code>${escapeHtml(source.commit)}</code><br><a href="build-manifest.json">Build manifest and unresolved fixture references</a></p>${blockPages.section}<h2 id="fixtures">Golden HTML snapshots</h2><section class="grid">${fixtureCards}</section><h2 id="hosts">Recorded host fixtures</h2><section class="grid">${hostCards}</section>`;
     fs.writeFileSync(path.join(staging, 'index.html'), page('Docs', stamp, indexBody));
     const spec = renderSpec(fs.readFileSync(path.join(root, 'SPEC.md'), 'utf8'));
     fs.writeFileSync(path.join(staging, 'spec.html'), page('Specification', stamp, `<h1>PortableDoc specification</h1><p class="stamp">Pack stamp <code>${stamp}</code></p><article class="spec">${spec}</article>`));
@@ -699,6 +705,8 @@ export function generateDocsSite(output = defaultOutput, { bundle = true, before
     const buildManifest = {
       schema: 1,
       packStamp: stamp,
+      // docs-site-due.mjs reads this back from the published site to see what changed since.
+      site: { repo: 'FRIKKern/portable-doc', commit },
       source: { repo: source.repo, path: source.path, commit: source.commit },
       fixtures: fixtureFiles,
       css: blockPages.css,
@@ -727,7 +735,7 @@ export function generateDocsSite(output = defaultOutput, { bundle = true, before
     // as their distinct words only (docs-search.mjs CODE_CHARS), which keeps search.json under its budget.
     writeSearchIndex(staging, sitePages(staging));
     blockCount = blockPages.pages.length;
-    // GitHub Pages serves the folder as it is, with no Jekyll pass (docs-site.yml deploys it on a push to main).
+    // GitHub Pages serves the folder as it is, with no Jekyll pass (docs-site.yml deploys it after a green check on main).
     fs.writeFileSync(path.join(staging, '.nojekyll'), '');
     beforeCheck?.(staging);
     const broken = siteLinkProblems(staging, goldenRegions(staging));
