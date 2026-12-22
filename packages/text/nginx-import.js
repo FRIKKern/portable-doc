@@ -12,10 +12,13 @@
 // Key files, password files, password or secret values, Authorization, Cookie and key, token, secret or auth header
 // values, and a URL's user and password (proxy_pass, upstream servers) are shown
 // as "(hidden)". Every character, token and cell is drawn from the import's work meter (import-work.js); where
-// it runs out the rest is left out, said in a last paragraph and the budget notice.
+// it runs out the rest is left out, said in a last paragraph and the budget notice. The finished doc and its
+// notices then go through the shared URL masking (maskDoc), which can only hide more.
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
+import { maskDoc } from './masked-doc.js';
+import { maskedImport } from './url-secret.js';
 import { safeUrl } from './util.js';
 
 /** The work of one token over its length. */
@@ -28,6 +31,8 @@ export const HIDDEN = '(hidden)';
 const CUT = "The rest of this config was not read: the import's work budget ran out.";
 // Blanks; a line end; a comment; a punctuator; a quote; a word (${name} and quotes after its start kept in it).
 const TOKEN = /([^\S\n]+)|(\n)|#([^\n]*)|([{};])|(["'])|((?:\$\{[\w]*\}|[^\s{};"'#])(?:\$\{[\w]*\}|[^\s{};])*)/y;
+// A variable ($arg_id, $1, ${name}): no password to hide.
+const NGINX_VARIABLES = /^(?:\$(?:\w+|\{\w+\}))+$/;
 const SECRET = /key|password|passwd|secret|user_file/i;
 const MATCH = { '=': 'exact', '~': 'regex', '~*': 'regex, any case', '^~': 'prefix, before regex' };
 const FACTS = [['root', 'Root'], ['index', 'Index'], ['ssl_protocols', 'SSL protocols'], ['ssl_certificate', 'Certificate'], ['return', 'Returns'], ['proxy_pass', 'Proxy to']];
@@ -114,9 +119,14 @@ const creds = (s) => s.replace(/\/\/[^\s/@'"]{1,256}@/g, `//${HIDDEN}@`);
 
 /**
  * An nginx config's text as { doc, notices }, by the rules above; `title` the doc's title (the file name).
- * `limits` are the import's limits or its meter. Never throws, reads no file and fetches nothing.
+ * `limits` are the import's limits or its meter. Never throws (URL masking that cannot finish is a usage failure,
+ * decision 0022), reads no file and fetches nothing.
  */
-export function fromNginx(text, limits, { title } = {}) {
+export function fromNginx(text, limits, options) {
+  return maskedImport((source, budget, given) => maskDoc(readNginx(source, budget, given), NGINX_VARIABLES), text, limits, options);
+}
+
+function readNginx(text, limits, { title } = {}) {
   const meter = meterFor(limits);
   const src = (typeof text === 'string' ? text : '').replace(/^\uFEFF/, '');
   const { out: tokens, stop, line: last } = tokenize(src, meter);
