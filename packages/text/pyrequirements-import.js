@@ -13,7 +13,7 @@
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
-import { maskDoc } from './masked-doc.js';
+import { hideInText, hideLogin, maskDoc } from './masked-doc.js';
 import { maskedImport } from './url-secret.js';
 
 export const HIDDEN = '(hidden)';
@@ -32,8 +32,10 @@ const code = (value) => (value ? [{ type: 'code', value }] : []);
 // a password is hidden with the rest of it, not shown as part of the host.
 /** `url` with the user and password before its host shown as (hidden). */
 export const hideCredentials = (url) => url.replace(/^([a-z][\w+.-]*:\/\/)([^/?#]*)@/i, (all, scheme, user) => (user === 'git' ? all : `${scheme}${HIDDEN}@`));
-/** The host (and port) of `url`, without user or password; '' when it has none. */
-const hostOf = (url) => /^[a-z][\w+.-]*:\/\/(?:[^/?#]*@)?([^/?#]*)/i.exec(url)?.[1] ?? '';
+// Before a part of an address is taken (its host, a name, what stands before a ;), its login is hidden in one piece.
+const noLogin = (text, one = true) => (/^(?:@\s*)?[a-z][\w+.-]*:\/\//i.test(text) ? hideLogin(text, { variables: PIP_VARIABLES, keep: 'git', one }) : text);
+/** The host (and port) of `url`, without user or password; '' when it has none, (hidden) when its login holds a / ? or #: what comes before that is no host. */
+const hostOf = (url) => (hideCredentials(noLogin(url)) === hideCredentials(url) ? /^[a-z][\w+.-]*:\/\/(?:[^/?#]*@)?([^/?#]*)/i.exec(url)?.[1] ?? '' : HIDDEN);
 
 /** True when `text` reads as a requirements file: its first line that is not blank or a comment, in its first 4 kB, is a requirement or a pip option. */
 export function looksLikeRequirements(text) {
@@ -197,9 +199,10 @@ function requirement(text, editable, note) {
   if (m) {
     row.name = m[1];
     row.extras = (m[2] ?? '').split(',').map((e) => e.trim()).filter(Boolean).join(', ');
-    let rest = m[3];
+    let rest = m[3].startsWith('@') ? noLogin(m[3]) : m[3];
     const semi = rest.indexOf(';');
-    if (semi >= 0) {
+    // Not at a ; in the login of a second address.
+    if (semi >= 0 && noLogin(rest, false).startsWith(rest.slice(0, semi + 1))) {
       row.marker = rest.slice(semi + 1).trim();
       rest = rest.slice(0, semi);
     }
@@ -207,10 +210,12 @@ function requirement(text, editable, note) {
     if (rest.startsWith('@')) url = rest.slice(1).trim();
     else row.spec = rest.replace(/^\((.*)\)$/, '$1').trim();
   } else if (urlish) {
-    // Its name from #egg=, else the last part of its path up to a version, an ending or an @ref.
-    const egg = /[#&]egg=([A-Za-z0-9._-]+)/.exec(url);
-    const leaf = url.replace(/[?#].*$/, '').split(/[/\\:]/).filter(Boolean).at(-1) ?? '';
-    row.name = egg ? egg[1] : leaf.replace(/@.*$/, '').replace(/(?:\.git|\.whl|\.zip|\.tar\.gz)$/, '').replace(/-\d.*$/, '');
+    // Its name from #egg=, else the last part of its path (or its host) up to a version, an ending or an @ref.
+    url = hideCredentials(noLogin(url));
+    const named = hideInText(url, PIP_VARIABLES).replace(`://${HIDDEN}@`, '://');
+    const egg = /[#&]egg=([A-Za-z0-9._-]+)/.exec(named);
+    const leaf = named.replace(/[?#].*$/, '').split(/[/\\:]/).filter(Boolean).at(-1) ?? '';
+    row.name = egg ? egg[1] : leaf.includes(HIDDEN) ? '' : leaf.replace(/@.*$/, '').replace(/(?:\.git|\.whl|\.zip|\.tar\.gz)$/, '').replace(/-\d.*$/, '');
   } else {
     row.name = text;
     row.note = ['not read as a requirement', note].filter(Boolean).join('; ');
