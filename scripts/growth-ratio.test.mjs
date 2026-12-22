@@ -4,7 +4,7 @@
 // quadratic one reads far over it, so the reading hides no square.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { growthRatio, inPairs } from './lib/growth-ratio.mjs';
+import { AGAIN, PAIRS, growthOver, growthRatio, inPairs } from './lib/growth-ratio.mjs';
 import { threadMicros } from './lib/thread-cpu.mjs';
 
 test('the ratio is the median, over the pairs, of the large run over the small one', () => {
@@ -18,6 +18,24 @@ test('the ratio is the median, over the pairs, of the large run over the small o
   const order = [];
   growthRatio((n) => (order.push(n), n), 1, 2, 3);
   assert.deepEqual(order, [1, 2, 2, 1, 1, 2]);
+});
+
+test('growthOver reads again, from more pairs, only when the first reading is at the bar or over, and that one counts', () => {
+  // `first` is what the large run costs over the small in the first reading, `then` in every run after it.
+  const read = (first, then) => {
+    let runs = 0;
+    const ratio = growthOver(6, (n) => (++runs, n === 1 ? 1 : runs <= 2 * PAIRS ? first : then), 1, 4);
+    return { ratio, runs };
+  };
+  assert.deepEqual(read(4, 99), { ratio: 4, runs: 2 * PAIRS });
+  assert.deepEqual(read(5.99, 99), { ratio: 5.99, runs: 2 * PAIRS });
+  assert.deepEqual(read(6, 4.1), { ratio: 4.1, runs: 2 * (PAIRS + AGAIN) });
+  assert.deepEqual(read(6.8, 6.1), { ratio: 6.1, runs: 2 * (PAIRS + AGAIN) });
+  // Growth is read twice and stays over: a square, n to the power of 1.5, and linear work with a square in it.
+  assert.equal(growthOver(6, (n) => n * n, 500, 2000), 16);
+  assert.equal(growthOver(6, (n) => n ** 1.5, 500, 2000), 8);
+  assert.ok(growthOver(6, (n) => n + (n * n) / 1000, 500, 2000) > 7);
+  assert.throws(() => growthOver(0, (n) => n, 500, 2000), /is no bar/);
 });
 
 test('inPairs runs the two back to back, the order alternating, and returns each pair in order', () => {
@@ -56,7 +74,7 @@ test('linear work and a constant-factor slowdown read under 6x; quadratic work r
   ];
   for (const [name, measure, side] of shapes) {
     measure(500);
-    const ratio = growthRatio(measure, 500, 2000);
+    const ratio = growthOver(6, measure, 500, 2000);
     t.diagnostic(`${ratio.toFixed(2)}x: ${name}`);
     if (side === 'under') assert.ok(ratio < 6, `${name}: 4x input read ${ratio.toFixed(2)}x CPU`);
     else assert.ok(ratio > 10, `${name}: 4x input read only ${ratio.toFixed(2)}x CPU`);

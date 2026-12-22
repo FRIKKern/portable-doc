@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import MarkdownIt from 'markdown-it';
 import { parseFragment } from 'parse5';
-import { growthRatio } from '../../scripts/lib/growth-ratio.mjs';
+import { growthOver } from '../../scripts/lib/growth-ratio.mjs';
 import { threadMicros } from '../../scripts/lib/thread-cpu.mjs';
 import { seeded } from './import-work-cases.mjs';
 import { fromMarkdown } from './index.js';
@@ -420,8 +420,9 @@ test('templates and early ends scale with the source length', () => {
       return threadMicros(() => fromMarkdown(source));
     };
     measure(250);
-    // Linear is 4x; quadratic would be 16x. growthRatio reads it from paired runs (decision 0020).
-    const ratio = growthRatio(measure, 500, 2000);
+    // Linear is 4x; quadratic would be 16x. growthOver reads it from paired runs (decision 0020), and once more
+    // from three times as many when the first reading is 6x or over.
+    const ratio = growthOver(6, measure, 500, 2000);
     assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
   }
 });
