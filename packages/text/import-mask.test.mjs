@@ -1,131 +1,147 @@
 // SPDX-License-Identifier: Apache-2.0
 // Every importer of a dependency or settings file hides the password in an address, wherever in the file it is
-// written, through the shared URL masking (import-mask.js, url-secret.js). Each format's own sample is read with an
-// address in the place of each of its words. A format file added later is read here too, so it fails until its
-// importer uses the shared masking, or until it is listed below as another kind of file. Synthetic values only.
+// written (import-mask.js). The places are in import-mask-places.mjs, the addresses are made in import-mask-cases.mjs:
+// signs in the user, the password and a field's value, written as each format writes them, short and longer than any
+// importer's cut. Ordinary content is read exactly as it is written. Every format file is either tested here or
+// named below with why not, so a new one fails until its importer hides them too. Synthetic values only.
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { fromBrewfile } from './brewfile-import.js';
+import { fromComposer } from './composer-import.js';
+import { fromDockerfile } from './dockerfile-import.js';
+import { fromDotenv } from './dotenv-import.js';
 import { fromGemfile } from './gemfile-import.js';
 import { hideInAddresses } from './import-mask.js';
+import { HALVES, ORDINARY, WAYS, addresses } from './import-mask-cases.mjs';
+import { PLACES } from './import-mask-places.mjs';
+import { fromNginx } from './nginx-import.js';
 import { fromPodfile } from './podfile-import.js';
+import { fromSystemd } from './systemd-import.js';
 
-// Formats that are not dependency or settings files: documents, API descriptions, data and captions.
-const OTHER_KINDS = new Set(
-  `asciidoc asyncapi avro bbcode bibtex bruno canvas confluence creole dita djot docbook fountain gemtext
-    graphql haddock har http insomnia jats jira jsonschema latex man markua marp moinmoin muse norg openapi
-    openrpc opml org pandoc-json pmwiki pod postman proto quarto rdoc rst rtf sitemap slack sql srt tei textile
-    twiki txt2tags typst vimwiki vtt wikitext xwiki zim`.split(/\s+/),
-);
-
-// Shell commands have their own rules in the shared masking (url-mask-shell.js), which scripts/url-mask-grammar.test.mjs
-// holds: the fields those rules decide on are not asked about here.
-const BY_SHELL_RULES = { crontab: /%$/, dockerfile: /%$/, systemd: /%$|signature/ };
-
-const SECRET = 'Synth9pwQx7';
-const ADDRESSES = {
-  'user and password': `https://bob:${SECRET}@h.example.test/x`,
-  'a password holding /': `https://bob:${SECRET}/ab@h.example.test/x`,
-  'a password holding #': `https://bob:${SECRET}#ab@h.example.test/x`,
-  'a password holding ?': `https://bob:${SECRET}?ab@h.example.test/x`,
-  'a password holding @': `https://bob:ab@${SECRET}@h.example.test/x`,
-  'a password holding //': `https://bob:Zm9v//${SECRET}==@h.example.test`,
-  'a token as the user': `https://ghp_${SECRET}abcd@h.example.test/x`,
-  'a query field': `https://h.example.test/x?a=1&token=${SECRET}&b=2`,
-  'a signature': `https://h.example.test/x?sig=${SECRET}`,
-  'a query field written with %': `https://h.example.test/x?%74oken=${SECRET}`,
-  'a password and a query field written with %': `https://bob:${SECRET}@h.example.test/x?%74oken=${SECRET}`,
-  'a ; field': `jdbc:sqlserver://h.example.test;user=u;password=${SECRET};x=1`,
-  'the second of two': `https://a.example.test/x|https://bob:${SECRET}@h.example.test`,
+const list = (names) => names.split(' ');
+// Formats that are not tested here, by why.
+const OTHER_KINDS = {
+  'a document people write, not a dependency or settings file': list(
+    'asciidoc bbcode bibtex canvas confluence creole dita djot docbook fountain gemtext haddock jats jira latex man markua marp moinmoin muse norg opml org pandoc-json pmwiki pod quarto rdoc rst rtf slack tei textile twiki txt2tags typst vimwiki wikitext xwiki zim',
+  ),
+  'captions, a sitemap or a database script': list('srt vtt sitemap sql'),
+  'a description of an API or its data, or saved requests to one': list('asyncapi avro bruno graphql har http insomnia jsonschema openapi openrpc postman proto'),
+  'a dependency file whose reader has its own rules for an address, held by gomod-url-at-in-password.test.mjs': list('gomod'),
 };
 
-/** The words of `source` in whose place an address shows its password, as `word: which address`. */
-function shownPlaces(read, source, addresses = Object.entries(ADDRESSES)) {
-  const shown = [];
-  for (const word of source.matchAll(/[^\s"',{}[\]()<>;=]+/g)) {
-    for (const [name, address] of addresses) {
-      const result = read(source.slice(0, word.index) + address + source.slice(word.index + word[0].length));
-      if (JSON.stringify(result).includes(SECRET)) shown.push(`${word[0]}: ${name}`);
-      else if (result.doc) assert.ok(validate(result.doc).ok, `${word[0]}: ${name}`);
+const READ = 'https://reach.example.test/x';
+const formats = readdirSync(new URL('./formats/', import.meta.url)).filter((f) => f.endsWith('.js')).map((f) => f.slice(0, -3));
+
+test('every format is tested here or named with why it is another kind, once', () => {
+  const others = Object.values(OTHER_KINDS).flat();
+  assert.deepEqual([...others, ...Object.keys(PLACES)].sort(), [...formats].sort());
+});
+
+// Fields that the shared masking's rules for commands decide on (scripts/url-mask-grammar.test.mjs holds them).
+const BY_COMMAND_RULES = { command: /%/, unit: /%|sig/ };
+
+let seed = 1;
+for (const [id, places] of Object.entries(PLACES)) {
+  test(`${id}: no password in an address is shown, in any place`, async () => {
+    const { format } = await import(`./formats/${id}.js`);
+    const read = (file) => format.read(file, { name: `x.${format.ends[0]}` });
+    assert.ok(places.length > 4, 'too few places');
+    for (const { as, file } of places) {
+      // The place shows what is written there, so a password would be seen.
+      assert.ok(JSON.stringify(read(file.replaceAll('§', READ))).includes('reach.example.test'), `not reached: ${file}`);
+      for (const way of WAYS[as]) {
+        seed += 2;
+        for (const { address, field } of [...addresses(seed, 60), ...addresses(seed, 30, 130), ...addresses(seed, 30, 600)]) {
+          if (field && BY_COMMAND_RULES[as]?.test(field)) continue;
+          const result = read(file.replaceAll('§', () => way(address)));
+          assert.ok(result.doc && validate(result.doc).ok, `${file}\n${address}`);
+          const shown = JSON.stringify(result);
+          for (const half of HALVES) assert.ok(!shown.includes(half), `${file}\n${address}\nwritten ${way(address)}`);
+        }
+      }
     }
-  }
-  return shown;
-}
-
-const files = readdirSync(new URL('./formats/', import.meta.url)).filter((f) => f.endsWith('.js') && !OTHER_KINDS.has(f.slice(0, -3)));
-
-for (const file of files) {
-  test(`${file.slice(0, -3)}: no password in an address is shown, in the place of any word of its sample`, async () => {
-    const { format } = await import(`./formats/${file}`);
-    const addresses = Object.entries(ADDRESSES).filter(([name]) => !BY_SHELL_RULES[format.id]?.test(name));
-    assert.deepEqual(shownPlaces((text) => format.read(text, { name: `x.${format.ends[0]}` }), format.sample, addresses), []);
   });
 }
 
-test('the check above fails for an importer that does not use the shared masking', () => {
-  assert.ok(files.length > 25);
-  const read = (text) => ({ doc: { blocks: [{ type: 'paragraph', content: [{ type: 'text', value: text }] }] }, notices: [] });
-  assert.equal(shownPlaces(read, 'a b').length, 2 * Object.keys(ADDRESSES).length);
+test('the addresses hold what they should: both halves, every sign, each kind', () => {
+  const made = addresses(1, 300);
+  for (const { address } of made) for (const half of HALVES) assert.ok(address.includes(half), address);
+  for (const sign of ['?', '#', '//', ',', '%', '@', ':', '\\', '{', '}', '$']) assert.ok(made.some(({ address }) => address.includes(HALVES[0] + sign + HALVES[1])), sign);
+  assert.ok(made.filter(({ field }) => field).length > 30);
+  assert.ok(made.some(({ field }) => field === '%74oken'));
+  assert.ok(addresses(1, 60, 600).some(({ address }) => address.length > 600));
 });
 
-test('Gemfile and Podfile: a source, a note, an option, a name, a block and a line kept as code', () => {
-  const gemfile = [
-    'source "@"', 'ruby "3.3.0", engine: "@"', 'gemspec path: "@"', '# see @ there\ngem "a"', 'gem "a" # see @ there', 'gem "@"', 'gem "a", "@"',
-    'gem "a", git: "@", branch: "b"', 'gem "a", git: "https://h.example.test", ref: "@"', 'gem "a", github: "@"', 'gem "a", path: "@"', 'gem "a", source: "@"',
-    'gem "a", require: "@"', 'gem "a", platforms: ["@"]', 'gem "a", glob: "@"', 'gem "a", group: "@"', 'gem "a",\n  "1.0", # see @ there\n  glob: "x"',
-    'group "@" do\n  gem "a"\nend', 'source "@" do\n  gem "a"\nend', 'git "@", tag: "t" do\n  gem "a"\nend', 'platforms "@" do\n  gem "a"\nend',
-    'eval_gemfile "@"', 'if x("@")\n  gem "a"\nend', 'if x\n  # see @ there\nend',
-  ];
-  const podfile = [
-    'platform :ios, "@"', 'source "@"', 'workspace "@"', 'project "@", "Debug" => "@"', 'use_frameworks! :linkage => "@"', '# see @ there\npod "a"', 'pod "a" # see @ there',
-    'pod "@"', 'pod "a", "@"', 'pod "a", :git => "@", :branch => "b"', 'pod "a", :git => "https://h.example.test", :tag => "@"', 'pod "a", :path => "@"', 'pod "a", :podspec => "@"',
-    'pod "a", :subspecs => ["@"]', 'pod "a", :x => { :y => "@" }', 'target "@" do\n  pod "a"\nend', 'target "a" do\n  source "@"\nend',
-    'post_install do |i|\n  # see @ there\n  puts "@"\nend', 'x = y("@")', 'if x\n  # see @ there\nend',
-  ];
-  for (const [read, places] of [[fromGemfile, gemfile], [fromPodfile, podfile]]) {
-    for (const place of places) {
-      for (const [name, address] of Object.entries(ADDRESSES)) {
-        const { doc } = read(place.replaceAll('@', () => address));
-        assert.ok(validate(doc).ok, `${place}: ${name}`);
-        assert.ok(!JSON.stringify(doc).includes(SECRET), `${place}: ${name}`);
+test('an importer reads the same bytes when no address holds a password', () => {
+  const UNITS = { json: 'escaped', hcl: 'escaped', ruby: 'escaped', xml: 'xml' };
+  for (const places of Object.values(PLACES)) {
+    for (const { as, file } of places) {
+      for (const way of WAYS[as]) {
+        for (const text of ORDINARY) {
+          const written = file.replaceAll('§', () => way(text));
+          assert.equal(hideInAddresses(written, { units: UNITS[as] }), written);
+        }
       }
     }
   }
+  for (const format of [undefined, { units: 'escaped' }, { units: 'xml' }, { variables: 'nginx' }]) for (const text of ORDINARY) assert.equal(hideInAddresses(text, format), text);
+  for (const text of ['https://#{user}:#{token_for_the_mirror}@h.example.test/x', 'https://#{ENV["U"]}:#{ENV["T"]}@h.example.test/x', "token=ENV['T']", 'https://$(User):$(Token)@h.example.test/x', 'https://{$U}:{$T}@h.example.test', 'https://{env.U}:{env.T}@h.example.test', 'https://%s:%s@h.example.test/x', '(https://h.example.test/x?token=(hidden))']) assert.equal(hideInAddresses(text), text);
+  assert.equal(hideInAddresses('https://h.example.test/x?token=$arg_token', { variables: 'nginx' }), 'https://h.example.test/x?token=$arg_token');
 });
 
-test('a text with no password in it is left as written', () => {
-  for (const text of [
-    'see https://docs.example.test:8443/a?b=1&c=2#top and http://[::1]:8080/x, a|b; c=d',
-    'https://h.example.test?package=@babel/core', 'https://h.example.test:8443?package=@babel/core', 'https://h.example.test/@scope/name@1.2',
-    'ssh://git@h.example.test/a.git', 'git@h.example.test:a/b.git', 'amqp://guest@h.example.test', 'mailto:a@b.example.test',
-    'key=value', "token=ENV['T']", 'set token=abc, then see https://h.example.test/x', '{"key": "v"}', 'ok ?a:b',
-    'https://#{user}:#{token_for_the_mirror}@h.example.test', 'https://${GH_USER}:${GH_TOKEN}@h.example.test', 'https://{user}:{token}@h.example.test',
-    'https://h.example.test/x?token=${TOKEN}', 'https://(hidden)@h.example.test', '(https://h.example.test/x?token=(hidden))',
-  ]) assert.equal(hideInAddresses(text), text);
-  assert.equal(hideInAddresses('https://h.example.test/x?token=$arg_token', { dollar: true }), 'https://h.example.test/x?token=$arg_token');
+test('what is around a hidden password stays', () => {
+  for (const [text, shown] of [
+    ['see (https://bob:synthPass1@h.example.test/x), then', 'see (https://bob:(hidden)@h.example.test/x), then'],
+    ['[https://h.example.test/x?token=synthPass1]', '[https://h.example.test/x?token=(hidden)]'],
+    ['https://h.example.test?%74oken=synthPass1&email=a@b.example', 'https://h.example.test?%74oken=(hidden)&email=a@b.example'],
+    ['https://john.doe:1234?synthPass1@h.example.test/x', 'https://john.doe:(hidden)@h.example.test/x'],
+    ['https://u:synthPass1@[::1]:8080/@scope/name', 'https://u:(hidden)@[::1]:8080/@scope/name'],
+    ['https://a.example.test/x,https://bob:synthPass1@h.example.test', 'https://a.example.test/x,https://bob:(hidden)@h.example.test'],
+  ]) assert.equal(hideInAddresses(text), shown);
+  assert.equal(hideInAddresses('"https:\\/\\/bob:a\\/\\/b@h.example.test\\/x"', { units: 'escaped' }), '"https:\\/\\/bob:(hidden)@h.example.test\\/x"');
+  assert.equal(hideInAddresses('<a>https://bob:a&#47;b@h.example.test</a>', { units: 'xml' }), '<a>https://bob:(hidden)@h.example.test</a>');
 });
 
-test('large files and long runs of address characters are read in linear time', () => {
+test('an address continued on the next line, or in a credential id, is hidden whole', () => {
+  for (const { doc } of [
+    fromDockerfile('FROM a\nENV B=https://bob:synth\\\nPass1@h.example.test/x'),
+    fromDockerfile('# escape=`\nFROM a\nENV B=https://bob:synth`\nPass1@h.example.test/x'),
+    fromSystemd('[Service]\nSetCredential=id?token=synthPass1:data'),
+  ]) assert.doesNotMatch(JSON.stringify(doc), /synth|Pass1/);
+});
+
+test('a hidden value is still counted, and an address with one is no link', () => {
+  const env = fromDotenv('A=https://bob:synthPass1@h.example.test/x\n', undefined, { name: '.env.example' });
+  assert.match(env.notices[0].fix, /^1 value /);
+  for (const { doc } of [fromPodfile('source "https://h.example.test/x?token=synthPass1"'), fromComposer('{"homepage":"https://h.example.test/x?token=synthPass1","require":{}}')]) {
+    assert.match(JSON.stringify(doc), /token=\(hidden\)/);
+    assert.doesNotMatch(JSON.stringify(doc), /"href"/);
+  }
+});
+
+test('large files and long runs of the signs in an address are read in linear time', () => {
+  const nginx = (address) => `http { server { listen 80; location / { proxy_pass ${address}; } } }`;
+  underBudget(100, () => fromNginx(nginx(`https://${'$aa'.repeat(10_000)}:x@h.example.test`)));
   const lines = (n, line) => Array.from({ length: n }, (_, i) => line(i)).join('\n');
-  for (const [name, text] of Object.entries({
-    notes: lines(20_000, (i) => `# note ${i}\ngem "g${i}", "~> ${i}"`),
-    passwords: lines(12_000, (i) => `gem "g${i}" # https://u:pw${i}@h.example.test/${i}?token=t${i}`),
-    'one word of addresses': `# ${'https://a:b@h/x?token=q|'.repeat(40_000)}\ngem "x"`,
-    '@ and :': `# https://${'a@:'.repeat(300_000)}\ngem "x"`,
-    '://h?': `# ${'://h?'.repeat(200_000)}@\ngem "x"`,
-    '://[': `# ${'://['.repeat(200_000)}@h=\ngem "x"`,
-    '{': `# https://${'{'.repeat(500_000)}@h\ngem "x"`,
-    '{a}': `# https://${'{a}'.repeat(300_000)}x@h\ngem "x"`,
-    'name=': `# ${'a=https://h?b='.repeat(50_000)}@\ngem "x"`,
-    'a long name': `# ${'=a'.repeat(200_000)}${'b'.repeat(500_000)}://h?c=@\ngem "x"`,
-    '%': `# ${'https://h/?%74=a,'.repeat(50_000)}\ngem "x"`,
-  })) assert.ok(validate(underBudget(1000, () => fromGemfile(text)).doc).ok, name);
+  for (const text of [lines(20_000, (i) => `# note ${i}\ngem "g${i}", "~> ${i}"`), lines(12_000, (i) => `gem "g${i}" # https://u:pw${i}@h.example.test/${i}?token=t${i}`)]) {
+    assert.ok(validate(underBudget(1000, () => fromGemfile(text)).doc).ok);
+  }
+  const RUNS = ['$aa', '$A', '${', '${a}', '#{a', '{', '{a}', '{{', '%A', '%s', '(hidden)', 'a@:', '@/', '://', '://[', '://h?a=@', '://a.b:1?x=', 'a://b:c//', '=a://', 'a=https://h?b=', 'https://a:b@h/x?token=q|', '&token=a', '\\\\', '\\u002f', '&#47;', 'a.', '?', '/?'];
+  for (const format of [undefined, { units: 'escaped' }, { units: 'xml' }, { variables: 'nginx' }]) {
+    for (const run of RUNS) {
+      const long = run.repeat(Math.ceil(100_000 / run.length));
+      underBudget(400, () => [`https://${long}:x@h.example.test`, `${long}://x@h?token=a`, `/?a=${long}`].forEach((text) => hideInAddresses(text, format)));
+    }
+  }
 });
 
 test('URL masking that cannot finish is a usage failure, not a throw (decision 0022)', () => {
-  assert.deepEqual(fromGemfile(`# https://a:b@h/${'a'.repeat(2_000_001)}\ngem "x"`), {
-    doc: null, notices: [], failure: { kind: 'usage', message: 'URL masking could not finish' },
-  });
+  for (const read of [fromGemfile, fromBrewfile]) {
+    assert.deepEqual(read(`# https://a:b@h/${'a'.repeat(2_000_001)}\n${read === fromGemfile ? 'gem' : 'brew'} "x"`), {
+      doc: null, notices: [], failure: { kind: 'usage', message: 'URL masking could not finish' },
+    });
+  }
 });

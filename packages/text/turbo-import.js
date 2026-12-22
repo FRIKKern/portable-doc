@@ -124,7 +124,7 @@ export function turboRoot(text) {
  * import's. Never throws, reads no file, runs nothing and fetches nothing.
  */
 export function fromTurbo(text, limits, options) {
-  return maskedDoc(read, text, limits, options, { linesFirst: true });
+  return maskedDoc(read, text, limits, options, { units: 'escaped' });
 }
 
 function read(text, limits, { title = 'turbo.json' } = {}) {
@@ -177,7 +177,7 @@ function read(text, limits, { title = 'turbo.json' } = {}) {
 
   // $schema a link only when it holds nothing hidden; else its words with the credentials hidden.
   const schema = str(turbo.$schema).trim();
-  const href = /^https?:/i.test(schema) && hideSecrets(schema) === schema ? safeUrl(schema) : null;
+  const href = /^https?:/i.test(schema) && hideSecrets(schema) === schema && !schema.includes('(hidden)') ? safeUrl(schema) : null;
   const facts = [
     ['$schema', href ? [{ type: 'link', href, children: cell(schema) }] : cell(schema)],
     ['extends', list(turbo.extends)],

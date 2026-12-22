@@ -10,7 +10,7 @@
 // the import's work meter (import-work.js) before it is read, every table before it is written. Nothing is
 // run, expanded, pulled, fetched or read.
 
-import { hideInAddresses, maskedDoc } from './import-mask.js';
+import { hideInAddresses, hideInCommand, maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { numberText } from './number-text.js';
@@ -49,16 +49,27 @@ function shellWords(s, esc) {
   return out;
 }
 // "a=b" words as [name, value] pairs; a word with no = a name with no value.
-// An address where NAME= belongs would be split at its own first =, so its password is hidden before that.
-const pairs = (words) => words.map((w) => (/^[^=]*:\/\//.test(w) ? hideInAddresses(w) : w)).map((w) => (w.includes('=') ? [w.slice(0, w.indexOf('=')), w.slice(w.indexOf('=') + 1)] : [w, '']));
+const pairs = (words) => words.map((w) => (w.includes('=') ? [w.slice(0, w.indexOf('=')), w.slice(w.indexOf('=') + 1)] : [w, '']));
+
+// The shell commands in a Dockerfile's text, with the lines its escape character continues them on: hidden where they
+// are shown.
+const COMMAND = String.raw`(?:^|(?<=\n))\uFEFF?[ \t]*(?:ONBUILD[ \t]+)?(?:RUN|CMD|ENTRYPOINT|HEALTHCHECK|SHELL)[ \t](?:[^\n]*ESC[ \t\r]*\n)*[^\n]*`;
+const COMMANDS = { '\\': new RegExp(COMMAND.replace('ESC', '\\\\'), 'gi'), '`': new RegExp(COMMAND.replace('ESC', '`'), 'gi') };
+const commands = (text) => {
+  const esc = /^\uFEFF?(?:\s*#[^\n]*\n)*?\s*#\s*escape\s*=\s*`/i.test(text.slice(0, 4096)) ? '`' : '\\';
+  return Array.from(text.matchAll(COMMANDS[esc]), (m) => [m.index, m.index + m[0].length, 'own']);
+};
 
 /**
  * A Dockerfile as { doc, notices }, by the rules above; `title` the doc's title (the file name). `limits` are
  * the import's limits or its meter. Never throws, runs nothing, reads no file and fetches nothing.
  */
 export function fromDockerfile(source, limits, options = {}) {
-  return maskedDoc(read, source, limits, options, { commands: true });
+  return maskedDoc(read, source, limits, options, { commands });
 }
+
+// An instruction's lines as one: an address continued over a line end is whole only here.
+const joined = (parts) => (parts.length > 1 ? hideInAddresses(parts.join(''), { commands }) : parts[0]);
 
 function read(source, limits, { title } = {}) {
   const meter = meterFor(limits);
@@ -160,11 +171,11 @@ function read(source, limits, { title } = {}) {
     if (!parts) (parts = []), (first = lineNo);
     parts.push(open ? bare.slice(0, -1) : line);
     if (open && at <= src.length) continue;
-    instruction(parts.join(''), first, note.join(' '));
+    instruction(joined(parts), first, note.join(' '));
     parts = null;
     note = [];
   }
-  if (parts && stop === null) instruction(parts.join(''), first, note.join(' '));
+  if (parts && stop === null) instruction(joined(parts), first, note.join(' '));
 
   // Written. What was read before a cut is kept: its lines are charged already.
   const readOver = meter.over;
@@ -204,7 +215,7 @@ function read(source, limits, { title } = {}) {
     for (const c of list) {
       if (c.note) blocks.push(para(c.note));
       if (many) blocks.push(para(`Stage ${c.stage}:`));
-      blocks.push({ type: 'code', value: hideUrlPassword(c.value), lang: c.value.startsWith('[') ? 'json' : 'shell' });
+      blocks.push({ type: 'code', value: hideInCommand(c.value, c.value.startsWith('[') ? 'escaped' : 'written'), lang: c.value.startsWith('[') ? 'json' : 'shell' });
     }
   }
   if (stop !== null || cutAt !== null) {

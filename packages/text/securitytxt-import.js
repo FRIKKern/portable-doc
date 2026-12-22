@@ -49,7 +49,7 @@ export const looksLikeSecurityTxt = (text) => /^(?:-----BEGIN PGP SIGNED MESSAGE
  * meter; `now` the import's clock (ms), for Expires. Never throws, reads no file and fetches nothing.
  */
 export function fromSecurityTxt(text, limits, options) {
-  return maskedDoc(read, text, limits, options, { linesFirst: true });
+  return maskedDoc(read, text, limits, options);
 }
 
 function read(text, limits, { now = Date.now() } = {}) {

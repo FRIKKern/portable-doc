@@ -166,7 +166,7 @@ function clean(src, meter) {
  * `limits` are the import's. Never throws, reads no file, runs nothing and fetches nothing.
  */
 export function fromTsconfig(text, limits, options) {
-  return maskedDoc(read, text, limits, options);
+  return maskedDoc(read, text, limits, options, { units: 'escaped' });
 }
 
 function read(text, limits, { title } = {}) {

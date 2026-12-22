@@ -50,7 +50,7 @@ const when = (...conds) => conds.filter(Boolean).join(' and ');
  * meter. Never throws, reads no file and fetches nothing.
  */
 export function fromCsproj(text, limits, options) {
-  return maskedDoc(read, text, limits, options, { linesFirst: true });
+  return maskedDoc(read, text, limits, options, { units: 'xml' });
 }
 
 function read(text, limits, { title } = {}) {
@@ -89,7 +89,7 @@ function read(text, limits, { title } = {}) {
         const value = squash(textOf(p));
         const shown = SECRET.test(nameOf(p)) && value ? HIDDEN : hideConnection(hideCredentials(value));
         // A URL property is a link when safeUrl takes it and no credential was hidden from it.
-        const href = LINKED.test(nameOf(p)) && shown === value && /^https?:\/\//i.test(value) ? safeUrl(value) : null;
+        const href = LINKED.test(nameOf(p)) && shown === value && !shown.includes(HIDDEN) && /^https?:\/\//i.test(value) ? safeUrl(value) : null;
         take(props, p, [code(nameOf(p)), href ? [{ type: 'link', href, children: t(shown) }] : t(shown), code(when(cond, p.attrs.get('condition')))]);
       }
     } else if (n.name === 'itemgroup') {

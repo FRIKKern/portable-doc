@@ -91,7 +91,7 @@ function uses(source, query, to, meter) {
  * `limits` are the import's limits or its meter. Never throws, reads no file and fetches nothing.
  */
 export function fromRedirects(source, limits, options) {
-  return maskedDoc(read, source, limits, options, { linesFirst: true });
+  return maskedDoc(read, source, limits, options);
 }
 
 function read(source, limits, { title } = {}) {

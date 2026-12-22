@@ -178,7 +178,7 @@ function read(source, limits, { name } = {}) {
       const hide = v.value !== '' && (SECRET_NAME.test(v.name) || SECRET_VALUE.test(v.value));
       if (hide) hidden++;
       const value = hide ? '' : hideUrlPassword(v.value);
-      if (value !== v.value && !hide) hidden++;
+      if (!hide && (value !== v.value || /[:/=]\(hidden\)/.test(value))) hidden++;
       const shown = hide ? t('(hidden)') : value ? [{ type: 'code', value: value.replace(/\r?\n/g, '\\n') }] : [];
       return [[{ type: 'code', value: v.name }], shown, t(v.required ? 'yes' : 'no'), v.desc ? t(hideUrlPassword(v.desc)) : []];
     });

@@ -282,7 +282,7 @@ export const unsecret = (line) => line.replace(/\b([a-z][a-z0-9+.-]{0,30}:\/\/)[
  * is a usage failure, decision 0022), runs nothing, reads no file and fetches nothing.
  */
 export function fromBrewfile(source, limits, options = {}) {
-  return maskedDoc(read, source, limits, options);
+  return maskedDoc(read, source, limits, options, { units: 'escaped' });
 }
 
 function read(source, limits, { title } = {}) {

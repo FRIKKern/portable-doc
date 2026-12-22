@@ -326,7 +326,7 @@ export function firebaseRoot(text) {
  * `limits` are the import's limits or its meter. Never throws, reads no file, runs nothing and fetches nothing.
  */
 export function fromFirebase(text, limits, options) {
-  return maskedDoc(read, text, limits, options);
+  return maskedDoc(read, text, limits, options, { units: 'escaped' });
 }
 
 function read(text, limits, { title = 'firebase.json' } = {}) {
@@ -394,7 +394,7 @@ function read(text, limits, { title = 'firebase.json' } = {}) {
   // A path stays code; an absolute http(s) address that safeUrl keeps is a link.
   const target = (s) => {
     const w = words(s);
-    const href = w === s && /^https?:\/\//i.test(s) ? safeUrl(s) : null;
+    const href = w === s && !s.includes(HIDDEN) && /^https?:\/\//i.test(s) ? safeUrl(s) : null;
     return href ? [{ type: 'link', href, children: t(w) }] : code(s);
   };
   const where = (region) => {

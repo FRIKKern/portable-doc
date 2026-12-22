@@ -13,14 +13,14 @@
 // with one notice counting them. Every line is drawn from the import's work meter
 // (import-work.js) before it is read, every table before it is written. Text only: nothing is started or read.
 
-import { hideInAddresses } from './import-mask.js';
+import { maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { MaskingRefused } from './url-mask-map.js';
 import { commandLineEligible } from './url-mask-shell.js';
-import { maskedImport } from './url-secret.js';
 import { hideShellSecrets, hideSystemdText, holdsJwt, secretName, shellWords, previousCredentials } from './shell-secrets.js';
 import { safeUrl } from './util.js';
+import { hideUrlPassword } from './url-secret.js';
 
 /** The work of one line over its length. */
 export const LINE_WORK = 8;
@@ -120,15 +120,19 @@ export function calendarWords(value) {
 /** The parts of an Environment= value: NAME=value words, each in "" or '' quotes or bare. */
 // An Environment line's pairs as the shell reads them: quotes anywhere in a word (DB_PASSWORD="a b", "A=a b") keep it one
 // pair, and are taken off. One pass (shellWords).
-// An address where NAME= belongs would be split at its own first =, so its password is hidden before that.
-const envPairs = (value) => shellWords(value).map((w) => (/^[^=]*:\/\//.test(w.value) ? hideInAddresses(w.value) : w.value));
+const envPairs = (value) => shellWords(value).map((w) => w.value);
+
+// Where a unit's settings are, as [start, end, how] places, each with the lines a \ continues it on: they have the shared
+// masking's rules for commands. 'unit': an Exec line or Environment, which shell-secrets.js reads below.
+const SETTING = /(?:^|(?<=\n))\uFEFF?[ \t]*(?!Description\b)([A-Za-z][\w-]*)[ \t]*=(?:[^\n]*\\\r?\n(?:[ \t]*[#;][^\n]*\n)*)*[^\n]*/g;
+const commands = (text) => Array.from(text.matchAll(SETTING), (m) => [m.index, m.index + m[0].length, /^(?:Exec|Environment$)/.test(m[1]) ? 'unit' : '']);
 
 /**
  * A unit file's text as { doc, notices }, by the rules above; `name` the file's name. `limits` are the import's
  * limits or its meter. Never throws, reads no file and fetches nothing.
  */
 export function fromSystemd(source, limits, options) {
-  return maskedImport(readSystemd, source, limits, options);
+  return maskedDoc(readSystemd, source, limits, options, { commands, optional: true });
 }
 
 function readSystemd(source, limits, { name } = {}) {
@@ -224,15 +228,8 @@ function readSystemd(source, limits, { name } = {}) {
     }
     return counted(hideSystemdText(value, true));
   };
-  // What is no command: a note, a name, a description, a setting's value. The shell rules leave its addresses alone.
-  const plain = (text) => hideInAddresses(text, { commands: true });
-  const setting = (text) => {
-    const shown = plain(text);
-    if (shown !== text) hidden++;
-    return shown;
-  };
   // A credential set inline (SetCredential=id:data) shows its id only.
-  const shownValue = (k) => (!paid(k.value) ? '(hidden)' : /^SetCredential/.test(k.key) && k.value.includes(':') ? ((hidden++), `${k.value.slice(0, k.value.indexOf(':'))}:(hidden)`) : setting(counted(hideSystemdText(k.value, false))));
+  const shownValue = (k) => (!paid(k.value) ? '(hidden)' : /^SetCredential/.test(k.key) && k.value.includes(':') ? ((hidden++), `${hideUrlPassword(k.value.slice(0, k.value.indexOf(':')))}:(hidden)`) : counted(hideSystemdText(k.value, false)));
   // An Environment pair's value: null when it is secret as a whole (by its name or shape, or unpaid), else its words
   // with any secret among them hidden (OPTS=--token X, JAVA_OPTS=-Dapp.password=X).
   const envValue = (n, value, has) => {
@@ -258,21 +255,21 @@ function readSystemd(source, limits, { name } = {}) {
       return [...(i ? t(' ') : []), href ? { type: 'link', href, children: t(shown) } : { type: 'code', value: shown }];
     });
   };
-  const row = (k) => [code(k.key), valueCell(k), said(plain(k.note))];
+  const row = (k) => [code(k.key), valueCell(k), said(k.note)];
   const HEAD = ['Key', 'Value', 'Note'].map(t);
   const blocks = [];
   let cutAt = null;
   for (const s of sections) s.keys = s.keys.filter((k) => !k.gone);
   const all = sections.find((s) => s.name === 'Unit')?.keys ?? [];
   const desc = all.filter((k) => k.key === 'Description').at(-1)?.value;
-  const title = [base, desc && words(plain(desc))].filter(Boolean).join(': ');
+  const title = [base, desc && words(desc)].filter(Boolean).join(': ');
   const table = (head, rows) => rows.length && blocks.push({ type: 'table', head, rows });
   for (const s of sections) {
     if (!pay(CELL_WORK * (1 + (s.keys.length + 4) * 4))) {
       cutAt = s.line;
       break;
     }
-    blocks.push({ type: 'heading', level: 1, content: t(plain(s.name)) });
+    blocks.push({ type: 'heading', level: 1, content: t(s.name) });
     const keys = s.name === 'Unit' ? s.keys.filter((k) => k.key !== 'Description') : s.keys;
     if (s.name === 'Service') {
       const exec = keys.filter((k) => /^Exec/.test(k.key));
@@ -290,15 +287,15 @@ function readSystemd(source, limits, { name } = {}) {
       table(['Name', 'Value', 'Note'].map(t), env.flatMap((k) => envPairs(k.value).map((p) => {
         const [n, value, has] = splitPair(p);
         const shown = envValue(n, value, has);
-        return [code(n), shown === null ? t('(hidden)') : code(shown), said(plain(k.note))];
+        return [code(n), shown === null ? t('(hidden)') : code(shown), said(k.note)];
       })));
-      for (const f of files) blocks.push({ type: 'paragraph', content: [...t('Also reads its environment from '), ...code(plain(f.value.replace(/^-/, ''))), ...t(f.value.startsWith('-') ? ' when it exists (not read by this import).' : ' (not read by this import).')] });
+      for (const f of files) blocks.push({ type: 'paragraph', content: [...t('Also reads its environment from '), ...code(f.value.replace(/^-/, '')), ...t(f.value.startsWith('-') ? ' when it exists (not read by this import).' : ' (not read by this import).')] });
       if (hard.length) blocks.push({ type: 'heading', level: 2, content: t('Hardening') });
       table(HEAD, hard.map(row));
     } else if (s.name === 'Timer') {
       table(['Key', 'Value', 'In words', 'Note'].map(t), keys.map((k) => {
         const inWords = k.key === 'OnCalendar' ? calendarWords(k.value) : own(WHEN, k.key) && spanWords(k.value) ? `${spanWords(k.value)} ${WHEN[k.key]}` : '';
-        return [code(k.key), valueCell(k), said(inWords), said(plain(k.note))];
+        return [code(k.key), valueCell(k), said(inWords), said(k.note)];
       }));
     } else table(HEAD, keys.map(row));
   }

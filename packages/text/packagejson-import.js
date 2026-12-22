@@ -88,7 +88,7 @@ export function packageJsonRoot(text) {
  * import's. Never throws, reads no file, runs nothing and fetches nothing.
  */
 export function fromPackageJson(text, limits, options) {
-  return maskedDoc(read, text, limits, options);
+  return maskedDoc(read, text, limits, options, { units: 'escaped' });
 }
 
 function read(text, limits, { title } = {}) {
@@ -115,7 +115,7 @@ function read(text, limits, { title } = {}) {
   const code = (v) => (str(v) && meter.spend(str(v).length) ? [{ type: 'code', value: hide(str(v), { code: true }) }] : []);
   const link = (v) => {
     const shown = words(v);
-    const href = shown === str(v).trim() && /^https?:/i.test(shown) ? safeUrl(shown) : null;
+    const href = shown === str(v).trim() && !shown.includes('(hidden)') && /^https?:/i.test(shown) ? safeUrl(shown) : null;
     return href ? [{ type: 'link', href, children: t(shown) }] : shown ? t(shown) : [];
   };
   const section = (value) => {

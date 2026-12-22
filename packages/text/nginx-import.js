@@ -118,7 +118,7 @@ const creds = (s) => s.replace(/\/\/[^\s/@'"]{1,256}@/g, `//${HIDDEN}@`);
  * `limits` are the import's limits or its meter. Never throws, reads no file and fetches nothing.
  */
 export function fromNginx(text, limits, options) {
-  return maskedDoc(readSource, text, limits, options, { dollar: true, linesFirst: true });
+  return maskedDoc(readSource, text, limits, options, { variables: 'nginx' });
 }
 
 function readSource(text, limits, { title } = {}) {
@@ -192,7 +192,7 @@ function readSource(text, limits, { title } = {}) {
         if (d.name === 'return') {
           // A return address is a link only when it holds no user or password; else it is code, with them hidden.
           const target = d.args.at(-1) ?? '';
-          const href = d.args.length > 1 && creds(target) === target && /^https?:\/\/[^$]*$/i.test(target) ? safeUrl(target) : null;
+          const href = d.args.length > 1 && creds(target) === target && !target.includes(HIDDEN) && /^https?:\/\/[^$]*$/i.test(target) ? safeUrl(target) : null;
           return [[...t('returns '), ...(href ? [...code(d.args.slice(0, -1).join(' ')), ...t(' '), { type: 'link', href, children: t(target) }] : code(all))]];
         }
         if (d.name === 'proxy_set_header' || d.name === 'add_header') return [[...t('header '), ...code(d.args[0] ?? ''), ...t(' '), ...(hiddenHeader(d.args) ? t(HIDDEN) : code(creds(d.args.slice(1).join(' '))))]];

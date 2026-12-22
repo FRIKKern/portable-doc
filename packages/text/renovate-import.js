@@ -100,7 +100,7 @@ export function renovateRoot(text) {
  * failure }. `limits` are the import's limits or its meter. Never throws, reads no file and fetches nothing.
  */
 export function fromRenovate(text, limits, options) {
-  return maskedDoc(read, text, limits, options);
+  return maskedDoc(read, text, limits, options, { units: 'escaped' });
 }
 
 function read(text, limits, { title = 'renovate.json' } = {}) {
@@ -214,7 +214,7 @@ function read(text, limits, { title = 'renovate.json' } = {}) {
       const all = entries(rule);
       const raw = str(HOST_NAMES.map((k) => rule[k]).find((v) => typeof v === 'string'));
       const host = words(raw);
-      const href = host === raw && /^https?:/i.test(host) ? safeUrl(host) : null;
+      const href = host === raw && !host.includes(HIDDEN) && /^https?:/i.test(host) ? safeUrl(host) : null;
       const settings = all.filter(([k]) => !HOST_NAMES.includes(k) && k !== 'hostType').map(([k, v]) => (HOST_SECRET.test(k) ? `${k}: ${HIDDEN}` : isObject(v) || Array.isArray(v) ? k : `${k}: ${words(v)}`));
       return [href ? [{ type: 'link', href, children: t(host) }] : host ? t(host) : t('(any host)'), cell(rule.hostType), cell(settings.join(', '))];
     });

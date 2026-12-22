@@ -13,7 +13,6 @@
 // PASSWORD, is shown as "(hidden)". Every line and cell is drawn from the import's work meter
 // (import-work.js); where it runs out the rest is left out, said in a last paragraph and the notice.
 
-import { maskedDoc } from './import-mask.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 
@@ -21,7 +20,7 @@ export const HIDDEN = '(hidden)';
 const CUT = "The rest of this file was not read: the import's work budget ran out.";
 // A token: a comment to the line's end, a quoted string, =>, a bracket or comma, or a run of anything else. A // right
 // after a : is a URL's (https://user:password@host in a replace), never a comment, so it stays in its token.
-const TOKEN = /(?<!:)\/\/.*|"(?:[^"\\]|\\.)*"?|`[^`]*`?|=>|[()[\],]|(?:(?<=[:/])\(hidden\)(?=@)|[^\s"`()[\],/=]|\/(?!\/)|(?<=:)\/\/|=(?!>))+/g;
+const TOKEN = /(?<!:)\/\/.*|"(?:[^"\\]|\\.)*"?|`[^`]*`?|=>|[()[\],]|(?:[^\s"`()[\],/=]|\/(?!\/)|(?<=:)\/\/|=(?!>))+/g;
 // A NAME=value or NAME: value: a name from a word's start up to = or : (--api-key, ${GITHUB_TOKEN}, {"api_key"),
 // spaces around the = or : allowed, and its value: an Authorization scheme and its credential, a quoted run (to the
 // closing quote, or the end when it is never closed) or a word. Each word start is tried once, so it is linear.
@@ -144,11 +143,7 @@ function unquote(token) {
  * module (the file name). `limits` are the import's limits or its meter. Never throws, reads no file and
  * fetches nothing.
  */
-export function fromGoMod(text, limits, options) {
-  return maskedDoc(read, text, limits, options, { halves: /\/\/|[()[\],]/ });
-}
-
-function read(text, limits, { title } = {}) {
+export function fromGoMod(text, limits, { title } = {}) {
   const meter = meterFor(limits);
   const src = (typeof text === 'string' ? text : '').replace(/^﻿/, '');
   const facts = [];

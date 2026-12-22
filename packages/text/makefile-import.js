@@ -97,7 +97,7 @@ export const isJustfile = (name) => /(?:^|[/\\])\.?justfile$|\.just$/i.test(type
  * throws, runs nothing, reads no file and fetches nothing.
  */
 export function fromMakefile(text, limits, options = {}) {
-  return maskedDoc(read, text, limits, options, { linesFirst: true });
+  return maskedDoc(read, text, limits, options);
 }
 
 function read(text, limits, { title, just = false } = {}) {

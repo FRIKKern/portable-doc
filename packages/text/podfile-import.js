@@ -2967,7 +2967,7 @@ function scrubCollectionTokens(tk) {
 // An address as inline nodes: a link when it is http(s), safe and holds no credentials or control chars; else text, credentials hidden.
 function address(s) {
   const [out, tainted] = scrubUrl(s);
-  const href = !tainted && /^https?:\/\//i.test(out) ? safeUrl(out) : null;
+  const href = !tainted && !out.includes(HIDDEN) && /^https?:\/\//i.test(out) ? safeUrl(out) : null;
   return href ? [{ type: 'link', href, children: t(out) }] : t(out);
 }
 
@@ -2987,7 +2987,8 @@ function whence(opts) {
  * `limits` are the import's limits or its meter. Never throws, runs nothing, reads no file and fetches nothing.
  */
 export function fromPodfile(source, limits, options) {
-  return maskedDoc(read, source, limits, options);
+  // An address with Ruby inside it (#{…}) is read by quiet() below, which follows the expression's own quotes.
+  return maskedDoc(read, source, limits, options, { units: 'escaped', leave: /#\{/ });
 }
 
 function read(source, limits, { title } = {}) {

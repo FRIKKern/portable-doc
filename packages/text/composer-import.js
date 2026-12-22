@@ -141,7 +141,7 @@ export function composerRoot(text) {
  * the import's. Never throws, reads no file, runs nothing and fetches nothing.
  */
 export function fromComposer(text, limits, options) {
-  return maskedDoc(read, text, limits, options);
+  return maskedDoc(read, text, limits, options, { units: 'escaped' });
 }
 
 function read(text, limits, { title } = {}) {
@@ -193,7 +193,7 @@ function read(text, limits, { title } = {}) {
   const require = entries(pkg.require);
   const dev = entries(pkg['require-dev']);
   const homepage = hideSecrets(str(pkg.homepage).trim());
-  const href = homepage === str(pkg.homepage).trim() && /^https?:/i.test(homepage) ? safeUrl(homepage) : null;
+  const href = !homepage.includes('(hidden)') && homepage === str(pkg.homepage).trim() && /^https?:/i.test(homepage) ? safeUrl(homepage) : null;
   const facts = [
     ['type', cell(pkg.type)],
     ['license', cell(list(pkg.license))],

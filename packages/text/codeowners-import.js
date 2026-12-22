@@ -52,7 +52,7 @@ function ownersOf(rest) {
  * `limits` are the import's limits or its meter. Never throws, reads no file and fetches nothing.
  */
 export function fromCodeowners(text, limits, options) {
-  return maskedDoc(read, text, limits, options, { linesFirst: true });
+  return maskedDoc(read, text, limits, options);
 }
 
 function read(text, limits, { title = 'CODEOWNERS' } = {}) {

@@ -82,7 +82,7 @@ const dropTrailingCommas = (src) => src.replace(/("(?:[^"\\\n]|\\.)*"?)|,(?=\s*[
  * Never throws, runs nothing, loads no plugin, reads no file and fetches nothing.
  */
 export function fromPrettierrc(text, limits, options) {
-  return maskedDoc(readSource, text, limits, options);
+  return maskedDoc(readSource, text, limits, options, { units: 'escaped' });
 }
 
 function readSource(text, limits, { title = '.prettierrc', name = '' } = {}) {

@@ -62,7 +62,7 @@ function whence(o) {
  * and fetches nothing.
  */
 export function fromGemfile(source, limits, options) {
-  return maskedDoc(read, source, limits, options);
+  return maskedDoc(read, source, limits, options, { units: 'escaped' });
 }
 
 function read(source, limits, { title } = {}) {

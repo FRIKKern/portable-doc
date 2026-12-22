@@ -1333,7 +1333,7 @@ export function eslintrcRoot(text, end) {
  * { doc: null, notices: [], failure }. `limits` are the import's. Never throws, runs nothing, loads nothing.
  */
 export function fromEslintrc(text, limits, options) {
-  return maskedDoc(readSource, text, limits, options);
+  return maskedDoc(readSource, text, limits, options, { units: 'escaped' });
 }
 
 function readSource(text, limits, { title = '.eslintrc.json', name = '' } = {}) {

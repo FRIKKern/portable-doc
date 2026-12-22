@@ -51,7 +51,7 @@ const coords = (n, group = '') => [val(n, 'groupid') || group, val(n, 'artifacti
 const link = (n, ...path) => {
   const raw = walk(n, path) ? squash(textOf(walk(n, path))) : '';
   const shown = hideCredentials(raw);
-  const href = shown === raw && /^https?:\/\//i.test(raw) ? safeUrl(raw) : null;
+  const href = shown === raw && !raw.includes(HIDDEN) && /^https?:\/\//i.test(raw) ? safeUrl(raw) : null;
   return href ? [{ type: 'link', href, children: t(shown) }] : t(shown);
 };
 
@@ -61,7 +61,7 @@ const link = (n, ...path) => {
  * file and fetches nothing.
  */
 export function fromPom(text, limits) {
-  return maskedDoc(read, text, limits, undefined, { linesFirst: true });
+  return maskedDoc(read, text, limits, undefined, { units: 'xml' });
 }
 
 function read(text, limits) {

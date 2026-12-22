@@ -62,7 +62,7 @@ export function vercelRoot(text) {
  * Never throws, reads no file and fetches nothing.
  */
 export function fromVercel(text, limits, options) {
-  return maskedDoc(read, text, limits, options);
+  return maskedDoc(read, text, limits, options, { units: 'escaped' });
 }
 
 function read(text, limits, { title = 'vercel.json' } = {}) {
@@ -93,7 +93,7 @@ function read(text, limits, { title = 'vercel.json' } = {}) {
   // A destination: an http(s) address with nothing hidden is a link, anything else code.
   const target = (v) => {
     const s = shown(v, true);
-    const href = s === str(v) && /^https?:\/\//i.test(s) ? safeUrl(s) : null;
+    const href = s === str(v) && !s.includes(HIDDEN) && /^https?:\/\//i.test(s) ? safeUrl(s) : null;
     return href ? [{ type: 'link', href, children: t(s) }] : s ? [{ type: 'code', value: s }] : [];
   };
   const heading = (value, level = 2) => blocks.push({ type: 'heading', level, content: t(value) });

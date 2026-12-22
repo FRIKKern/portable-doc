@@ -158,7 +158,7 @@ function fields(toks) {
  * `limits` are the import's limits or its meter. Never throws, reads no file and fetches nothing.
  */
 export function fromTerraform(text, limits, options) {
-  return maskedDoc(readSource, text, limits, options, { linesFirst: true });
+  return maskedDoc(readSource, text, limits, options, { units: 'escaped' });
 }
 
 function readSource(text, limits, { title } = {}) {
