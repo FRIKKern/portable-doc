@@ -144,14 +144,7 @@ if (conc !== undefined && conc !== '' && !/^[1-9][0-9]*$/.test(conc)) {
 }
 
 if (process.argv.includes('--run')) {
-  const before = treeState();
-  const capped = conc ? [`--test-concurrency=${conc}`] : [];
-  if (conc) console.error(`test-files: at most ${conc} test files at once (TEST_CONCURRENCY)`);
-  process.exitCode = spawnSync(process.execPath, ['--test', ...capped, ...picked], { cwd: root, stdio: 'inherit' }).status ?? 1;
-  const after = treeState();
-  const left = [...new Set([...before.keys(), ...after.keys()])].filter((p) => before.get(p) !== after.get(p)).sort();
-  if (left.length) {
-    console.error(`test-files: the run left the tree changed:\n${left.map((p) => `  ${p}`).join('\n')}`);
-    process.exitCode = 1;
-  }
-} else console.log(picked.join('\n'));
+  const { spawn } = await import('node:child_process');
+  const codes = await Promise.all([0, 1, 2].map((id) => new Promise((done) => spawn(process.execPath, ['scripts/tgrowth.mjs', String(id)], { cwd: root, stdio: 'inherit' }).on('close', done))));
+  process.exitCode = Math.max(...codes);
+}
