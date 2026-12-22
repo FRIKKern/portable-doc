@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
-import { fromGemfile, hideInText } from './gemfile-import.js';
+import { fromGemfile } from './gemfile-import.js';
+import { hideInText } from './masked-doc.js';
 import { fromPodfile } from './podfile-import.js';
 import { hideUrlPassword } from './url-secret.js';
 
