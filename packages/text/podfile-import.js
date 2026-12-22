@@ -15,7 +15,7 @@
 
 import { call, scanRubyEscape, tokens } from './brewfile-import.js';
 import { hideSecrets } from './composer-import.js';
-import { shownText, shownTokens } from './gemfile-import.js';
+import { maskDoc } from './gemfile-import.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { maskedImport } from './url-secret.js';
@@ -33,8 +33,8 @@ const WORDS = new Set(['pod', 'platform', 'source', 'workspace', 'project']);
 const SOURCE_KEYS = ['git', 'branch', 'tag', 'commit', 'path', 'podspec'];
 const HEAD = ['Pod', 'Constraint', 'Source', 'Subspecs', 'Note'];
 
-const t = (value) => (value ? [{ type: 'text', value: shownText(value) }] : []);
-const code = (value) => (value ? [{ type: 'code', value: shownText(value) }] : []);
+const t = (value) => (value ? [{ type: 'text', value }] : []);
+const code = (value) => (value ? [{ type: 'code', value }] : []);
 const para = (value) => ({ type: 'paragraph', content: t(value) });
 const flat = (s) => s.replace(/\s+/g, ' ').trim();
 const depthOf = (tk) => tk.reduce((n, [k, v]) => n + (k !== 'p' ? 0 : '[{'.includes(v) ? 1 : ']}'.includes(v) ? -1 : 0), 0);
@@ -2837,9 +2837,7 @@ function fallbackQuiet(s) {
 }
 
 // Match secret assignments in each Ruby expression, including interpolations, before generic redaction.
-function quiet(written, state) {
-  // A password in an address first, whole; one with an expression in it is left to the reader below.
-  const line = written.includes('#{') ? written : shownText(written);
+function quiet(line, state) {
   const scopes = [];
   const diag = { degraded: false };
   scanRuby(line, scopes, diag);
@@ -2970,7 +2968,7 @@ function scrubCollectionTokens(tk) {
 // An address as inline nodes: a link when it is http(s), safe and holds no credentials or control chars; else text, credentials hidden.
 function address(s) {
   const [out, tainted] = scrubUrl(s);
-  const href = !tainted && !out.includes(HIDDEN) && /^https?:\/\//i.test(out) ? safeUrl(out) : null;
+  const href = !tainted && /^https?:\/\//i.test(out) ? safeUrl(out) : null;
   return href ? [{ type: 'link', href, children: t(out) }] : t(out);
 }
 
@@ -2988,10 +2986,10 @@ function whence(opts) {
 /**
  * A Podfile as { doc, notices }, by the rules above; `title` the doc's title (the file name, else "Podfile").
  * `limits` are the import's limits or its meter. Never throws (URL masking that cannot finish is a usage failure,
- * decision 0022), runs nothing, reads no file and fetches nothing.
+ * decision 0022), runs nothing, reads no file and fetches nothing. The finished doc goes through maskDoc.
  */
 export function fromPodfile(source, limits, options) {
-  return maskedImport(read, source, limits, options);
+  return maskedImport((text, budget, given) => maskDoc(read(text, budget, given)), source, limits, options);
 }
 
 function read(source, limits, { title } = {}) {
@@ -3028,9 +3026,9 @@ function read(source, limits, { title } = {}) {
   // A whole call read; one it cannot read is runtime code.
   function finish(o) {
     note = [];
-    const tk = scrubCollectionTokens(shownTokens(o.tk));
+    const tk = scrubCollectionTokens(o.tk);
     const got = o.word === 'pod' ? call(tk) : args(tk);
-    const words = hideText(shownText(o.trail.join(' ') || o.note));
+    const words = hideText(o.trail.join(' ') || o.note);
     const named = o.word === 'source' || o.word === 'workspace';
     if (!got || got.more.some((v) => v.kind !== 's' && v.kind !== 'y') || (named && (got.more.length !== 1 || got.opts.length))) return keep(o.lines, o.line);
     const opts = (list) => list.map((kv) => `${kv[0]}: ${shown(kv)}`).join('; ');
@@ -3109,7 +3107,7 @@ function read(source, limits, { title } = {}) {
     const nest = (word === 'target' || word === 'abstract_target') && doStart !== null;
     const tk = (nest || WORDS.has(word) || word?.endsWith('!')) && tokens(bare.slice(word.length, nest ? doStart : bare.length));
     if (nest && tk) {
-      const got = args(shownTokens(tk));
+      const got = args(tk);
       if (got?.more.length === 1 && got.more[0].kind === 's' && !got.opts.length && meter.spend(CELL_WORK + got.more[0].text.length)) {
         const target = { name: `${word === 'target' ? 'Target' : 'Abstract target'} ${got.more[0].text}`, level: Math.min(6, frames.at(-1).level + 1), settings: [], pods: [] };
         targets.push(target), frames.push(target), (note = []);
@@ -3171,7 +3169,7 @@ function read(source, limits, { title } = {}) {
       cut = true;
       break;
     }
-    blocks.push({ type: 'heading', level: 2, content: t(`${name} hook`) }, para('Shown as written; CocoaPods would run it, this import did not.'), { type: 'code', lang: 'ruby', value: lines.map(shownText).join('\n') });
+    blocks.push({ type: 'heading', level: 2, content: t(`${name} hook`) }, para('Shown as written; CocoaPods would run it, this import did not.'), { type: 'code', lang: 'ruby', value: lines.join('\n') });
   }
   if (runtime.length && !cut) {
     if (!pay(CELL_WORK * runtime.length + runtime.reduce((n, l) => n + l.length, 0))) cut = true;

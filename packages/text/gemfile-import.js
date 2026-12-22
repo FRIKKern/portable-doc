@@ -8,14 +8,14 @@
 // them, variables, method calls, "#{…}") is kept as written in an "Evaluated at runtime" list, one notice.
 // Written: the file name as the title; a facts table (sources, Ruby version, gemspec); a table per group,
 // the default group first (gem, constraint, platforms, require, source, note). A user or password in an
-// address is left out, and one in a note, an option, a name or a runtime line is shown hidden. Every line is
-// charged to the import's work meter (import-work.js) before it is read, every block frame before it is opened
-// and every table before it is written.
+// address is left out. Every line is charged to the import's work meter (import-work.js) before it is read,
+// every block frame before it is opened and every table before it is written. Last, the finished doc goes
+// through the shared URL masking (maskDoc), which can only hide more of it.
 
 import { OPENS, call, hidden, tokens, unsecret } from './brewfile-import.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
-import { maskedImport, protectUrls } from './url-secret.js';
+import { maskedImport, urlPasswords } from './url-secret.js';
 import { safeUrl } from './util.js';
 
 /** The work of one line over its length. */
@@ -28,38 +28,8 @@ const WORDS = new Set([...BLOCKS, 'gem', 'ruby', 'gemspec']);
 const SOURCE_KEYS = ['git', 'github', 'path', 'source', 'branch', 'tag', 'ref'];
 const HEAD = ['Gem', 'Constraint', 'Platforms', 'Require', 'Source', 'Note'];
 
-// What the shared masking takes for a password where none is: an IPv6 host's or a Ruby expression's own : and, after a
-// host, the @ of a path or a query (?package=@org/name). And a value that only names a variable, or is hidden already.
-const OWN_COLON = /(?<=:\/\/)\[[\da-f:.]+(?:%[\w.~%-]+)?\]|[#$]\{[^{}\s"'`]*\}/gi;
-const QUERY = /:\/\/(?:[\w-]+(?:\.[\w-]+)+|localhost|[$\w-]+(?=:\d))(?::\d{1,5})?(?:\?[\w.~%-]+=|#@)(?:(?!:\/\/)[^\s"'`<>\\])*/g;
-const VARIABLES = /^(?:#\{[^{}]*\}|\$?\{(?:[A-Z][A-Z\d_]*|[a-z][a-z_.]*)\}|\$(?:[A-Z][A-Z\d_]*|[a-z_]+)|%[A-Z_]+%|%s|%\(\w+\)s|\(hidden\))+[()[\]:;,.]*$/;
-
-/** `text` with the passwords that the shared masking (url-secret.js) finds in its addresses shown hidden. */
-export function shownText(text) {
-  // No address, or none with a user or a field in it.
-  if (!text.includes('/') || !(text.includes('@') || /[?&;][\w.%~-]*=/.test(text))) return text;
-  const { spans } = protectUrls(text.replace(OWN_COLON, (s) => (s[0] === '[' ? 'v.'.padEnd(s.length, 'v') : '0'.repeat(s.length))).replace(QUERY, (s) => s.replaceAll('@', 'v')));
-  let out = '';
-  let at = 0;
-  let from = 0;
-  let inAddress = false;
-  for (const { start, end } of spans) {
-    // A name=value outside an address holds none of its passwords. The text is read once, from the span before.
-    const before = text.slice(from, start);
-    const space = before.search(/[\s"'`<>][^\s"'`<>]*$/);
-    const word = before.slice(space + 1);
-    inAddress = (space === -1 && inAddress) || word.includes('://') || (word.includes('/') && word.lastIndexOf('?') > word.indexOf('/'));
-    from = end;
-    if (inAddress && !VARIABLES.test(text.slice(start, end))) (out += `${text.slice(at, start)}(hidden)`), (at = end);
-  }
-  return out + text.slice(at);
-}
-
-/** A call's tokens with each string masked whole, before a cell joins it to other words; a key is read as written first. */
-export const shownTokens = (tk) => tk.map((token, i) => (token[0] === 's' && tk[i + 1]?.[1] !== '=>' ? ['s', shownText(token[1])] : token));
-
-const t = (value) => (value ? [{ type: 'text', value: shownText(value) }] : []);
-const code = (value) => (value ? [{ type: 'code', value: shownText(value) }] : []);
+const t = (value) => (value ? [{ type: 'text', value }] : []);
+const code = (value) => (value ? [{ type: 'code', value }] : []);
 const para = (value) => ({ type: 'paragraph', content: t(value) });
 const flat = (s) => s.replace(/\s+/g, ' ').trim();
 const depthOf = (tk) => tk.reduce((n, [k, v]) => n + (k !== 'p' ? 0 : '[{'.includes(v) ? 1 : ']}'.includes(v) ? -1 : 0), 0);
@@ -86,13 +56,60 @@ function whence(o) {
   return more;
 }
 
+// A value that only names a variable, or is hidden already: no password to hide.
+const VARIABLES = /^(?:#\{[^{}]*\}|\$?\{(?:[A-Z][A-Z\d_]*|[a-z][a-z_.]*)\}|\$(?:[A-Z][A-Z\d_]*|[a-z_]+)|\(hidden\))+[()[\]:;,.]*$/;
+
+/** `text` with the passwords the shared masking (url-secret.js) finds in its addresses shown as (hidden). */
+export function hideInText(text) {
+  // No address, or none with a user or a field in it.
+  if (!text.includes('/') || !(text.includes('@') || (text.includes('=') && /[?&;][\w.%~-]*=/.test(text)))) return text;
+  let out = '';
+  let at = 0;
+  let from = 0;
+  let inAddress = false;
+  for (const { start, end } of urlPasswords(text)) {
+    // Not a name=value outside an address, nor an IPv6 host's own colon. Read once, from the find before.
+    const before = text.slice(from, start);
+    const space = before.search(/[\s"'`<>][^\s"'`<>]*$/);
+    const word = before.slice(space + 1);
+    inAddress = (space === -1 && inAddress) || word.includes('://') || (word.includes('/') && word.lastIndexOf('?') > word.indexOf('/'));
+    from = end;
+    const found = text.slice(start, end);
+    if (!inAddress || VARIABLES.test(found) || (/:\/\/\[[\da-f]*:$/i.test(word) && found.includes(']') && !urlPasswords(found).length)) continue;
+    out += `${text.slice(at, start)}(hidden)`;
+    at = end;
+  }
+  return out + text.slice(at);
+}
+
+// A doc, or a part of one, with every string through hideInText: only a string that changes is written.
+function masked(node) {
+  if (typeof node === 'string') return hideInText(node);
+  if (!node || typeof node !== 'object') return node;
+  if (Array.isArray(node)) {
+    for (let i = 0; i < node.length; i++) {
+      const shown = masked(node[i]);
+      if (shown !== node[i]) node[i] = shown;
+    }
+  } else {
+    for (const key in node) {
+      const shown = masked(node[key]);
+      if (shown !== node[key]) node[key] = shown;
+    }
+  }
+  return node;
+}
+
+/** An importer's finished { doc, notices } with the doc masked: its words, code, titles and links. */
+export const maskDoc = (result) => ({ ...result, doc: masked(result.doc) });
+
 /**
  * A Gemfile as { doc, notices }, by the rules above; `title` the doc's title (the file name, else
  * "Gemfile"). `limits` are the import's limits or its meter. Never throws (URL masking that cannot finish is a
  * usage failure, decision 0022), runs nothing, reads no file and fetches nothing.
  */
 export function fromGemfile(source, limits, options) {
-  return maskedImport(read, source, limits, options);
+  return maskedImport((text, budget, given) => maskDoc(read(text, budget, given)), source, limits, options);
 }
 
 function read(source, limits, { title } = {}) {
@@ -111,15 +128,14 @@ function read(source, limits, { title } = {}) {
   let runtimeAt = 0;
   const keep = (lines, line) => {
     runtimeAt ||= line;
-    for (const l of lines) runtime.push(unsecret(shownText(l)));
+    for (const l of lines) runtime.push(unsecret(l));
     note = [];
   };
 
   // A whole call (gem, source, ruby or gemspec) read; one it cannot read is runtime code.
   function finish(o) {
     note = [];
-    const tk = shownTokens(o.tk);
-    const got = o.word === 'gem' ? call(tk) : args(tk);
+    const got = o.word === 'gem' ? call(o.tk) : args(o.tk);
     const words = o.trail.join(' ') || o.note;
     if (!got || got.more.some((v) => v.kind !== 's') || (o.word !== 'gem' && o.word !== 'ruby' && o.word !== 'gemspec' && got.more.length !== 1)) return keep(o.lines, o.line);
     const opts = (list) => list.map(([k, v]) => `${k}: ${v.text}`).join('; ');
@@ -188,7 +204,7 @@ function read(source, limits, { title } = {}) {
     const hasDo = /\sdo\s*(?:#.*)?$/.exec(bare);
     const tk = WORDS.has(word) && tokens(bare.slice(word.length, hasDo && BLOCKS.has(word) ? hasDo.index : bare.length));
     if (tk && hasDo && BLOCKS.has(word)) {
-      const got = args(shownTokens(tk));
+      const got = args(tk);
       const names = got?.more.map((v) => v.text) ?? [];
       const parent = frames.at(-1);
       const grows = word === 'group' ? parent.groups : word.startsWith('platform') ? parent.platforms : [];
