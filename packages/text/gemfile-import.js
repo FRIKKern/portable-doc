@@ -27,6 +27,8 @@ const CUT = "The rest of this Gemfile was not read: the import's work budget ran
 const BLOCKS = new Set(['group', 'platforms', 'platform', 'source', 'git', 'path', 'github']);
 const WORDS = new Set([...BLOCKS, 'gem', 'ruby', 'gemspec']);
 const SOURCE_KEYS = ['git', 'github', 'path', 'source', 'branch', 'tag', 'ref'];
+// One address and no more: its password can hold a comma, where a list of groups is split.
+const ADDRESS = /^[a-z][\w+.-]*:\/\/(?!.*:\/\/)\S*$/i;
 const HEAD = ['Gem', 'Constraint', 'Platforms', 'Require', 'Source', 'Note'];
 
 const t = (value) => (value ? [{ type: 'text', value }] : []);
@@ -98,7 +100,7 @@ function read(source, limits, { title } = {}) {
     if (o.word !== 'gem') return keep(o.lines, o.line);
     const frame = frames.at(-1);
     const own = (k) => got.opts.filter(([key]) => key === k || key === `${k}s`).map(([, v]) => v.text);
-    const key = [...new Set([...frame.groups, ...own('group').map((s) => hideInText(s)).join(', ').split(/,\s*/).filter(Boolean)])].join(', ');
+    const key = [...new Set([...frame.groups, ...own('group').map((s) => (ADDRESS.test(s) ? hideInText(s) : s)).join(', ').split(/,\s*/).filter(Boolean)])].join(', ');
     const rest = got.opts.filter(([k]) => !['require', 'group', 'groups', 'platform', 'platforms', ...SOURCE_KEYS].includes(k));
     const from = got.opts.some(([k]) => SOURCE_KEYS.includes(k)) ? whence(got.opts) : (frame.from ?? []);
     if (!groups.has(key)) groups.set(key, []);
