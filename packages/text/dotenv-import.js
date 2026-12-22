@@ -4,14 +4,15 @@
 // above a key as its description, a # after a value as more of it, and a ### title line as a section. A key is
 // required when its description says "required" or its value is empty. Written: the file name as the title; per
 // section a heading and a table (name and example value as code, required, description); a value is "(hidden)" when
-// the name holds KEY, TOKEN, SECRET, PASSWORD, PASS, PRIVATE, SESSION, COOKIE, JWT, CREDENTIAL or AUTH, or the value
-// is a JWT or 20+ characters of base64 or hex, and a URL's password is (hidden) in a value or description
+// the name holds KEY, TOKEN, SECRET, PASSWORD, PASS, PRIVATE, SESSION, COOKIE, JWT, CREDENTIAL or AUTH, or ends in
+// PWD (secret-name.js), or the value is a JWT or 20+ characters of base64 or hex, and a URL's password is (hidden) in a value or description
 // (url-secret.js), with one notice counting them. A real .env file (by its name) is refused with a notice and nothing
 // else. Every line is drawn from the import's work meter (import-work.js) before it is read, every table before it is
 // written. Text only: nothing is expanded, exported, fetched or read.
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
+import { shortSecret } from './secret-name.js';
 import { hideUrlPassword, maskedImport } from './url-secret.js';
 
 /** The work of one line (or one hop to a closing quote) over its length. */
@@ -174,7 +175,7 @@ function read(source, limits, { name } = {}) {
     blocks.push({ type: 'heading', level: 1, content: t(s.title) });
     if (!s.vars.length) continue;
     const rows = s.vars.map((v) => {
-      const hide = v.value !== '' && (SECRET_NAME.test(v.name) || SECRET_VALUE.test(v.value));
+      const hide = v.value !== '' && (SECRET_NAME.test(v.name) || shortSecret(v.name, v.value) || SECRET_VALUE.test(v.value));
       if (hide) hidden++;
       const value = hide ? '' : hideUrlPassword(v.value);
       if (value !== v.value && !hide) hidden++;

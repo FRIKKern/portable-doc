@@ -8,8 +8,8 @@
 //          and its [group('…')] (a [private] recipe or one named _x is left out, as just --list does);
 //   both   variable assignments (=, :=, ::=, ?=, +=, != in make; := in just) with a # comment after or above
 //          as their help, and include, -include, import and mod lines, listed as words and never read.
-//          A variable or a just recipe parameter whose name holds KEY, TOKEN, SECRET or PASSWORD has its default
-//          shown as "(set)", and the password of a URL anywhere is shown as (hidden) (url-secret.js).
+//          A variable or a just recipe parameter whose name holds KEY, TOKEN, SECRET or PASSWORD, or ends in
+//          PWD or PASS (secret-name.js), has its default shown as "(set)", and the password of a URL anywhere is shown as (hidden) (url-secret.js).
 // Written: the file name as the title; a Targets (or Recipes) table, one more under a heading for each group;
 // a Variables table; an Includes list. Recipe bodies (lines led by a tab, or in a justfile any indented line)
 // are never shown. Every line is charged to the import's work meter (import-work.js) before it is read, and
@@ -18,6 +18,7 @@
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
+import { shortSecret } from './secret-name.js';
 import { hideUrlPassword, maskedImport } from './url-secret.js';
 
 /** The work of one source line over its length. */
@@ -37,9 +38,10 @@ const JUST_SKIP = /^(?:set|alias|unexport)\s/;
 const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD/i;
 // A just recipe parameter as written, its default shown as (set) when its name (after a + * or $) is one of those.
 // Each is hidden on its own, so the , that joins them is never read as part of a name=value it follows.
+const secret = (name, value) => SECRET_NAME.test(name) || shortSecret(name, value);
 const paramOf = (p) => {
   const eq = p.indexOf('=');
-  return eq !== -1 && SECRET_NAME.test(p.slice(0, eq)) ? `${p.slice(0, eq)}=(set)` : hideUrlPassword(p);
+  return eq !== -1 && secret(p.slice(0, eq), p.slice(eq + 1)) ? `${p.slice(0, eq)}=(set)` : hideUrlPassword(p);
 };
 const shown = (value) => (value ? [{ type: 'text', value }] : []);
 
@@ -245,7 +247,7 @@ function read(text, limits, { title, just = false } = {}) {
   }
   if (vars.size && !meter.over) {
     blocks.push({ type: 'heading', level: 1, content: t('Variables') });
-    table(['Variable', 'Default', 'Help'], [...vars].map(([name, v]) => [code(name), v.value.length && SECRET_NAME.test(name) ? t('(set)') : code(v.value.join(' ')), t(v.help)]));
+    table(['Variable', 'Default', 'Help'], [...vars].map(([name, v]) => [code(name), v.value.length && secret(name, v.value.join(' ')) ? t('(set)') : code(v.value.join(' ')), t(v.help)]));
   }
   if (includes.length && !meter.over && meter.spend(includes.length * CELL_WORK)) {
     blocks.push({ type: 'heading', level: 1, content: t('Includes') }, { type: 'paragraph', content: t('Listed as written; never read.') });
