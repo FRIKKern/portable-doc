@@ -59,11 +59,10 @@ The [specification](SPEC.md) defines the blocks. [Conformance reports](conforman
 ## What happened
 
 <!-- timeline:start -->
-- **Today** · 123 changes · import reads a CocoaPods Podfile (*.podfile, or --from podfile) as an iOS dependency doc: a facts table of platform, sources (credentials hidden) and flags, per target a heading nested under its abstract target and a pods table (pod, constraint, source, subspecs, note), hooks shown as code and other Ruby listed under "Evaluated at runtime", never run ([#3032](https://github.com/FRIKKern/portable-doc/pull/3032))
-- **Yesterday** · 71 changes, 1 milestone closed · LaTeX import: an enumerate's \setcounter{enumi} reads back as its start, so a list toLatex numbers from 3 keeps it ([#3260](https://github.com/FRIKKern/portable-doc/pull/3260))
-- **This week** · 31 changes, 2 milestones closed · Markdown inline import: a comment opener in an enclosing link's suffix keeps the trailing word; never-closed labels are walked once ([#3182](https://github.com/FRIKKern/portable-doc/pull/3182))
-- **Last week** · 76 changes
-- **This month** · 1239 changes, 1 milestone closed
+- **Today** · 28 changes · PmWiki import: @@code@@ reads each [= =] in it as its words, so code toPmWiki writes (a|b as @@a[=|=]b@@) reads back as written ([#3456](https://github.com/FRIKKern/portable-doc/pull/3456))
+- **Yesterday** · 39 changes · Red-main hardening: measure census v2 F shape 3 past the young-heap step, at 8000 to 32000 ([#3711](https://github.com/FRIKKern/portable-doc/pull/3711))
+- **Last week** · 465 changes, 3 milestones closed
+- **This month** · 1315 changes, 1 milestone closed
 - **Last month** · 477 changes, 101 milestones closed
 - **Earlier** · 3 changes, 5 milestones closed
 <!-- timeline:end -->
