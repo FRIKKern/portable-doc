@@ -11,8 +11,16 @@ import { fromMakefile } from './makefile-import.js';
 import { fromPom } from './pom-import.js';
 import { shortSecret } from './secret-name.js';
 
-const SECRET = ['DB_PWD', 'db_pass', 'db.pwd', 'smtp.pass', 'db-pwd', 'dbPwd', 'DbPWD', 'StorePass', 'DB_PASS_2', 'DB_PWD2', 'S3Pass1', 'PASS', 'MY_OLD_PWD'];
-const PLAIN = ['PWD', 'OLDPWD', 'pwd', 'COMPASS', 'Compass', 'BYPASS', 'BY_PASS', 'ByPass', 'FLAGS_TO_PASS', 'PASSES', 'PASSENGER', 'PWD_RESET_TTL', 'PASS_COUNT', 'SRC_DIR', 'dbpwdhost', ''];
+const SECRET = ['DB_PWD', 'db_pass', 'db.pwd', 'smtp.pass', 'db-pwd', 'dbPwd', 'DbPWD', 'DBPwd', 'SQLPass', 'StorePass', 'DB_PASS_2', 'DB_PWD2', 'S3Pass1', 'PASS', 'MY_OLD_PWD', 'måltoPass', 'MÅLTO_PASS'];
+const PLAIN = ['PWD', 'OLDPWD', 'pwd', '$pwd', 'COMPASS', 'Compass', 'BYPASS', 'Bypass', 'PASSES', 'PASSENGER', 'PWD_RESET_TTL', 'PASS_COUNT', 'SRC_DIR', 'dbpwdhost', ''];
+// A word that ends in to or by, then PASS: a password. TO or BY as a word of its own: none.
+const JOINED = [(a, b) => `${a}_${b}`, (a, b) => `${a}_${b}`.toUpperCase(), (a, b) => `${a}.${b}`, (a, b) => `${a}-${b}`, (a, b) => a + cap(b), (a, b) => cap(a) + cap(b), (a, b) => a.toUpperCase() + cap(b), (a, b) => `${cap(a)}_${cap(b)}`, (a, b) => `my_${a}_${b}_2`];
+const cap = (word) => word[0].toUpperCase() + word.slice(1);
+for (const join of JOINED) {
+  for (const word of ['cognito', 'standby', 'derby', 'crypto', 'auto', 'magento', 'presto', 'ruby']) SECRET.push(join(word, 'pass'), join(word, 'pwd'));
+  for (const word of ['to', 'by']) PLAIN.push(join(word, 'pass'));
+}
+for (const name of ['FLAGS_TO_PASS', 'flags_to_pass', 'flags.to.pass', 'flags-to-pass', 'flagsToPass', 'FlagsToPass', 'Flags_To_Pass', 'FLAGS_TO_PASS_2', 'enableByPass', 'ENABLE_BY_PASS']) PLAIN.push(name);
 
 test('a name is judged by its last part', () => {
   for (const name of SECRET) assert.ok(shortSecret(name, 'Zz9pw'), name);
@@ -32,7 +40,7 @@ const FILES = {
 
 test('its value is hidden in each file, and nothing else changes', () => {
   for (const [file, read] of Object.entries(FILES)) {
-    for (const name of ['DB_PWD', 'db_pwd', 'db_pwd_2']) {
+    for (const name of ['DB_PWD', 'db_pwd', 'db_pwd_2', 'COGNITO_PASS', 'derby_pass', 'StandbyPass']) {
       const result = read(name, 'Zz9pw');
       const text = JSON.stringify(result);
       assert.ok(validate(result.doc).ok, file);
@@ -40,6 +48,8 @@ test('its value is hidden in each file, and nothing else changes', () => {
       assert.ok(text.includes(name) && text.includes('8080'), `${file} ${name}`);
     }
     for (const name of ['OLDPWD', 'PWD_TTL', 'CWD']) assert.ok(JSON.stringify(read(name, 'Zz9pw')).includes('Zz9pw'), `${file} ${name}`);
+    // A dotenv file hides any name that holds PASS.
+    if (file !== 'dotenv') for (const name of ['FLAGS_TO_PASS', 'by_pass', 'BYPASS', 'COMPASS']) assert.ok(JSON.stringify(read(name, 'Zz9pw')).includes('Zz9pw'), `${file} ${name}`);
     // In a just file "$(OTHER)" is a text, not a reference.
     if (!file.startsWith('just')) assert.ok(JSON.stringify(read('DB_PWD', '$(OTHER)')).includes('$(OTHER)'), `${file} reference`);
   }
