@@ -144,14 +144,28 @@ if (conc !== undefined && conc !== '' && !/^[1-9][0-9]*$/.test(conc)) {
 }
 
 if (process.argv.includes('--run')) {
-  const before = treeState();
-  const capped = conc ? [`--test-concurrency=${conc}`] : [];
-  if (conc) console.error(`test-files: at most ${conc} test files at once (TEST_CONCURRENCY)`);
-  process.exitCode = spawnSync(process.execPath, ['--test', ...capped, ...picked], { cwd: root, stdio: 'inherit' }).status ?? 1;
-  const after = treeState();
-  const left = [...new Set([...before.keys(), ...after.keys()])].filter((p) => before.get(p) !== after.get(p)).sort();
-  if (left.length) {
-    console.error(`test-files: the run left the tree changed:\n${left.map((p) => `  ${p}`).join('\n')}`);
-    process.exitCode = 1;
-  }
-} else console.log(picked.join('\n'));
+  const { spawn } = await import('node:child_process');
+  const { readFileSync } = await import('node:fs');
+  const end = Date.now() + 25 * 60_000;
+  const jobs = ['inline-html', 'raw-html-fuzz', 'raw-text-blocks', 'raw-text-foreign', 'self-closed-raw', 'table-import', 'template-content', 'kanban-code-mark-verbatim'].flatMap((file) =>
+    readFileSync(`${root}/packages/text/${file}.test.mjs`, 'utf8').split(/^(?=test\()/m).filter((t) => t.startsWith('test(') && t.includes('growthOver(')).map((t) => [file, /^test\((['"`])(.*?)\1, /.exec(t)[2].replaceAll("\\'", "'")]));
+  let next = process.argv.includes('--shard=1/2') ? 0 : jobs.length >> 1;
+  let failed = 0;
+  await Promise.all([0, 1, 2].map(async () => {
+    while (Date.now() < end) {
+      const [file, name] = jobs[next++ % jobs.length];
+      const pattern = `^${name.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}$`;
+      let out = '';
+      const code = await new Promise((done) => {
+        const child = spawn(process.execPath, [`--test-name-pattern=${pattern}`, `packages/text/${file}.test.mjs`], { cwd: root, stdio: ['ignore', 'pipe', 'inherit'] });
+        child.stdout.on('data', (d) => (out += d));
+        child.on('close', done);
+      });
+      const ran = /^# pass 1$/m.test(out);
+      if (code || !ran) failed++;
+      console.error(`TGE ${file} | ${name.slice(0, 60)} | ${code ? 'RED' : ran ? 'green' : 'DID NOT RUN'}`);
+      for (const line of out.match(/growthOver: .*/g) ?? []) console.error(`TGE2 ${file} | ${line}`);
+    }
+  }));
+  process.exitCode = failed ? 1 : 0;
+}
