@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // fromPyRequirements shows a password in an address hidden in its doc and its notices, and what it hid itself stays
-// hidden: the masking reads the finished doc only (masked-doc.js). A file with no password in an address reads as it
+// hidden: a login is hidden in one piece before a part of an address is taken (hideLogin), then the shared masking
+// reads the finished doc (masked-doc.js). A file with no password in an address reads as it
 // did. URL masking that cannot finish is a usage failure, never a throw (decision 0022). Synthetic values only.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -20,9 +21,9 @@ const [A, B] = HALVES;
 
 test('a password in an address is hidden in every place, with the signs such an address can hold', () => {
   const addresses = [`https://ghp_${A}${B}@h.example.test/x`, `https://a.example.test/x|https://bob:${A}${B}@h.example.test/x`, `git+https://bob:${A}${B}@h.example.test/x.git@v1#egg=x`, `https://bob:${A}${'a'.repeat(300)}${B}@h.example.test/x`];
-  for (const sign of ['', '/', '%', ':', '{', '}', '$', '&', '+', '=']) {
+  for (const sign of ['', '/', '?', '#', '%', '@', '//', ':', '{', '}', '$', '&', ';', '+', '=']) {
     for (const host of ['h.example.test/x', 'h.example.test:8443/x', '[::1]:8080/x']) addresses.push(`https://bob:${A}${sign}${B}@${host}`);
-    if (sign !== '&') addresses.push(`https://h.example.test/x?token=${A}${sign}${B}&b=2`, `https://h.example.test/x?a=1&sig=${A}${sign}${B}`);
+    if (!/[&;#]/.test(sign)) addresses.push(`https://h.example.test/x?token=${A}${sign}${B}&b=2`, `https://h.example.test/x?a=1&sig=${A}${sign}${B}`);
   }
   let tried = 0;
   for (const place of PLACES) {
@@ -46,6 +47,37 @@ test('a comment, a file name and the words around an address are hidden alike', 
   assert.equal(row('pkg==1\n    # via §')[4][0].value, shown);
   assert.equal(row('pkg @ §')[1][0].value, 'https://(hidden)@h.example.test/x?token=(hidden)');
   assert.deepEqual(at('-r §', address).doc.blocks.at(-1).items[0].content, [{ type: 'text', value: 'Requirements from ' }, { type: 'code', value: shown }, { type: 'text', value: ' (not read)' }]);
+});
+
+test('a name, a host and a marker are read from an address without its login', () => {
+  const doc = (text) => fromPyRequirements(text).doc;
+  const row = (text) => doc(text).blocks[1].rows[0].map((cell) => cell[0]?.value ?? '');
+  for (const sign of ['', '/', '?', '#', '@', ';', ',', '//']) {
+    const host = `https://bob:${A}${sign}${B}@h.example.test`;
+    for (const [text, name] of [[host, 'h.example.test'], [`-e git+${host}`, 'h.example.test'], [`${host}/pkg-1.0.whl`, 'pkg'], [`${host}/pkg.whl#egg=other`, 'other']]) assert.equal(row(text)[0], name, text);
+    assert.deepEqual(row(`pkg @ ${host}/pkg.whl ; python_version > "3"`), ['pkg', 'https://(hidden)@h.example.test/pkg.whl', '', 'python_version > "3"', '', '']);
+    // With a / ? or # in the login, what comes before that sign is no host.
+    for (const option of ['-i ', '--index-url=', '--extra-index-url ', '--find-links ']) {
+      const said = JSON.stringify(doc(`${option}${host}/simple`));
+      assert.ok(said.includes(/[/?#]/.test(sign) ? '(hidden)"' : 'h.example.test"') && !said.includes('bob') && !HALVES.some((half) => said.includes(half)), said);
+    }
+  }
+  assert.equal(row(`https://ghp_${A}1@h.example.test`)[0], 'h.example.test');
+  assert.equal(row(`pkg @ https://a:${A};x@h.example.test/a https://b:${B};y@h.example.test/b`)[3], '');
+});
+
+test('a login stays hidden when a field of the query holds an @', () => {
+  for (const login of [`${A}:pw`, `${A}:`, A]) {
+    for (const query of ['?token=foo@bar', '?a=1&token=foo@bar', '?password=a@b.example']) {
+      const address = `https://${login}@h.example.test${query}`;
+      for (const place of ['pkg @ §', '§', '-e §', '--index-url §', '-i §', '--extra-index-url §', '--find-links §']) {
+        const said = JSON.stringify(at(place, address));
+        assert.ok(!said.includes(A) && !said.includes('bar') && !said.includes('b.example'), said);
+        assert.ok(said.includes('h.example.test'), said);
+      }
+    }
+  }
+  for (const option of ['--index-url', '--find-links']) assert.ok(JSON.stringify(at(`${option} §`, 'https://${HOST}:${PORT}/@x')).includes('${HOST}:${PORT}"'));
 });
 
 test('what the reader hides stays hidden beside any address', () => {
@@ -78,7 +110,7 @@ test('common lines with no password are shown as written', () => {
 });
 
 test('a long address and many addresses are read in linear time', () => {
-  for (const text of [`https://bob:${'x'.repeat(1_000_000)}@h.example.test`, 'https://a:b@h/x?token=q '.repeat(40_000), 'https://a:b@h/x?token=q|'.repeat(40_000)]) underBudget(500, () => at('pkg==1 # §', text));
+  for (const text of [`https://bob:${'x'.repeat(1_000_000)}@h.example.test`, 'https://a:b@h/x?token=q '.repeat(40_000), 'https://a:b@h/x?token=q|'.repeat(40_000), `https://a:b@h/x?${'token=1&'.repeat(125_000)}`]) for (const place of ['pkg==1 # §', 'pkg @ §', '-i §']) underBudget(500, () => at(place, text));
 });
 
 test('URL masking that cannot finish is a usage failure, not a throw (decision 0022)', () => {
