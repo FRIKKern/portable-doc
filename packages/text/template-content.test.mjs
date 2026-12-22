@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import MarkdownIt from 'markdown-it';
 import { parseFragment } from 'parse5';
-import { growthRatio } from '../../scripts/lib/growth-ratio.mjs';
+import { growthOver } from '../../scripts/lib/growth-ratio.mjs';
 import { threadMicros } from '../../scripts/lib/thread-cpu.mjs';
 import { seeded } from './import-work-cases.mjs';
 import { fromMarkdown } from './index.js';
@@ -399,7 +399,9 @@ test('templates and early ends scale with the source length', () => {
     [(n) => `<template>\n\n${'w1x <b>x</b> [a](u) *e*\n\n'.repeat(n)}`, 1],
     [(n) => `w0x ${'<!-- a --!> w1x --> '.repeat(n)}`, 4],
     [(n) => `<div>\n${'<!-- a --!> w1x <!--> w2x <!---> w3x '.repeat(n)}\n</div>`, 8],
-    [(n) => `<div>\n${'<!-- a --> w1x '.repeat(n)}<!-- z --!>\n</div>`, 8],
+    // At 4000 to 16000 repetitions a square of one fast scan at each tag cost less than the linear work, and read over
+    // 6x in 14 of 136 runs on GitHub's ubuntu runners. So it is measured four times larger.
+    [(n) => `<div>\n${'<!-- a --> w1x '.repeat(n)}<!-- z --!>\n</div>`, 32],
     [(n) => `<div>\n${'<g ="> w1x <g a=b="> w2x <i title="x>y"> '.repeat(n)}\n</div>`, 8],
     [(n) => `w0x ${'<? a > w1x ?> '.repeat(n)}`, 4],
     [(n) => 'w0x <svg><template>w1x</template></svg> <select><title>x</title></select> '.repeat(n), 1],
@@ -420,8 +422,9 @@ test('templates and early ends scale with the source length', () => {
       return threadMicros(() => fromMarkdown(source));
     };
     measure(250);
-    // Linear is 4x; quadratic would be 16x. growthRatio reads it from paired runs (decision 0020).
-    const ratio = growthRatio(measure, 500, 2000);
+    // Linear is 4x; quadratic would be 16x. growthOver reads it from paired runs (decision 0020), and once more
+    // from three times as many when the first reading is 6x or over.
+    const ratio = growthOver(6, measure, 500, 2000);
     assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
   }
 });

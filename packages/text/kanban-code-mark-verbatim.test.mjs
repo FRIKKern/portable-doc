@@ -4,7 +4,7 @@
 // A literal marker prefix in any field must survive, even when another field starts with a marker suffix.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { growthRatio } from '../../scripts/lib/growth-ratio.mjs';
+import { growthOver } from '../../scripts/lib/growth-ratio.mjs';
 import { threadMicros } from '../../scripts/lib/thread-cpu.mjs';
 import { writer } from './writers/kanban.js';
 
@@ -126,7 +126,7 @@ test('repeating every private-use character and a run of braces costs under 6x f
     }
   };
   for (const [label, makePrefix] of prefixes) {
-    const ratio = growthRatio((n) => measure(n, makePrefix), small, large);
+    const ratio = growthOver(6, (n) => measure(n, makePrefix), small, large);
     const before = peak(small, makePrefix);
     const after = peak(large, makePrefix);
     t.diagnostic(`${label}: 4x card took ${ratio.toFixed(2)}x CPU, peak replacement lengths ${before} and ${after}`);
