@@ -15,7 +15,7 @@
 import { OPENS, call, hidden, tokens, unsecret } from './brewfile-import.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
-import { maskDoc } from './masked-doc.js';
+import { hideInText, maskDoc } from './masked-doc.js';
 import { maskedImport } from './url-secret.js';
 import { safeUrl } from './util.js';
 
@@ -98,7 +98,7 @@ function read(source, limits, { title } = {}) {
     if (o.word !== 'gem') return keep(o.lines, o.line);
     const frame = frames.at(-1);
     const own = (k) => got.opts.filter(([key]) => key === k || key === `${k}s`).map(([, v]) => v.text);
-    const key = [...new Set([...frame.groups, ...own('group').join(', ').split(/,\s*/).filter(Boolean)])].join(', ');
+    const key = [...new Set([...frame.groups, ...own('group').map((s) => hideInText(s)).join(', ').split(/,\s*/).filter(Boolean)])].join(', ');
     const rest = got.opts.filter(([k]) => !['require', 'group', 'groups', 'platform', 'platforms', ...SOURCE_KEYS].includes(k));
     const from = got.opts.some(([k]) => SOURCE_KEYS.includes(k)) ? whence(got.opts) : (frame.from ?? []);
     if (!groups.has(key)) groups.set(key, []);

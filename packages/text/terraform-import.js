@@ -17,7 +17,7 @@
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
-import { maskDoc } from './masked-doc.js';
+import { hideInText, maskDoc } from './masked-doc.js';
 import { maskedImport } from './url-secret.js';
 import { safeUrl } from './util.js';
 
@@ -31,7 +31,10 @@ const CUT = "The rest of this module was not read: the import's work budget ran 
 // Blanks and line comments (skipped); a line end; /*; a string; a heredoc; a name; a number; a punctuator.
 const TOKEN = /([ \t\r\uFEFF]+|#[^\n]*|\/\/[^\n]*)|(\n)|(\/\*)|(")|<<(-?)([A-Za-z_][\w-]*)[ \t]*\r?\n|([A-Za-z_][\w-]*)|(\d[\d.]*(?:[eE][+-]?\d+)?)|(==|!=|<=|>=|&&|\|\||=>|\.\.\.|[-+*/%!<>=?:.,(){}[\]])/y;
 // An expression that names a value (${var.token}, ${urlencode(var.token)}): no password to hide.
-const EXPRESSIONS = /^(?:\${1,2}\{[\w.()[\]*-]+\})+$/;
+const EXPRESSIONS = /^(?:\$\{[\w.()[\]*-]+\})+$/;
+// $${a} is the text ${a}, no reference. An address with one is masked here, while the two can be told apart.
+const escaped = (s) => s.includes('$${');
+const masked = (s) => (escaped(s) ? hideInText(s, EXPRESSIONS) : s);
 
 // A variable or an object's field named so holds a secret.
 const SECRET_NAME = /(?:password|passwd|pwd|secret|token|(?:api|access|secret|private)[_-]?key)$/i;
@@ -100,14 +103,14 @@ function tokenize(src, meter) {
     } else if (m[4]) {
       end = stringEnd(src, at, meter);
       if (end < 0) return stopped(end === -2 ? { budget: true } : { why: 'a string that is never closed' });
-      tok = { k: 'str', v: unquote(src.slice(at, end)) };
+      tok = { k: 'str', v: unquote(masked(src.slice(at, end))) };
     } else if (m[6]) {
       const close = new RegExp(`^[ \\t]*${m[6]}[ \\t]*\\r?$`, 'gm');
       close.lastIndex = end;
       const found = close.exec(src);
       if (!meter.spend(TOKEN_WORK + (found ? found.index + found[0].length : src.length) - at)) return stopped({ budget: true });
       if (!found) return stopped({ why: `a heredoc <<${m[6]} that is never closed` });
-      tok = { k: 'str', v: literal(heredocValue(src.slice(end, Math.max(end, found.index - 1)), m[5] === '-')) };
+      tok = { k: 'str', v: literal(heredocValue(masked(src.slice(end, Math.max(end, found.index - 1))), m[5] === '-')) };
       end = found.index + found[0].length;
     } else if (!m[1]) tok = { k: m[2] ? 'nl' : m[7] ? 'name' : m[8] ? 'num' : 'punct', v: m[0] };
     if (!meter.spend(TOKEN_WORK + (m[4] || m[6] ? 0 : end - at))) return stopped({ budget: true });
@@ -176,13 +179,16 @@ function shownDefault({ raw, toks }, secret) {
   for (let i = 0; i < toks.length; i++) {
     const { k, v, end } = toks[i];
     const is = (signs) => k === 'punct' && signs.includes(v);
+    // The sign after a name, past the line ends a comment between them holds.
+    let sign = i + 1;
+    if (part === 'name' && k !== 'nl') while (toks[sign]?.k === 'nl') sign++;
     if (is('([{')) (open.push([all, own]), (all = own), (part = 'name'));
     else if (is(')]}')) ([all, own] = open.pop() ?? [all, own]), (part = 'value');
     else if (is(',') || (k === 'nl' && part === 'value' && open.length)) (own = all), (part = 'name');
-    else if (part === 'name' && k !== 'nl' && toks[i + 1]?.k === 'punct' && '=:'.includes(toks[i + 1].v)) (own = all || SECRET_NAME.test(v)), (part = '=');
+    else if (part === 'name' && k !== 'nl' && toks[sign]?.k === 'punct' && '=:'.includes(toks[sign].v)) (own = all || SECRET_NAME.test(v)), (part = '=');
     else if (k !== 'nl' && !(part === '=' && is('=:'))) {
       part = 'value';
-      if (k === 'str' && own && v && !EXPRESSIONS.test(v)) (out += `${raw.slice(at - start, toks[i].at - start)}(hidden)`), (at = end);
+      if (k === 'str' && own && v && (!EXPRESSIONS.test(v) || escaped(raw.slice(toks[i].at - start, end - start)))) (out += `${raw.slice(at - start, toks[i].at - start)}(hidden)`), (at = end);
     }
   }
   return out + raw.slice(at - start);

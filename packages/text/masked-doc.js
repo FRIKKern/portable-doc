@@ -10,6 +10,20 @@ const VARIABLES = /^(?:#\{[^{}]*\}|\$?\{(?:[A-Z][A-Z\d_]*|[a-z][a-z_.]*)\}|\$(?:
 const IPV6_REST = /^[\da-f:.]*(?:%[\w.~%-]+)?\](?=(?::[^\s/?#@[\]]*)?(?:[/?#\s"'`<>,|;)}]|$))/i;
 // What only a regular expression holds: ^ at its start or in a group, \, [^, .* or .+, and (?.
 const REGEX = /(?:^|[~*(|])\^|\\|\[\^|\.[*+]|\(\?/;
+// A string in quotes, its \ escapes in it.
+const QUOTED = /"([^"\\]*(?:\\.[^"\\]*)*)"/ys;
+
+// The shared masking reads quoted text with an optional reader, which stops without a word at its limit (decision
+// 0023). So an address in quotes is read on its own too: past a limit it refuses, as one without quotes does (0022).
+// The shortest address past one (33 inside each other) is over 250 characters.
+function refuseQuoted(text) {
+  for (let at = text.indexOf('"'); at !== -1; at = text.indexOf('"', QUOTED.lastIndex)) {
+    QUOTED.lastIndex = at;
+    const [, value] = QUOTED.exec(text) ?? [];
+    if (value === undefined) return;
+    if (value.length > 250 && /^[a-z][a-z\d+.-]*:\\?\/\\?\//i.test(value)) urlPasswords(value.replace(/\\\//g, '/'));
+  }
+}
 
 /**
  * `text` with the passwords the shared masking (url-secret.js) finds in its addresses shown as (hidden). `variables`
@@ -18,6 +32,7 @@ const REGEX = /(?:^|[~*(|])\^|\\|\[\^|\.[*+]|\(\?/;
 export function hideInText(text, variables, inAddress = false) {
   // No address, or none with a user or a field in it.
   if (!inAddress && (!text.includes('/') || !(text.includes('@') || (text.includes('=') && /[?&;][\w.%~-]*=/.test(text))))) return text;
+  if (text.length > 250) refuseQuoted(text);
   let out = '';
   let at = 0;
   let from = 0;
