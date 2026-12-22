@@ -22,7 +22,7 @@ const at = (place, address) => fromNginx(place.replaceAll('§', () => address), 
 const HALVES = ['Synth9pwQ', 'Zeta7kvRm'];
 const [A, B] = HALVES;
 
-test('a password in an address is hidden in every place, whatever sign it holds', () => {
+test('a password in an address is hidden in every place, with the signs such an address can hold', () => {
   const addresses = [`https://ghp_${A}${B}@h.example.test/x`, `https://a.example.test/x|https://bob:${A}${B}@h.example.test`, `postgres://bob:${A}${B}@db:5432/x`, `https://john.doe:1234?${A}@h.example.test/x`, `https://bob:${A}${'a'.repeat(300)}${B}@h.example.test`];
   for (const sign of ['', '/', '?', '#', ',', '%', ':', '{', '}', '$', '&', ';', '+', '=']) {
     for (const host of ['h.example.test/x', 'h.example.test:8443', '[::1]:8080/x']) addresses.push(`https://bob:${A}${sign}${B}@${host}`);
