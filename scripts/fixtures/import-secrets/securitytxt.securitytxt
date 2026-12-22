@@ -1,0 +1,5 @@
+Contact: https://example.com/report?k=@@aws-key@@
+Contact: mailto:security@example.com
+Expires: 2030-01-01T00:00:00Z
+Service: @@api-key@@
+Policy: https://example.com/@@github-token@@/policy

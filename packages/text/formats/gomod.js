@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // A Go module file (go.mod), read as text: go is never run, no proxy or VCS is contacted and no replaced path is read. One row of portable-doc import's table (packages/cli/import-formats.js): this file is the whole of it.
 import { fromGoMod } from '../gomod-import.js';
+import { hidesKeys } from '../hides-keys.js';
 
 export const format = {
   order: 268,
@@ -10,7 +11,7 @@ export const format = {
   // No other format ends in .mod; go.mod comes by its ending, or by --from gomod under another name.
   root: (text, end) => end === 'mod',
   browser: true,
-  read: (text, { name, limits } = {}) => fromGoMod(text, limits, { title: typeof name === 'string' ? name.replace(/^.*[/\\]/, '') : undefined }),
+  read: hidesKeys((text, { name, limits } = {}) => fromGoMod(text, limits, { title: typeof name === 'string' ? name.replace(/^.*[/\\]/, '') : undefined })),
   help: `A Go module file (go.mod, or another name with --from gomod) imports as a module reference doc, read as
 text: go is never run, no proxy or VCS is contacted and no replaced path is read. The module path is the
 title, a "// Deprecated:" comment on it a warning callout; a facts table of module, go, toolchain, godebug

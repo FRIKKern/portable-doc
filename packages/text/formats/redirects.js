@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // A Netlify or Cloudflare Pages _redirects file, read as text: no address is requested and nothing is deployed. No other format ends in .redirects, so it needs no root rule. One row of portable-doc import's table (packages/cli/import-formats.js): this file is the whole of it.
+import { hidesKeys } from '../hides-keys.js';
 import { fromRedirects } from '../redirects-import.js';
 
 export const format = {
@@ -8,7 +9,7 @@ export const format = {
   name: '_redirects file',
   ends: ['redirects'],
   browser: true,
-  read: (text, { name, limits } = {}) => fromRedirects(text, limits, { title: (typeof name === 'string' && name.replace(/^.*[/\\]/, '')) || undefined }),
+  read: hidesKeys((text, { name, limits } = {}) => fromRedirects(text, limits, { title: (typeof name === 'string' && name.replace(/^.*[/\\]/, '')) || undefined })),
   help: `A Netlify or Cloudflare Pages _redirects file (.redirects, or a file named _redirects with --from
 redirects) imports as a redirects doc titled by its file name: a line saying rules apply top to bottom and the
 first match wins, then a table in file order of each rule's source (* splats, :placeholders and query matches

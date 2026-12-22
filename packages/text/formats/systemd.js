@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // A systemd unit file (.service, .timer, .socket or .path). One row of portable-doc import's table (packages/cli/import-formats.js): this file is the whole of it.
+import { hidesKeys } from '../hides-keys.js';
 import { UNIT_ROOT, fromSystemd } from '../systemd-import.js';
 
 export const format = {
@@ -9,7 +10,7 @@ export const format = {
   ends: ['service', 'timer', 'socket', 'path'],
   root: (text) => UNIT_ROOT.test(text),
   browser: true,
-  read: (text, { name, limits } = {}) => fromSystemd(text, limits, { name }),
+  read: hidesKeys((text, { name, limits } = {}) => fromSystemd(text, limits, { name })),
   help: `A systemd unit file (.service, .timer, .socket or .path, with a [Unit], [Service], [Timer], [Socket], [Path]
 or [Install] line) imports as a service reference doc titled by the unit name and its Description: a heading and a
 table of key, value and note per section, the # comments right above a key as its note. [Unit] Documentation

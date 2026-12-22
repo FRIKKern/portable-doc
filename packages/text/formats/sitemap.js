@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // A sitemap (sitemaps.org 0.9), read as text: no page or child sitemap is fetched. One row of portable-doc import's table (packages/cli/import-formats.js): this file is the whole of it.
 import { fromSitemap } from '../sitemap-import.js';
+import { hidesKeys } from '../hides-keys.js';
 
 export const format = {
   order: 269,
@@ -12,7 +13,7 @@ export const format = {
   root: (text, end) => end === 'sitemap',
   text: true,
   browser: true,
-  read: (text, { limits } = {}) => fromSitemap(text, limits),
+  read: hidesKeys((text, { limits } = {}) => fromSitemap(text, limits)),
   help: `A sitemap (sitemap.xml by --from sitemap, or .sitemap; sitemaps.org 0.9) imports as a site map doc titled by
 its host: a facts table of the pages, image, video and news entries and the newest and oldest lastmod; then the
 pages of a <urlset> grouped by path, a heading per path segment nested up to 6 levels, each group a table of its

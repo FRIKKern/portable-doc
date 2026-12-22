@@ -3,6 +3,7 @@
 // is one vercel.json has and one is its own (redirects, rewrites, headers, cleanUrls...), so it never takes a doc, a
 // package.json or another export's JSON. Nothing is deployed, requested or evaluated. One row of portable-doc
 // import's table (packages/cli/import-formats.js): this file is the whole of it.
+import { hidesKeys } from '../hides-keys.js';
 import { fromVercel, vercelRoot } from '../vercel-import.js';
 
 export const format = {
@@ -13,7 +14,7 @@ export const format = {
   ends: ['vercel', 'json'],
   root: (text, end) => end === 'vercel' || vercelRoot(text),
   browser: true,
-  read: (text, { name, limits } = {}) => fromVercel(text, limits, { title: (typeof name === 'string' && name.replace(/^.*[/\\]/, '')) || undefined }),
+  read: hidesKeys((text, { name, limits } = {}) => fromVercel(text, limits, { title: (typeof name === 'string' && name.replace(/^.*[/\\]/, '')) || undefined })),
   help: `A Vercel vercel.json (a .json whose root has a Vercel $schema or only vercel.json's own keys; convert --from
 vercel) imports as a deployment reference doc titled by its file name: a facts table (framework, build command,
 output directory, clean URLs, trailing slash); Redirects as a table in file order (source, destination, status,

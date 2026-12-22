@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // A Homebrew Brewfile, read as text and never evaluated. One row of portable-doc import's table (packages/cli/import-formats.js): this file is the whole of it.
 import { fromBrewfile } from '../brewfile-import.js';
+import { hidesKeys } from '../hides-keys.js';
 
 export const format = {
   order: 266,
@@ -10,7 +11,7 @@ export const format = {
   // No other format ends in .brewfile; a file named Brewfile comes by --from brewfile.
   root: (text, end) => end === 'brewfile',
   browser: true,
-  read: (text, { name, limits } = {}) => fromBrewfile(text, limits, { title: typeof name === 'string' ? name.replace(/^.*[/\\]/, '') : undefined }),
+  read: hidesKeys((text, { name, limits } = {}) => fromBrewfile(text, limits, { title: typeof name === 'string' ? name.replace(/^.*[/\\]/, '') : undefined })),
   help: `A Homebrew Brewfile (*.brewfile, or a file named Brewfile with --from brewfile) imports as a machine setup
 doc titled by its file name, read as text: brew bundle never runs and no line is evaluated. A table per kind, in
 written order: Taps (with their address, its user and password left out), Formulae, Casks, App Store (mas apps

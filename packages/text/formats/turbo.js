@@ -2,6 +2,7 @@
 // A Turborepo turbo.json: a .json file only when it holds a turbo $schema, or a tasks or pipeline key with
 // task settings in it, so it never takes a doc, a package.json or another export's JSON. One row of
 // portable-doc import's table (packages/cli/import-formats.js): this file is the whole of it.
+import { hidesKeys } from '../hides-keys.js';
 import { fromTurbo, turboRoot } from '../turbo-import.js';
 
 export const format = {
@@ -12,7 +13,7 @@ export const format = {
   ends: ['turbo', 'json'],
   root: (text, end) => end === 'turbo' || turboRoot(text),
   browser: true,
-  read: (text, { name, limits } = {}) => fromTurbo(text, limits, { title: typeof name === 'string' && name ? name.replace(/^.*[/\\]/, '') : 'turbo.json' }),
+  read: hidesKeys((text, { name, limits } = {}) => fromTurbo(text, limits, { title: typeof name === 'string' && name ? name.replace(/^.*[/\\]/, '') : 'turbo.json' })),
   help: `A Turborepo turbo.json (a .json with a turbo $schema, or a tasks or pipeline key holding dependsOn, outputs or
 persistent; convert --from turbo; comments and trailing commas allowed) imports as a build pipeline doc: the file's
 name as the title; a facts table ($schema, extends, globalDependencies, globalEnv); Tasks as a table in the file's

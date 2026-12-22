@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    // Shared with @@github-token@@
+    "strict": true,
+    "service": "@@api-key@@",
+    "plugins": [{ "name": "acme", "note": "@@aws-key@@" }]
+  },
+  "include": ["src"]
+}

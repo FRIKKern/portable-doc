@@ -3,6 +3,7 @@
 // dependencies, exports or bin key, so it never takes a doc, an OpenAPI file or another export's JSON. One row of
 // portable-doc import's table (packages/cli/import-formats.js): this file is the whole of it.
 import { stem } from '../format-kit.js';
+import { hidesKeys } from '../hides-keys.js';
 import { fromPackageJson, packageJsonRoot } from '../packagejson-import.js';
 
 export const format = {
@@ -13,7 +14,7 @@ export const format = {
   ends: ['packagejson', 'json'],
   root: (text, end) => end === 'packagejson' || packageJsonRoot(text),
   browser: true,
-  read: (text, { name, limits } = {}) => fromPackageJson(text, limits, { title: stem(name) }),
+  read: hidesKeys((text, { name, limits } = {}) => fromPackageJson(text, limits, { title: stem(name) })),
   help: `An npm package.json (a .json whose root has name, version and scripts, dependencies, exports or bin; convert
 --from packagejson) imports as a package reference doc: name and version as the title, the description first, then a
 facts table (license, homepage, repository, type, main, types, private, workspaces); Scripts as a table of each name

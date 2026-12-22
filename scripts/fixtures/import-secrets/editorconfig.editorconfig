@@ -1,0 +1,9 @@
+root = true
+
+# Shared with @@github-token@@
+[*]
+indent_style = space
+service = @@api-key@@
+
+[*.md]
+note = @@aws-key@@

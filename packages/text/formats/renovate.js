@@ -2,6 +2,7 @@
 // A Renovate config: a .renovaterc, or a .json only when its root has a Renovate $schema, a packageRules key or an
 // extends list opening with a Renovate preset, so it never takes a doc, a package.json or another export's JSON. One
 // row of portable-doc import's table (packages/cli/import-formats.js): this file is the whole of it.
+import { hidesKeys } from '../hides-keys.js';
 import { fromRenovate, renovateRoot } from '../renovate-import.js';
 
 export const format = {
@@ -12,7 +13,7 @@ export const format = {
   ends: ['renovaterc', 'json'],
   root: (text, end) => end === 'renovaterc' || renovateRoot(text),
   browser: true,
-  read: (text, { name, limits } = {}) => fromRenovate(text, limits, { title: typeof name === 'string' && name ? name.replace(/^.*[/\\]/, '') : undefined }),
+  read: hidesKeys((text, { name, limits } = {}) => fromRenovate(text, limits, { title: typeof name === 'string' && name ? name.replace(/^.*[/\\]/, '') : undefined })),
   help: `A Renovate config (a .renovaterc, or a renovate.json whose root has Renovate's $schema, packageRules or an
 extends list of Renovate presets; convert --from renovate; comments and trailing commas allowed) imports as a
 dependency update policy doc titled by its file name: a facts table (extends presets, timezone, schedule as written

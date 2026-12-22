@@ -10,7 +10,7 @@ import { fromCaddyfile } from './caddyfile-import.js';
 import { fromGemfile } from './gemfile-import.js';
 import { hideAll, hideInText } from './masked-doc.js';
 import { fromNginx } from './nginx-import.js';
-import { KEY_SHAPES, fieldSpans, keySpans } from './plain-keys.js';
+import { KEY_SHAPES, fieldSpans, importedKeySpans, keySpans } from './plain-keys.js';
 import { fromPodfile } from './podfile-import.js';
 import { fromPyRequirements } from './pyrequirements-import.js';
 import { fromTerraform } from './terraform-import.js';
@@ -73,8 +73,9 @@ function sample(source) {
 }
 
 const HIDDEN = '(hidden)';
-const KEY = new RegExp(`(?<![\\w-])(?:${KEY_SHAPES.join('|')})[\\w-]*`, 'y');
+const KEY = new RegExp(`${KEY_SHAPES.at(-1)}|(?:(?<![\\w-])|(?<=\\\\[nrt]|-----))(?:${KEY_SHAPES.join('|')})[\\w-]*`, 'y');
 const VALUE = /[^&;#\s"'`<>\\]+/y;
+const PRIVATE_KEY = new RegExp(KEY_SHAPES.at(-1), 'g');
 /**
  * Where a piece of `text` that begins at `at` may end when it is one to take away: a key, whole, or the value of a
  * secret field in an address, up to the next address of a list, with or without what closes something after it.
@@ -83,10 +84,12 @@ function mayEnd(text, at) {
   const ends = [];
   KEY.lastIndex = at;
   const key = KEY.exec(text)?.[0];
-  if (key?.startsWith('-----')) {
-    const line = text.indexOf('-----', text.indexOf('-----END', at + key.length) + 8);
-    ends.push(text.includes('-----END', at + key.length) && line !== -1 ? line + 5 : text.length);
-  } else if (key && !/^sk-\D*$/.test(key)) ends.push(at + key.length);
+  const lastLine = (from) => {
+    const line = text.indexOf('-----', text.indexOf('-----END', from) + 8);
+    return text.includes('-----END', from) && line !== -1 ? line + 5 : text.length;
+  };
+  if (key?.startsWith('-----')) ends.push(lastLine(at + key.length));
+  else if (key && !/^sk-\D*$/.test(key)) ends.push(at + key.length);
   const word = /[^\s"'`<>]*$/.exec(text.slice(0, at))[0];
   const name = /[?&;]([^&;=]*)=$/.exec(word)?.[1];
   if (name !== undefined && word.includes('/') && [name, ...name.split('?').slice(1)].some((n) => secret([...new URLSearchParams(`${n}=`).keys()][0] ?? ''))) {
@@ -99,13 +102,18 @@ function mayEnd(text, at) {
       if (!')]},.:'.includes(text[end - 1])) break;
     }
   }
-  return ends;
+  // A piece and a private key that begins inside it are hidden as one.
+  PRIVATE_KEY.lastIndex = at + 1;
+  const inside = ends.length ? PRIVATE_KEY.exec(text) : null;
+  return inside && inside.index < Math.max(...ends) ? [lastLine(PRIVATE_KEY.lastIndex)] : ends;
 }
+// The rest of a private key's first line.
+const FIRST_LINE = / [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----/y;
 /**
- * Whether `after` is `before` but for new (hidden)s, each in the place of one whole piece that mayEnd says to take. With
- * `inKey`, one that stands in a private key may take all of it.
+ * Whether `after` is `before` but for new (hidden)s, each in the place of one whole piece that mayEnd says to take. A
+ * (hidden) with the rest of a private key's first line right after it may take the rest of the key too, and no other may.
  */
-function onlyTakes(before, after, inKey = false) {
+function onlyTakes(before, after) {
   const pieces = after.split(HIDDEN);
   const tried = new Set();
   const fits = (from, i) => {
@@ -113,10 +121,14 @@ function onlyTakes(before, after, inKey = false) {
     tried.add(`${from} ${i}`);
     const at = from + pieces[i].length;
     if (i === pieces.length - 1) return at === before.length;
-    if (before.startsWith(HIDDEN, at) && fits(at + HIDDEN.length, i + 1)) return true;
-    if (inKey && before.startsWith(HIDDEN, at)) {
-      const line = before.indexOf('-----', before.indexOf('-----END', at) + 8);
-      if (fits(before.includes('-----END', at) && line !== -1 ? line + 5 : before.length, i + 1)) return true;
+    if (before.startsWith(HIDDEN, at)) {
+      if (fits(at + HIDDEN.length, i + 1)) return true;
+      FIRST_LINE.lastIndex = at + HIDDEN.length;
+      if (FIRST_LINE.test(before)) {
+        const close = before.indexOf('-----END', FIRST_LINE.lastIndex);
+        const line = close === -1 ? -1 : before.indexOf('-----', close + 8);
+        if (fits(line === -1 ? before.length : line + 5, i + 1)) return true;
+      }
     }
     return mayEnd(before, at).some((end) => fits(end, i + 1));
   };
@@ -186,27 +198,76 @@ test('a key is hidden wherever it stands: under any field name, in a path, in wo
 });
 
 test('all that differs from the first step is a (hidden) in the place of a key or a secret field', () => {
-  const pieces = [() => keys[pick(keys.length)], () => names[pick(names.length)], () => '=', () => '&', () => ';', () => '?', () => '/', () => '//', () => '://', () => '@', () => ':', () => '#', () => ',', () => '|', () => ' ', () => '"', () => "'", () => '\\', () => HIDDEN, () => '${NAME}', () => '{', () => '}', () => '%3D', () => 'http', () => 'h.example.test', () => '[::1]', () => 'word', () => 'token=x', () => 'sk-long-names-of-files-and-tools', () => `http://bob:pw@h.example.test/x?${names[pick(names.length)]}=Zz9pw&a=b`];
+  const pieces = [() => keys[pick(keys.length)], () => names[pick(names.length)], () => '=', () => '&', () => ';', () => '?', () => '/', () => '//', () => '://', () => '@', () => ':', () => '#', () => ',', () => '|', () => ' ', () => '"', () => "'", () => '\\', () => HIDDEN, () => '${NAME}', () => '{', () => '}', () => '%3D', () => 'http', () => '\\n', () => 'h.example.test', () => '[::1]', () => 'word', () => 'token=x', () => 'sk-long-names-of-files-and-tools', () => `http://bob:pw@h.example.test/x?${names[pick(names.length)]}=Zz9pw&a=b`];
   let differs = 0;
   for (let n = 0; n < 60_000; n++) {
     const text = Array.from({ length: 1 + pick(14) }, () => pieces[pick(pieces.length)]()).join('');
     const first = hideInText(text);
     const shown = hideAll(text);
     if (shown !== first) differs++;
-    assert.ok(onlyTakes(first, shown, text.includes('-----BEGIN')), `${text}\n${first}\n${shown}`);
+    assert.ok(onlyTakes(first, shown), `${text}\n${first}\n${shown}`);
   }
   assert.ok(differs > 10_000, `${differs} differ`);
+});
+
+test('each walk only adds: what the shapes find, and what each step hid, is hidden', () => {
+  const word = () => `W${pick(9000) + 1000}w`;
+  const start = ['ghp_123456789012345678901234567890123456', 'AKIAIOSFODNN7EXAMPLE', 'sk-abcdefghij0123456789xyz', 'glpat-abcdefghij0123456789', 'sk-long-names-of-files-and-tools'];
+  const pieces = [
+    word, word, word, () => start[pick(start.length)], () => start[pick(start.length)], () => '-----END', () => '-----', () => '-----END PRIVATE KEY-----', () => '-----BEGIN PRIVATE KEY-----', () => '-----BEGIN%20PRIVATE%20KEY-----', () => ' PRIVATE KEY-----', () => `${HIDDEN} PRIVATE KEY-----`,
+    () => HIDDEN, () => '%20', () => '\\n', () => '\n', () => '\\', () => ' ', () => ' ', () => '-', () => '_', () => '"', () => '(', () => 'https://h.example.test/x?token=', () => 'https://h.example.test/x?2fa_token=', () => '&b=', () => '@', () => 'https://bob:',
+  ];
+  const replaced = (text, spans) => {
+    let out = '';
+    let at = 0;
+    for (const { start: from, end } of spans) (out += text.slice(at, from) + HIDDEN), (at = end);
+    return out + text.slice(at);
+  };
+  const plain = (text) => (span) => !/^sk-\D*$/.test(text.slice(span.start, span.end));
+  let more = 0;
+  for (let n = 0; n < 60_000; n++) {
+    const text = Array.from({ length: 1 + pick(12) }, () => pieces[pick(pieces.length)]()).join('');
+    const found = importedKeySpans(text);
+    for (const [i, span] of found.entries()) assert.ok(span.start < span.end && span.start >= (found[i - 1]?.end ?? 0), text);
+    for (const { start: from, end } of keySpans(text).filter(plain(text))) assert.ok(found.some((span) => span.start <= from && span.end >= end), text);
+    // Each step on what the one before it left: no word one of them hides is shown.
+    const first = hideInText(text);
+    const second = replaced(first, fieldSpans(first));
+    const third = replaced(second, keySpans(second).filter(plain(second)));
+    const shown = hideAll(text);
+    const words = new Set(third.match(/W\d{4}w/g));
+    for (const one of shown.match(/W\d{4}w/g) ?? []) assert.ok(words.has(one), `${text}\n${third}\n${shown}`);
+    if (shown !== third) more++;
+  }
+  assert.ok(more > 1000, `${more} hide more`);
+});
+
+test('a key is hidden whatever stands right before it, and to its end', () => {
+  const [begin, end] = ['-----BEGIN PRIVATE KEY-----', '-----END PRIVATE KEY-----'];
+  const token = 'ghp_123456789012345678901234567890123456';
+  for (const [text, shown] of [
+    [`https://h.example.test/x?token=${begin} ${token}-----END-----Zz9pw`, `https://h.example.test/x?token=${HIDDEN}`],
+    [`see ${HIDDEN} PRIVATE KEY----- ${token}-----END-----Zz9pw`, `see ${HIDDEN}`],
+    [`a note\\n${begin}\\nZz9pw\\n${end}\\nmore`, `a note\\n${HIDDEN}\\nmore`], [`a note\\n${token} more`, `a note\\n${HIDDEN} more`],
+    [`${begin}Zz9pw${end}${begin}Zz9pw${end} more`, `${HIDDEN}${HIDDEN} more`], [`${begin}\\nZz9pw\\n${end}\\n${begin}\\nZz9pw\\n${end}`, `${HIDDEN}\\n${HIDDEN}`],
+    [`a note\\n${token}${begin} Zz9pw ${end} more`, `a note\\n${HIDDEN} more`], [`a note ${token}${begin} Zz9pw ${end} more`, `a note ${HIDDEN} more`],
+    [`${begin} Zz9pw ${end}${begin.slice(3)} Zz9pw ${end} more`, `${HIDDEN} more`], [`${begin} Zz9pw ${end}${token} more`, `${HIDDEN}${HIDDEN} more`], [`-----${begin} Zz9pw ${end}`, `-----${HIDDEN}`], [`https://h.example.test/x?k=${`${begin} Zz9pw ${end}`.replaceAll(' ', '%20')}&b=2`, `https://h.example.test/x?k=${HIDDEN}&b=2`],
+    [`sk-long-names-of-files-and-tools${begin} Zz9pw ${end} more`, `sk-long-names-of-files-and-tools${HIDDEN} more`],
+  ]) assert.equal(hideAll(text), shown, text);
+  assert.equal(hideAll('a note\\nsk-long-names-of-files-and-tools\\nnpm_config'), 'a note\\nsk-long-names-of-files-and-tools\\nnpm_config');
 });
 
 test('the check of that catches every way to get it wrong', () => {
   const url = 'see https://h.example.test/x?a=b&token=Zz9pw&c=d there';
   const key = `see ${keys.find((k) => k.startsWith('gh'))}, or not`;
   assert.ok(onlyTakes(url, url) && onlyTakes(url, url.replace('Zz9pw', HIDDEN)) && onlyTakes(key, `see ${HIDDEN}, or not`) && onlyTakes(`a ${HIDDEN} b`, `a ${HIDDEN} b`));
+  const cut = `a ${HIDDEN} PRIVATE KEY----- b -----END PRIVATE KEY----- c`;
+  assert.ok(onlyTakes(cut, cut) && onlyTakes(cut, `a ${HIDDEN} c`) && onlyTakes(cut.slice(0, 40), `a ${HIDDEN}`));
   for (const [what, before, wrong] of [
     ['a (hidden) put in for nothing', 'ab', `a${HIDDEN}b`], ['one put in beside another', `a ${HIDDEN} b`, `a ${HIDDEN}${HIDDEN} b`], ['one put in before a key', key, key.replace('see ', `see ${HIDDEN}`)],
     ['all is hidden', url, HIDDEN], ['all is hidden, with a key in it', key, HIDDEN], ['a word goes along', key, `see ${HIDDEN} or not`], ['the next field goes along', url, url.replace('Zz9pw&c=d', HIDDEN)],
     ['half a key is left', key, key.replace(/gh._.{9}/, HIDDEN)], ['half a value is left', url, url.replace('Zz9', HIDDEN)], ['an ordinary field is hidden', url, url.replace('a=b', `a=${HIDDEN}`)],
-    ['something hidden comes back', `a ${HIDDEN} b`, 'a pw b'], ['something hidden is lost', `a ${HIDDEN} b`, 'a  b'], ['a word is lost', 'a b c', 'a c'], ['a word is added', 'a b', 'a b c'], ['a name is hidden', 'sk-long-names-of-files-and-tools', HIDDEN],
+    ['something hidden comes back', `a ${HIDDEN} b`, 'a pw b'], ['what follows something hidden goes along', `a ${HIDDEN} b`, `a ${HIDDEN}`], ['what follows a private key goes along', cut, `a ${HIDDEN}`], ['a key elsewhere lets it', `${HIDDEN} b -----BEGIN PRIVATE KEY----- c`, HIDDEN], ['something hidden is lost', `a ${HIDDEN} b`, 'a  b'], ['a word is lost', 'a b c', 'a c'], ['a word is added', 'a b', 'a b c'], ['a name is hidden', 'sk-long-names-of-files-and-tools', HIDDEN],
   ]) assert.ok(!onlyTakes(before, wrong), what);
 });
 
@@ -240,6 +301,18 @@ test('a private key is hidden whole', () => {
   assert.ok(!JSON.stringify({ doc, notices }).includes('Zz9pw'));
 });
 
+test('a private key is hidden whole in notes, options and sources', () => {
+  const key = '-----BEGIN PRIVATE KEY----- Zz9pwBody Zz9pwMore -----END PRIVATE KEY-----';
+  for (const field of ['token', 'a=1&api_key', '2fa_token', 'k']) {
+    const text = `https://h.example.test/x?${field}=${key}`;
+    for (const file of [`pod "a", "1.0" # see ${text} there\n`, `# see ${text} there\npod "a", "1.0"\n`, `source "${text}"\npod "a", "1.0"\n`, `pod "a", :git => "${text}"\n`, `pod "a", "1.0", :note => "${text}"\n`, `target "b" do\n  source "${text}"\n  pod "a", "1.0"\nend\n`]) {
+      const { doc, notices } = fromPodfile(file);
+      assert.ok(validate(doc).ok, file);
+      assert.ok(!/Zz9pw|PRIVATE/.test(JSON.stringify({ doc, notices })), `${file}\n${JSON.stringify({ doc, notices })}`);
+    }
+  }
+});
+
 test('what is hidden already stays as it was written, and so does what closes something after it', () => {
   for (const mark of ['hidden', HIDDEN, '%28hidden%29']) {
     for (const field of ['key', 'token', 'a=1&access_token', '2fa_token']) {
@@ -268,7 +341,7 @@ test('ordinary text stays as it was', () => {
 });
 
 test('1 MB of any one of these pieces is read in linear time', () => {
-  for (const piece of ['?', '&', '=', '?a', '&2token', '&2token=x', '&2token=x)', 'http://', ',http', '/', '%32', 'sk-', 'eyJaaaaaaaaaa.', 'ghp_', '-----BEGIN ', '-----BEGIN PRIVATE KEY-----', '-----END', ')', '&2token=}', ' a/b?2token=x']) {
+  for (const piece of ['?', '&', '=', '?a', '&2token', '&2token=x', '&2token=x)', 'http://', ',http', '/', '%32', 'sk-', 'eyJaaaaaaaaaa.', 'ghp_', '-----BEGIN ', '-----BEGIN PRIVATE KEY-----', '(hidden) PRIVATE KEY-----', '(hidden) A ', '-----END', ')', '&2token=}', ' a/b?2token=x']) {
     const text = `http://h.example.test/x?a=1${piece.repeat(1_000_000 / piece.length)}`;
     underBudget(300, () => hideAll(text));
     underBudget(150, () => keySpans(text));

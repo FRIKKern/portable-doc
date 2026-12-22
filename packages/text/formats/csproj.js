@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // A .NET project file (.csproj, .fsproj, .vbproj), read as text: dotnet never runs and no import, project or package is read. One row of portable-doc import's table (packages/cli/import-formats.js): this file is the whole of it.
 import { fromCsproj } from '../csproj-import.js';
+import { hidesKeys } from '../hides-keys.js';
 
 export const format = {
   order: 268,
@@ -11,7 +12,7 @@ export const format = {
   root: (text, end) => ['csproj', 'fsproj', 'vbproj'].includes(end),
   text: true,
   browser: true,
-  read: (text, { name, limits } = {}) => fromCsproj(text, limits, { title: typeof name === 'string' ? name.replace(/^.*[/\\]/, '') : undefined }),
+  read: hidesKeys((text, { name, limits } = {}) => fromCsproj(text, limits, { title: typeof name === 'string' ? name.replace(/^.*[/\\]/, '') : undefined })),
   help: `A .NET project file (.csproj, .fsproj, .vbproj) imports as a project reference doc titled by its file name and
 Sdk, read as text: dotnet and MSBuild never run, no import, project or package is read or fetched, and $(Properties)
 stay as written. Every PropertyGroup property as a table of property, value and condition (a conditional group's

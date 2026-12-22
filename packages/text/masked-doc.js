@@ -3,7 +3,7 @@
 // (url-secret.js), then through steps that hide more of what looks like a key (plain-keys.js). They only put (hidden) in
 // the place of something, so what the importer hid stays hidden.
 
-import { fieldSpans, importedKeySpans } from './plain-keys.js';
+import { fieldSpans, importedKeySpans, union } from './plain-keys.js';
 import { SHOWN_HIDDEN, urlPasswords } from './url-secret.js';
 
 // A value that only names a variable, or is hidden already: no password to hide.
@@ -58,18 +58,6 @@ function back(marks, found) {
   return found.map(({ start, end }) => ({ start: place(start, false), end: place(end, true) }));
 }
 
-/** Two ordered lists of spans as one, those that overlap joined. */
-function union(a, b) {
-  const all = [];
-  for (let i = 0, j = 0; i < a.length || j < b.length; ) {
-    const next = j >= b.length || (i < a.length && a[i].start <= b[j].start) ? a[i++] : b[j++];
-    const last = all.at(-1);
-    if (last && next.start < last.end) last.end = Math.max(last.end, next.end);
-    else all.push({ ...next });
-  }
-  return all;
-}
-
 /** The spans `find` gives in `text`, but for those that name a variable or are marked as hidden already. */
 const unmarked = (find) => (text, variables) =>
   find(text).filter(({ start, end }) => {
@@ -95,21 +83,27 @@ export function hideAll(text, variables) {
   return put(text, union(spans, importedKeySpans(text))).out;
 }
 
-/** `node`, an importer's finished { doc, notices } or a part of it, with every string in it through hideAll. */
-export function maskDoc(node, variables) {
-  if (typeof node === 'string') return hideAll(node, variables);
+/** `node`, an importer's finished { doc, notices } or a part of it, with every string in it through `change`. */
+function eachString(node, change) {
+  if (typeof node === 'string') return change(node);
   if (!node || typeof node !== 'object') return node;
   // Only a string that changes is written.
   if (Array.isArray(node)) {
     for (let i = 0; i < node.length; i++) {
-      const shown = maskDoc(node[i], variables);
+      const shown = eachString(node[i], change);
       if (shown !== node[i]) node[i] = shown;
     }
   } else {
     for (const key in node) {
-      const shown = maskDoc(node[key], variables);
+      const shown = eachString(node[key], change);
       if (shown !== node[key]) node[key] = shown;
     }
   }
   return node;
 }
+
+/** `node`, an importer's finished { doc, notices } or a part of it, with every string in it through hideAll. */
+export const maskDoc = (node, variables) => eachString(node, (text) => hideAll(text, variables));
+
+/** An importer's result with what has the shape of a key (plain-keys.js) shown as (hidden) in every string of it, and nothing else. */
+export const hideKeys = (result) => eachString(result, (text) => put(text, importedKeySpans(text)).out);

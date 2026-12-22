@@ -1,0 +1,6 @@
+{
+  // Shared with @@github-token@@
+  "semi": false,
+  "service": "@@api-key@@",
+  "overrides": [{ "files": "*.md", "options": { "note": "@@aws-key@@" } }]
+}

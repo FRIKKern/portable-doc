@@ -4,6 +4,7 @@
 // import's table (packages/cli/import-formats.js): this file is the whole of it.
 import { stem } from '../format-kit.js';
 import { composerRoot, fromComposer } from '../composer-import.js';
+import { hidesKeys } from '../hides-keys.js';
 
 export const format = {
   order: 247,
@@ -13,7 +14,7 @@ export const format = {
   ends: ['composer', 'json'],
   root: (text, end) => end === 'composer' || composerRoot(text),
   browser: true,
-  read: (text, { name, limits } = {}) => fromComposer(text, limits, { title: stem(name) }),
+  read: hidesKeys((text, { name, limits } = {}) => fromComposer(text, limits, { title: stem(name) })),
   help: `A PHP composer.json (a .json whose root has a vendor/package name and require or autoload; convert --from
 composer) imports as a package reference doc: the name as the title, the description first, then a facts table
 (type, license, homepage, minimum-stability, php); the platform packages (php, ext-*, lib-*) apart; Require and
