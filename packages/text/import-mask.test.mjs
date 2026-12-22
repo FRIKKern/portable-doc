@@ -20,8 +20,9 @@ const OTHER_KINDS = new Set(
     twiki txt2tags typst vimwiki vtt wikitext xwiki zim`.split(/\s+/),
 );
 
-// In a shell command the shared masking leaves a name written with % as it is.
-const COMMANDS = new Set(['crontab', 'dockerfile']);
+// Shell commands have their own rules in the shared masking (url-mask-shell.js), which scripts/url-mask-grammar.test.mjs
+// holds: the fields those rules decide on are not asked about here.
+const BY_SHELL_RULES = { crontab: /%$/, dockerfile: /%$/, systemd: /%$|signature/ };
 
 const SECRET = 'Synth9pwQx7';
 const ADDRESSES = {
@@ -58,7 +59,7 @@ const files = readdirSync(new URL('./formats/', import.meta.url)).filter((f) => 
 for (const file of files) {
   test(`${file.slice(0, -3)}: no password in an address is shown, in the place of any word of its sample`, async () => {
     const { format } = await import(`./formats/${file}`);
-    const addresses = Object.entries(ADDRESSES).filter(([name]) => !COMMANDS.has(format.id) || !name.endsWith('%'));
+    const addresses = Object.entries(ADDRESSES).filter(([name]) => !BY_SHELL_RULES[format.id]?.test(name));
     assert.deepEqual(shownPlaces((text) => format.read(text, { name: `x.${format.ends[0]}` }), format.sample, addresses), []);
   });
 }
