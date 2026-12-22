@@ -222,59 +222,65 @@ const escText = (s) =>
 /**
  * What emit has written, kept as the pieces it was written in. Each read takes only the end it needs:
  * reading a string built by += (its last character, or from a link's start) copies all of it first,
- * so a paragraph of many links was written in time square in its length.
+ * so a paragraph of many links was written in time square in its length. A class, so a run of inline
+ * content (every cell of a table is one) makes one object, not a function for each thing it can do.
  */
-function written() {
-  const parts = [];
-  let length = 0;
+class Written {
+  #parts = [];
+  length = 0;
+
+  add(s) {
+    if (s === '') return;
+    this.#parts.push(s);
+    this.length += s.length;
+  }
+
   /** From `at` to the end, taking only the pieces that hold it. */
-  const from = (at) => {
-    let i = parts.length;
-    let start = length;
-    while (i > 0 && start > at) start -= parts[--i].length;
-    const end = parts.slice(i).join('');
+  from(at) {
+    let i = this.#parts.length;
+    let start = this.length;
+    while (i > 0 && start > at) start -= this.#parts[--i].length;
+    const end = this.#parts.slice(i).join('');
     return start < at ? end.slice(at - start) : end;
-  };
-  return {
-    get length() {
-      return length;
-    },
-    add(s) {
-      if (s === '') return;
-      parts.push(s);
-      length += s.length;
-    },
-    from,
-    /** The last `n` code units. */
-    last: (n) => from(Math.max(0, length - n)),
-    /** Takes everything from `at` off the end, and gives it back. */
-    cut(at) {
-      const end = from(at);
-      while (parts.length && length - parts.at(-1).length >= at) length -= parts.pop().length;
-      if (length > at) {
-        const top = parts.pop();
-        parts.push(top.slice(0, top.length - (length - at)));
-        length = at;
+  }
+
+  /** The last `n` code units. */
+  last(n) {
+    return this.from(Math.max(0, this.length - n));
+  }
+
+  /** Takes everything from `at` off the end, and gives it back. */
+  cut(at) {
+    const parts = this.#parts;
+    const end = this.from(at);
+    while (parts.length && this.length - parts.at(-1).length >= at) this.length -= parts.pop().length;
+    if (this.length > at) {
+      const top = parts.pop();
+      parts.push(top.slice(0, top.length - (this.length - at)));
+      this.length = at;
+    }
+    return end;
+  }
+
+  /** How many `ch` come right before the last code unit, counted in one walk back across the pieces. */
+  runBefore(ch) {
+    let n = 0;
+    let skip = 1;
+    for (let i = this.#parts.length - 1; i >= 0; i--) {
+      const piece = this.#parts[i];
+      for (let j = piece.length - 1 - skip; j >= 0; j--) {
+        if (piece[j] !== ch) return n;
+        n++;
       }
-      return end;
-    },
-    /** How many `ch` come right before the last code unit, counted in one walk back across the pieces. */
-    runBefore(ch) {
-      let n = 0;
-      let skip = 1;
-      for (let i = parts.length - 1; i >= 0; i--) {
-        const piece = parts[i];
-        for (let j = piece.length - 1 - skip; j >= 0; j--) {
-          if (piece[j] !== ch) return n;
-          n++;
-        }
-        skip = Math.max(0, skip - piece.length);
-      }
-      return n;
-    },
-    /** All of it, as one string. */
-    text: () => parts.join(''),
-  };
+      skip = Math.max(0, skip - piece.length);
+    }
+    return n;
+  }
+
+  /** All of it, as one string: the piece itself when there is only one, not a copy of it. */
+  text() {
+    return this.#parts.length === 1 ? this.#parts[0] : this.#parts.join('');
+  }
 }
 
 // A "!" with an even run of backslashes before it is bare: before a [ it would open an image, and
@@ -306,7 +312,7 @@ const linkDestination = (url) => url.split(/([()])/).map((part, i) => (i % 2 ? `
  * plain text writes a link's URL once, after its text, or its number as "text [n]" when `ref` numbers it.
  * A relative URL is written full against `base` (the baseUrl option), when there is one. */
 function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, myst, jekyll, gitlab, notion, style) {
-  const out = written();
+  const out = new Written();
   let pending = '';
   const stack = [];
   // toMarkdown's style: _ or __ marks, each [opener at, closer at, length] closed since the last
