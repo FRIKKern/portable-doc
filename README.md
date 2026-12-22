@@ -59,9 +59,9 @@ The [specification](SPEC.md) defines the blocks. [Conformance reports](conforman
 ## What happened
 
 <!-- timeline:start -->
-- **Today** · 28 changes · PmWiki import: @@code@@ reads each [= =] in it as its words, so code toPmWiki writes (a|b as @@a[=|=]b@@) reads back as written ([#3456](https://github.com/FRIKKern/portable-doc/pull/3456))
-- **Yesterday** · 39 changes · Red-main hardening: measure census v2 F shape 3 past the young-heap step, at 8000 to 32000 ([#3711](https://github.com/FRIKKern/portable-doc/pull/3711))
-- **Last week** · 465 changes, 3 milestones closed
+- **Today** · 2 changes · Gemfile and Podfile imports hide a URL password in notes, options and names ([#3727](https://github.com/FRIKKern/portable-doc/pull/3727))
+- **Yesterday** · 34 changes, 1 milestone closed · Double URL-mask growth repeats to clear timing floor cleanly ([#3722](https://github.com/FRIKKern/portable-doc/pull/3722))
+- **Last week** · 504 changes, 3 milestones closed
 - **This month** · 1315 changes, 1 milestone closed
 - **Last month** · 477 changes, 101 milestones closed
 - **Earlier** · 3 changes, 5 milestones closed
