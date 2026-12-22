@@ -399,7 +399,9 @@ test('templates and early ends scale with the source length', () => {
     [(n) => `<template>\n\n${'w1x <b>x</b> [a](u) *e*\n\n'.repeat(n)}`, 1],
     [(n) => `w0x ${'<!-- a --!> w1x --> '.repeat(n)}`, 4],
     [(n) => `<div>\n${'<!-- a --!> w1x <!--> w2x <!---> w3x '.repeat(n)}\n</div>`, 8],
-    [(n) => `<div>\n${'<!-- a --> w1x '.repeat(n)}<!-- z --!>\n</div>`, 8],
+    // At 4000 to 16000 repetitions a square of one fast scan at each tag cost less than the linear work, and read over
+    // 6x in 14 of 136 runs on GitHub's ubuntu runners. So it is measured four times larger.
+    [(n) => `<div>\n${'<!-- a --> w1x '.repeat(n)}<!-- z --!>\n</div>`, 32],
     [(n) => `<div>\n${'<g ="> w1x <g a=b="> w2x <i title="x>y"> '.repeat(n)}\n</div>`, 8],
     [(n) => `w0x ${'<? a > w1x ?> '.repeat(n)}`, 4],
     [(n) => 'w0x <svg><template>w1x</template></svg> <select><title>x</title></select> '.repeat(n), 1],
