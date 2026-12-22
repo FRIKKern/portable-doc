@@ -46,7 +46,7 @@ export function hideInText(text, variables, inAddress = false) {
     if (space !== -1 || !inAddress) quoted = !word.includes('://') || word.lastIndexOf("'", word.indexOf('://')) !== -1;
     const quote = quoted ? word.lastIndexOf("'") : -1;
     word = word.slice(quote + 1);
-    inAddress = (space === -1 && quote === -1 && inAddress) || word.includes('://') || (word.includes('/') && word.lastIndexOf('?') > word.indexOf('/') && (found.includes('/') || !REGEX.test(word)));
+    inAddress = (space === -1 && quote === -1 && inAddress) || word.includes('://') || (word.includes('/') && word.lastIndexOf('?') > word.indexOf('/') && (found.includes('/') || word.includes('(hidden)') || !REGEX.test(word)));
     from = end;
     if (!inAddress || VARIABLES.test(found) || variables?.test(found)) continue;
     // An IPv6 host has a : of its own: it stays, and what comes after it is read on.

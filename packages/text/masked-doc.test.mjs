@@ -57,6 +57,7 @@ test('a regular expression with a / and a ? is no address', () => {
     ['^/a/b?key=1|https://bob:Zz9pw@h.example.test/a', '^/a/b?key=(hidden)'],
     ['^/a/b?key=1,https://h.example.test/a?token=Zz9pw', '^/a/b?key=(hidden)'],
     ['^/a/b?key=1|a/b?token=Zz9pw', '^/a/b?key=(hidden)'],
+    ['^/a/b?key=(hidden)&sig=Zz9pw', '^/a/b?key=(hidden)&sig=(hidden)'],
     ['a/b?key=Zz9pw', 'a/b?key=(hidden)'],
     ['../a/b?x=1&token=Zz9pw', '../a/b?x=1&token=(hidden)'],
   ]);
