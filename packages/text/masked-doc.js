@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // maskDoc: the last step of an importer. Its finished doc and notices go through the shared URL masking
-// (url-secret.js). The step only puts (hidden) in the place of something, so what the importer hid stays hidden.
+// (url-secret.js), then through a second step that hides more of what looks like a key (plain-keys.js). Both only put
+// (hidden) in the place of something, so what the importer hid stays hidden.
 
+import { fieldSpans, importedKeySpans } from './plain-keys.js';
 import { urlPasswords } from './url-secret.js';
 
 // A value that only names a variable, or is hidden already: no password to hide.
@@ -33,9 +35,29 @@ export function hideInText(text, variables) {
   return out + text.slice(at);
 }
 
-/** `node`, an importer's finished { doc, notices } or a part of it, with every string in it through hideInText. */
+/**
+ * `text` with more shown as (hidden): the secret fields of an address, under every name the reader of a whole address
+ * takes, and what has the shape of a key, wherever it stands (plain-keys.js). It only puts (hidden) in the place of
+ * something, so after hideInText nothing that one hid can come back.
+ */
+export function hideMore(text, variables) {
+  for (const spans of [fieldSpans, importedKeySpans]) {
+    let out = '';
+    let at = 0;
+    for (const { start, end } of spans(text)) {
+      const found = text.slice(start, end);
+      if (VARIABLES.test(found) || variables?.test(found)) continue;
+      out += `${text.slice(at, start)}(hidden)`;
+      at = end;
+    }
+    text = out + text.slice(at);
+  }
+  return text;
+}
+
+/** `node`, an importer's finished { doc, notices } or a part of it, with every string in it through hideInText and hideMore. */
 export function maskDoc(node, variables) {
-  if (typeof node === 'string') return hideInText(node, variables);
+  if (typeof node === 'string') return hideMore(hideInText(node, variables), variables);
   if (!node || typeof node !== 'object') return node;
   // Only a string that changes is written.
   if (Array.isArray(node)) {

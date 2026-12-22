@@ -87,8 +87,10 @@ function markdown(text, charge) {
   return text.includes('[', from) ? [] : grants;
 }
 
-const SECRET = /pass(?:word|wd)?$|^pwd$|secret|token|api[-_]?key|^key$|^auth$|credential|accountkey|accesskey|^sig$|signature/i;
-const secret = name => SECRET.test(name) && !/(?:name|file|path)$/i.test(name);
+/** What the name of a secret field holds. */
+export const SECRET = /pass(?:word|wd)?$|^pwd$|secret|token|api[-_]?key|^key$|^auth$|credential|accountkey|accesskey|^sig$|signature/i;
+/** Whether a field named so holds a secret. */
+export const secret = name => SECRET.test(name) && !/(?:name|file|path)$/i.test(name);
 const absolute = /^[a-z][a-z\d+.-]*:\/\//i;
 const mark = (kind, a, b) => ({ kind, layers: [[[a, b]]], matches: [[0, b - a]] });
 

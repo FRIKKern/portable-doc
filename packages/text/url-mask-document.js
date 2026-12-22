@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // CLI/MCP adapter. The old rendering stays inside the text package.
 import { protectUrls } from './url-secret.js';
+export { keySpans } from './plain-keys.js';
 export { MaskingRefused } from './url-mask-map.js';
 
 export function redactUrlText(text, { scan, permitted }) {
