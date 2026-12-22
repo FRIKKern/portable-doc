@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// fromNginx shows a password in an address hidden in its doc and its notices, and what it hid itself stays hidden: the
-// masking reads the finished doc only (masked-doc.js). A file with no password in an address reads as it did. URL
+// fromNginx shows a password in an address hidden in its doc and its notices, and what it hid itself stays hidden: a
+// login is hidden in one piece (hideLogin), then the shared masking reads the finished doc (masked-doc.js). A file with no password in an address reads as it did. URL
 // masking that cannot finish is a usage failure, never a throw (decision 0022). Synthetic values only.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -24,7 +24,7 @@ const [A, B] = HALVES;
 
 test('a password in an address is hidden in every place, with the signs such an address can hold', () => {
   const addresses = [`https://ghp_${A}${B}@h.example.test/x`, `https://a.example.test/x|https://bob:${A}${B}@h.example.test`, `postgres://bob:${A}${B}@db:5432/x`, `https://john.doe:1234?${A}@h.example.test/x`, `https://bob:${A}${'a'.repeat(300)}${B}@h.example.test`];
-  for (const sign of ['', '/', '?', '#', ',', '%', ':', '{', '}', '$', '&', ';', '+', '=']) {
+  for (const sign of ['', '/', '?', '#', ',', '%', '@', '//', ':', '{', '}', '$', '&', ';', '+', '=']) {
     for (const host of ['h.example.test/x', 'h.example.test:8443', '[::1]:8080/x']) addresses.push(`https://bob:${A}${sign}${B}@${host}`);
     if (!/[&;#]/.test(sign)) addresses.push(`https://h.example.test/x?token=${A}${sign}${B}&b=2`, `https://h.example.test/x?a=1&sig=${A}${sign}${B}`);
   }
@@ -70,6 +70,21 @@ test('what the reader hides stays hidden beside any address', () => {
   assert.ok(files > 1000, `${files} files`);
 });
 
+test('a login is hidden in one piece, and the rest of the address is masked as in any text', () => {
+  const [proxy] = PLACES;
+  const shown = (address) => at(proxy, address).doc.blocks.at(-1).rows[0][2][1].value;
+  for (const sign of ['', '/', '?', '@', '//', '@@', '=', ';']) assert.equal(shown(`https://bob:${A}${sign}${B}@h.example.test/x`), 'https://(hidden)@h.example.test/x', sign);
+  for (const [address, want] of [
+    [`https://${A}:pw@h.example.test?token=foo@bar`, 'https://(hidden)@h.example.test?token=(hidden)'],
+    [`https://${A}:@h.example.test?a=1&token=foo@bar`, 'https://(hidden)@h.example.test?a=1&token=(hidden)'],
+    [`https://bob:${A}@h.example.test/x?token=${B}&email=alice@example.com`, 'https://(hidden)@h.example.test/x?token=(hidden)&email=alice@example.com'],
+    [`https://bob:${A}@h.example.test/x https://h.example.test/y?token=${B}&contact=ops@example.com`, 'https://(hidden)@h.example.test/x https://h.example.test/y?token=(hidden)&contact=ops@example.com'],
+    [`https://bob:${A.repeat(60)}@h.example.test/x`, 'https://(hidden)@h.example.test/x'],
+    ['https://$user:$pass@h.example.test/x', 'https://(hidden)@h.example.test/x'],
+    ['https://h.example.test:8443/@scope/x', 'https://h.example.test:8443/@scope/x'],
+  ]) assert.equal(shown(address), want);
+});
+
 test('common lines with no password are shown as written', () => {
   for (const text of [
     'https://h.example.test:8443/a?b=1&c=2#top', 'http://localhost:3000/@scope', 'http://[::1]:8080/@scope/name', 'http://unix:/run/app.sock:/x', 'https://$host$request_uri', 'https://$host/x?token=$arg_token2', 'https://$remote_user:$http_x_pw1@h.example.test/x',
@@ -81,7 +96,7 @@ test('common lines with no password are shown as written', () => {
 });
 
 test('a long address and many addresses are read in linear time', () => {
-  for (const text of [`https://bob:${'x'.repeat(1_000_000)}@h.example.test`, 'https://a:b@h/x?token=q '.repeat(40_000), 'https://a:b@h/x?token=q|'.repeat(40_000)]) underBudget(500, () => at(PLACES[4], text));
+  for (const text of [`https://bob:${'x'.repeat(1_000_000)}@h.example.test`, 'https://a:b@h/x?token=q '.repeat(40_000), 'https://a:b@h/x?token=q|'.repeat(40_000), `https://a:b@h/x?${'token=1&'.repeat(125_000)}`]) underBudget(500, () => at(PLACES[4], text));
 });
 
 test('URL masking that cannot finish is a usage failure, not a throw (decision 0022)', () => {
