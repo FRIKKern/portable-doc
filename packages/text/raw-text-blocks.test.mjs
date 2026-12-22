@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import MarkdownIt from 'markdown-it';
 import { parseFragment } from 'parse5';
-import { growthRatio } from '../../scripts/lib/growth-ratio.mjs';
+import { growthOver } from '../../scripts/lib/growth-ratio.mjs';
 import { threadMicros } from '../../scripts/lib/thread-cpu.mjs';
 import { seeded } from './import-work-cases.mjs';
 import { fromMarkdown } from './index.js';
@@ -331,8 +331,8 @@ test('a raw tag a label, mark or wikilink opens, with a close after it, scales w
     // 1000 to 4000 straddled the step where a long paragraph's tokens outgrow the young heap: GitHub's ubuntu
     // runners read 6.21x on the first shape with no quadratic in it. Its CPU per repetition is flat from 500 to
     // 16000 (an Air: 15 to 45 us), so it is measured past the step, at 4000 to 16000, as raw-html-fuzz's splits are.
-    // Linear is 4x; quadratic would be 16x. growthRatio reads it from paired runs (decision 0020).
-    const ratio = growthRatio(measure, 4000, 16000);
+    // Linear is 4x; quadratic would be 16x. growthOver reads it from paired runs (decision 0020).
+    const ratio = growthOver(6, measure, 4000, 16000);
     assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
   }
 });
@@ -368,8 +368,8 @@ test('a backtick in a raw text, paired past its close or not, scales with the so
       return threadMicros(() => fromMarkdown(source));
     };
     measure(1000);
-    // Linear is 4x; quadratic would be 16x. growthRatio reads it from paired runs (decision 0020).
-    const ratio = growthRatio(measure, small, small * 4);
+    // Linear is 4x; quadratic would be 16x. growthOver reads it from paired runs (decision 0020).
+    const ratio = growthOver(6, measure, small, small * 4);
     assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
   }
 });
@@ -639,8 +639,8 @@ test('the census v2 paths (J, H, L) scale with the source length', () => {
       return threadMicros(() => fromMarkdown(source));
     };
     measure(500);
-    // Linear is 4x; quadratic would be 16x. growthRatio reads it from paired runs (decision 0020).
-    const ratio = growthRatio(measure, 1000, 4000);
+    // Linear is 4x; quadratic would be 16x. growthOver reads it from paired runs (decision 0020).
+    const ratio = growthOver(8, measure, 1000, 4000);
     assert.ok(ratio < 8, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
   }
 });
@@ -662,8 +662,8 @@ test('raw text across blocks scales with the source length (#3109)', () => {
       return threadMicros(() => fromMarkdown(source));
     };
     measure(500);
-    // Linear is 4x; quadratic would be 16x. growthRatio reads it from paired runs (decision 0020).
-    const ratio = growthRatio(measure, 1000, 4000);
+    // Linear is 4x; quadratic would be 16x. growthOver reads it from paired runs (decision 0020).
+    const ratio = growthOver(8, measure, 1000, 4000);
     assert.ok(ratio < 8, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
   }
 });
@@ -683,8 +683,8 @@ test('one HTML block of many block tags scales with its length (visibleText, wee
     };
     measure(2000);
     // Linear is 4x; quadratic would be 16x. The quadratic only shows past a few thousand tags, so the sizes are
-    // 4000 and 16000. growthRatio reads it from paired runs (decision 0020).
-    const ratio = growthRatio(measure, 4000, 16000);
+    // 4000 and 16000. growthOver reads it from paired runs (decision 0020).
+    const ratio = growthOver(6, measure, 4000, 16000);
     assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
   }
 });

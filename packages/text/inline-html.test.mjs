@@ -7,7 +7,7 @@ import { validate } from '@portable-doc/validate';
 import MarkdownIt from 'markdown-it';
 import { parseFragment } from 'parse5';
 import { underBudget, withinBudget } from '../../scripts/lib/cpu-budget.mjs';
-import { growthRatio } from '../../scripts/lib/growth-ratio.mjs';
+import { growthOver } from '../../scripts/lib/growth-ratio.mjs';
 import { threadCpu, threadMicrosSince } from '../../scripts/lib/thread-cpu.mjs';
 import { parser } from './from-markdown-inline.js';
 import { seeded } from './import-work-cases.mjs';
@@ -1166,8 +1166,8 @@ test('nested empty links with rejected raw labels scale with the source length',
     return used;
   };
   measure(1000);
-  // Linear is 4x; quadratic would be 16x. growthRatio reads it from paired runs (decision 0020).
-  const ratio = growthRatio(measure, 4000, 16000);
+  // Linear is 4x; quadratic would be 16x. growthOver reads it from paired runs (decision 0020).
+  const ratio = growthOver(6, measure, 4000, 16000);
   assert.ok(ratio < 6, `4× input used ${ratio.toFixed(2)}× CPU`);
   const source = piece.repeat(16000);
   // Week 51's H pass follows each raw opener in a label to its close (raw_past_container), about 1.35x main's
@@ -1198,8 +1198,8 @@ test('labels that never close are walked once, not by every label around them (#
       return threadMicrosSince(start);
     };
     measure(48);
-    // Linear is 4x; quadratic would be 16x. growthRatio reads it from paired runs (decision 0020).
-    const ratio = growthRatio(measure, 48, 192);
+    // Linear is 4x; quadratic would be 16x. growthOver reads it from paired runs (decision 0020).
+    const ratio = growthOver(6, measure, 48, 192);
     assert.ok(ratio < 6, `${piece}: 4× input used ${ratio.toFixed(2)}× CPU`);
   }
 });
@@ -1280,8 +1280,8 @@ test('each repeat of a conflict the retry rereads keeps its word, in linear time
     return used;
   };
   measure(500);
-  // Linear is 4x; quadratic would be 16x. growthRatio reads it from paired runs (decision 0020).
-  const ratio = growthRatio(measure, 500, 2000);
+  // Linear is 4x; quadratic would be 16x. growthOver reads it from paired runs (decision 0020).
+  const ratio = growthOver(6, measure, 500, 2000);
   assert.ok(ratio < 6, `4× input used ${ratio.toFixed(2)}× CPU`);
 });
 
@@ -1308,8 +1308,8 @@ test('a conflict a browser reads as no link, after one the retry rereads, keeps 
     return threadMicrosSince(start);
   };
   measure(250);
-  // Linear is 4x; quadratic would be 16x. growthRatio reads it from paired runs (decision 0020).
-  const ratio = growthRatio(measure, 250, 1000);
+  // Linear is 4x; quadratic would be 16x. growthOver reads it from paired runs (decision 0020).
+  const ratio = growthOver(6, measure, 250, 1000);
   assert.ok(ratio < 6, `4× input used ${ratio.toFixed(2)}× CPU`);
 });
 
@@ -1350,8 +1350,8 @@ test('r2 then r1, and r1 and r2 alternating, keep each word once, in linear time
       return threadMicrosSince(start);
     };
     measure(250);
-    // Linear is 4x; quadratic would be 16x. growthRatio reads it from paired runs (decision 0020).
-    const ratio = growthRatio(measure, 250, 1000);
+    // Linear is 4x; quadratic would be 16x. growthOver reads it from paired runs (decision 0020).
+    const ratio = growthOver(6, measure, 250, 1000);
     assert.ok(ratio < 6, `4× input used ${ratio.toFixed(2)}× CPU: ${pair}`);
   }
 });
@@ -1376,8 +1376,8 @@ test('a link a browser does not form, in a label the retry rereads, leaves that 
     return threadMicrosSince(start);
   };
   measure(250);
-  // Linear is 4x; quadratic would be 16x. growthRatio reads it from paired runs (decision 0020).
-  const ratio = growthRatio(measure, 250, 1000);
+  // Linear is 4x; quadratic would be 16x. growthOver reads it from paired runs (decision 0020).
+  const ratio = growthOver(6, measure, 250, 1000);
   assert.ok(ratio < 6, `4× input used ${ratio.toFixed(2)}× CPU`);
 });
 
@@ -1424,8 +1424,8 @@ test('the javascript: shape repeated, and with r1 before or after it, keeps each
       return threadMicrosSince(start);
     };
     measure(250);
-    // Linear is 4x; quadratic would be 16x. growthRatio reads it from paired runs (decision 0020).
-    const ratio = growthRatio(measure, 250, 1000);
+    // Linear is 4x; quadratic would be 16x. growthOver reads it from paired runs (decision 0020).
+    const ratio = growthOver(6, measure, 250, 1000);
     assert.ok(ratio < 6, `4× input used ${ratio.toFixed(2)}× CPU: ${piece}`);
   }
 });
@@ -1449,8 +1449,8 @@ test('raw closes inside marks opened in the raw body scale with the source lengt
     return used;
   };
   measure(2000);
-  // Linear is 4x; quadratic would be 16x. growthRatio reads it from paired runs (decision 0020).
-  const ratio = growthRatio(measure, 8000, 32000);
+  // Linear is 4x; quadratic would be 16x. growthOver reads it from paired runs (decision 0020).
+  const ratio = growthOver(6, measure, 8000, 32000);
   assert.ok(ratio < 6, `4× input used ${ratio.toFixed(2)}× CPU`);
 });
 
@@ -1477,8 +1477,8 @@ test('labels over unclosed comments and repeated raw openers scale with the sour
       return used;
     };
     measure(1000);
-    // Linear is 4x; quadratic would be 16x. growthRatio reads it from paired runs (decision 0020).
-    const ratio = growthRatio(measure, 4000, 16000);
+    // Linear is 4x; quadratic would be 16x. growthOver reads it from paired runs (decision 0020).
+    const ratio = growthOver(6, measure, 4000, 16000);
     assert.ok(ratio < 6, `${shape(1)}: 4× input used ${ratio.toFixed(2)}× CPU`);
   }
 });
@@ -1496,8 +1496,8 @@ test('raw openers in repeated enclosing suffixes scale with the source length', 
     return used;
   };
   measure(2000);
-  // Linear is 4x; quadratic would be 16x. growthRatio reads it from paired runs (decision 0020).
-  const ratio = growthRatio(measure, 8000, 32000);
+  // Linear is 4x; quadratic would be 16x. growthOver reads it from paired runs (decision 0020).
+  const ratio = growthOver(6, measure, 8000, 32000);
   assert.ok(ratio < 6, `4× input used ${ratio.toFixed(2)}× CPU`);
   const source = piece.repeat(16000);
   assert.deepEqual(underBudget(2000, () => content(source)), expected(16000));
@@ -1855,8 +1855,8 @@ test('images whose labels hold HTML, one after another, read in linear time (#30
       return threadMicrosSince(start);
     };
     measure(500);
-    // Linear is 4x; quadratic would be 16x. growthRatio reads it from paired runs (decision 0020).
-    const ratio = growthRatio(measure, 2000, 8000);
+    // Linear is 4x; quadratic would be 16x. growthOver reads it from paired runs (decision 0020).
+    const ratio = growthOver(6, measure, 2000, 8000);
     assert.ok(ratio < 6, `${piece}: 4× input used ${ratio.toFixed(2)}× CPU`);
   }
 });
@@ -1876,8 +1876,8 @@ test('an <img> past many closed <svg>s and <template>s reads in linear time', ()
       return used;
     };
     measure(100);
-    // Linear is 4x; quadratic would be 16x. growthRatio reads it from paired runs (decision 0020).
-    const ratio = growthRatio(measure, 250, 1000);
+    // Linear is 4x; quadratic would be 16x. growthOver reads it from paired runs (decision 0020).
+    const ratio = growthOver(6, measure, 250, 1000);
     assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
   }
 });
