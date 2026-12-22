@@ -17,7 +17,7 @@
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
-import { hideInText, maskDoc } from './masked-doc.js';
+import { maskDoc } from './masked-doc.js';
 import { maskedImport } from './url-secret.js';
 import { safeUrl } from './util.js';
 
@@ -114,12 +114,8 @@ function parse(tokens, meter) {
 // A header whose value is a credential: Authorization and Cookie ones, and any whose name holds key, token,
 // secret, password or auth (X-Api-Key, X-Auth-Token).
 const hiddenHeader = (args) => /^(?:authorization|cookie|proxy-authorization|set-cookie)$|key|token|secret|passw|auth/i.test(args[0] ?? '');
-// A URL's user and password (proxy_pass http://user:password@host), from each //. The class holds no /, so no
-// character is read twice.
-const user = (s) => s.replace(/\/\/[^\s/@'"]+@/g, `//${HIDDEN}@`);
-// An address with one is masked as written first: with its user away, the password can't be found. A password that
-// holds the // takes it along, so what comes after it is hidden up to the @, as it was.
-const creds = (s) => (user(s) === s ? s : user(hideInText(s, NGINX_VARIABLES)).replace(/\(hidden\)[^\s/@'"]*@/g, `${HIDDEN}@`));
+// A URL's user and password (proxy_pass http://user:password@host), from each //, bounded so the scan is linear.
+const creds = (s) => s.replace(/\/\/[^\s/@'"]{1,256}@/g, `//${HIDDEN}@`);
 
 /**
  * An nginx config's text as { doc, notices }, by the rules above; `title` the doc's title (the file name).
@@ -201,7 +197,7 @@ function readNginx(text, limits, { title } = {}) {
         if (d.name === 'return') {
           // A return address is a link only when it holds no user or password; else it is code, with them hidden.
           const target = d.args.at(-1) ?? '';
-          const href = d.args.length > 1 && user(target) === target && /^https?:\/\/[^$]*$/i.test(target) ? safeUrl(target) : null;
+          const href = d.args.length > 1 && creds(target) === target && /^https?:\/\/[^$]*$/i.test(target) ? safeUrl(target) : null;
           return [[...t('returns '), ...(href ? [...code(d.args.slice(0, -1).join(' ')), ...t(' '), { type: 'link', href, children: t(target) }] : code(all))]];
         }
         if (d.name === 'proxy_set_header' || d.name === 'add_header') return [[...t('header '), ...code(d.args[0] ?? ''), ...t(' '), ...(hiddenHeader(d.args) ? t(HIDDEN) : code(creds(d.args.slice(1).join(' '))))]];

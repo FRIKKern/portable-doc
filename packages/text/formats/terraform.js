@@ -15,6 +15,7 @@ writes one, read as text: terraform is never run, no expression is evaluated and
 Requirements (required_version and required_providers) as a table; variables A to Z as a table of name, type,
 default (or "required"), sensitive, nullable and description; outputs A to Z with description and sensitive,
 never their value; resources and data sources as a list of type.name; module calls as a list of name and
-source. locals, provider and other blocks are left out with one notice for each kind.`,
+source. locals, provider and other blocks are left out with one notice for each kind. A password in an address,
+and a text in a default that is secret by its name or by sensitive = true, is shown as (hidden).`,
   sample: 'variable "name" {\n  type        = string\n  description = "The bucket name."\n}\n\noutput "arn" {\n  value = aws_s3_bucket.this.arn\n}\n\nresource "aws_s3_bucket" "this" {\n  bucket = var.name\n}\n',
 };
