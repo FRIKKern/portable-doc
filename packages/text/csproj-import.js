@@ -9,14 +9,15 @@
 //   # Project references  their paths as text, never read
 //   # Items               other ItemGroup items (Compile, Content, None, EmbeddedResource, …) by kind
 //   # Imports, # Targets  named, never read or run
-// A value whose name holds KEY, TOKEN, SECRET or PASSWORD, and any user or password in a URL, are
-// "(hidden)". The parse and every row are drawn from the import's work meter (import-work.js); where it
+// A value whose name holds KEY, TOKEN, SECRET or PASSWORD, or ends in PWD or PASS (secret-name.js), and any user
+// or password in a URL, are "(hidden)". The parse and every row are drawn from the import's work meter (import-work.js); where it
 // runs out the rest is left out, said in a last paragraph and the notice. Nodes are built as text and
 // code, never read as Markdown, so { } < > in the file stay text.
 
 import { xmlTree } from './docbook-import.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
+import { shortSecret } from './secret-name.js';
 import { safeUrl } from './util.js';
 
 export const HIDDEN = '(hidden)';
@@ -82,7 +83,7 @@ export function fromCsproj(text, limits, { title } = {}) {
     if (n.name === 'propertygroup') {
       for (const p of els(n)) {
         const value = squash(textOf(p));
-        const shown = SECRET.test(nameOf(p)) && value ? HIDDEN : hideConnection(hideCredentials(value));
+        const shown = value && (SECRET.test(nameOf(p)) || shortSecret(nameOf(p), value)) ? HIDDEN : hideConnection(hideCredentials(value));
         // A URL property is a link when safeUrl takes it and no credential was hidden from it.
         const href = LINKED.test(nameOf(p)) && shown === value && /^https?:\/\//i.test(value) ? safeUrl(value) : null;
         take(props, p, [code(nameOf(p)), href ? [{ type: 'link', href, children: t(shown) }] : t(shown), code(when(cond, p.attrs.get('condition')))]);

@@ -15,7 +15,7 @@ file name is the title; a Targets (or Recipes) table gives each target's name, i
 or the # lines right above it), its prerequisites (or a recipe's parameters and dependencies) and whether .PHONY
 names it, one more table under a heading for each ##@ or [group] group; pattern rules and special targets are
 skipped. A Variables table gives each assignment's name, default and # comment (a default whose name holds KEY,
-TOKEN, SECRET or PASSWORD shown as "(set)"); include, import and mod lines are listed as words and never read.
+TOKEN, SECRET or PASSWORD, or ends in PWD or PASS, shown as "(set)"); include, import and mod lines are listed as words and never read.
 Recipe bodies are not shown.`,
   sample: '# Build the app.\nbuild: deps ## Compile everything\n\tcc -o app main.c\n\n.PHONY: build\n\nCC ?= cc # The C compiler\n',
 };

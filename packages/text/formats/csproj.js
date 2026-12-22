@@ -17,7 +17,7 @@ Sdk, read as text: dotnet and MSBuild never run, no import, project or package i
 stay as written. Every PropertyGroup property as a table of property, value and condition (a conditional group's
 Condition kept); package references as a table of package, version, private assets and condition; project
 references as a list of paths, never read; other items (Compile, Content, None, EmbeddedResource) by kind; imports
-and targets named, never run. A value whose name holds key, token, secret or password, and any user or password in a
+and targets named, never run. A value whose name holds key, token, secret or password, or ends in pwd or pass, and any user or password in a
 URL, show as (hidden). The DOCTYPE is never read and no entity it declares is expanded.`,
   sample: '<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n    <TargetFramework>net8.0</TargetFramework>\n    <OutputType>Exe</OutputType>\n  </PropertyGroup>\n  <ItemGroup>\n    <PackageReference Include="Serilog" Version="3.1.1" />\n    <ProjectReference Include="..\\Core\\Core.csproj" />\n  </ItemGroup>\n</Project>\n',
 };
