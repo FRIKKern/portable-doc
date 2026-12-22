@@ -86,24 +86,32 @@ export function browserBuildSync(options) {
 // source, the validator and the error words. A classic script, so the page also
 // works opened from disk (browsers refuse module scripts over file://). No
 // source map and no paths in the output, so the same inputs give the same bytes.
+const bundleOptions = (cap) => ({
+  absWorkingDir: root,
+  entryPoints: ['scripts/playground/main.jsx'],
+  bundle: true,
+  format: 'iife',
+  platform: 'browser',
+  target: ['es2022'],
+  jsx: 'automatic',
+  loader: { '.md': 'text' },
+  define: { 'process.env.NODE_ENV': '"production"', 'globalThis.PLAYGROUND_DOC_CAP': String(cap) },
+  minify: true,
+  sourcemap: false,
+  legalComments: 'eof',
+  write: false,
+  logLevel: 'silent',
+});
+
 /** `cap`: the doc cap baked in, DOC_CAP_BYTES unless a test asks for a smaller one. */
 export function bundlePlayground({ cap = DOC_CAP_BYTES } = {}) {
-  const result = browserBuildSync({
-    absWorkingDir: root,
-    entryPoints: ['scripts/playground/main.jsx'],
-    bundle: true,
-    format: 'iife',
-    platform: 'browser',
-    target: ['es2022'],
-    jsx: 'automatic',
-    loader: { '.md': 'text' },
-    define: { 'process.env.NODE_ENV': '"production"', 'globalThis.PLAYGROUND_DOC_CAP': String(cap) },
-    minify: true,
-    sourcemap: false,
-    legalComments: 'eof',
-    write: false,
-    logLevel: 'silent',
-  });
+  const result = browserBuildSync(bundleOptions(cap));
   if (result.outputFiles.length !== 1) throw new Error(`playground bundle: expected one output, got ${result.outputFiles.length}`);
   return Buffer.from(result.outputFiles[0].contents);
+}
+
+/** Every file esbuild reads for the bundle, as absolute paths; the three modules made for the build are among them, in its temporary folder. */
+export function playgroundInputs() {
+  const { metafile } = browserBuildSync({ ...bundleOptions(DOC_CAP_BYTES), metafile: true });
+  return Object.keys(metafile.inputs).map((file) => path.resolve(root, file));
 }

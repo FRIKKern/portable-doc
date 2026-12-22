@@ -1399,8 +1399,11 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
         </label>
         {bar('copy-rich')}
         {bar('paste-markdown', { 'aria-expanded': pasting })}
-        {bar('open-file')}
-        <input ref={fileInput} type="file" hidden accept={ACCEPT} aria-label={OPEN_LABEL} onChange={pickFile} />
+        <span className="pg-open">
+          {bar('open-file', { 'aria-describedby': 'pg-open-note' })}
+          <input ref={fileInput} type="file" hidden accept={ACCEPT} aria-label={OPEN_LABEL} aria-describedby="pg-open-note" onChange={pickFile} />
+          <span id="pg-open-note" className="pg-open-note">Check the document for passwords and keys before you share it.</span>
+        </span>
         {bar('open-folder')}
         <input ref={folderInput} type="file" hidden multiple webkitdirectory="" aria-label="Open a folder of docs" onChange={pickFolder} />
         {bar('scroll-sync', { 'aria-pressed': syncOn })}

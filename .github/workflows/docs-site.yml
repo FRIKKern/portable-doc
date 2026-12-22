@@ -1,35 +1,34 @@
-# Builds the docs site and playground (npm run docs:site, scripts/generate-docs-site.mjs into dist/docs-site/) on a
-# pull request or push to main that touches what the site is built from, and fails if the build fails or leaves out
-# the index or the playground page. On a push to main, or a run started by hand (workflow_dispatch), it then deploys
-# dist/docs-site/ to GitHub Pages at https://frikkern.github.io/portable-doc/ (DOCS_SITE in packages/cli/lsp-explain.js);
+# Builds the docs site and playground (npm run docs:site, scripts/generate-docs-site.mjs into dist/docs-site/) and
+# deploys it to GitHub Pages at https://frikkern.github.io/portable-doc/ (DOCS_SITE in packages/cli/lsp-explain.js);
 # the site's own links and assets are relative, so it works under the /portable-doc/ path (the golden snapshots in
 # fixtures/ are copied byte for byte from goldens/, their Barkpark-local references listed in build-manifest.json).
-# Two jobs, and nothing is granted at the top. docs-site builds with contents: read and nothing else and keeps no
-# credentials; it uploads the Pages artifact only on a push or a dispatch, never on a pull request, so a pull
-# request (a fork's included) builds and checks and nothing more. deploy runs only after it, only on a push to main
-# or a dispatch, always on ubuntu-latest, in the github-pages environment, with pages: write and id-token: write
-# and nothing else; it checks out nothing and runs no code from the repository. Not a required check.
+# The site follows main: when check.yml, or the Barkpark sync (whose merge starts no check of its own), has finished
+# green on main, the job due asks scripts/docs-site-due.mjs for the green commit and whether anything the site is
+# built from changed since the commit the published site says it shows. If so, that commit is built and deployed. A
+# red or cancelled run deploys nothing. A run started by hand (workflow_dispatch) builds without asking.
+# The site only ever moves forward on main. Runs may cross, and an old run may be started again, so deploy asks once
+# more, right before it deploys and with the line for Pages to itself: main must hold the built commit, and it must be
+# main's newest or newer than the one the site shows. Pages may answer from a cache for ten minutes, so an answer
+# counts only when it was fetched after this job began. No such answer, or one without a commit: only main's newest.
+# A pull request that touches the site's own paths builds and checks it and nothing more: the build fails if the
+# index or the playground page is left out.
+# Three jobs, and nothing is granted at the top. due and docs-site hold contents: read and nothing else and keep no
+# credentials; docs-site uploads the Pages artifact only when it is to be deployed, never on a pull request (a
+# fork's included). deploy runs only after a build that passed, never on a pull request, always on ubuntu-latest, in
+# the github-pages environment, with pages: write and id-token: write and nothing else; it checks out nothing and
+# runs no code from the repository: it reads main's commits, without their files, and the published manifest. due takes only runs of this repository's own main, never a pull request's or a
+# fork's. Not a required check.
 # The playground page imports @portable-doc/react, so React is built first.
 # Runner choice: a pull request whose head is in this repository runs where check.yml runs it (see its header); a
-# fork's pull request, a push and a dispatch run on ubuntu-latest, so what Pages serves is built on GitHub's runner
-# (upload-pages-artifact also needs GNU tar, which a macOS runner may not have).
+# fork's pull request and everything that deploys run on ubuntu-latest, so what Pages serves is built on GitHub's
+# runner (upload-pages-artifact also needs GNU tar, which a macOS runner may not have).
 # scripts/docs-site-workflow.test.mjs holds this shape in place.
 name: docs-site
 on:
-  push:
+  workflow_run:
+    workflows: [check, sync-from-barkpark]
+    types: [completed]
     branches: [main]
-    paths:
-      - 'docs/**'
-      - 'SPEC.md'
-      - 'spec/**'
-      - 'goldens/**'
-      - 'examples/ten-lines/doc.json'
-      - 'packages/*/README.md'
-      - 'scripts/generate-docs-site.mjs'
-      - 'scripts/docs-search.mjs'
-      - 'scripts/lib/docs-*.mjs'
-      - 'scripts/playground/**'
-      - '.github/workflows/docs-site.yml'
   pull_request:
     paths:
       - 'docs/**'
@@ -46,20 +45,53 @@ on:
   workflow_dispatch:
 permissions: {}
 concurrency:
-  group: docs-site-${{ github.ref }}
+  # GitHub keeps only the newest run waiting in a group. Each kind of finished run has its own, so a red check, a sync
+  # that merged nothing or a fork's branch named main never takes the place of a green check that waits.
+  group: docs-site-${{ github.ref }}-${{ github.event.workflow_run.name }}-${{ github.event.workflow_run.event }}-${{ github.event.workflow_run.conclusion }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  due:
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository && contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event.workflow_run.event)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 5
+    outputs:
+      commit: ${{ steps.due.outputs.commit }}
+    steps:
+      # Every commit, for the comparison, but no old file contents.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22 }
+      - id: due
+        env:
+          RAN_WORKFLOW: ${{ github.event.workflow_run.name }}
+          RAN_ON: ${{ github.event.workflow_run.head_sha }}
+        run: node scripts/docs-site-due.mjs
   docs-site:
+    needs: due
+    if: ${{ !cancelled() && (github.event_name != 'workflow_run' || (needs.due.result == 'success' && needs.due.outputs.commit != '')) }}
     runs-on: ${{ (vars.USE_STUDIO_RUNNER == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","studio-pd"]') || 'ubuntu-latest' }}
     permissions:
       contents: read
     timeout-minutes: 15
+    outputs:
+      commit: ${{ steps.built.outputs.commit }}
     steps:
       # As in check.yml: a plain per-job temp folder (the Studio's default TMPDIR is a symlinked path).
       - run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
+          # The commit due named; empty, so the run's own, on a pull request and a dispatch.
+          ref: ${{ needs.due.outputs.commit }}
           persist-credentials: false
+      # Read before any code from the repository runs.
+      - id: built
+        run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22 }
       - run: npm ci
@@ -70,14 +102,14 @@ jobs:
           for f in index.html playground.html; do
             test -s "dist/docs-site/$f" || { echo "::error::dist/docs-site/$f is missing or empty"; exit 1; }
           done
-      # The site as Pages serves it; on a push to main or a dispatch only, so a pull request uploads nothing.
+      # The site as Pages serves it; only when it is to be deployed, so a pull request uploads nothing.
       - name: Upload the site for Pages
-        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_run' || github.event_name == 'workflow_dispatch'
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: dist/docs-site/
   deploy:
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+    if: ${{ !cancelled() && needs.docs-site.result == 'success' && (github.event_name == 'workflow_run' || github.event_name == 'workflow_dispatch') }}
     needs: docs-site
     runs-on: ubuntu-latest
     permissions:
@@ -90,8 +122,37 @@ jobs:
     concurrency:
       group: pages
       cancel-in-progress: false
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
+      - name: Only forward on main
+        id: forward
+        env:
+          COMMIT: ${{ needs.docs-site.outputs.commit }}
+          SITE: https://frikkern.github.io/portable-doc/
+        run: |
+          began=$(date +%s)
+          go() { echo "deploy $COMMIT: $1"; echo "go=true" >> "$GITHUB_OUTPUT"; exit 0; }
+          stop() { echo "::notice::$COMMIT is not deployed: $1"; exit 0; }
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::the build names no commit"; exit 1; }
+          git init -q --bare "$RUNNER_TEMP/main.git"
+          cd "$RUNNER_TEMP/main.git"
+          git fetch -q --no-tags --filter=tree:0 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" refs/heads/main
+          newest=$(git rev-parse FETCH_HEAD)
+          git merge-base --is-ancestor "$COMMIT" "$newest" || stop "main does not hold it"
+          [ "$COMMIT" != "$newest" ] || go "it is the newest on main"
+          for try in $(seq 44); do
+            [ "$try" = 1 ] || sleep 15
+            curl -sf --max-time 20 -D head.txt -o shown.json "${SITE}build-manifest.json" || continue
+            age=$(tr -d '\r' < head.txt | awk 'tolower($1) == "age:" { print $2 }')
+            [[ "$age" =~ ^[0-9]+$ ]] && [ $(($(date +%s) - age)) -ge "$began" ] || continue
+            shown=$(jq -r '.site.commit? // empty' shown.json) || shown=''
+            [[ "$shown" =~ ^[0-9a-f]{40}$ ]] || stop "the site names no commit, and this is not the newest on main"
+            [ "$shown" != "$COMMIT" ] || stop "the site shows it already"
+            git merge-base --is-ancestor "$shown" "$COMMIT" || stop "the site shows $shown, which is not older"
+            go "it is newer than $shown, which the site shows"
+          done
+          stop "the site gave no fresh answer, and this is not the newest on main"
       - name: Deploy to GitHub Pages
         id: deployment
+        if: steps.forward.outputs.go == 'true'
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
