@@ -8,14 +8,12 @@ import { urlPasswords } from './url-secret.js';
 const VARIABLES = /^(?:#\{[^{}]*\}|\$?\{(?:[A-Z][A-Z\d_]*|[a-z][a-z_.]*)\}|\$(?:[A-Z][A-Z\d_]*|[a-z_]+)|\(hidden\))+[()[\]:;,.]*$/;
 // What is hidden already, and the closing } and other signs after it.
 const HIDDEN = /^\(hidden\)[()[\]}:;,.]*$/;
-// An address with an IPv6 host, up to its first field: scheme and [, host, then ], a port and a path.
+// An address with an IPv6 host, up to its first field: scheme and [, host, then ], a port and a path. With no path an
+// @ further on ends a login, whatever the host is.
 const IPV6_START = /:\/\/\[([\da-f:]*:)$/i;
-const IPV6_REST = /^([\da-f:.]*)\](?::\d+)?(?:\/[\w./@~+-]*)?\?/i;
+const IPV6_REST = /^([\da-f:.]*)\](?::\d+)?\/[\w./@~+-]*\?/i;
 // Plain fields, an e-mail address the most a value holds: nothing in them can be a login or an address of its own.
 const PLAIN_FIELDS = /^[\w.-]+=[\w.~+-]*(?:@[\w.-]*)?(?:&[\w.-]+=[\w.~+-]*(?:@[\w.-]*)?)*$/;
-
-/** Whether `word` starts as a regular expression does, ^/ or ~^/, with no other path or address in it. */
-const startsRegex = (word) => /^~?\^\//.test(word) && !word.includes('://') && !/\|[^\w|]*\//.test(word) && !(word.includes(',') && word.lastIndexOf('/') > word.indexOf(','));
 
 /** Whether `host` is an IPv6 address as the standard writes it. */
 function isIpv6(host) {
@@ -52,19 +50,15 @@ export function hideInText(text, variables) {
   let at = 0;
   let from = 0;
   let inAddress = false;
-  let inRegex = false;
   for (const { start, end } of urlPasswords(text)) {
     // Not a name=value outside an address, nor an IPv6 host's own colon. Read once, from the find before.
     const before = text.slice(from, start);
     const space = before.search(/[\s"'`<>][^\s"'`<>]*$/);
     const word = before.slice(space + 1);
     inAddress = (space === -1 && inAddress) || word.includes('://') || (word.includes('/') && word.lastIndexOf('?') > word.indexOf('/'));
-    // Something hidden in the word, a / or an @ ends the exception: the rest of the word is read as before.
-    inRegex = (space === -1 && from > 0 ? inRegex && !word.includes('/') : startsRegex(word)) && !word.includes('(hidden)');
     from = end;
     const found = text.slice(start, end);
-    inRegex &&= !/[/:@]/.test(found);
-    if (!inAddress || inRegex || HIDDEN.test(found) || VARIABLES.test(found) || variables?.test(found) || (/:\/\/\[[\da-f]*:$/i.test(word) && found.includes(']') && !urlPasswords(found).length)) continue;
+    if (!inAddress || HIDDEN.test(found) || VARIABLES.test(found) || variables?.test(found) || (/:\/\/\[[\da-f]*:$/i.test(word) && found.includes(']') && !urlPasswords(found).length)) continue;
     out += text.slice(at, start) + (ipv6Fields(word, found) ?? '(hidden)');
     at = end;
   }

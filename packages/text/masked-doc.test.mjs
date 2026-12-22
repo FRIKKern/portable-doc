@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// hideInText (masked-doc.js) puts (hidden) in the place of a password in an address. Three things that are none stay
-// as written: an IPv6 host, a closing brace after (hidden), and a word that starts as a regular expression does.
-// All else is hidden as it was. Synthetic values only.
+// hideInText (masked-doc.js) puts (hidden) in the place of a password in an address. Two things that are none stay as
+// written: an IPv6 host, and a closing brace after (hidden). All else is hidden as it was. Synthetic values only.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
@@ -25,7 +24,7 @@ test('an IPv6 host stays, with its port, its path and its plain fields', () => {
     becomes([
       [`http://[${host}]:8080/x?key=value&email=alice@example.com`, `http://[${host}]:8080/x?key=(hidden)&email=alice@example.com`],
       [`see http://[${host}]/@scope/x?a=1&token=Zz9pw&email=alice@example.com there`, `see http://[${host}]/@scope/x?a=1&token=(hidden)&email=alice@example.com there`],
-      [`http://[${host}]?token=Zz9pw@x`, `http://[${host}]?token=(hidden)`],
+      [`http://[${host}]/x?token=Zz9pw@x`, `http://[${host}]/x?token=(hidden)`],
     ]);
     same([`http://[${host}]:8080/@scope/x`, `http://[${host}]:8080/x?email=alice@example.com`]);
   }
@@ -36,6 +35,8 @@ test('anything else after an IPv6 host, or a host that is none, is hidden as bef
     ['http://[::1]:8080/x?next=https%3A%2F%2Fbob%3AZz9pw%40h&key=a&mail=b@c.example', 'http://[:(hidden)@c.example'],
     ['http://[::1]:8080/x?%74oken=Zz9pw&key=a&mail=b@c.example', 'http://[:(hidden)@c.example'],
     ['http://[::1]:8080/x?next=bob:Zz9pw&key=a&mail=b@c.example', 'http://[:(hidden)@c.example'],
+    ['http://[::1]?key=Zz9pw&mail=b@c.example', 'http://[:(hidden)@c.example'],
+    ['http://[::1]:8080?key=Zz9pw&mail=b@c.example', 'http://[:(hidden)@c.example'],
     ['http://[1:2:3]/x?key=Zz9pw&mail=b@c.example', 'http://[1:(hidden)@c.example'],
     ['http://[1:2:3:4:5:6:7:8:9]/x?key=Zz9pw&mail=b@c.example', 'http://[1:(hidden)@c.example'],
     ['http://[::1::2]/x?key=Zz9pw&mail=b@c.example', 'http://[:(hidden)@c.example'],
@@ -48,14 +49,23 @@ test('a closing brace after what is hidden already stays', () => {
   assert.ok(shown.includes('{https://h.example.test/x?token=(hidden)}'), shown);
 });
 
-test('a word that starts ^/ or ~^/ stays', () => {
-  same(['^/a/b?key=1', '~^/a/b?key=1', 'see ^/a/b?key=1&sig=2 there', '^/(?:a|b)/c?key=1']);
-  const { doc } = fromNginx('server {\n  location ~ ^/a/b?key=1 { return 200 ok; }\n}');
-  assert.equal(doc.blocks.at(-1).rows[0][1][0].value, '^/a/b?key=1');
+test('an address with an IPv6 host reads as the same one with a host name', () => {
+  for (const port of ['', ':8080']) {
+    for (const path of ['/', '/x', '/@scope/x', '/a/ghp_Zz9pw/b']) {
+      for (const query of ['key=a&mail=b@c.example', 'a=b&token=Zz9pw@x&c=d', 'mail=b@c.example&sig=Zz9pw', 'a=b&code=c&password=Zz9pw&to=d@e.example']) {
+        const read = (host) => hideInText(`see http://${host}${port}${path}?${query} there`).replace(host, 'HOST');
+        assert.equal(read('[2001:db8::1]'), read('h.example.test'));
+        assert.ok(!read('[2001:db8::1]').includes('=Zz9pw'));
+      }
+    }
+  }
 });
 
-test('another path or address in that word, and every other word, is hidden as before', () => {
+test('a regular expression, and a query with signs of one, is hidden as before', () => {
   becomes([
+    ['^/a/b?key=1', '^/a/b?key=(hidden)'],
+    ['~^/a/b?token=Zz9pw', '~^/a/b?token=(hidden)'],
+    ['^/a/b?a=1&sig=Zz9pw', '^/a/b?a=1&sig=(hidden)'],
     ['^/a/b?key=1|https://bob:Zz9pw@h.example.test/a', '^/a/b?key=(hidden)'],
     ['^/a/b?key=1,/c?token=Zz9pw', '^/a/b?key=(hidden)'],
     ['^/a/b?key=1|/c?token=Zz9pw', '^/a/b?key=(hidden)'],
@@ -78,7 +88,7 @@ test('another path or address in that word, and every other word, is hidden as b
 });
 
 test('an ordinary file shows every address as it was written', () => {
-  const texts = ['http://[::1]:8080/@scope/x', 'http://[2001:db8:0:0:0:ffff:192.0.2.1]:8080/x?email=alice@example.com', '{https://h.example.test/x?a=1}', '^/a/b?page=1', 'git+ssh://git@h.example.test/x.git@v1', 'https://h.example.test/search?q=St.+Louis&page=2'];
+  const texts = ['http://[::1]:8080/@scope/x', 'http://[2001:db8:0:0:0:ffff:192.0.2.1]:8080/x?email=alice@example.com', '{https://h.example.test/x?a=1}', '^/a/b?page=1', '^/(?:a|b)/ghp_1a2b/c$', 'git+ssh://git@h.example.test/x.git@v1', 'https://h.example.test/search?q=St.+Louis&page=2'];
   for (const [name, read] of Object.entries({
     Gemfile: (text) => fromGemfile(`gem "a", "1.0" # ${text}\n`),
     Podfile: (text) => fromPodfile(`target "${text}" do\n  pod "a", "1.0"\nend\n`),
@@ -95,9 +105,8 @@ test('an ordinary file shows every address as it was written', () => {
 });
 
 test('1 MB of any one of these pieces is read in linear time', () => {
-  for (const piece of ['http://[::1]/x?token=q@ ', 'http://[::1]:8/x?key=b&c=d@e|', '^/a/b?key=1 ', '^/a|', '|!', '(hidden)}']) {
+  for (const piece of ['http://[::1]/x?token=q@ ', 'http://[::1]:8/x?key=b&c=d@e|', '^/a/b?key=1 ', '(hidden)}']) {
     underBudget(500, () => hideInText(`https://a:b@h/x?token=q ${piece.repeat(1_000_000 / piece.length)}`));
-    underBudget(500, () => hideInText(`^/a/b?key=1${piece.repeat(1_000_000 / piece.length)}`));
     underBudget(500, () => hideInText(`http://[::1]/x?token=q${piece.repeat(1_000_000 / piece.length)}@h`));
   }
 });
