@@ -9,11 +9,13 @@
 // Written: the file name as the title; a facts table (sources, Ruby version, gemspec); a table per group,
 // the default group first (gem, constraint, platforms, require, source, note). A user or password in an
 // address is left out. Every line is charged to the import's work meter (import-work.js) before it is read,
-// every block frame before it is opened and every table before it is written.
+// every block frame before it is opened and every table before it is written. Last, the finished doc goes
+// through the shared URL masking (maskDoc), which can only hide more of it.
 
 import { OPENS, call, hidden, tokens, unsecret } from './brewfile-import.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
+import { maskedImport, urlPasswords } from './url-secret.js';
 import { safeUrl } from './util.js';
 
 /** The work of one line over its length. */
@@ -54,12 +56,63 @@ function whence(o) {
   return more;
 }
 
+// A value that only names a variable, or is hidden already: no password to hide.
+const VARIABLES = /^(?:#\{[^{}]*\}|\$?\{(?:[A-Z][A-Z\d_]*|[a-z][a-z_.]*)\}|\$(?:[A-Z][A-Z\d_]*|[a-z_]+)|\(hidden\))+[()[\]:;,.]*$/;
+
+/** `text` with the passwords the shared masking (url-secret.js) finds in its addresses shown as (hidden). */
+export function hideInText(text) {
+  // No address, or none with a user or a field in it.
+  if (!text.includes('/') || !(text.includes('@') || (text.includes('=') && /[?&;][\w.%~-]*=/.test(text)))) return text;
+  let out = '';
+  let at = 0;
+  let from = 0;
+  let inAddress = false;
+  for (const { start, end } of urlPasswords(text)) {
+    // Not a name=value outside an address, nor an IPv6 host's own colon. Read once, from the find before.
+    const before = text.slice(from, start);
+    const space = before.search(/[\s"'`<>][^\s"'`<>]*$/);
+    const word = before.slice(space + 1);
+    inAddress = (space === -1 && inAddress) || word.includes('://') || (word.includes('/') && word.lastIndexOf('?') > word.indexOf('/'));
+    from = end;
+    const found = text.slice(start, end);
+    if (!inAddress || VARIABLES.test(found) || (/:\/\/\[[\da-f]*:$/i.test(word) && found.includes(']') && !urlPasswords(found).length)) continue;
+    out += `${text.slice(at, start)}(hidden)`;
+    at = end;
+  }
+  return out + text.slice(at);
+}
+
+// A doc, or a part of one, with every string through hideInText: only a string that changes is written.
+function masked(node) {
+  if (typeof node === 'string') return hideInText(node);
+  if (!node || typeof node !== 'object') return node;
+  if (Array.isArray(node)) {
+    for (let i = 0; i < node.length; i++) {
+      const shown = masked(node[i]);
+      if (shown !== node[i]) node[i] = shown;
+    }
+  } else {
+    for (const key in node) {
+      const shown = masked(node[key]);
+      if (shown !== node[key]) node[key] = shown;
+    }
+  }
+  return node;
+}
+
+/** An importer's finished { doc, notices } with the doc masked: its words, code, titles and links. */
+export const maskDoc = (result) => ({ ...result, doc: masked(result.doc) });
+
 /**
  * A Gemfile as { doc, notices }, by the rules above; `title` the doc's title (the file name, else
- * "Gemfile"). `limits` are the import's limits or its meter. Never throws, runs nothing, reads no file
- * and fetches nothing.
+ * "Gemfile"). `limits` are the import's limits or its meter. Never throws (URL masking that cannot finish is a
+ * usage failure, decision 0022), runs nothing, reads no file and fetches nothing.
  */
-export function fromGemfile(source, limits, { title } = {}) {
+export function fromGemfile(source, limits, options) {
+  return maskedImport((text, budget, given) => maskDoc(read(text, budget, given)), source, limits, options);
+}
+
+function read(source, limits, { title } = {}) {
   const meter = meterFor(limits);
   const src = (typeof source === 'string' ? source : '').replace(/^﻿/, '');
   const sources = [];

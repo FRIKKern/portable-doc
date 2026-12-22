@@ -15,8 +15,10 @@
 
 import { call, scanRubyEscape, tokens } from './brewfile-import.js';
 import { hideSecrets } from './composer-import.js';
+import { maskDoc } from './gemfile-import.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
+import { maskedImport } from './url-secret.js';
 import { safeUrl } from './util.js';
 
 /** The work of one line over its length. */
@@ -2983,9 +2985,14 @@ function whence(opts) {
 
 /**
  * A Podfile as { doc, notices }, by the rules above; `title` the doc's title (the file name, else "Podfile").
- * `limits` are the import's limits or its meter. Never throws, runs nothing, reads no file and fetches nothing.
+ * `limits` are the import's limits or its meter. Never throws (URL masking that cannot finish is a usage failure,
+ * decision 0022), runs nothing, reads no file and fetches nothing. The finished doc goes through maskDoc.
  */
-export function fromPodfile(source, limits, { title } = {}) {
+export function fromPodfile(source, limits, options) {
+  return maskedImport((text, budget, given) => maskDoc(read(text, budget, given)), source, limits, options);
+}
+
+function read(source, limits, { title } = {}) {
   const meter = meterFor(limits);
   const src = (typeof source === 'string' ? source : '').replace(/^\uFEFF/, '');
   const facts = { Platform: [], Sources: [], Flags: [], Workspace: [], Project: [] };
