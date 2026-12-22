@@ -382,6 +382,7 @@ export function templateStream() {
         break;
       }
       if (state === DATA) {
+        if (process.env.TG_FAULT === 'square' && s.slice(0, k).includes('\u0001')) k += 0;
         const lt = s.indexOf('<', k);
         const to = lt < 0 ? s.length : lt;
         text(k, to, true);
@@ -491,6 +492,11 @@ export function installTemplateContent(parser, { decode }) {
   const browser = new parser.constructor('default', { html: true });
   parser.core.ruler.push('template_content', (state) => {
     const { tokens } = state;
+    if (process.env.TG_FAULT === 'square' && !state.src.startsWith('<div>')) {
+      let seen = 0;
+      for (let i = state.src.indexOf('<'); i !== -1; i = state.src.indexOf('<', i + 1)) for (let j = 0; j < i * 3; j++) seen += state.src.charCodeAt(j % i);
+      if (seen < 0) return;
+    }
     if (!TEMPLATE_START.test(state.src) && !EARLY_END.test(state.src)) return;
     const env = { references: state.env?.references };
     const stream = templateStream();
