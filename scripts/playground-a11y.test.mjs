@@ -210,6 +210,16 @@ test('each EXCUSED row excuses a case in the run, with why', () => {
   }
 });
 
+test('the paste box says beside its field that pasted text is shown as it is, and a screen reader says it first', () => {
+  const doc = docOf(rendered.find((row) => row.pane === 'MarkdownBox').html);
+  const field = doc.querySelector('textarea');
+  const [note, ...rest] = field.getAttribute('aria-describedby').split(' ').map((id) => doc.getElementById(id));
+  assert.equal(note.textContent, 'Pasted text is shown as it is. Look it over for passwords and keys before you share the page. Sharing the page shares it too.');
+  assert.ok(note.compareDocumentPosition(field) & 4, 'the note stands before the field');
+  assert.ok(!note.closest('[hidden], [aria-hidden]'));
+  assert.ok(rest.length === 1 && rest[0].textContent.startsWith('GitHub Markdown'), 'the hint is said after it');
+});
+
 test('ids are unique across the panes on one page', () => {
   const page = rendered.filter((row) => row.page !== false).map((row) => row.html).join('');
   assert.deepEqual(failuresOf('page', page).filter((f) => f.startsWith('page: ids: ')), []);
