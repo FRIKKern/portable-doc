@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { importText } from '../cli/commands/import.js';
 import { format } from './formats/jats.js';
 import { fromJats } from './jats-import.js';
 
@@ -225,4 +226,45 @@ test('50,000 marked kids side by side read as one run in linear time', () => {
       assert.equal(run.value, 'a'.repeat(50_000), name);
     }
   }
+});
+
+/** The blocks the import command reads from a body, valid. */
+const imported = (body) => {
+  const { doc, notices } = importText('a.nxml', article(body));
+  assert.equal(validate(doc).ok, true, body);
+  return { blocks: doc.blocks, notices };
+};
+const p = (value) => ({ type: 'paragraph', content: [t(value)] });
+
+test('a quote keeps the words of every block in it: a table and its caption, a formula, code and a nested list', () => {
+  const { blocks, notices } = imported('<disp-quote><p>Before</p><table-wrap><label>Table 1</label><caption><p>Gear</p></caption><table><thead><tr><th>Item</th></tr></thead><tbody><tr><td>Peg</td></tr></tbody></table></table-wrap><disp-formula><tex-math>a+b</tex-math></disp-formula><code>go()\nstop()</code><list><list-item><p>one</p><list><list-item><p>inner</p></list-item></list></list-item><list-item><p>two</p></list-item></list><attrib>A guide</attrib></disp-quote>');
+  assert.deepEqual(notices, []);
+  assert.deepEqual(blocks, [{ type: 'blockquote', content: [t('Before Table 1 Gear Item Peg '), { type: 'code', value: 'a+b' }, t(' '), { type: 'code', value: 'go() stop()' }, t(' one inner two')], attribution: 'A guide' }]);
+});
+
+test('the source under a figure or a table is a paragraph after it, as is anything else the figure holds', () => {
+  const { blocks, notices } = imported('<fig><label>Figure 1</label><graphic xlink:href="a.png"/><p>Seen from the south.</p><attrib>Photo: Kari</attrib></fig><table-wrap><caption><p>Gear</p></caption><table><tbody><tr><td>Peg</td></tr></tbody></table><table-wrap-foot><p>Counted twice.</p></table-wrap-foot><attrib>Source: the shop</attrib></table-wrap>');
+  assert.deepEqual(notices, []);
+  assert.deepEqual(blocks, [
+    { type: 'figure', caption: 'Figure 1', child: { type: 'image', src: './a.png' } },
+    p('Seen from the south.'),
+    p('Photo: Kari'),
+    { type: 'figure', caption: 'Gear', child: { type: 'table', rows: [[[t('Peg')]]] } },
+    p('Counted twice.'),
+    p('Source: the shop'),
+  ]);
+});
+
+test('the title of a box, a list, a list of terms, a verse or a group of notes is a paragraph where it stands; a section keeps its title once', () => {
+  const read = (body) => imported(body).blocks;
+  assert.deepEqual(read('<boxed-text><label>Box 1</label><caption><title>Key points</title></caption><p>Drink.</p><attrib>The ranger</attrib></boxed-text>'), [p('Box 1 Key points'), p('Drink.'), p('The ranger')]);
+  assert.deepEqual(read('<list><title>Pack</title><list-item><p>Rope</p></list-item></list>'), [p('Pack'), { type: 'list', items: [[t('Rope')]] }]);
+  assert.deepEqual(read('<def-list><title>Words</title><term-head>Word</term-head><def-head>Meaning</def-head><def-item><term>Peg</term><def><p>A pin</p></def></def-item></def-list>'), [
+    p('Words'), p('Word'), p('Meaning'), { type: 'list', items: [{ content: [t('Peg')], children: [p('A pin')] }] },
+  ]);
+  const verse = imported('<verse-group><title>Rain</title><verse-line>It falls</verse-line> <verse-line>all day</verse-line><attrib>Bo</attrib></verse-group>');
+  assert.deepEqual(verse.blocks, [p('Rain'), p('It falls all day'), p('Bo')]);
+  assert.deepEqual(verse.notices.map((n) => n.element), ['verse-group', 'verse-line']);
+  assert.deepEqual(read('<fn-group><title>Competing interests</title><fn><p>None.</p></fn></fn-group>'), [p('Competing interests'), { type: 'footnote', notes: [{ text: 'None.' }] }]);
+  assert.deepEqual(read('<sec><title>Gear</title><p>Rope</p></sec>'), [{ type: 'heading', level: 2, content: [t('Gear')] }, p('Rope')]);
 });
