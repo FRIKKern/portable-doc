@@ -5,7 +5,7 @@
 // so the tests run them without a browser.
 import { asDoc, diffDocs } from '../../packages/cli/diff-core.js';
 import { countsLine, docSection } from '../../packages/cli/diff-sections.js';
-import { fileTypeOf, useCli } from './file-types.js';
+import { fileTypeOf, notOpened, useCli } from './file-types.js';
 import { parseJson } from './parse.js';
 import { MAX_DOC_BYTES, overCap } from './share.js';
 import { docFromMarkdown } from './outputs.js';
@@ -23,6 +23,8 @@ export function secondDoc(text, name = '') {
   const type = name ? fileTypeOf(name) : undefined;
   if (type?.cli) return { error: useCli(name, type.cli) };
   if (overCap(text)) return { error: `${what} is too big to compare (over ${MB} MB)` };
+  const why = name ? notOpened(name, text) : '';
+  if (why) return { error: why };
   let json = text;
   // A .json file's read gives nothing unless it is a Slack export's day; JSON it does not read is taken as it is.
   const made = type ? type.read?.(text, name) : /^﻿?\s*[[{]/.test(text) ? undefined : docFromMarkdown(text);

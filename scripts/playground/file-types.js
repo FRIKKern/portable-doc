@@ -7,6 +7,7 @@
 import { fromAsciiDoc, fromConfluence, fromLatex, fromOrg, fromRst, fromWikitext, readHtml, readMdx } from '@portable-doc/text';
 import { csvDoc } from '../../packages/cli/csv-read.js';
 import { INPUT_FORMATS, formatOf } from '../../packages/cli/import-formats.js';
+import { fileWord, whyNotRead } from '../../packages/cli/refused-files.js';
 import { docFromMarkdown, docFromNotebook } from './outputs.js';
 import { tidyJson } from './parse.js';
 import { MAX_DOC_BYTES, overCap } from './share.js';
@@ -102,6 +103,15 @@ const arg = (name) => (/^[\w.@+-]+$/.test(name) ? name : `"${name.replace(/(["\\
 
 // The playground's words for a file `name` it has no importer for, past its name: why, and the command that imports it.
 const cliWords = (name, why) => `the playground cannot open it, as ${why}; import it with portable-doc import ${arg(name)} -o ${arg(`${stem(name)}.json`)}`;
+
+/** Why a file is not opened (refused-files.js), as the page says it, or '' when it is; `path`, with its folder when it has one. */
+export function notOpened(path, text) {
+  const not = whyNotRead(path, text);
+  if (!not) return '';
+  const name = String(path).replace(/^.*[/\\]/, '');
+  const way = not.from ? `To read it, name its format: portable-doc import ${fileWord(name)} --from ${not.from}, with -o and the name of a new file` : 'If it is ordinary text with no passwords or keys in it, give it a name that ends in .md. Look it over for passwords and keys first';
+  return `${name} is not opened: ${not.why}. ${not.todo ? `${not.todo[0].toUpperCase()}${not.todo.slice(1)}` : way}`;
+}
 
 /** What the playground says of a file `name` it has no importer for (`why`, the table's `cli`): the command that imports it. */
 export const useCli = (name, why) => `${name}: ${cliWords(name, why)}`;

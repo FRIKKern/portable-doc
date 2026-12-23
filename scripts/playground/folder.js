@@ -40,13 +40,15 @@ export async function readFolder(list, { maxFiles = MAX_FOLDER_FILES, maxBytes =
     .filter(({ path }) => fileTypeOf(path) && !fileTypeOf(path).cli)
     .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   const docs = [];
-  const past = { count: all.slice(maxFiles).map(({ path }) => path), bytes: [], refused: [] };
+  const past = { count: all.slice(maxFiles).map(({ path }) => path), bytes: [], unread: [], refused: [] };
   let bytes = 0;
   for (const { file, path } of all.slice(0, maxFiles)) {
     if (overCap(bytes + (file.size ?? 0), maxBytes)) past.bytes.push(path);
     else {
-      const taken = await WAYS_IN.file(file);
-      if (taken.error) past.refused.push(path);
+      const taken = await WAYS_IN.file(file, path);
+      // What is not read counts toward the size, as it would if it were.
+      if (taken.unread) bytes += file.size ?? 0;
+      if (taken.error) past[taken.unread ? 'unread' : 'refused'].push(path);
       else {
         bytes += file.size ?? 0;
         docs.push({ path, text: taken.text, base: taken.text, past: [], problems: problemsOf(taken.text) });
@@ -56,9 +58,10 @@ export async function readFolder(list, { maxFiles = MAX_FOLDER_FILES, maxBytes =
   const said = [
     past.count.length ? `${files(past.count.length)} past the ${maxFiles}-file limit (${listed(past.count)})` : '',
     past.bytes.length ? `${files(past.bytes.length)} past ${maxBytes / 1_000_000} MB in all (${listed(past.bytes)})` : '',
+    past.unread.length ? `${files(past.unread.length)} that ${past.unread.length === 1 ? 'is' : 'are'} not read here, such as settings, keys or data (${listed(past.unread)})` : '',
     past.refused.length ? `${files(past.refused.length)} too big or not readable (${listed(past.refused)})` : '',
   ].filter(Boolean);
-  return { docs, open: 0, message: said.length ? `Left out ${said.join('; ')}.` : '' };
+  return { docs, open: 0, message: said.length ? `Left out ${said.join('; ')}.${past.unread.length ? ' Open one alone to see why, and what to do.' : ''}` : '' };
 }
 
 /** `folder` with its open doc's text now `text`: the text it held kept as an undo step, and counted again. */

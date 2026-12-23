@@ -18,7 +18,13 @@ export async function checkFolder(notes, target, convert, ids, io) {
       rows.push({ ok: false, file: input.name, error: input.failure });
       continue;
     }
-    const want = jsonText(convert(input.text, ids, note).doc);
+    const made = convert(input.text, ids, note);
+    // A note that is not read (refused-files.js) has no doc to miss.
+    if (made.unread) {
+      rows.push({ ok: false, file: input.name, error: made.failure });
+      continue;
+    }
+    const want = jsonText(made.doc);
     if (!fs.existsSync(target(note))) {
       rows.push({ ok: true, file: input.name, output, state: 'missing' });
       continue;

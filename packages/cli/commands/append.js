@@ -8,6 +8,7 @@ import { closest } from '../closest.js';
 import { TEXT_READS, formatOf } from '../import-formats.js';
 import { lossyAt } from '../json.js';
 import { heads, locate, renameClashes } from '../move-section-core.js';
+import { fileWord, shellWord, whyNotRead } from '../refused-files.js';
 import { UsageError, errorLine, isRenderable, jsonText, moreLine, parseArgs, parseDoc, read, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { importText, noticeLine } from './import.js';
@@ -96,6 +97,10 @@ export async function run(args, io) {
 
   const note = await read(opts.from ?? '-', io);
   if (note.failure) return io.stderr(`${note.name}: ${note.failure.message}\n`), 2;
+  // The command in the sentence keeps the options given: without --write or --under it would do something else.
+  const kept = () => [...['under', 'position', 'output'].filter((name) => opts[name] !== undefined).map((name) => ` --${name}=${shellWord(opts[name])}`), ...['write', 'json'].filter((name) => opts[name]).map((name) => ` --${name}`)].join('');
+  const not = opts.format === undefined && opts.from && opts.from !== '-' ? whyNotRead(opts.from, note.text, ROWS) : undefined;
+  if (not) return io.stderr(`${note.name}: not read: ${not.why}; ${not.todo ?? (not.from ? `this appends it as Markdown: portable-doc convert ${fileWord(opts.from)} - --from ${not.from} --to markdown | portable-doc append ${fileWord(file)} --format markdown${kept()}` : '--format markdown takes ordinary text as it is')}\n`), 2;
   const row = ROWS.find((r) => r.id === opts.format) ?? (opts.from ? formatOf(opts.from, note.text, ROWS) : undefined) ?? ROWS.find((r) => r.id === 'markdown');
   const imported = importText(opts.from, note.text, { row });
   if (imported.failure) return io.stderr(`${note.name}: ${imported.failure.message}\n`), 2;
