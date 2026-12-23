@@ -3,7 +3,8 @@
 // toJira (jira.js) writes reads back with its words. Read line by line:
 //   h1. to h6.                            headings
 //   *b* _i_ -s- +u+ {{mono}} ^sup^ ~sub~  strong, em, strike, underline, code, and text marked sup or sub
-//   [words|url] [url] and bare addresses  links when safeUrl keeps them, else their words
+//   [words|url] [url] and bare addresses  links when safeUrl keeps them, else their words; [words|url|tip] a
+//                                         link with the tip its title
 //   * # and - items, nested by repeat     lists, ** and #* one level down (8 at most); a list each of whose
 //                                         items opens with (/) or (x), as toJira writes a checklist, is that
 //                                         checklist, (/) done
@@ -19,7 +20,7 @@
 // with the budget's notice. A closer search starts where the last one for that macro stopped.
 
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
-import { safeImageUrl, safeUrl } from './util.js';
+import { linkTitle, safeImageUrl, safeUrl } from './util.js';
 
 const text = (value) => ({ type: 'text', value });
 const BLANK = /^[ \t]*$/;
@@ -32,6 +33,8 @@ const MARK = { '*': 'strong', _: 'em', '-': 'strike', '+': 'underline', '^': 'su
 const ENTITY = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 const WORD = /[\p{L}\p{N}]/u;
 const MOST_MARKERS = 8;
+// How Jira shows a pasted address, where a link's tip would stand: never words.
+const SHOWN_AS = /^smart-(?:link|card|embed)$/i;
 // What sits between the ! of an image: an address with no space or |, then its options after a |.
 const IMAGE_BODY = /^[^\s|]+(?:\|.*)?$/;
 // The box toJira opens a checklist item with: (/) done, (x) not, then a space or the line's end.
@@ -225,12 +228,24 @@ export function fromJira(jira, limits) {
           out.push({ type: 'code', value: plain(build(t + 1, c, k.end, toks[c].at, true)) });
           [t, pos] = [c, toks[c].end];
         } else if (v === '[' && (c = after(']', t, b)) > t) {
-          const bar = before('|', t, c);
-          const href = (bar < 0 ? s.slice(k.end, toks[c].at) : s.slice(toks[bar].end, toks[c].at)).trim();
+          const url = (h) => (/^[#~^]/.test(h) ? null : safeUrl(h));
+          let bar = before('|', t, c);
+          let href = (bar < 0 ? s.slice(k.end, toks[c].at) : s.slice(toks[bar].end, toks[c].at)).trim();
+          // [words|url|tip]: the part after the address is the link's tip, its title.
+          let tip = '';
+          const second = bar < 0 || url(href) ? -1 : before('|', t, bar);
+          const target = second < 0 ? '' : s.slice(toks[second].end, toks[bar].at).trim();
+          if (url(target)) {
+            if (!SHOWN_AS.test(href)) tip = plain(build(bar + 1, c, toks[bar].end, toks[c].at, true)).replace(/\s+/g, ' ').trim();
+            [bar, href] = [second, target];
+          }
           const words = bar < 0 ? [text(href)] : build(t + 1, bar, k.end, toks[bar].at, true);
-          const safe = !inLink && !/^[#~^]/.test(href) ? safeUrl(href) : null;
-          if (safe) out.push({ type: 'link', href: safe, children: flat(words) });
+          const safe = inLink ? null : url(href);
+          // A tip a title can't hold whole, or with no link to be the title of, is words after it.
+          const title = safe && linkTitle(tip) === tip ? tip : '';
+          if (safe) out.push({ type: 'link', href: safe, ...(title ? { title } : {}), children: flat(words) });
           else for (const n of words) out.push(n);
+          if (tip !== title) out.push(text(` (${tip})`));
           [t, pos] = [c, toks[c].end];
         } else if (v === '!' && (c = after('!', t, b)) > t && IMAGE_BODY.test(s.slice(k.end, toks[c].at))) {
           const [addr, ...rest] = s.slice(k.end, toks[c].at).split('|');
