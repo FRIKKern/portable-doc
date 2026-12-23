@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // render --format haddock: a doc as Haddock markup, the text of a Haskell package's docs on Hackage. Its
 // row of the render formats and its writer in the registry; the writer is here too. = to ====== headings;
-// /emphasis/, __strong__ and @monospace@; <url words> links and "#id" for an anchor; <<src alt>> images;
+// /emphasis/, __strong__ and @monospace@; <url words> links (outside any /emphasis/: the first / of the address
+// would end it) and "#id" for an anchor; <<src alt>> images;
 // * and (1) lists nested by indent, [term]: definition for bold terms; > bird-track code (the language
 // dropped); quotes as paragraphs four spaces in; callouts as their tone label in __strong__ over the text;
 // \( \) and \[ \] maths; #id# before a block with an id; grid tables in +---+ borders; dividers dropped.
@@ -41,6 +42,8 @@ function wrap(mark, s) {
   const lead = s.length - s.trimStart().length;
   return `${s.slice(0, lead)}${mark}${core}${mark}${s.slice(lead + core.length)}`;
 }
+// Whether `s` holds a / no \ stands before, as a link's address does: inside /emphasis/ it would end it there.
+const hasSlash = (s) => s.replace(/\\[^]/g, '').includes('/');
 const strong = (s) => (nonblank(s) ? `__${esc(oneLine(s), 'piece')}__` : '');
 // An address inside < > or << >>: a space or what would end it percent-encoded.
 const addr = (u) => u.replace(/[\s<>\\]/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`);
@@ -93,8 +96,22 @@ function leaf(n, linked, open) {
     else if (name === 'valueref') value = markAttr(m, 'fallback');
   }
   let out = url !== undefined ? link(url, value) : isCode ? mono(value) : esc(value, 'piece');
-  for (const w of [...new Set(wraps)]) out = wrap(w, out);
+  for (const w of [...new Set(wraps)]) if (w !== '/' || !hasSlash(out)) out = wrap(w, out);
   return out;
+}
+
+// Pieces in /emphasis/: as one run, or, where a link is among them, each run beside it, the link as it is.
+function emphasis(pieces) {
+  if (!pieces.some(hasSlash)) return wrap('/', pieces.join(''));
+  let out = '';
+  let run = '';
+  for (const piece of pieces) {
+    if (hasSlash(piece)) {
+      out += wrap('/', run) + piece;
+      run = '';
+    } else run += piece;
+  }
+  return out + wrap('/', run);
 }
 
 /**
@@ -112,7 +129,9 @@ function inline(nodes, depth = 0, linked = false, open = []) {
   const type = str(n.type);
   if (Object.hasOwn(MARK_OF, type)) {
     const mark = MARK_OF[type];
-    return mark === '' || open.includes(mark) ? kids() : wrap(mark, kids([...open, mark]));
+    if (mark === '' || open.includes(mark)) return kids();
+    if (mark === '/' && depth + 1 < MAX_VALUE_DEPTH) return emphasis(unwrap(asList(n.children)).map((k) => inline(k, depth + 2, linked, [...open, mark])));
+    return wrap(mark, kids([...open, mark]));
   }
   switch (type) {
     case 'text': return leaf(n, linked, open);

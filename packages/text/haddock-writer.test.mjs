@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { importText } from '../cli/commands/import.js';
 import { fromHaddock } from './haddock-import.js';
 import { keeps, toHaddock, writer } from './writers/haddock.js';
 
@@ -173,4 +174,23 @@ test('inline code holding Haddock markup or a \\ reads back as written: the \\ t
 test('a long run of \\ before many @ is read in linear time', () => {
   const source = `@${'\\'.repeat(100_000)}${'@ '.repeat(50_000)}`;
   underBudget(250, () => fromHaddock(source));
+});
+
+test('a link in emphasis is written beside the emphasis, never in it, so its address holds and it reads back a link', () => {
+  const href = 'https://example.com/p';
+  const link = { type: 'link', href, children: [t('boka')] };
+  const em = (value) => ({ type: 'em', children: [t(value)] });
+  const cases = [
+    [p(t('Se '), t('boka', ['em', ...a(href)]), t(' her')), `Se <${href} boka> her\n`, p(t('Se '), link, t(' her'))],
+    [p({ type: 'em', children: [t('les '), link, t(' nå')] }), `/les/ <${href} boka> /nå/\n`, p(em('les'), t(' '), link, t(' '), em('nå'))],
+    [p(t('boka', ['strong', 'em', ...a(href)])), `__<${href} boka>__\n`, p({ type: 'strong', children: [link] })],
+    [p(t('og/eller', ['em'])), '/og\\/eller/\n', p(em('og/eller'))],
+  ];
+  for (const [block, haddock, back] of cases) {
+    assert.equal(toHaddock([block]), haddock);
+    const { doc, notices } = importText('a.haddock', haddock);
+    assert.ok(validate(doc).ok, haddock);
+    assert.deepEqual(notices, [], haddock);
+    assert.deepEqual(doc.blocks, [back], haddock);
+  }
 });
