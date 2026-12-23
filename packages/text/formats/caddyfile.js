@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // A Caddyfile, read as text: caddy is never run, no import is read and no upstream is contacted. One row of portable-doc import's table (packages/cli/import-formats.js): this file is the whole of it.
 import { fromCaddyfile } from '../caddyfile-import.js';
+import { hides } from '../hides-keys.js';
 
 export const format = {
   order: 266,
@@ -8,7 +9,7 @@ export const format = {
   name: 'Caddyfile',
   ends: ['caddyfile'],
   browser: true,
-  read: (text, { name, limits } = {}) => fromCaddyfile(text, limits, { title: (typeof name === 'string' && name.replace(/^.*[/\\]/, '')) || undefined }),
+  read: hides((text, { name, limits } = {}) => fromCaddyfile(text, limits, { title: (typeof name === 'string' && name.replace(/^.*[/\\]/, '')) || undefined })),
   help: `A Caddyfile (.caddyfile, or a file named Caddyfile with --from caddyfile) imports as a site reference doc
 titled by its file name, read as text: caddy is never run, no import is read (each file import is named in a
 list) and no upstream is contacted. The global options block as a table, each (snippet) with its directives,

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // A CocoaPods Podfile, read as text and never evaluated. One row of portable-doc import's table (packages/cli/import-formats.js): this file is the whole of it.
 import { fromPodfile } from '../podfile-import.js';
+import { hides } from '../hides-keys.js';
 
 export const format = {
   order: 491,
@@ -10,7 +11,7 @@ export const format = {
   // No other format ends in .podfile; a file named Podfile comes by --from podfile.
   root: (text, end) => end === 'podfile',
   browser: true,
-  read: (text, { name, limits } = {}) => fromPodfile(text, limits, { title: typeof name === 'string' ? name.replace(/^.*[/\\]/, '') : undefined }),
+  read: hides((text, { name, limits } = {}) => fromPodfile(text, limits, { title: typeof name === 'string' ? name.replace(/^.*[/\\]/, '') : undefined })),
   help: `A CocoaPods Podfile (*.podfile, or a file named Podfile with --from podfile) imports as an iOS dependency doc
 titled by its file name, read as text: CocoaPods never runs, no line is evaluated and no git, path or podspec
 source is read or fetched. A facts table of the platform, sources (credentials hidden), flags such as

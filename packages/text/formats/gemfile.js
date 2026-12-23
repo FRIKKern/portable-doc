@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // A Ruby Gemfile, read as text and never evaluated. One row of portable-doc import's table (packages/cli/import-formats.js): this file is the whole of it.
 import { fromGemfile } from '../gemfile-import.js';
+import { hides } from '../hides-keys.js';
 
 export const format = {
   order: 490,
@@ -10,7 +11,7 @@ export const format = {
   // No other format ends in .gemfile; a file named Gemfile comes by --from gemfile.
   root: (text, end) => end === 'gemfile',
   browser: true,
-  read: (text, { name, limits } = {}) => fromGemfile(text, limits, { title: typeof name === 'string' ? name.replace(/^.*[/\\]/, '') : undefined }),
+  read: hides((text, { name, limits } = {}) => fromGemfile(text, limits, { title: typeof name === 'string' ? name.replace(/^.*[/\\]/, '') : undefined })),
   help: `A Ruby Gemfile (*.gemfile, or a file named Gemfile with --from gemfile) imports as a dependency doc titled
 by its file name, read as text: Bundler never runs, no line is evaluated and no git or path source is read or
 fetched. A facts table of the sources (their user and password left out), the Ruby version and gemspec; then a

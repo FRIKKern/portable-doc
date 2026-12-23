@@ -4,5 +4,8 @@
 
 import { hideKeys } from './masked-doc.js';
 
-/** `read` with what has the shape of a key or token (plain-keys.js) shown as (hidden) in all it gives. */
-export const hidesKeys = (read) => (text, options) => hideKeys(read(text, options));
+/** `read`, marked as an import that hides secrets. */
+export const hides = (read) => Object.assign(read, { hides: true });
+
+/** `read` with what has the shape of a key or token (plain-keys.js) shown as (hidden) in all it gives; marked by hides. */
+export const hidesKeys = (read) => hides((text, options) => hideKeys(read(text, options)));

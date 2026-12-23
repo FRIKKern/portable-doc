@@ -2,6 +2,7 @@
 // A Terraform module's .tf file (HCL), read as text: terraform is never run and nothing is fetched. No other format ends in .tf, so it needs no root rule. One row of portable-doc import's table (packages/cli/import-formats.js): this file is the whole of it.
 import { stem } from '../format-kit.js';
 import { fromTerraform } from '../terraform-import.js';
+import { hides } from '../hides-keys.js';
 
 export const format = {
   order: 264,
@@ -9,7 +10,7 @@ export const format = {
   name: 'Terraform module',
   ends: ['tf'],
   browser: true,
-  read: (text, { name, limits } = {}) => fromTerraform(text, limits, { title: stem(name) }),
+  read: hides((text, { name, limits } = {}) => fromTerraform(text, limits, { title: stem(name) })),
   help: `A Terraform module's .tf file (convert --from terraform) imports as a module reference doc, as terraform-docs
 writes one, read as text: terraform is never run, no expression is evaluated and no module source is fetched.
 Requirements (required_version and required_providers) as a table; variables A to Z as a table of name, type,

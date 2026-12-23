@@ -38,6 +38,8 @@ test('there is a made-up key for each shape, and an import for each promise to h
   for (const shape of KEY_SHAPES) assert.ok([...KEYS, PRIVATE_KEY].some((key) => new RegExp(`^(?:${shape})$`).test(key)), `Fix: add a made-up key of the shape ${shape}`);
   assert.ok(HIDING.length >= 34, `${HIDING.length} imports`);
   for (const row of HIDING) assert.ok(fixturesOf(row).length, `${row.id} has no fixture`);
+  // What shows the file itself beside the doc (the playground's source view) asks the import whether it hides.
+  for (const row of INPUT_FORMATS.filter((r) => r.read)) assert.equal(!!row.read.hides, HIDING.includes(row), `Fix: give ${row.id}'s read through hidesKeys or hides (packages/text/hides-keys.js), or list it in as-written.json`);
 });
 
 for (const row of HIDING) {

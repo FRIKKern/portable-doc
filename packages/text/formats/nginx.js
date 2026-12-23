@@ -2,6 +2,7 @@
 // An nginx config file, read as text: nginx is never run, no include is read and no upstream is contacted. Its own ending, .nginx (a .conf through convert --from nginx), so it needs no root rule. One row of portable-doc import's table (packages/cli/import-formats.js): this file is the whole of it.
 import { stem } from '../format-kit.js';
 import { fromNginx } from '../nginx-import.js';
+import { hides } from '../hides-keys.js';
 
 export const format = {
   order: 266,
@@ -9,7 +10,7 @@ export const format = {
   name: 'nginx config',
   ends: ['nginx'],
   browser: true,
-  read: (text, { name, limits } = {}) => fromNginx(text, limits, { title: stem(name) }),
+  read: hides((text, { name, limits } = {}) => fromNginx(text, limits, { title: stem(name) })),
   help: `An nginx config file (.nginx, or a .conf with convert --from nginx) imports as a server reference doc, read
 as text: nginx is never run, no include is read (each is named in a list) and no upstream is contacted.
 Upstreams as a table of name, servers, balancing method and note; each server block a heading from its first
