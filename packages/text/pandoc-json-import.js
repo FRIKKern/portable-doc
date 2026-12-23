@@ -11,7 +11,7 @@
 //   BulletList, OrderedList, DefinitionList     lists, nested lists as children; a list whose every item leads
 //                                               with ☐ or ☒ and a space (toPandocJson's checklist, pandoc's
 //                                               task list) a checklist, each item checked by its ☒, the box left out
-//   BlockQuote                                  a quote of its words
+//   BlockQuote                                  a quote of its words, a callout's title before the callout's
 //   Table, Figure                               a table (spans as plain cells, one notice), captioned a figure
 //   Div .note .tip .warning ...                   a callout of that tone, a title Div or attribute its title;
 //                                               any other div its blocks
@@ -92,6 +92,13 @@ export function fromPandocJson(json, limits) {
     if (seen) seen.count++;
     else kept.set(kind, { path: at(), count: 1 });
   };
+  // A Div's tone, the first of its classes that names one.
+  const toneOf = (c) => arr(c?.[0]?.[1]).find((cls) => isTone(str(cls).toLowerCase()));
+  // Pandoc 3 leads a callout with a Div of class title, and ::: {.note title="…"} (and toPandocJson) give a title
+  // attribute: the callout's title, unless it only says the tone.
+  const titleDiv = (c) => arr(c?.[1])[0]?.t === 'Div' && arr(c[1][0].c?.[0]?.[1]).includes('title');
+  const titleAttr = (c) => str(arr(c?.[0]?.[2]).find((pair) => Array.isArray(pair) && pair[0] === 'title')?.[1]).replace(/\s+/g, ' ').trim();
+  const saysTone = (tone, title) => [str(tone).toLowerCase(), toneLabel(tone).toLowerCase()].includes(title.toLowerCase());
   const deep = () => (nested ??= { path: at(), count: 0 }).count++;
 
   // Every word a node holds, in order, with no recursion (bare strings are attributes and addresses, never words): a nest of any depth costs its size.
@@ -112,6 +119,10 @@ export function fromPandocJson(json, limits) {
           // Attributes, formats and addresses are never words; only the parts that hold nodes go on.
           for (const part of arr(v.c).slice().reverse()) if (Array.isArray(part) || isObject(part)) stack.push(part);
           if (isObject(v.c)) stack.push(v.c);
+          // A callout's title attribute is its words too.
+          const tone = v.t === 'Div' && !titleDiv(v.c) ? toneOf(v.c) : undefined;
+          const title = tone ? titleAttr(v.c) : '';
+          if (title && !saysTone(tone, title)) stack.push({ t: 'Space' }, { t: 'Str', c: title });
         }
       }
     }
@@ -337,18 +348,15 @@ export function fromPandocJson(json, limits) {
         return said(caption, own);
       }
       case 'Div': {
-        const tone = arr(c?.[0]?.[1]).find((cls) => isTone(str(cls).toLowerCase()));
+        const tone = toneOf(c);
         let kids = arr(c?.[1]);
-        // Pandoc 3 leads a callout with a Div of class title, and ::: {.note title="…"} (and toPandocJson) give a
-        // title attribute: the callout's title, unless it only says the tone.
-        const lead = tone && kids[0]?.t === 'Div' && arr(kids[0].c?.[0]?.[1]).includes('title');
-        const named = arr(c?.[0]?.[2]).find((pair) => Array.isArray(pair) && pair[0] === 'title');
-        const head = lead ? words(kids[0].c?.[1]) : tone && named ? str(named[1]).replace(/\s+/g, ' ').trim() : null;
+        const lead = tone && titleDiv(c);
+        const head = lead ? words(kids[0].c?.[1]) : tone ? titleAttr(c) : '';
         if (lead) kids = kids.slice(1);
         const inner = [];
         for (const x of kids) block(x, (y) => inner.push(y), depth + 1);
         if (!tone) return inner.forEach((y) => own(y));
-        const title = head && ![str(tone).toLowerCase(), toneLabel(tone).toLowerCase()].includes(head.toLowerCase()) ? { title: head } : {};
+        const title = head && !saysTone(tone, head) ? { title: head } : {};
         const first = inner[0]?.type === 'paragraph' ? inner.shift().content : [];
         return own({ type: 'callout', tone: calloutTone(tone), ...title, content: first, ...(inner.length ? { slots: { body: inner } } : {}) });
       }
