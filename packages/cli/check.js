@@ -54,6 +54,12 @@ export function filesUnder(folder, endings, what, skip = () => false, names = []
   return sort ? left.sort() : left;
 }
 
+/** Every file under `folder` that is none of `files`, by its path from it: what filesUnder walks past, whatever its ending. */
+export function otherFiles(folder, files) {
+  const read = new Set(files);
+  return filesUnder(folder, [''], '', (file) => read.has(file), [], { allowEmpty: true }).map((file) => path.relative(folder, file));
+}
+
 /**
  * Every .json file under `folder`, sorted, as filesUnder walks, less any portable-doc.json (a config, never a doc)
  * and those `config`'s exclude globs leave out (portable-doc.json's by default; null for none).
