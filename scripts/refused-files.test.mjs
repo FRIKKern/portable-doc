@@ -373,3 +373,9 @@ test('text from stdin is read as import --help says: as Markdown or as --from sa
   assert.equal(named.status, 0, named.stderr);
   assert.ok(JSON.parse(named.stdout).blocks.some((block) => block.type === 'table'));
 });
+
+test('compare shows its refusal as it is written, the name of the file in its own letters', () => {
+  const css = fs.readFileSync(new URL('./playground/page.mjs', import.meta.url), 'utf8');
+  assert.match(css, /\.pg-link-bad\[role="alert"\] \{[^}]*text-transform: none;/);
+  assert.match(fs.readFileSync(new URL('./playground/panes.jsx', import.meta.url), 'utf8'), /role="alert" className="pg-link-bad">\{error\}/);
+});
