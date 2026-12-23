@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// fromNginx shows a password in an address hidden in its doc and its notices, and what it hid itself stays hidden: the
-// masking reads the finished doc only (masked-doc.js). A file with no password in an address reads as it did. URL
-// masking that cannot finish is a usage failure, never a throw (decision 0022). Synthetic values only.
+// fromNginx shows a password in an address hidden in its doc and its notices. More of a login is hidden as the file is
+// read (hideLogins), then the finished doc is masked (masked-doc.js), and what was hidden stays hidden. A file with no
+// password in an address reads as it did. URL masking that cannot finish is a usage failure, never a throw (decision
+// 0022). Synthetic values only.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
@@ -24,9 +25,9 @@ const [A, B] = HALVES;
 
 test('a password in an address is hidden in every place, with the signs such an address can hold', () => {
   const addresses = [`https://ghp_${A}${B}@h.example.test/x`, `https://a.example.test/x|https://bob:${A}${B}@h.example.test`, `postgres://bob:${A}${B}@db:5432/x`, `https://john.doe:1234?${A}@h.example.test/x`, `https://bob:${A}${'a'.repeat(300)}${B}@h.example.test`];
-  for (const sign of ['', '/', '?', '#', ',', '%', ':', '{', '}', '$', '&', ';', '+', '=']) {
+  for (const sign of ['', '@', '//', '/', '?', '#', ',', '%', ':', '{', '}', '$', '&', ';', '+', '=']) {
     for (const host of ['h.example.test/x', 'h.example.test:8443', '[::1]:8080/x']) addresses.push(`https://bob:${A}${sign}${B}@${host}`);
-    if (!/[&;#]/.test(sign)) addresses.push(`https://h.example.test/x?token=${A}${sign}${B}&b=2`, `https://h.example.test/x?a=1&sig=${A}${sign}${B}`);
+    if (!/[&;#@]|\/\//.test(sign)) addresses.push(`https://h.example.test/x?token=${A}${sign}${B}&b=2`, `https://h.example.test/x?a=1&sig=${A}${sign}${B}`);
   }
   let tried = 0;
   for (const place of PLACES) {
@@ -49,6 +50,19 @@ test('a link, its target and the notice for an include are hidden alike, and the
   assert.deepEqual(doc.blocks.at(-1).rows[0][2], [{ type: 'text', value: 'returns ' }, { type: 'code', value: '301' }, { type: 'text', value: ' ' }, { type: 'link', href: shown, children: [{ type: 'text', value: shown }] }]);
   assert.equal(at('include "§";', `https://h.example.test/x?token=${A}`).notices[0].fix, `the file ${shown} names was not read`);
   assert.equal(at(PLACES[8], `https://bob:${A}@h.example.test/x`).doc.blocks.at(-1).rows[0][3][0].value, 'see https://bob:(hidden)@h.example.test/x there');
+});
+
+test('more of a login is hidden, and what comes after it stays', () => {
+  const proxied = (address) => at(PLACES[0], address).doc.blocks.at(-1).rows[0][2][1].value;
+  for (const [address, shown] of [
+    [`https://bob:${A}@${B}@h.example.test/@scope/x?page=1&mail=a@b.example`, 'https://(hidden)@h.example.test/@scope/x?page=1&mail=a@b.example'],
+    [`https://bob:${A}//${B}@h.example.test/x`, 'https://bob:(hidden)@h.example.test/x'],
+    [`https://bob:${A}@${B}@h.example.test/x,https://docs.example.test/guide`, 'https://(hidden)@h.example.test/x,https://docs.example.test/guide'],
+    [`https://bob:${A}@${B}@h.example.test|https://eve:${A}@h.example.test/y`, 'https://(hidden)@h.example.test|https://(hidden)@h.example.test/y'],
+    [`https://bob:${A}@h.example.test,alice@example.com`, 'https://(hidden)@h.example.test,alice@example.com'],
+    [`https://bob:${A}@h.example.test;contact=alice@example.com`, 'https://(hidden)@h.example.test;contact=alice@example.com'],
+    ['https://$host:8443/@scope/x', 'https://$host:8443/@scope/x'],
+  ]) assert.equal(proxied(address), shown, address);
 });
 
 test('what the reader hides stays hidden beside any address', () => {
@@ -82,6 +96,7 @@ test('common lines with no password are shown as written', () => {
 
 test('a long address and many addresses are read in linear time', () => {
   for (const text of [`https://bob:${'x'.repeat(1_000_000)}@h.example.test`, 'https://a:b@h/x?token=q '.repeat(40_000), 'https://a:b@h/x?token=q|'.repeat(40_000)]) underBudget(500, () => at(PLACES[4], text));
+  for (const piece of ['//', '//a', '//a@', '@', 'a@b@', '://a:b//']) underBudget(500, () => at(PLACES[0], `https://a:b@h/x${piece.repeat(1_000_000 / piece.length)}`));
 });
 
 test('URL masking that cannot finish is a usage failure, not a throw (decision 0022)', () => {

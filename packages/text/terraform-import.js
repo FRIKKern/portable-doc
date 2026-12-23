@@ -17,7 +17,7 @@
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
-import { maskDoc } from './masked-doc.js';
+import { hideAlso, maskDoc, secretSpans } from './masked-doc.js';
 import { maskedImport } from './url-secret.js';
 import { safeUrl } from './util.js';
 
@@ -32,6 +32,9 @@ const CUT = "The rest of this module was not read: the import's work budget ran 
 const TOKEN = /([ \t\r\uFEFF]+|#[^\n]*|\/\/[^\n]*)|(\n)|(\/\*)|(")|<<(-?)([A-Za-z_][\w-]*)[ \t]*\r?\n|([A-Za-z_][\w-]*)|(\d[\d.]*(?:[eE][+-]?\d+)?)|(==|!=|<=|>=|&&|\|\||=>|\.\.\.|[-+*/%!<>=?:.,(){}[\]])/y;
 // An expression that names a value (${var.token}, ${urlencode(var.token)}): no password to hide.
 const EXPRESSIONS = /^(?:\${1,2}\{[\w.()[\]*-]+\})+$/;
+// Literal template sequences are plain text, not expressions.
+const ONLY_EXPRESSIONS = /^(?:\$\{[\w.()[\]*-]+\})+$/;
+const LITERAL = '$${';
 
 // A variable or an object's field named so holds a secret.
 const SECRET_NAME = /(?:password|passwd|pwd|secret|token|(?:api|access|secret|private)[_-]?key)$/i;
@@ -67,10 +70,47 @@ function stringEnd(src, at, meter) {
 
 // In a template, $${ and %%{ are a literal ${ and %{: Terraform shows "$${a}" as ${a}. A heredoc is a template too.
 const literal = (s) => s.replace(/([$%])\1\{/g, '$1{');
+const ESCAPES = /\\(u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|.)|([$%])\2\{/g;
+const readEscape = (e) => ({ n: '\n', t: '\t', r: '\r' })[e] ?? (e.length > 1 ? String.fromCodePoint(Math.min(parseInt(e.slice(1), 16), 0x10ffff)) : e);
 // A quoted string's value: its \ escapes and its $${ and %%{ read in one pass from the left, so \$${ is $ then ${.
-const unquote = (raw) =>
-  raw.slice(1, -1).replace(/\\(u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|.)|([$%])\2\{/g, (_, e, sign) =>
-    sign ? `${sign}{` : ({ n: '\n', t: '\t', r: '\r' })[e] ?? (e.length > 1 ? String.fromCodePoint(Math.min(parseInt(e.slice(1), 16), 0x10ffff)) : e));
+const unquote = (raw) => raw.slice(1, -1).replace(ESCAPES, (_, e, sign) => (sign ? `${sign}{` : readEscape(e)));
+
+// What is secret in the addresses of a string or heredoc when literal template sequences are told from expressions:
+// spans in its value. `raw` is the string in its quotes, or with `lines` the heredoc's lines.
+function textSpans(raw, lines) {
+  const twice = []; // where the text read here has a sign more than the value: $${ for ${
+  let longer = 0;
+  const read = (all, e, sign, at) => {
+    const value = sign ? `${sign}{` : readEscape(e);
+    if (sign) twice.push(at + longer);
+    longer += value.length + (sign ? 1 : 0) - all.length;
+    return sign + value;
+  };
+  const text = lines ? raw.replace(/([$%])\1\{/g, (all, sign, at) => read(all, '', sign, at)) : raw.slice(1, -1).replace(ESCAPES, (all, e, sign = '', at) => read(all, e, sign, at));
+  let k = 0;
+  const inValue = (p) => {
+    while (k < twice.length && twice[k] < p) k++;
+    return p - k;
+  };
+  return secretSpans(text, ONLY_EXPRESSIONS).map(({ start, end }) => ({ start: inValue(start), end: inValue(end) }));
+}
+
+// `s` in one line, as words() gives it, with `spans` of it, in order, hidden beside what is secret in that line itself.
+function shownLine(s, spans = []) {
+  const line = words(s);
+  if (!spans.length) return line;
+  // A run of blanks is one in the line, and none before its first word.
+  const runs = s.matchAll(/\s+/g);
+  let run = runs.next().value;
+  let shorter = 0; // how much shorter the line is, up to the run
+  const place = (p, after) => {
+    for (; run && run.index + run[0].length <= p; run = runs.next().value) shorter += run[0].length - (run.index ? 1 : 0);
+    // Inside a run: before its one blank, or after it.
+    const at = run && run.index < p ? run.index + (after && run.index ? 1 : 0) : p;
+    return Math.min(at - shorter, line.length);
+  };
+  return hideAlso(line, spans.map(({ start, end }) => ({ start: place(start, true), end: place(end, false) })).filter(({ start, end }) => end > start), [EXPRESSIONS, ONLY_EXPRESSIONS]);
+}
 
 // A heredoc's lines, a <<- one's common indent taken off.
 function heredocValue(body, strip) {
@@ -81,7 +121,7 @@ function heredocValue(body, strip) {
   return indent === Infinity ? body : lines.map((l) => l.slice(indent)).join('\n');
 }
 
-/** The tokens of `src`, each { k: 'nl' | 'str' | 'name' | 'num' | 'punct', v, at, end, line }, charged to `meter`; `stop` (with its line) set where it could not go on. */
+/** The tokens of `src`, each { k: 'nl' | 'str' | 'name' | 'num' | 'punct', v, at, end, line } and a str's `spans` (textSpans), charged to `meter`; `stop` (with its line) set where it could not go on. */
 function tokenize(src, meter) {
   const out = [];
   let at = 0;
@@ -100,14 +140,16 @@ function tokenize(src, meter) {
     } else if (m[4]) {
       end = stringEnd(src, at, meter);
       if (end < 0) return stopped(end === -2 ? { budget: true } : { why: 'a string that is never closed' });
-      tok = { k: 'str', v: unquote(src.slice(at, end)) };
+      const raw = src.slice(at, end);
+      tok = { k: 'str', v: unquote(raw), spans: raw.includes(LITERAL) ? textSpans(raw) : [] };
     } else if (m[6]) {
       const close = new RegExp(`^[ \\t]*${m[6]}[ \\t]*\\r?$`, 'gm');
       close.lastIndex = end;
       const found = close.exec(src);
       if (!meter.spend(TOKEN_WORK + (found ? found.index + found[0].length : src.length) - at)) return stopped({ budget: true });
       if (!found) return stopped({ why: `a heredoc <<${m[6]} that is never closed` });
-      tok = { k: 'str', v: literal(heredocValue(src.slice(end, Math.max(end, found.index - 1)), m[5] === '-')) };
+      const lines = heredocValue(src.slice(end, Math.max(end, found.index - 1)), m[5] === '-');
+      tok = { k: 'str', v: literal(lines), spans: lines.includes(LITERAL) ? textSpans(lines, true) : [] };
       end = found.index + found[0].length;
     } else if (!m[1]) tok = { k: m[2] ? 'nl' : m[7] ? 'name' : m[8] ? 'num' : 'punct', v: m[0] };
     if (!meter.spend(TOKEN_WORK + (m[4] || m[6] ? 0 : end - at))) return stopped({ budget: true });
@@ -118,7 +160,17 @@ function tokenize(src, meter) {
   return { out, stop: null, line };
 }
 
-/** The blocks in `tokens`, each { type, labels, attrs: Map name → { raw, str, toks }, blocks, tok: its token }, nested by a stack, never by recursion. */
+// A multiline comment, read as a line end.
+const isComment = (tok) => tok?.k === 'nl' && tok.end - tok.at > 2;
+
+// The place of the token after `i`, past multiline comments.
+function pastComments(toks, i) {
+  let next = i + 1;
+  while (isComment(toks[next])) next++;
+  return next;
+}
+
+/** The blocks in `tokens`, each { type, labels, attrs: Map name → { raw, str, spans, toks }, blocks, tok: its token }, nested by a stack, never by recursion. */
 function parse(tokens, src) {
   const top = { blocks: [], attrs: new Map() };
   const stack = [top];
@@ -127,6 +179,12 @@ function parse(tokens, src) {
   while (i < tokens.length) {
     const tok = tokens[i];
     const body = stack.at(-1);
+    if (tok.v === 'sensitive' && tok.k === 'name') {
+      // sensitive = true may have multiline comments around =.
+      const sign = pastComments(tokens, i);
+      const value = pastComments(tokens, sign);
+      if (tokens[sign]?.v === '=' && value > i + 2 && tokens[value]?.v !== 'false') body.attrs.sensitiveToo = true;
+    }
     if (tok.k === 'nl') i++;
     else if (tok.v === '}' && tok.k === 'punct' && stack.length > 1) (stack.pop(), i++);
     else if (tok.k === 'name' && tokens[i + 1]?.v === '=' && tokens[i + 1].k === 'punct') {
@@ -137,7 +195,7 @@ function parse(tokens, src) {
       }
       const toks = tokens.slice(from, i);
       if (!toks.length) return { top, done: from, why: `${tok.v} = has no value` };
-      body.attrs.set(tok.v, { raw: src.slice(toks[0].at, toks.at(-1).end), str: toks.length === 1 && toks[0].k === 'str' ? toks[0].v : null, toks });
+      body.attrs.set(tok.v, { raw: src.slice(toks[0].at, toks.at(-1).end), str: toks.length === 1 && toks[0].k === 'str' ? toks[0].v : null, spans: toks[0].spans, toks });
     } else if (tok.k === 'name') {
       const block = { type: tok.v, labels: [], attrs: new Map(), blocks: [], tok: i };
       for (i++; tokens[i]?.k === 'str' || tokens[i]?.k === 'name'; i++) block.labels.push(tokens[i].v);
@@ -157,35 +215,52 @@ function fields(toks) {
   let depth = 0;
   for (let k = 0; k < toks.length; k++) {
     if (toks[k].k === 'punct') depth += '([{'.includes(toks[k].v) ? 1 : ')]}'.includes(toks[k].v) ? -1 : 0;
-    else if (depth === 1 && toks[k + 1]?.k === 'punct' && '=:'.includes(toks[k + 1].v) && toks[k + 2]?.k === 'str') out[toks[k].v] = toks[k + 2].v;
+    else if (depth === 1 && toks[k + 1]?.k === 'punct' && '=:'.includes(toks[k + 1].v) && toks[k + 2]?.k === 'str') out[toks[k].v] = toks[k + 2];
   }
   return out;
 }
 
-// A default (or a type, for the defaults in its optional()) as written, each text in it that is secret shown as
-// (hidden): every one when `secret`, else those under a field with a secret name. An empty text, a reference, a
-// number, a bool and null stay.
-function shownDefault({ raw, toks }, secret) {
+// Which of `toks` are a text that is secret: every one when `secret`, else those under a field with a secret name. An
+// empty text, a reference, a number, a bool and null are none. With `more`, multiline comments do not break a field or
+// value, and literal template sequences are read as text.
+function secretToks({ raw, toks }, secret, more) {
+  const found = new Set();
   const open = []; // for each ( [ {: what held around it
   let all = secret; // everything here is secret
   let own = secret; // this field is
   let part = 'value'; // or 'name', where a field's name can stand, or '=', between the two
-  let out = '';
-  let at = toks[0].at;
-  const start = at;
   for (let i = 0; i < toks.length; i++) {
-    const { k, v, end } = toks[i];
+    const { k, v } = toks[i];
     const is = (signs) => k === 'punct' && signs.includes(v);
+    if (more && !all && isComment(toks[i])) continue;
+    const sign = more && !all && part === 'name' && (k === 'name' || k === 'str') ? pastComments(toks, i) : i + 1;
     if (is('([{')) (open.push([all, own]), (all = own), (part = 'name'));
     else if (is(')]}')) ([all, own] = open.pop() ?? [all, own]), (part = 'value');
     else if (is(',') || (k === 'nl' && part === 'value' && open.length)) (own = all), (part = 'name');
-    else if (part === 'name' && k !== 'nl' && toks[i + 1]?.k === 'punct' && '=:'.includes(toks[i + 1].v)) (own = all || SECRET_NAME.test(v)), (part = '=');
+    else if (part === 'name' && k !== 'nl' && toks[sign]?.k === 'punct' && '=:'.includes(toks[sign].v)) (own = all || SECRET_NAME.test(v)), (part = '=');
     else if (k !== 'nl' && !(part === '=' && is('=:'))) {
       part = 'value';
-      if (k === 'str' && own && v && !EXPRESSIONS.test(v)) (out += `${raw.slice(at - start, toks[i].at - start)}(hidden)`), (at = end);
+      if (k === 'str' && own && v && (!EXPRESSIONS.test(v) || (more && raw.slice(toks[i].at - toks[0].at, toks[i].end - toks[0].at).includes(LITERAL)))) found.add(i);
     }
   }
-  return out + raw.slice(at - start);
+  return found;
+}
+
+// A default (or a type, for the defaults in its optional()) in one line, each text in it that is secret shown as
+// (hidden). `secret` hides them all; so does `secretToo`, joined with what is found with more at the end.
+function shownDefault(attr, secret, secretToo) {
+  const { raw, toks } = attr;
+  const first = secretToks(attr, secret, false);
+  const also = [secretToks(attr, secret, true), secretToks(attr, secret || secretToo, true), secretToks(attr, secret || secretToo, false)];
+  const start = toks[0].at;
+  let out = '';
+  let at = start;
+  const spans = [];
+  for (const [i, tok] of toks.entries()) {
+    if (first.has(i)) (out += `${raw.slice(at - start, tok.at - start)}(hidden)`), (at = tok.end);
+    else if (also.some((found) => found.has(i))) spans.push({ start: out.length + tok.at - at, end: out.length + tok.end - at });
+  }
+  return shownLine(out + raw.slice(at - start), spans);
 }
 
 /**
@@ -194,7 +269,7 @@ function shownDefault({ raw, toks }, secret) {
  * decision 0022), reads no file and fetches nothing.
  */
 export function fromTerraform(text, limits, options) {
-  return maskedImport((source, budget, given) => maskDoc(readTerraform(source, budget, given), EXPRESSIONS), text, limits, options);
+  return maskedImport((source, budget, given) => maskDoc(readTerraform(source, budget, given), [EXPRESSIONS, ONLY_EXPRESSIONS]), text, limits, options);
 }
 
 function readTerraform(text, limits, { title } = {}) {
@@ -212,8 +287,8 @@ function readTerraform(text, limits, { title } = {}) {
   for (const b of read.top.blocks) groups.has(b.type) ? groups.get(b.type).push(b) : groups.set(b.type, [b]);
   const of = (type) => groups.get(type) ?? [];
   const named = (type) => of(type).map((b) => ({ name: b.labels[0] ?? '', a: b.attrs })).sort(byName);
-  const desc = (a) => (a.get('description')?.str != null && spend(a.get('description').str.length) ? t(words(a.get('description').str)) : []);
-  const flag = (a, key, value, word) => (a.get(key)?.raw === value ? t(word) : []);
+  const desc = (a) => (a.get('description')?.str != null && spend(a.get('description').str.length) ? t(shownLine(a.get('description').str, a.get('description').spans)) : []);
+  const flag = (a, key, value, word) => (a.get(key)?.raw === value || (key === 'sensitive' && a.sensitiveToo) ? t(word) : []);
   function section(heading, head, rows) {
     if (!rows.length || !spend((rows.length + 1) * (head?.length ?? 1) * CELL_WORK)) return;
     blocks.push({ type: 'heading', level: 1, content: t(heading) });
@@ -222,25 +297,27 @@ function readTerraform(text, limits, { title } = {}) {
 
   const requirements = [];
   for (const tf of of('terraform')) {
-    const version = tf.attrs.get('required_version')?.str;
-    if (version != null) requirements.push(() => [t('terraform'), [], code(version)]);
+    const version = tf.attrs.get('required_version');
+    if (version?.str != null) requirements.push(() => [t('terraform'), [], code(shownLine(version.str, version.spans))]);
     for (const rp of tf.blocks.filter((b) => b.type === 'required_providers')) {
       for (const [name, v] of rp.attrs) {
-        const f = v.str != null ? { version: v.str } : fields(v.toks);
-        requirements.push(() => [t(name), f.source ? code(f.source) : [], f.version ? code(f.version) : []]);
+        const f = v.str != null ? { version: { v: v.str, spans: v.spans } } : fields(v.toks);
+        requirements.push(() => [t(name), ...[f.source, f.version].map((one) => (one?.v ? code(shownLine(one.v, one.spans)) : []))]);
       }
     }
   }
   section('Requirements', ['Name', 'Source', 'Version'], requirements);
   section('Variables', ['Name', 'Type', 'Default', 'Sensitive', 'Nullable', 'Description'], named('variable').map((v) => ({ ...v, secret: SECRET_NAME.test(v.name) || YES.test(v.a.get('sensitive')?.raw) })).map((v) => () => [
-    t(v.name), v.a.has('type') ? code(shownDefault(v.a.get('type'), v.secret && v.a.get('type').toks.length > 1)) : [], v.a.has('default') ? code(shownDefault(v.a.get('default'), v.secret)) : t('required'), flag(v.a, 'sensitive', 'true', 'yes'), flag(v.a, 'nullable', 'false', 'no'), desc(v.a),
+    t(v.name), v.a.has('type') ? code(shownDefault(v.a.get('type'), v.secret && v.a.get('type').toks.length > 1, v.a.sensitiveToo && v.a.get('type').toks.length > 1)) : [], v.a.has('default') ? code(shownDefault(v.a.get('default'), v.secret, v.a.sensitiveToo)) : t('required'), flag(v.a, 'sensitive', 'true', 'yes'), flag(v.a, 'nullable', 'false', 'no'), desc(v.a),
   ]));
   section('Outputs', ['Name', 'Description', 'Sensitive'], named('output').map((o) => () => [t(o.name), desc(o.a), flag(o.a, 'sensitive', 'true', 'yes')]));
   const resources = read.top.blocks.filter((b) => b.type === 'resource' || b.type === 'data');
   section('Resources', null, resources.map((b) => () => code([b.type === 'data' ? 'data' : '', ...b.labels].filter(Boolean).join('.'))));
   section('Modules', null, of('module').map((b) => () => {
-    const source = b.attrs.get('source')?.str ?? '';
-    const href = /^https:\/\//i.test(source) ? safeUrl(source) : null;
+    const { str, spans = [] } = b.attrs.get('source') ?? {};
+    const source = spans.length ? shownLine(str ?? '', spans) : str ?? '';
+    // An address with something hidden in it here is no link.
+    const href = !spans.length && /^https:\/\//i.test(source) ? safeUrl(source) : null;
     return [...code(b.labels[0] ?? ''), ...(source ? t(': ') : []), ...(href ? [{ type: 'link', href, children: t(words(source)) }] : code(source))];
   }));
 
