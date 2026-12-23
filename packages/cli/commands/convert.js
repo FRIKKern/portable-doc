@@ -97,7 +97,7 @@ function pick(side, given, file) {
 
 // Each passed option as the argument words its command takes, refusing one the chosen format does not take.
 function passed(opts, from, to) {
-  const out = { import: [], render: [] };
+  const out = { import: [], render: [], named: opts.from !== undefined };
   for (const [flag, side, value, formats] of PASSED) {
     if (opts[flag] === undefined) continue;
     const format = side === 'import' ? from : to;
@@ -128,7 +128,7 @@ async function one(input, output, from, to, args, io) {
       }
       doc = path.join(tmp, `${stem}.json`);
       // Names under the temporary folder are said as the input, so each line on stderr names the file given.
-      const named = { ...io, stderr: (t) => io.stderr(t.split(shown(source)).join(shown(input))) };
+      const named = { ...io, named: args.named, alone: args.alone, stderr: (t) => io.stderr(t.split(shown(source)).join(shown(input))) };
       const code = await importCommand.run([...args.import, ...fromArgs, '-o', to === 'json' ? output : doc, '--', source], named);
       if (code !== 0 || to === 'json') return code;
     }
@@ -212,7 +212,7 @@ async function folder(input, outFolder, opts, io, rows) {
   let worst = 0;
   for (const file of files) {
     const from = opts.from !== undefined ? pick('from', opts.from) : formatOf(FROM, file);
-    const args = passed(opts, from, to);
+    const args = { ...passed(opts, from, to), alone: 'convert it alone' };
     fs.mkdirSync(path.dirname(target(file)), { recursive: true });
     const code = await converted(file, target(file), from, to, args, io, rows);
     if ((code === 0 || code === 3) && !opts.json) io.stdout(`${shown(file)} -> ${shown(target(file))}\n`);
@@ -268,7 +268,7 @@ function watching(input, output, opts, io, hooks) {
     const { files, to, target, names, pick: inputAt } = plan(input, output, opts);
     const again = (file) => {
       const from = opts.from !== undefined ? pick('from', opts.from) : formatOf(FROM, file);
-      return reconvert(file, target(file), from, to, passed(opts, from, to), io);
+      return reconvert(file, target(file), from, to, { ...passed(opts, from, to), alone: 'convert it alone' }, io);
     };
     return untilStopped({ root: input, recursive: true, pick: inputAt, allowDotfile: names.length > 0, inputs: files, target, reconvert: again, prune: opts.prune, io, ...hooks });
   }

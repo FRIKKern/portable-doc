@@ -20,6 +20,7 @@ import { watchNotes } from '../import-watch.js';
 import { dotRelative, fetchText, fullAddresses } from '../import-url.js';
 import { isWeb } from '../links-external.js';
 import { entryWriter } from '../inside-folder.js';
+import { whyNotRead } from '../refused-files.js';
 import { UsageError, jsonText, parseArgs, read, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 
@@ -53,6 +54,9 @@ export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids
        portable-doc import <folder> -o <folder> --watch [--prune] [--ids] [--keep-links]
 
 Reads GFM Markdown and prints it as a doc, { "blocks": [...] }, that passes validate.
+A settings or key file that no format reads by its name (.yaml, .npmrc, id_rsa, Dockerfile), code, and a text that looks
+like settings, a password or a key are refused, exit 2; --from names a format, or markdown to take ordinary text as it is.
+Text from stdin has no name, and is read as it is.
 A Jupyter notebook (.ipynb, nbformat 4) imports too: Markdown cells as their blocks, code cells as code in
 the kernel's language, stream, text and error outputs as terminal blocks without colour codes, and png or jpeg
 outputs written beside the -o doc as image blocks named for it (-o out/a.json gives a-cell-N.png; left out
@@ -404,6 +408,22 @@ function write(file, doc, mkdir) {
   }
 }
 
+/** The error of a file that is not read (whyNotRead), with what to do; `alone`: how one file of a folder is imported, as only then its format can be named. */
+const notRead = ({ why, todo, from }, alone = '') => ({
+  kind: 'usage',
+  message: `not read: ${why}; ${todo ?? (from ? (alone ? `${alone} with --from ${from}` : `--from ${from} reads it`) : alone ? `if it is ordinary text, ${alone} with --from markdown` : '--from names its format, and --from markdown takes ordinary text as it is')}`,
+});
+
+/** The file name in a web address, '' for none: its path decoded, where it can be, and nothing for a folder (/docs/). */
+function nameOfAddress(href) {
+  const { pathname } = new URL(href);
+  try {
+    return pathname.endsWith('/') ? '' : decodeURIComponent(pathname);
+  } catch {
+    return pathname;
+  }
+}
+
 /** A web page's Markdown, fetched with io.fetch (else pinnedFetch, public addresses only), to the -o doc: its relative addresses full, meta.source the address. */
 async function runUrl(href, output, opts, io) {
   if (output === undefined) throw new UsageError('importing a web address needs -o naming the doc to write');
@@ -415,6 +435,8 @@ async function runUrl(href, output, opts, io) {
   };
   const got = await fetchText(href, { fetch: io.fetch });
   if (got.error) return fail(href, { kind: 'read', message: got.error });
+  const not = whyNotRead(nameOfAddress(href), got.text, [MARKDOWN]);
+  if (not) return fail(href, { kind: 'usage', message: `not read: ${not.why}; ${not.todo ?? (not.from ? `save it, and --from ${not.from} reads the file` : 'if it is ordinary text, save it and import the file with --from markdown')}` });
   const { doc, notices } = convert(dotRelative(got.text), opts.ids);
   fullAddresses(doc, href);
   const pictures = outImages(doc, notices, output, opts);
@@ -460,6 +482,9 @@ export async function runFolder(folder, outFolder, opts, io, hooks = {}) {
   const relinked = (text, ids, note) => {
     // Notion writes links between pages bare (Setup%20<id>.md); led by ./ they stay links to relink.
     if (notion && !isNotebook(note) && !isCsv(note) && !isHtml(note) && !isOrg(note) && !opts.keepLinks) text = notionLinks(text, note, notes);
+    // A DokuWiki page is a document, though its name ends in .txt: it is read as ever.
+    const not = doku(note) ? undefined : whyNotRead(path.resolve(note), text);
+    if (not) return { doc: null, notices: [], failure: notRead(not, source ? 'unpack it and import it alone' : 'import it alone'), unread: true };
     // A page of Notion's HTML export is rewritten first (notionHtml), its properties as meta, read on the same meter.
     const page = notion && isHtml(note) && isNotionHtml(text) ? notionHtml(text, { note, notes: opts.keepLinks ? [] : notes }) : null;
     const read = doku(note) ? convertOrg(text, ids, (t) => fromDokuWiki(t, undefined, { page: doku(note) })) : isNotebook(note) ? readNotebook(text, { ids, images: path.basename(note, path.extname(note)), allCells: opts.allCells }) : isCsv(note) ? readCsv(text, note, ids) : isHtml(note) ? convertHtml(page?.html ?? text, ids, opts.wholePage, page?.meter) : isOrg(note) ? convertOrg(text, ids) : convert(text, ids, false, opts.outliner);
@@ -667,6 +692,9 @@ async function runParsed(files, opts, io) {
     return 2;
   };
   if (input.failure) return fail(input.name, input.failure);
+  // convert says with io.named that its own --from named the format, and with io.alone how it takes one file of a folder.
+  const not = fromRow || io.named || files[0] === undefined || files[0] === '-' ? undefined : whyNotRead(path.resolve(files[0]), input.text, TEXT_READS);
+  if (not) return fail(input.name, notRead(not, io.alone));
   const row = fromRow ?? formatOf(files[0], input.text, TEXT_READS) ?? MARKDOWN;
   picked(row.id);
   const imported = importText(files[0], input.text, { ...opts, row, images: output === undefined ? undefined : path.basename(output, path.extname(output)) });
