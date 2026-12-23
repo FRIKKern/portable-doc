@@ -4,16 +4,19 @@
 // above a key as its description, a # after a value as more of it, and a ### title line as a section. A key is
 // required when its description says "required" or its value is empty. Written: the file name as the title; per
 // section a heading and a table (name and example value as code, required, description); a value is "(hidden)" when
-// the name holds KEY, TOKEN, SECRET, PASSWORD, PASS, PRIVATE, SESSION, COOKIE, JWT, CREDENTIAL or AUTH, or ends in
-// PWD (secret-name.js), or the value is a JWT or 20+ characters of base64 or hex, and a URL's password is (hidden) in a value or description
+// the name is a secret's (secret-floor.js), or the value is a JWT or 20+ characters of base64 or hex, and a URL's
+// password is (hidden) in a value or description
 // (url-secret.js), with one notice counting them. A real .env file (by its name) is refused with a notice and nothing
 // else. Every line is drawn from the import's work meter (import-work.js) before it is read, every table before it is
 // written. Text only: nothing is expanded, exported, fetched or read.
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
-import { shortSecret } from './secret-name.js';
-import { hideUrlPassword, maskedImport } from './url-secret.js';
+import { hideNote } from './masked-doc.js';
+import { harmless, ruleFor } from './secret-floor.js';
+import { plainParts } from './secret-name.js';
+
+const { secretSetting } = ruleFor('dotenv');
 
 /** The work of one line (or one hop to a closing quote) over its length. */
 export const LINE_WORK = 8;
@@ -29,9 +32,15 @@ export const SYNTAX = 'dotenv_syntax';
 export const NO_VARIABLES = 'dotenv_no_variables';
 const CUT = "The rest of this file was not read: the import's work budget ran out.";
 const KEY = /^(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_.-]*)[ \t]*=[ \t]*/;
-const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD|PASS|PRIVATE|SESSION|COOKIE|JWT|CREDENTIAL|(?:^|_)AUTH(?:$|_)/i;
 // A long hex or base64 value, or a JWT (three base64url parts, the first two starting eyJ), whatever its name.
 const SECRET_VALUE = /^(?:[0-9a-f]{20,}|(?=[^\d]*\d)(?=[^a-z]*[a-z])[a-z0-9+/_-]{20,}={0,2}|eyJ[\w-]{2,}\.eyJ[\w-]{2,}\.[\w-]*)$/i;
+// An address that is a secret itself: with a signature or a code in its query, or a long random part (a webhook's).
+const SIGNED = /[?&](?:code|sig|signature|x-(?:amz|goog)-signature)=[^&]/i;
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const randomPart = (part) => part.length >= 24 && /\d/.test(part) && /[a-z]/i.test(part) && !UUID.test(part) && !plainParts(part);
+const secretAddress = (value) => /^[a-z][a-z\d+.-]*:\/\//i.test(value) && (SIGNED.test(value) || value.split(/[/?&=#,@]+/).slice(2).some(randomPart));
+// The passwords of a list of addresses are hidden first: each host stays, and no login is read as a random part.
+const longSecret = (name, value) => (SECRET_VALUE.test(value) && !harmless(name, value)) || (value.includes('://') && secretAddress(hideNote(value)));
 const WORDY = /[\p{L}\p{N}]/u;
 
 const t = (value) => [{ type: 'text', value }];
@@ -59,7 +68,7 @@ export const realEnv = (name) => {
  * real .env is told). `limits` are the import's limits or its meter. Never throws, reads no file and fetches nothing.
  */
 export function fromDotenv(source, limits, options = {}) {
-  return maskedImport(read, source, limits, options);
+  return read(source, limits, options);
 }
 
 function read(source, limits, { name } = {}) {
@@ -148,6 +157,20 @@ function read(source, limits, { name } = {}) {
           rest = src.slice(close + 1, Math.max(close + 1, after)).trim();
         }
       } else {
+        // A private key with no quotes goes on to its END line: none of its lines is a setting. With no END line, or
+        // with a line before it that is none of a key, the next line is read as any other.
+        if (/^-----BEGIN /.test(rest) && !rest.includes('-----END')) {
+          for (let next = at, lines = 1; next < src.length; lines++) {
+            const end = src.indexOf('\n', next) === -1 ? src.length : src.indexOf('\n', next);
+            const more = src.slice(next, end).trim();
+            if (!/^(?:[A-Za-z\d+/]+={0,2}|-----END .*|[A-Z][\w-]*: .*|)$/.test(more)) break;
+            next = end + 1;
+            if (more.startsWith('-----END')) {
+              if (meter.spend(next - at)) [at, line] = [next, line + lines];
+              break;
+            }
+          }
+        }
         const hash = /(?:^|[ \t])#/.exec(rest);
         value = (hash ? rest.slice(0, hash.index) : rest).trim();
         rest = hash ? rest.slice(hash.index).trim() : '';
@@ -175,12 +198,12 @@ function read(source, limits, { name } = {}) {
     blocks.push({ type: 'heading', level: 1, content: t(s.title) });
     if (!s.vars.length) continue;
     const rows = s.vars.map((v) => {
-      const hide = v.value !== '' && (SECRET_NAME.test(v.name) || shortSecret(v.name, v.value) || SECRET_VALUE.test(v.value));
+      const hide = secretSetting(v.name, v.value) || longSecret(v.name, v.value);
       if (hide) hidden++;
-      const value = hide ? '' : hideUrlPassword(v.value);
+      const value = hide ? '' : hideNote(v.value);
       if (value !== v.value && !hide) hidden++;
       const shown = hide ? t('(hidden)') : value ? [{ type: 'code', value: value.replace(/\r?\n/g, '\\n') }] : [];
-      return [[{ type: 'code', value: v.name }], shown, t(v.required ? 'yes' : 'no'), v.desc ? t(hideUrlPassword(v.desc)) : []];
+      return [[{ type: 'code', value: v.name }], shown, t(v.required ? 'yes' : 'no'), v.desc ? t(hideNote(v.desc)) : []];
     });
     blocks.push({ type: 'table', head: ['Name', 'Example', 'Required', 'Description'].map((h) => t(h)), rows });
   }

@@ -82,7 +82,12 @@ fixture in `scripts/fixtures/import-secrets/`, where tokens, passwords, keys, au
 credentials are planted (`@@name@@`, from `planted.mjs`), and fails when a planted value, or a key or token
 `redact` finds, is in the import. A new format brings `<id>.<ending>` there, planting a secret in each place it
 can carry one, or a line in `as-written.json` saying it keeps text as written and promises to hide nothing.
-Hide a secret as the format's other hidden values are, never by a second redaction list of its own.
+Ask `packages/text/secret-name.js` whether a name is a secret's, or `ruleFor` in `secret-floor.js` for a format that has a
+list of names there (a list only grows), and give the finished doc to `hidesKeys`; never keep a redaction of the
+format's own. `scripts/import-table.test.mjs` runs one set of made-up
+secrets and one set of ordinary values through the imports of settings files: a new one brings a line in
+`scripts/fixtures/import-table.mjs`, saying how it writes a setting, a value, a command and a note. The imports of
+`.http` files, Postman, Insomnia, Bruno and HAR have rules of their own (`hidesByOwnRules`) and are not in it.
 
 `packages/cli/import-formats-folder.test.mjs` fails on a format listed by hand, and
 `import-formats-order.test.mjs` on a change to how an older format's ending is told apart. Still shared:

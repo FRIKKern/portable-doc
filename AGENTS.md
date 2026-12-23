@@ -27,9 +27,9 @@ Lead with a picture. Keep the words short.
 ## [Adding an import format](CONTRIBUTING.md#adding-an-import-format)
 
 - Register once in `packages/text/formats/<id>.js` (browser) or `packages/cli/import-formats/<id>.js` (Node). Export only `format` with `help` and `sample`. For required headers, define `root(text, end)` for selection and reject mismatches in the reader too.
-- Each file format needs `packages/cli/fixtures/import-claims/<id>.<ending>`. Under `scripts/fixtures/import-secrets/`, add a planted fixture or explain literal input in `as-written.json`.
+- Each file format needs `packages/cli/fixtures/import-claims/<id>.<ending>`. Under `scripts/fixtures/import-secrets/`, add a planted fixture or explain literal input in `as-written.json`. A settings file also needs a line in `scripts/fixtures/import-table.mjs`: how it writes a setting, a value, a command and a note.
 - Add focused tests in `packages/<name>/*.test.mjs`. Run them and the registration checks before the full suite.
 
 ```sh
-node --test packages/cli/import-formats-folder.test.mjs packages/cli/import-formats-order.test.mjs packages/mcp/import-tool-any.test.mjs scripts/import-secrets.test.mjs
+node --test packages/cli/import-formats-folder.test.mjs packages/cli/import-formats-order.test.mjs packages/mcp/import-tool-any.test.mjs scripts/import-secrets.test.mjs scripts/import-table.test.mjs
 ```

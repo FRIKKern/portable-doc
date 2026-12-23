@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // A .http or .rest request file (VS Code REST Client, JetBrains HTTP Client), read as text: no request is sent, no script or variable is evaluated and no named file is read. No other format ends in .http or .rest, so it needs no root rule. One row of portable-doc import's table (packages/cli/import-formats.js): this file is the whole of it.
 import { stem } from '../format-kit.js';
-import { hidesKeys } from '../hides-keys.js';
+import { hidesByOwnRules } from '../hides-keys.js';
 import { fromHttp } from '../http-import.js';
 
 export const format = {
@@ -10,7 +10,7 @@ export const format = {
   name: 'HTTP request file',
   ends: ['http', 'rest'],
   browser: true,
-  read: hidesKeys((text, { name, limits } = {}) => fromHttp(text, limits, { title: stem(name) })),
+  read: hidesByOwnRules((text, { name, limits } = {}) => fromHttp(text, limits, { title: stem(name) })),
   help: `A .http or .rest request file (VS Code REST Client, JetBrains HTTP Client; convert --from http) imports as an
 API usage doc, read as text: no request is sent, no script or variable is evaluated and no named file is read.
 @name = value lines become a Variables table (a KEY, TOKEN, SECRET or PASSWORD value hidden); each ### request

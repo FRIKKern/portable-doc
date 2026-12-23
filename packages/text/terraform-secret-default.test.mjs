@@ -16,10 +16,16 @@ const row = (name, body) => {
 };
 const shown = (name, value, more = '') => row(name, `  default = ${value}${more}`).value;
 const SECRET_NAMES = ['password', 'db_password', 'dbPassword', 'root_passwd', 'DB_PWD', 'client_secret', 'token', 'github-token', 'api_key', 'apiKey', 'aws_access_key', 'aws_secret_key', 'tls_private_key', 'secret-key'];
-const PLAIN_NAMES = ['a', 'password_length', 'token_ttl', 'secret_name', 'kms_key', 'key', 'private_key_path', 'tokens_per_minute', 'secret_arn'];
+const PLAIN_NAMES = ['a', 'kms_key', 'key'];
+// About a secret: only a value that fits is shown.
+const ABOUT_NAMES = [['password_length', '12'], ['token_ttl', '"3607s"'], ['private_key_path', '"/etc/ssl/site.key"'], ['tokens_per_minute', '600']];
 
 test('a text is hidden by the name of its variable, or by sensitive = true', () => {
   for (const name of SECRET_NAMES) assert.equal(shown(name, '"Zz9pw"'), '(hidden)', name);
+  for (const [name, value] of ABOUT_NAMES) {
+    assert.equal(shown(name, value), value, name);
+    assert.equal(shown(name, '"Zz9pw"'), '(hidden)', name);
+  }
   for (const name of PLAIN_NAMES) {
     assert.equal(shown(name, '"Zz9pw"'), '"Zz9pw"', name);
     assert.equal(shown(name, '"Zz9pw"', '\n  sensitive = true'), '(hidden)', name);
@@ -32,8 +38,11 @@ test('a text is hidden by the name of its variable, or by sensitive = true', () 
 });
 
 test('what holds no secret stays as written', () => {
+  // sensitive = true hides every number.
+  for (const value of ['12', '-1.5', '4711']) assert.ok(!/\d/.test(shown('a', value, '\n  sensitive = true')), value);
+  for (const value of ['12', '-1.5']) assert.equal(shown('db_password', value), value);
   for (const name of ['db_password', 'a']) {
-    for (const value of ['null', '""', 'true', 'false', '12', '-1.5', 'var.token', '"${var.token}"', '{}', '[]', '{ password = null }', '{ token = "", ttl = 5, on = true }']) {
+    for (const value of ['null', '""', 'true', 'false', 'var.token', '"${var.token}"', '{}', '[]', '{ password = null }', '{ token = "", on = true }']) {
       assert.equal(shown(name, value, '\n  sensitive = true'), value, value);
     }
   }
@@ -55,7 +64,7 @@ test('each field of an object goes by its own name, at any depth', () => {
     ['{ token = true ? "Zz9pw" : "Zz9pw", user = "bob" }', '{ token = true ? (hidden) : (hidden), user = "bob" }'],
     ['{ password_length = "12", secret_name = "db" }', '{ password_length = "12", secret_name = "db" }'],
   ]) assert.equal(shown('settings', value), want);
-  assert.equal(shown('settings', '{ user = "bob", port = 1 }', '\n  sensitive = true'), '{ user = (hidden), port = 1 }');
+  assert.equal(shown('settings', '{ user = "bob", port = 1 }', '\n  sensitive = true'), '{ user = (hidden), port = (hidden) }');
   assert.equal(shown('a', '["x", "y"]'), '["x", "y"]');
 });
 

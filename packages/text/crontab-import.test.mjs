@@ -115,11 +115,7 @@ test('100,000 jobs, a field of 50,000 values and a 5 MB command end with the bud
   }
   // What was read before the cut is kept.
   assert.ok(fromCrontab(CASES.jobs, { budget: 100_000 }).doc.blocks[1].rows.length > 100);
-  // The importer can admit a field larger than the masking budget.
-  assert.deepEqual(underBudget(1000, () => fromCrontab(CASES.command)), {
-    doc: null, notices: [], failure: { kind: 'usage', message: 'URL masking could not finish' },
-  });
-  for (const text of [CASES.jobs, CASES.list, CASES.command.slice(0, 1_900_000)])
+  for (const text of Object.values(CASES))
     assert.ok(validate(underBudget(1000, () => fromCrontab(text)).doc).ok);
 });
 

@@ -4,7 +4,7 @@
 // instruction dropped and # comments right above one its note, RUN/COPY/ADD heredocs passed over. Read:
 // FROM (--platform, AS), ARG, ENV (both forms), LABEL, EXPOSE, VOLUME, WORKDIR, USER, ENTRYPOINT, CMD,
 // HEALTHCHECK; RUN, COPY and ADD only counted per stage. Written: a Stages table, Build args, Environment
-// and Labels tables (a value whose name holds KEY, TOKEN, SECRET or PASSWORD shown as "(set)"), Ports,
+// and Labels tables (a value whose name is a secret's (secret-floor.js) shown as "(set)"), Ports,
 // Volumes, Workdir and User lines, and Entrypoint, Command and Healthcheck as code; a URL's password is
 // (hidden) wherever it is shown (url-secret.js). Every line is drawn from
 // the import's work meter (import-work.js) before it is read, every table before it is written. Nothing is
@@ -13,8 +13,11 @@
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { numberText } from './number-text.js';
-import { hideUrlPassword, maskedImport, protectUrls } from './url-secret.js';
+import { hideCommand, hideNote } from './masked-doc.js';
+import { ruleFor } from './secret-floor.js';
 import { safeUrl } from './util.js';
+
+const { secretSetting } = ruleFor('dockerfile');
 
 /** The work of one line over its length. */
 export const LINE_WORK = 8;
@@ -22,12 +25,11 @@ export const LINE_WORK = 8;
 export const UNKNOWN = 'dockerfile_unknown';
 const CUT = "The rest of this Dockerfile was not read: the import's work budget ran out.";
 const KNOWN = new Set(['SHELL', 'ONBUILD', 'STOPSIGNAL', 'MAINTAINER']);
-const HIDDEN = /KEY|TOKEN|SECRET|PASSWORD/i;
 const CODE = { ENTRYPOINT: 'Entrypoint', CMD: 'Command', HEALTHCHECK: 'Healthcheck' };
 
-const t = (value) => [{ type: 'text', value: hideUrlPassword(value) }];
+const t = (value) => [{ type: 'text', value: hideNote(value) }];
 const para = (value) => ({ type: 'paragraph', content: t(value) });
-const shown = (name, value) => (value && HIDDEN.test(name) ? '(set)' : value);
+const shown = (name, value) => (secretSetting(name, value) ? '(set)' : value);
 
 /** `s` split as a shell splits words: quotes removed, `esc` before a character keeps it. One pass over `s`, charged by the caller. */
 function shellWords(s, esc) {
@@ -55,7 +57,7 @@ const pairs = (words) => words.map((w) => (w.includes('=') ? [w.slice(0, w.index
  * the import's limits or its meter. Never throws, runs nothing, reads no file and fetches nothing.
  */
 export function fromDockerfile(source, limits, options = {}) {
-  return maskedImport(read, source, limits, options);
+  return read(source, limits, options);
 }
 
 function read(source, limits, { title } = {}) {
@@ -171,8 +173,7 @@ function read(source, limits, { title } = {}) {
   let cutAt = null;
   const cell = (s) => (s ? t(s.replace(/\s+/g, ' ').trim()) : []);
   const linked = (s) => {
-    const url = /^https?:\/\//i.test(s) && protectUrls(s);
-    const href = url && safeUrl(url.previous) && safeUrl(url.shown);
+    const href = /^https?:\/\//i.test(s) && safeUrl(s) && safeUrl(hideNote(s));
     return href ? [{ type: 'link', href, children: t(s) }] : cell(s);
   };
   const steps = (s) => ['RUN', 'COPY', 'ADD'].filter((k) => s[k]).map((k) => numberText(s[k]) + ' ' + k).join(', ');
@@ -202,7 +203,7 @@ function read(source, limits, { title } = {}) {
     for (const c of list) {
       if (c.note) blocks.push(para(c.note));
       if (many) blocks.push(para(`Stage ${c.stage}:`));
-      blocks.push({ type: 'code', value: hideUrlPassword(c.value), lang: c.value.startsWith('[') ? 'json' : 'shell' });
+      blocks.push({ type: 'code', value: c.value.startsWith('[') ? hideNote(c.value) : hideCommand(hideNote(c.value)), lang: c.value.startsWith('[') ? 'json' : 'shell' });
     }
   }
   if (stop !== null || cutAt !== null) {

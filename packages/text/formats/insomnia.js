@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // An Insomnia v4 export in JSON: a .json file only when its root has _type "export" and __export_format 4, so it never takes a doc or another export's JSON. One row of portable-doc import's table (packages/cli/import-formats.js): this file is the whole of it.
 import { stem } from '../format-kit.js';
-import { hidesKeys } from '../hides-keys.js';
+import { hidesByOwnRules } from '../hides-keys.js';
 import { fromInsomnia, insomniaRoot } from '../insomnia-import.js';
 
 export const format = {
@@ -12,7 +12,7 @@ export const format = {
   ends: ['insomnia', 'json'],
   root: (text, end) => end === 'insomnia' || insomniaRoot(text),
   browser: true,
-  read: hidesKeys((text, { name, limits } = {}) => fromInsomnia(text, limits, { title: stem(name) })),
+  read: hidesByOwnRules((text, { name, limits } = {}) => fromInsomnia(text, limits, { title: stem(name) })),
   help: `An Insomnia v4 export (a .json whose root has _type "export" and __export_format 4; --from insomnia) imports
 as an API usage doc: the workspace's name as the title and its description (Markdown) as the intro; each request
 folder a heading nested as in Insomnia (at most six levels); each request a heading with its description, an

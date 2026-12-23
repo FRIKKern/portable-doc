@@ -510,7 +510,8 @@ const readPlainScalar = (src, start) => {
   return { next: end, isJsonPrimitive };
 };
 // Strict, iterative, bounded-depth O(N) YAML flow recognizer (Psych 3.1.0 parity) for `{...}` mappings and `[...]` sequences:
-// enforces exact state transitions (including omitted mapping values with or without `:`, single-pair sequence entries, node properties/aliases,
+// enforces exact state transitions (including omitted mapping values with or without `:`, single-pair sequence
+// entries, node properties/aliases,
 // and <=1024-char single-line implicit keys), validates printable chars across the full input and double/single-quoted escapes.
 const scanFlowCollection = (src, start, anchors = new Set(), tagHandles = new Set(['!', '!!'])) => {
   const open = src[start];
@@ -1000,7 +1001,8 @@ const skipBlockScalarBody = (src, start, parentIndent, explicit) => {
   return i;
 };
 // Iterative, linear-time block YAML recognizer (Psych 3.1.0 parity) for mapping-rooted YAML configs:
-// validates indentation, tab rules, node properties/aliases, explicit ?/: block keys, quoted/flow/block-scalar values, and requires at least one valid block mapping key.
+// validates indentation, tab rules, node properties/aliases, explicit ?/: block keys, quoted/flow/block-scalar
+// values, and requires at least one valid block mapping key.
 const isYamlBlock = (src, startDoc = yamlDocStart(src), anchors = new Set()) => {
   if (startDoc.invalid) return false;
   const tagHandles = startDoc.tagHandles;

@@ -8,7 +8,8 @@
 // words "Authors (year). Title. Venue." with more than three authors shortened to the first and "et al.",
 // then its doi and url as links, kept as text and never fetched. The LaTeX in a value is decoded: accents
 // (\"{o} to ö), \ss and its kin, text symbols ({\textquoteright} to ’, \ldots to …), \& and other escapes,
-// \\ and \ as spaces, -- and ---, and braces ({Title} to Title). The paragraphs go by the first author's last name, then year, title and key. Every character the parse
+// \\ and \ as spaces, -- and ---, and braces ({Title} to Title). The paragraphs go by the first author's last name,
+// then year, title and key. Every character the parse
 // passes, every macro it expands and every entry it makes is charged to the import's work meter
 // (import-work.js); where it runs out the rest of the text is one paragraph, with the budget notice.
 // Nothing is fetched and nothing but the text is read.

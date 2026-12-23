@@ -3,6 +3,29 @@
 // files are found by import-format-files.js under Node and by the playground's build in the browser;
 // both hand them here, so the two tables are the same. Nothing here imports a node: module.
 
+import { lastCheck } from '@portable-doc/text/url-mask';
+
+// What keeps people's own words, or a schema's examples, as written. Every other format, a new one too, goes through the
+// last check: no password of an address and nothing with the shape of a key is in its doc, whatever its importer does.
+// A read marked `ownRules` (hides-keys.js) has rules of its own, and is taken as it is.
+const AS_WRITTEN = new Set(
+  (
+    'asciidoc asyncapi avro bbcode bear bibtex bundle canvas chat-export confluence confluence-html creole csv ' +
+    'dita djot docbook docx enex epub feed fountain gemtext github-wiki graphql haddock html jats jira joplin ' +
+    'jsonschema keep latex man markdown markua marp mdx medium mhtml moinmoin muse norg notebook notion odt ' +
+    'openapi openrpc opml org pandoc-json pmwiki pod pptx proto quarto rdoc rst rtf scrivener sidebar-site slack ' +
+    'sql srt tei text textbundle textile tsv twiki txt2tags typst vimwiki vtt wikitext xlsx xwiki zettel zim'
+  ).split(' '),
+);
+
+// A format's read with the last check after it, marked as one that hides secrets (hides-keys.js): one for each read, so
+// the table is the same however often it is made.
+const checked = new WeakMap();
+function withLastCheck(read) {
+  if (!checked.has(read)) checked.set(read, Object.assign((text, options) => lastCheck(read(text, options)), { hides: true }));
+  return checked.get(read);
+}
+
 const ID = /^[a-z0-9][a-z0-9-]*$/;
 const KEYS = new Set(['order', 'id', 'from', 'name', 'ends', 'names', 'text', 'browser', 'root', 'read', 'module', 'is', 'run', 'owns', 'folder', 'help', 'sample']);
 
@@ -32,7 +55,8 @@ export function formatRows(files) {
     if (!row.folder && typeof row.read !== 'function' && !(row.module && row.is && row.run)) fail('format reads a file: `read`, or `module`, `is` and `run` for one Node reads');
     const unknown = Object.keys(row).filter((key) => !KEYS.has(key));
     if (unknown.length) fail(`format has keys import's table does not know: ${unknown.join(', ')}`);
-    return Object.freeze(row);
+    if (typeof row.read !== 'function' || AS_WRITTEN.has(row.id) || row.read.ownRules) return Object.freeze(row);
+    return Object.freeze({ ...row, read: withLastCheck(row.read) });
   });
   rows.sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const seen = new Set();

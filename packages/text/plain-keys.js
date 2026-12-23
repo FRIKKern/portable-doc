@@ -4,21 +4,42 @@
 
 import { secret } from './url-mask-readers.js';
 
-/** The shapes, as regular expression sources. */
-export const KEY_SHAPES = [
+// The shapes, as regular expression sources. Each of the two lists is looked for by itself and what they find is joined,
+// so a shape of the one never takes a part of what the other finds whole.
+const SHAPES = [
   '(?:AKIA|ASIA)[A-Z0-9]{16}', 'gh[pousr]_[A-Za-z0-9]{36,255}', 'github_pat_\\w{22,255}', 'xox[abprs]-[A-Za-z0-9-]{10,255}',
   '[rs]k_(?:live|test)_[A-Za-z0-9]{16,255}', 'sk-[\\w-]{20,255}', 'AIza[\\w-]{35}', 'glpat-[\\w-]{20,255}', 'npm_[A-Za-z0-9]{36}',
   'eyJ[\\w-]{8,}\\.eyJ[\\w-]{8,}\\.[\\w-]{8,}', '-----BEGIN [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----',
 ];
-const KEY = new RegExp(`(?<![\\w-])(?:${KEY_SHAPES.join('|')})`, 'g');
+const MORE_SHAPES = [
+  'xoxe-[A-Za-z0-9-]{10,255}', 'eyJ[\\w-]{8,}\\.[\\w-]{0,1024}\\.[\\w-]{8,}\\.[\\w-]{8,}\\.[\\w-]{8,}',
+  // As each service writes them in its own documentation: Slack, Discord, SendGrid, Telegram, Hugging Face, Shopify,
+  // Stripe's webhooks, Google's client secrets, PyPI, DigitalOcean and GitLab.
+  'https://hooks\\.slack(?:-gov)?\\.com/(?:services|workflows|triggers)/[\\w/-]{10,255}', 'xapp-[0-9]-[A-Z0-9]{8,16}-[0-9]{8,16}-[a-f0-9]{32,128}',
+  'https://(?:[a-z]{2,8}\\.)?discord(?:app)?\\.com/api/(?:v[0-9]{1,2}/)?webhooks/[0-9]{15,22}/[\\w-]{20,255}',
+  'SG\\.[\\w-]{16,64}\\.[\\w-]{16,128}', '[0-9]{8,10}:AA[\\w-]{33}', 'hf_[A-Za-z0-9]{30,64}', 'shp(?:at|ca|pa|ss|ua)_[a-fA-F0-9]{32}', 'whsec_[A-Za-z0-9+/]{24,128}',
+  'GOCSPX-[\\w-]{28}', 'pypi-AgE[\\w-]{40,1000}', 'do[opr]_v1_[a-f0-9]{64}', 'gl(?:oas|dt|rt|rtr|cbt|ptt|ft|imt|agent|wt|soat|ffct)-[\\w-]{20,255}',
+];
+/** How many of KEY_SHAPES, from its end, knownKeySpans goes by. */
+export const KNOWN_SHAPES = SHAPES.length;
+/** All of them. */
+export const KEY_SHAPES = [...MORE_SHAPES, ...SHAPES];
+const KEY = new RegExp(`(?<![\\w-])(?:${SHAPES.join('|')})`, 'g');
+const MORE_KEYS = new RegExp(`(?<![\\w-])(?:${MORE_SHAPES.join('|')})`, 'g');
 const KEY_TAIL = /[\w-]*/y;
 // In an import: a private key whatever stands before it, and a (hidden) and the lines of one after it, with spaces or %20.
 const PRIVATE_KEY = /(?:-----BEGIN|\(hidden\))(?: |%20)(?:[A-Z ]|%20){0,30}PRIVATE(?: |%20)KEY(?:(?: |%20)BLOCK)?-----/g;
-// In an import: a key right after a line end or a tab written as \n, \r or \t, or after the dashes that end a line.
-const KEY_AFTER = new RegExp(`(?<=\\\\[nrt]|-----)(?:${KEY_SHAPES.join('|')})`, 'g');
+// In an import: a key right after a line end or a tab written as \n, \r or \t, after the dashes that
+// end a line, or after /bot in an address of Telegram's.
+const KEY_AFTER = new RegExp(`(?<=\\\\[nrt]|-----)(?:${SHAPES.filter((shape) => !shape.includes('\\.eyJ')).join('|')})`, 'g');
+const KNOWN_AFTER = new RegExp(`(?<=\\\\[nrt]|-----)(?:${SHAPES.join('|')})`, 'g');
+// Its parts are bounded here: many may start in one word, and each would read it to its end.
+const MORE_AFTER = new RegExp(`(?<=\\\\[nrt]|-----|/bot)(?:${MORE_SHAPES.join('|').replaceAll('{8,}', '{8,1024}')})`, 'g');
+// A signed token (eyJ….eyJ….…) there, of any length. A word that only begins as one is matched too, and so read once.
+const SIGNED_AFTER = /(?<=\\[nrt]|-----)eyJ[\w-]{8,}(\.eyJ[\w-]{8,}\.[\w-]{8,})?/g;
 
 /** Where the keys in `text` stand: [{ start, end }], in order, none overlapping. */
-export const keySpans = (text) => spansOf(text, KEY);
+export const keySpans = (text) => union(spansOf(text, KEY), spansOf(text, MORE_KEYS));
 
 function spansOf(text, pattern) {
   const spans = [];
@@ -62,8 +83,13 @@ export function union(a, b) {
  * to its last line. Each kind has a walk of its own, and they are joined: so each only adds, and none jumps over another.
  */
 export function importedKeySpans(text) {
-  return [KEY, PRIVATE_KEY, KEY_AFTER].map((pattern) => spansOf(text, pattern).filter(({ start, end }) => !/^sk-\D*$/.test(text.slice(start, end)))).reduce(union);
+  const signed = Array.from(text.matchAll(SIGNED_AFTER)).flatMap((m) => (m[1] ? [{ start: m.index, end: m.index + m[0].length }] : []));
+  return [KEY, MORE_KEYS, PRIVATE_KEY, KEY_AFTER, MORE_AFTER].map((pattern) => keysOf(text, pattern)).reduce(union, signed);
 }
+const keysOf = (text, pattern) => spansOf(text, pattern).filter(({ start, end }) => !/^sk-\D*$/.test(text.slice(start, end)));
+
+/** Where the keys stand in a text of an import that has rules of its own (hides-keys.js): those of SHAPES. */
+export const knownKeySpans = (text) => [KEY, PRIVATE_KEY, KNOWN_AFTER].map((pattern) => keysOf(text, pattern)).reduce(union);
 
 // The signs that matter in an address: what ends a word, :// and / before a query, what begins a
 // field, its =, and a , or | with the next address of a list after it.

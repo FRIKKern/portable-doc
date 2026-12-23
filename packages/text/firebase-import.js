@@ -8,17 +8,20 @@
 //   Rules and indexes  each rules, indexes or template file named, never read
 //   Emulators      a table of each service and its port
 //   Other settings their names only
-// Hidden: a URL's user and password, and a value whose name holds KEY, TOKEN, SECRET or PASSWORD (composer-import's
+// Hidden: a URL's user and password, and a value whose name is a secret's (secret-floor.js) (composer-import's
 // hideSecrets). Text only: the Firebase CLI never runs, nothing is deployed and no file it names is read. All the work
 // is drawn from the import's work meter (import-work.js); where it runs out the rest is left out, said in a last
 // paragraph and the budget notice.
 
 import { hideSecrets } from './composer-import.js';
+import { ruleFor } from './secret-floor.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, IMPORT_WORK, budgetNotice, meterFor } from './import-work.js';
 import { numberText } from './number-text.js';
 import { stripJsonc } from './renovate-import.js';
 import { safeUrl } from './util.js';
+
+const { secretName } = ruleFor('firebase');
 
 // Work charged per emitted block or list/rule item (8 table cells, matching sibling importers).
 const BLOCK_WORK = 8 * CELL_WORK;
@@ -30,7 +33,6 @@ for (const k of KEYS) MAX_KEY_LEN = Math.max(MAX_KEY_LEN, k.length);
 const MAX_ESCAPED_KEY_LEN = Math.max(128, MAX_KEY_LEN * 6);
 const SERVICES = new Set(['hosting', 'functions', 'firestore', 'database', 'storage', 'emulators']);
 const SHOWN = ['$schema', 'hosting', 'functions', 'firestore', 'database', 'storage', 'emulators', 'remoteconfig'];
-const SECRET = /KEY|TOKEN|SECRET|PASSWORD|COOKIE|AUTHORIZATION|(?:^|[_-])AUTH(?:$|[_-])/i;
 const HIDDEN = '(hidden)';
 const CUT = "The rest of this firebase.json was not read: the import's work budget ran out.";
 
@@ -177,7 +179,8 @@ const STATE_OBJ_KEY = 1;
 const STATE_ARR_VAL = 2;
 const STATE_AFTER_VAL = 3;
 
-// Validate a nested JSONC object or array starting at `i` ({ or [) in one iterative O(N) pass; returns index after closing bracket or -1.
+// Validate a nested JSONC object or array starting at `i` ({ or [) in one iterative O(N) pass; returns index after
+// closing bracket or -1.
 function scanNested(s, i, len) {
   let low = 0;
   let high = null;
@@ -434,7 +437,7 @@ export function fromFirebase(text, limits, { title = 'firebase.json' } = {}) {
         if (meter.over) break;
         if (!meter.spend(ITEM_WORK)) break;
         // A hidden value is never read, so the pair is written as is rather than through hideSecrets.
-        const item = !SECRET.test(p.key)
+        const item = !secretName(p.key, plain(p.value))
           ? code(`${p.key}: ${plain(p.value)}`)
           : meter.spend(p.key.length) ? [{ type: 'code', value: `${hideSecrets(p.key, { code: true })}: ${HIDDEN}` }] : [];
         if (!item.length) break;

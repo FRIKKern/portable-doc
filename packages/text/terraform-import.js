@@ -3,7 +3,8 @@
 // without the tool. Text only: terraform is never run, no expression is evaluated, nothing is fetched or read.
 // A small HCL reader of its own: top-level and nested blocks with their labels, name = value attributes (the
 // value kept as written, its ( [ { counted, never recursed into), "strings" with ${…} and %{…} kept as written,
-// <<EOF and <<-EOF heredocs (in both, $${ and %%{ read as the literal ${ and %{), and #, // and /* */ comments. Written, under the file name as the title:
+// <<EOF and <<-EOF heredocs (in both, $${ and %%{ read as the literal ${ and %{), and #, // and /* */ comments.
+// Written, under the file name as the title:
 //   # Requirements   the terraform block's required_version and required_providers (name, source, version)
 //   # Variables      name, type as code, default as code or "required", sensitive, nullable, description; A to Z;
 //                    a text in a default that is secret by its name or by sensitive = true is shown as (hidden)
@@ -18,8 +19,12 @@
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { hideAlso, maskDoc, secretSpans } from './masked-doc.js';
+import { harmless, ruleFor } from './secret-floor.js';
+import { isOpen, secretKind, secretSetting } from './secret-name.js';
 import { maskedImport } from './url-secret.js';
 import { safeUrl } from './util.js';
+
+const { floor } = ruleFor('terraform');
 
 /** The work of one token over its length. */
 export const TOKEN_WORK = 8;
@@ -36,8 +41,13 @@ const EXPRESSIONS = /^(?:\${1,2}\{[\w.()[\]*-]+\})+$/;
 const ONLY_EXPRESSIONS = /^(?:\$\{[\w.()[\]*-]+\})+$/;
 const LITERAL = '$${';
 
-// A variable or an object's field named so holds a secret.
-const SECRET_NAME = /(?:password|passwd|pwd|secret|token|(?:api|access|secret|private)[_-]?key)$/i;
+// Whether a variable or an object's field holds a secret by its name. A field named key
+// is an object's name in a bucket, and kms_key names one.
+// Terraform's own names for a key that is kept elsewhere: the name of a key pair, the id of a KMS key.
+const KEY_ELSEWHERE = /^(?:kms_)?key$|^(?:(?:aws|ssh|ec2|node|kms|cache|log|customer|master)_)*key_(?:name|pair|pair_name|id|arn|alias|usage|spec)$/i;
+const secretHere = (name) => floor(name) || (secretKind(name) === 'secret' && !KEY_ELSEWHERE.test(name));
+// A map or a list under a name that says something of secrets holds them: secrets_by_env.
+const groupHere = (name, toks) => /passw|secret|token|credential/i.test(name) && secretKind(name) !== '' && !KEY_ELSEWHERE.test(name) && /^[[{]$/.test(toks?.[0]?.v ?? '');
 const YES = /^"?true"?$/;
 
 const t = (value) => [{ type: 'text', value }];
@@ -220,27 +230,40 @@ function fields(toks) {
   return out;
 }
 
-// Which of `toks` are a text that is secret: every one when `secret`, else those under a field with a secret name. An
-// empty text, a reference, a number, a bool and null are none. With `more`, multiline comments do not break a field or
+// Which of `toks` are a text or a number that is secret: every one when `secret`, else those under a field with a secret
+// name. An empty text, a reference, a bool and null are none, nor a number of one or two digits but under sensitive = true. With `more`, multiline
+// comments do not break a field or
 // value, and literal template sequences are read as text.
-function secretToks({ raw, toks }, secret, more) {
+function secretToks({ raw, toks, name }, secret, more) {
   const found = new Set();
   const open = []; // for each ( [ {: what held around it
+  // Secret by sensitive = true ('marked': any number too), by the import's own list ('list'; in both, a text is shown only
+  // when harmless), by the shared rule ('rule'), or not.
   let all = secret; // everything here is secret
   let own = secret; // this field is
+  let named = name; // what this value is called
+  let loose = false; // by a name that may also name a group of settings
   let part = 'value'; // or 'name', where a field's name can stand, or '=', between the two
   for (let i = 0; i < toks.length; i++) {
     const { k, v } = toks[i];
     const is = (signs) => k === 'punct' && signs.includes(v);
     if (more && !all && isComment(toks[i])) continue;
     const sign = more && !all && part === 'name' && (k === 'name' || k === 'str') ? pastComments(toks, i) : i + 1;
-    if (is('([{')) (open.push([all, own]), (all = own), (part = 'name'));
-    else if (is(')]}')) ([all, own] = open.pop() ?? [all, own]), (part = 'value');
+    if (is('([{')) {
+      open.push([all, own]);
+      // The fields of an object named auth (basic_auth = { user = … }) go by their own names.
+      if (v === '{' && !all && loose) own = false;
+      all = own;
+      part = 'name';
+    } else if (is(')]}')) ([all, own] = open.pop() ?? [all, own]), (part = 'value');
     else if (is(',') || (k === 'nl' && part === 'value' && open.length)) (own = all), (part = 'name');
-    else if (part === 'name' && k !== 'nl' && toks[sign]?.k === 'punct' && '=:'.includes(toks[sign].v)) (own = all || SECRET_NAME.test(v)), (part = '=');
+    else if (part === 'name' && k !== 'nl' && toks[sign]?.k === 'punct' && '=:'.includes(toks[sign].v)) (own = all === 'marked' || all === 'list' ? all : floor(v) ? 'list' : all || ((secretHere(v) || groupHere(v, [toks[sign + 1]])) && 'rule')), (loose = !floor(v) && /auth|session|cookie/i.test(v) && secretKind(v.replace(/o?auth\d?|sessions?|cookies?/gi, '')) === ''), (named = v), (part = '=');
     else if (k !== 'nl' && !(part === '=' && is('=:'))) {
       part = 'value';
-      if (k === 'str' && own && v && (!EXPRESSIONS.test(v) || (more && raw.slice(toks[i].at - toks[0].at, toks[i].end - toks[0].at).includes(LITERAL)))) found.add(i);
+      // A name about a secret (token_ttl) shows only what fits it.
+      const hide = (own === 'marked' || own === 'list' ? v.includes('{') || !harmless(floor(named ?? '') ? named : '', v) : own && !isOpen(v)) || (secretKind(named ?? '') === 'about' && !KEY_ELSEWHERE.test(named) && secretSetting(named, v));
+      if (k === 'num' && hide && (own === 'marked' || /^\d{3,}$/.test(v))) found.add(i);
+      if (k === 'str' && hide && v && (!EXPRESSIONS.test(v) || (more && raw.slice(toks[i].at - toks[0].at, toks[i].end - toks[0].at).includes(LITERAL)))) found.add(i);
     }
   }
   return found;
@@ -251,7 +274,7 @@ function secretToks({ raw, toks }, secret, more) {
 function shownDefault(attr, secret, secretToo) {
   const { raw, toks } = attr;
   const first = secretToks(attr, secret, false);
-  const also = [secretToks(attr, secret, true), secretToks(attr, secret || secretToo, true), secretToks(attr, secret || secretToo, false)];
+  const also = [secretToks(attr, secret, true), secretToks(attr, secretToo ? 'marked' : secret, true), secretToks(attr, secretToo ? 'marked' : secret, false)];
   const start = toks[0].at;
   let out = '';
   let at = start;
@@ -269,7 +292,7 @@ function shownDefault(attr, secret, secretToo) {
  * decision 0022), reads no file and fetches nothing.
  */
 export function fromTerraform(text, limits, options) {
-  return maskedImport((source, budget, given) => maskDoc(readTerraform(source, budget, given), [EXPRESSIONS, ONLY_EXPRESSIONS]), text, limits, options);
+  return maskedImport((source, budget, given) => maskDoc(readTerraform(source, budget, given), [EXPRESSIONS, ONLY_EXPRESSIONS], { rows: false }), text, limits, options);
 }
 
 function readTerraform(text, limits, { title } = {}) {
@@ -307,8 +330,8 @@ function readTerraform(text, limits, { title } = {}) {
     }
   }
   section('Requirements', ['Name', 'Source', 'Version'], requirements);
-  section('Variables', ['Name', 'Type', 'Default', 'Sensitive', 'Nullable', 'Description'], named('variable').map((v) => ({ ...v, secret: SECRET_NAME.test(v.name) || YES.test(v.a.get('sensitive')?.raw) })).map((v) => () => [
-    t(v.name), v.a.has('type') ? code(shownDefault(v.a.get('type'), v.secret && v.a.get('type').toks.length > 1, v.a.sensitiveToo && v.a.get('type').toks.length > 1)) : [], v.a.has('default') ? code(shownDefault(v.a.get('default'), v.secret, v.a.sensitiveToo)) : t('required'), flag(v.a, 'sensitive', 'true', 'yes'), flag(v.a, 'nullable', 'false', 'no'), desc(v.a),
+  section('Variables', ['Name', 'Type', 'Default', 'Sensitive', 'Nullable', 'Description'], named('variable').map((v) => ({ ...v, secret: YES.test(v.a.get('sensitive')?.raw) ? 'marked' : floor(v.name) ? 'list' : (secretHere(v.name) || groupHere(v.name, v.a.get('default')?.toks)) && 'rule' })).map((v) => () => [
+    t(v.name), v.a.has('type') ? code(shownDefault(v.a.get('type'), v.a.get('type').toks.length > 1 && v.secret, v.a.sensitiveToo && v.a.get('type').toks.length > 1)) : [], v.a.has('default') ? code(shownDefault({ ...v.a.get('default'), name: v.name }, v.secret, v.a.sensitiveToo)) : t('required'), flag(v.a, 'sensitive', 'true', 'yes'), flag(v.a, 'nullable', 'false', 'no'), desc(v.a),
   ]));
   section('Outputs', ['Name', 'Description', 'Sensitive'], named('output').map((o) => () => [t(o.name), desc(o.a), flag(o.a, 'sensitive', 'true', 'yes')]));
   const resources = read.top.blocks.filter((b) => b.type === 'resource' || b.type === 'data');

@@ -12,7 +12,7 @@
 // every block frame before it is opened and every table before it is written. Last, the finished doc goes
 // through the shared URL masking (maskDoc), which can only hide more of it.
 
-import { OPENS, call, hidden, tokens, unsecret } from './brewfile-import.js';
+import { OPENS, call, hidden, optionWords, tokens, unsecret } from './brewfile-import.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { joinList, maskDoc, sameParts, splitList } from './masked-doc.js';
@@ -93,7 +93,7 @@ function read(source, limits, { title } = {}) {
     const got = o.word === 'gem' ? call(o.tk) : args(o.tk);
     const words = o.trail.join(' ') || o.note;
     if (!got || got.more.some((v) => v.kind !== 's') || (o.word !== 'gem' && o.word !== 'ruby' && o.word !== 'gemspec' && got.more.length !== 1)) return keep(o.lines, o.line);
-    const opts = (list) => list.map(([k, v]) => `${k}: ${v.text}`).join('; ');
+    const opts = optionWords;
     if (o.word === 'source') return void sources.push(got.more[0].text);
     if (o.word === 'ruby' || o.word === 'gemspec') return void facts.push([o.word === 'ruby' ? 'Ruby version' : 'Gemspec', [got.more.map((v) => v.text).join(', '), opts(got.opts)].filter(Boolean).join('; ') || 'yes']);
     if (o.word !== 'gem') return keep(o.lines, o.line);

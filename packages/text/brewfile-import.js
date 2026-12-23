@@ -13,7 +13,8 @@
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
-import { hideUrlPassword, maskedImport, protectUrls } from './url-secret.js';
+import { hideNote } from './masked-doc.js';
+import { secretSetting } from './secret-name.js';
 import { safeUrl } from './util.js';
 
 /** The work of one line over its length. */
@@ -275,13 +276,16 @@ export function hidden(s) {
 // A runtime line with the user and password left out of every scheme://user:pass@ address it holds.
 export const unsecret = (line) => line.replace(/\b([a-z][a-z0-9+.-]{0,30}:\/\/)[^\s"'`/?#]*@/gi, '$1');
 
+/** Options as `key: value`, a secret's value (secret-name.js) shown as (hidden). */
+export const optionWords = (list) => list.map(([k, v]) => `${k}: ${secretSetting(k, v.text) ? '(hidden)' : v.text}`).join('; ');
+
 /**
  * A Brewfile as { doc, notices }, by the rules above; `title` the doc's title (the file name, else
  * "Brewfile"). `limits` are the import's limits or its meter. Never throws (URL masking that cannot finish
  * is a usage failure, decision 0022), runs nothing, reads no file and fetches nothing.
  */
 export function fromBrewfile(source, limits, options = {}) {
-  return maskedImport(read, source, limits, options);
+  return read(source, limits, options);
 }
 
 function read(source, limits, { title } = {}) {
@@ -307,7 +311,7 @@ function read(source, limits, { title } = {}) {
     if (o.kind === 'cask_args') {
       const all = call([['s', ''], ['p', ','], ...o.tk]);
       if (!all || all.more.length) return keep(o.lines, o.line);
-      return void caskArgs.push(all.opts.map(([k, v]) => `${k}: ${v.text}`).join('; '));
+      return void caskArgs.push(optionWords(all.opts));
     }
     if (!got || (got.more.length && o.kind !== 'tap') || got.more.length > 1 || got.more[0]?.kind === '[' || got.more[0]?.kind === '{') return keep(o.lines, o.line);
     lists[o.kind].push({ ...got, note: words, line: o.line });
@@ -373,7 +377,7 @@ function read(source, limits, { title } = {}) {
   const pay = (n) => readOver || meter.spend(n);
   const blocks = [];
   let cut = false;
-  const opts = (list) => list.map(([k, v]) => `${k}: ${v.text}`).join('; ');
+  const opts = optionWords;
   for (const [kind, heading] of Object.entries(KINDS)) {
     const items = lists[kind];
     const line = kind === 'cask' && caskArgs.length ? `Cask options for every cask: ${caskArgs.join('; ')}` : '';
@@ -384,18 +388,18 @@ function read(source, limits, { title } = {}) {
       continue;
     }
     blocks.push({ type: 'heading', level: 2, content: t(heading) });
-    if (line) blocks.push(para(hideUrlPassword(flat(line))));
+    if (line) blocks.push(para(hideNote(flat(line))));
     if (!items.length) continue;
     // Options and notes with a URL's password shown hidden: a comment or an option can hold one too.
-    const cell = (s) => t(hideUrlPassword(flat(s)));
+    const cell = (s) => t(hideNote(flat(s)));
     const row = (e) => {
       if (kind === 'tap') {
         // The address with its user part left out, then a password or a ?token= still in it shown hidden: in the
         // link's text and its href both.
         const [url, gone] = hidden(e.more[0]?.text ?? '');
-        const shown = /^https?:\/\//i.test(url) && protectUrls(url);
-        const href = shown && safeUrl(shown.previous) && safeUrl(shown.shown);
-        const link = href ? [{ type: 'link', href, children: t(shown.shown) }] : cell(url);
+        const shown = hideNote(url);
+        const href = /^https?:\/\//i.test(url) && safeUrl(url) && safeUrl(shown);
+        const link = href ? [{ type: 'link', href, children: t(shown) }] : cell(url);
         return [code(e.name), [...link, ...(gone ? t(' (user and password hidden)') : [])], cell(opts(e.opts)), cell(e.note)];
       }
       if (kind === 'mas') {

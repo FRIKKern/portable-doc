@@ -1102,8 +1102,8 @@ test('assignments inside interpolated Ruby strings are hidden', () => {
     ["%Q(set #{API_TOKEN = 'synth_percent_q'})", "%Q(set #{API_TOKEN = '(hidden)'})"],
     ["%(set #{API_TOKEN = 'synth_percent'})", "%(set #{API_TOKEN = '(hidden)'})"],
     ['"outer #{"inner #{API_TOKEN = \'synth_nested\'}"}"', '"outer #{"inner #{API_TOKEN = \'(hidden)\'}"}"'],
-    [String.raw`"escaped \#{API_TOKEN = 'visible'}"`, String.raw`"escaped \#{API_TOKEN = 'visible'}"`],
-    ["%q(set #{API_TOKEN = 'visible'})", "%q(set #{API_TOKEN = 'visible'})"],
+    [String.raw`"escaped \#{API_TOKEN = 'synth_escaped'}"`, String.raw`"escaped \#{API_TOKEN = '(hidden)'}"`],
+    ["%q(set #{API_TOKEN = 'synth_literal'})", "%q(set #{API_TOKEN = '(hidden)'})"],
   ];
   const { doc } = fromPodfile(literals.map(([literal]) => 'puts ' + literal).join('\n'));
   assert.ok(validate(doc).ok);

@@ -16,9 +16,10 @@ export const format = {
 titled by its file name, read as text: CocoaPods never runs, no line is evaluated and no git, path or podspec
 source is read or fetched. A facts table of the platform, sources (credentials hidden), flags such as
 use_frameworks!, workspace and project; then per target a heading, nested under its abstract target, its own
-settings and a table of each pod as code with its version constraints, where it comes from (git: with its
-branch, tag or commit, path: or podspec:), its subspecs and its note (other options, # lines right above it or a
-# comment after it). A value whose name holds key, token, secret or password shows as (hidden). post_install and
-pre_install hooks are shown as code, never run; a line with other Ruby is listed under "Evaluated at runtime".`,
+settings and a table of each pod as code with its version constraints, where it comes from (git: with its branch,
+tag or commit, path: or podspec:), its subspecs and its note (other options, # lines right above it or a # comment
+after it). Passwords, tokens and keys show as (hidden) where a name, an address or their shape tells them.
+post_install and pre_install hooks are shown as code, never run; a line with other Ruby is listed under "Evaluated
+at runtime".`,
   sample: "platform :ios, '15.0'\nsource 'https://cdn.cocoapods.org/'\nuse_frameworks!\n\ntarget 'App' do\n  # Networking.\n  pod 'Alamofire', '~> 5.8'\nend\n",
 };

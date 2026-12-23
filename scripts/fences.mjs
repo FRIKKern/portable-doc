@@ -20,6 +20,7 @@ export const CHECKS = ['scripts/check-links.mjs', 'scripts/check-docs.mjs', 'scr
 export const SCANS = [
   'scripts/depth-numbers.test.mjs',
   'scripts/import-secrets.test.mjs',
+  'scripts/import-table.test.mjs',
   'scripts/lsp-child.test.mjs',
   'scripts/no-spread-into-call.test.mjs',
   'scripts/number-door-scan.test.mjs',
