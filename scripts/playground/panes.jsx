@@ -373,13 +373,14 @@ export function MarkdownBox({ onDoc, onHtml, onClose }) {
   return (
     <section className="pg-paste" aria-labelledby="pg-paste-title">
       <h2 id="pg-paste-title">Paste Markdown</h2>
+      <p id="pg-paste-note" className="pg-paste-note">Pasted text is shown as it is. Look it over for passwords and keys before you share the page. Sharing the page shares it too.</p>
       <textarea
         className="pg-editor pg-markdown"
         value={markdown}
         spellCheck={false}
         autoFocus
         aria-labelledby="pg-paste-title"
-        aria-describedby="pg-paste-hint"
+        aria-describedby="pg-paste-note pg-paste-hint"
         placeholder={'# A heading\n\nSome **bold** text, a [link](https://example.com) and a list:\n\n- [x] done\n- [ ] next'}
         onChange={(event) => setMarkdown(event.target.value)}
         onKeyDown={(event) => {
