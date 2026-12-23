@@ -128,7 +128,8 @@ test('7. the exit code, stdout and what is written are as without the files; onl
   for (const files of [{ 'a.md': TIDE, 'sub/b.md': '[a](../a.md)\n' }, { 'a.md': TIDE, 'example.org': REFUSED }]) {
     for (const [command, args] of each) {
       const [without, all] = [await ran(command, folderOf(files), args), await ran(command, folderOf({ ...files, ...others }), args)];
-      assert.deepEqual(all, { ...without, err: without.err + LEFT }, args.join(' '));
+      // --dry-run says its refusals with its rows, so after the line; else the line is the last.
+      assert.deepEqual(all, { ...without, err: args[0] === '--dry-run' && !args[1] ? LEFT + without.err : without.err + LEFT }, args.join(' '));
     }
   }
   // convert reads .txt too, and --from names the format: then the author has chosen, and is told no other way.

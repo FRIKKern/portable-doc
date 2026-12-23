@@ -486,7 +486,7 @@ export async function runFolder(folder, outFolder, opts, io, hooks = {}) {
   // Looked for before anything is written, and said last, where it is seen.
   const left = source ? '' : leftOutLine(folder, notes, 'import does not read from a folder', 'import one alone');
   if (!notes.length) {
-    io.stderr(left);
+    if (left) io.stderr(left);
     throw new UsageError(`no Markdown (.md or .markdown) file in ${shown(folder)}`);
   }
   const renamed = notion ? notionTargets(folder, notes, outFolder) : new Map();
@@ -531,7 +531,7 @@ export async function runFolder(folder, outFolder, opts, io, hooks = {}) {
   };
   if (opts.check) {
     const code = reportCheck(await checkFolder(notes, target, relinked, opts.ids, io), opts.json, io);
-    io.stderr(left);
+    if (left) io.stderr(left);
     return code;
   }
   const files = [];
@@ -557,7 +557,7 @@ export async function runFolder(folder, outFolder, opts, io, hooks = {}) {
       if (entry.notices.length) io.stderr(entry.notices.map((n) => noticeLine(entry.file, n)).join(''));
     }
   }
-  io.stderr(left);
+  if (left) io.stderr(left);
   if (opts.report) return printReport(reports, opts, io);
   const ok = files.every((f) => f.ok);
   if (opts.watch) return watchFolder({ folder, notes, endings, target, importNote: (text, note) => relinked(text, opts.ids, note), save, prune: opts.prune, io, ...hooks });

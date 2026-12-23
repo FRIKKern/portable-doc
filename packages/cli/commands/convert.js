@@ -202,7 +202,7 @@ function plan(input, outFolder, opts, io) {
   const files = filesUnder(input, endings, kinds.join(', '), (file) => !wantRel(path.relative(input, file)), names, { allowEmpty: true });
   const left = opts.from === undefined ? importCommand.leftOutLine(input, files, 'convert does not read from a folder', 'convert one alone') : importCommand.leftOutLine(input, files, `--from ${kinds[0]} does not read`);
   if (!files.length) {
-    io.stderr(left);
+    if (left) io.stderr(left);
     throw new UsageError(`no ${kinds.join(', ')} file in ${shown(input)}`);
   }
   const ending = TO[to][0] ?? '.html';
@@ -225,7 +225,7 @@ async function folder(input, outFolder, opts, io, rows) {
     // Worst first: a file not converted (2), an invalid doc (1), blocks not kept (3), converted (0).
     if ([0, 3, 1, 2].indexOf(code) > [0, 3, 1, 2].indexOf(worst)) worst = code;
   }
-  io.stderr(left);
+  if (left) io.stderr(left);
   return worst;
 }
 
