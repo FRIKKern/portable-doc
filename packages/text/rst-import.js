@@ -146,6 +146,12 @@ function inlineMatches(s) {
     const j = firstIn(mark, mark === '**' ? strongClosers : every(mark), i + 3);
     return j !== -1 && lineEnd(i + 2) >= j ? match(i, s.slice(i, j + 2), group, [s.slice(i + 2, j)]) : null;
   };
+  // A \` in a link's words is a ` of them, as toRst writes one: the ` that ends the words, from `from` on, is the
+  // first that no backslash escapes. -1 when none is, or when no \` stands before it.
+  const linkEnd = (from) => {
+    const j = firstIn('tick', () => every('`')().filter((k) => !isEscaped(k)), from);
+    return j !== -1 && s.slice(from, j).includes('\\`') ? j : -1;
+  };
   const at1 = (i) => {
     const c = s[i];
     if (c === '`' && s[i + 1] === '`') {
@@ -162,10 +168,17 @@ function inlineMatches(s) {
       if (j !== -1 && lineEnd(i + 2) >= j - 1) return match(i, s.slice(i, j + 1), 3, [s.slice(i + 1, j)]);
     }
     if (c === ':') {
+      const j = s.startsWith(':ref:`', i) ? linkEnd(i + 6) : -1;
+      if (j !== -1) return match(i, s.slice(i, j + 1), 4, ['ref', s.slice(i + 6, j)]);
       const r = sticky(ROLE, i, 4);
       if (r) return r;
     }
     if (c === '`') {
+      const j = isEscaped(i) ? -1 : linkEnd(i + 1);
+      if (j !== -1 && s[j + 1] === '_') {
+        const mark = s[j + 2] === '_' ? '__' : '_';
+        return match(i, s.slice(i, j + 1) + mark, 6, [s.slice(i + 1, j), mark]);
+      }
       const r = sticky(TICKS, i, 6);
       if (r) return r;
     }
