@@ -57,7 +57,7 @@ export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids
 Reads GFM Markdown and prints it as a doc, { "blocks": [...] }, that passes validate.
 A settings or key file that no format reads by its name (.yaml, .npmrc, id_rsa, Dockerfile), code, and a text that looks
 like settings, a password or a key are refused, exit 2; --from names a format, or markdown to take ordinary text as it is.
-Text from stdin has no name, and is read as it is.
+Text from stdin has no name: it is read as Markdown, or as --from says, and not looked over for settings, passwords or keys.
 A Jupyter notebook (.ipynb, nbformat 4) imports too: Markdown cells as their blocks, code cells as code in
 the kernel's language, stream, text and error outputs as terminal blocks without colour codes, and png or jpeg
 outputs written beside the -o doc as image blocks named for it (-o out/a.json gives a-cell-N.png; left out

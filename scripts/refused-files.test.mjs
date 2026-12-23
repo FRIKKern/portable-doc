@@ -11,7 +11,7 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { run as append } from '../packages/cli/commands/append.js';
 import { run as convert } from '../packages/cli/commands/convert.js';
-import { importText, run as cli, runFolder } from '../packages/cli/commands/import.js';
+import { importText, run as cli, runFolder, usage } from '../packages/cli/commands/import.js';
 import { INPUT_FORMATS, formatOf } from '../packages/cli/import-formats.js';
 import { SETTINGS, fileWord, givesSecret, looksLikeSettings, plainName, shellWord, whyNotRead } from '../packages/cli/refused-files.js';
 import { secondDoc } from './playground/compare.js';
@@ -361,4 +361,15 @@ test('what looks like settings, a password or a key', () => {
   for (const text of ['', 'Name: Ada\nTown: Bergen\n', 'if (a == b) then\nx == y\n', '# Tides\n\nHigh = noon\nLow = six\nThat is all.\nThe town sleeps.\n']) assert.ok(!looksLikeSettings(text), text);
   for (const line of ['password: Synth9pwQ', '- DB_PASSWORD=Synth9pwQ', '"apiKey": "Synth9pwQ",', '**Token:** Synth9pwQ', 'SMTP_PASS: Synth9pwQ', 'Passord: Synth9pwQ', '1. Password: Synth9pwQ', 'requirepass Synth9pwQ', '<password>Synth9pwQ</password>', '<user name="a" password="Synth9pwQ"/>', 'curl -u ada:Synth9pwQ harbour.example', 'client-key-data: Synth9pwQ']) assert.ok(givesSecret(`The harbour.\n\n${line}\n`), line);
   for (const line of ['Name: Ada', 'Keywords: sea, tide', 'max_tokens: 5', 'Password:', 'password: ""', 'compass: north', 'the token is lost', 'Password reset']) assert.ok(!givesSecret(`The harbour.\n\n${line}\n`), line);
+});
+
+test('text from stdin is read as import --help says: as Markdown or as --from says, and never refused', async () => {
+  assert.ok(usage.includes('Text from stdin has no name: it is read as Markdown, or as --from says, and not looked over for settings, passwords or keys.\n'));
+  const piped = (text, ...args) => spawnSync(process.execPath, [BIN, 'import', ...args], { input: text, encoding: 'utf8' });
+  const got = piped('# Harbour\n\npassword: Synth9pwQ\n');
+  assert.equal(got.status, 0, got.stderr);
+  assert.deepEqual(JSON.parse(got.stdout).blocks.map((block) => block.type), ['heading', 'paragraph']);
+  const named = piped('FROM harbour\nRUN tide\n', '--from', 'dockerfile');
+  assert.equal(named.status, 0, named.stderr);
+  assert.ok(JSON.parse(named.stdout).blocks.some((block) => block.type === 'table'));
 });
