@@ -69,18 +69,126 @@ const unmarked = (find) => (text, variables) =>
 export const hideInText = (text, variables) => put(text, addressSpans(text, variables)).out;
 
 /**
- * `text` with what is secret in it shown as (hidden). First the passwords the shared masking finds in its addresses;
- * then, in what that leaves, the secret fields of an address under every name the reader of a whole address takes, and
- * what has the shape of a key, wherever it stands (plain-keys.js). Last, the keys in `text` as it was, each of them
- * whole. Each step only adds to what is hidden. `variables` matches what else names a variable in the format.
+ * Where what is secret in `text` stands: [{ start, end }], in order. First the steps, each on what the one before left:
+ * `own`, what an importer's own rule finds; the passwords the shared masking finds in addresses; the secret fields of an
+ * address, under every name the reader of a whole address takes; and what has the shape of a key (plain-keys.js).
+ *
+ * Then what else is found, each in `text` as it was and joined last. So nothing of it changes what a step sees, and all
+ * a step hides stays hidden: a new find belongs here, not among the steps. `variables` matches what else names a
+ * variable in the format; as [known, fewer], the steps go by the first and the rest by the second.
  */
-export function hideAll(text, variables) {
-  let spans = [];
+export function secretSpans(text, variables, own = []) {
+  const [known, fewer = known] = [variables].flat();
+  let spans = own;
   for (const find of [addressSpans, unmarked(fieldSpans), unmarked(importedKeySpans)]) {
     const { out, marks } = put(text, spans);
-    spans = union(spans, back(marks, find(out, variables)));
+    spans = union(spans, back(marks, find(out, known)));
   }
-  return put(text, union(spans, importedKeySpans(text))).out;
+  const more = [importedKeySpans(text)];
+  if (fewer !== known) more.push(unmarked(fieldSpans)(text, fewer), addressSpans(text, fewer));
+  return more.reduce(union, spans);
+}
+
+/** `text` with what is secret in it (secretSpans) shown as (hidden). */
+export const hideAll = (text, variables) => put(text, secretSpans(text, variables)).out;
+
+/** hideAll, with `spans` of `text` hidden too. */
+export const hideAlso = (text, spans, variables) => put(text, union(secretSpans(text, variables), spans)).out;
+
+// More of the same login.
+const MORE = /(?:[^\s/?#;,&|'"@]*@)+/y;
+
+/**
+ * `text` with what `own` finds of a login shown as (hidden), for an importer that shows none of it, the user's name
+ * neither. `own` is the importer's rule, a global expression from the // to an @. All it finds is hidden, with what
+ * secretSpans finds beside it; and, joined to that in `text` as it was, more of the same login on both sides.
+ */
+export function hideLogins(text, own, variables) {
+  const first = Array.from(text.matchAll(own), ({ 0: found, index }) => ({ start: index + 2, end: index + found.length - 1 }));
+  if (!first.length) return text;
+  const wider = first.map(({ start, end }) => {
+    MORE.lastIndex = end + 1;
+    return { start, end: end + (MORE.exec(text)?.[0].length ?? 0) };
+  });
+  const ends = new Set([...first, ...wider].map(({ end }) => end));
+  const before = addressSpans(text, [variables].flat()[0]).filter(({ end }) => ends.has(end));
+  return put(text, [wider, before].reduce(union, secretSpans(text, variables, first))).out;
+}
+
+const NEXT_ADDRESS = /,\s*(?=[a-z][a-z\d+.-]*:\/\/)/gi;
+
+/**
+ * What is found secret in the list `text`, [{ start, end }], when some of it stands in more than one part; else nothing.
+ * A host, the next address of the list and what follows a variable are none of it.
+ */
+function overCommas(text, variables, isVariable) {
+  const each = []; // what each address says of itself
+  let at = 0;
+  for (const { index, 0: comma } of [...text.matchAll(NEXT_ADDRESS), { index: text.length, 0: '' }]) {
+    for (const { start, end } of secretSpans(text.slice(at, index), variables)) each.push({ start: at + start, end: at + end });
+    at = index + comma.length;
+  }
+  const whole = secretSpans(text, variables).map(({ start, end }) => {
+    const next = text.slice(start, end).search(NEXT_ADDRESS);
+    return { start, end: next === -1 ? end : start + next };
+  });
+  const ended = union(each, whole).map(({ start, end }) => {
+    const host = text[end] === '@' ? text.slice(start, end).search(/@[^@,]*,/) : -1;
+    return { start, end: host === -1 ? end : start + host };
+  });
+  const found = ended.filter(({ start, end }) => text[end] === '@' || !text.slice(start, end).includes(',') || !isVariable(text.slice(start, end).split(',', 1)[0]));
+  return found.some(({ start, end }) => text.slice(start, end).includes(',')) ? found : [];
+}
+
+/**
+ * The parts of the list `text`: [{ text, spans }], trimmed, no empty one. `spans` is what stands in the part of a secret
+ * the list has in more than one; with none such, each part says for itself.
+ */
+export function splitList(text, variables) {
+  const parts = [];
+  if (!text.includes(',')) return text.trim() ? [{ text: text.trim(), spans: [] }] : parts;
+  const known = [variables].flat()[0];
+  const isVariable = (value) => VARIABLES.test(value) || Boolean(known?.test(value));
+  const over = overCommas(text, variables, isVariable);
+  let at = 0;
+  let from = 0;
+  for (const raw of text.split(',')) {
+    const start = at + raw.length - raw.trimStart().length;
+    const part = raw.trim();
+    const end = start + part.length;
+    while (from < over.length && over[from].end <= start) from++;
+    const spans = [];
+    for (let i = from; i < over.length && over[i].start < end; i++) {
+      const span = { start: Math.max(over[i].start, start) - start, end: Math.min(over[i].end, end) - start };
+      if (!isVariable(part.slice(span.start, span.end))) spans.push(span);
+    }
+    if (part) parts.push({ text: part, spans });
+    at += raw.length + 1;
+  }
+  return parts;
+}
+
+/** `parts` with each text once, where it stands first: what is hidden in one of them is hidden in it. */
+export function sameParts(parts) {
+  const once = new Map();
+  for (const { text, spans } of parts) once.set(text, { text, spans: union(once.get(text)?.spans ?? [], spans) });
+  return [...once.values()];
+}
+
+/**
+ * The parts of splitList as one text again, with `spans` shown as (hidden) beside what is secret in that text itself. What
+ * is hidden in a part is hidden in every part with the same text.
+ */
+export function joinList(parts, variables) {
+  const text = parts.map((part) => part.text).join(', ');
+  const same = new Map(sameParts(parts).map((part) => [part.text, part.spans]));
+  let at = 0;
+  const spans = [];
+  for (const part of parts) {
+    for (const { start, end } of same.get(part.text)) spans.push({ start: at + start, end: at + end });
+    at += part.text.length + 2;
+  }
+  return spans.length ? hideAlso(text, spans, variables) : text;
 }
 
 /** `node`, an importer's finished { doc, notices } or a part of it, with every string in it through `change`. */

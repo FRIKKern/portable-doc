@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // fromGemfile and fromPodfile show a password in an address hidden, wherever it is written: a source, an option, a
 // name, a note, a block and a line kept as code. A file with no password in an address reads as it did. URL masking
-// that cannot finish is a usage failure, never a throw (decision 0022). What the importers hide themselves stays hidden:
-// the masking reads the finished doc only. Synthetic values only.
+// that cannot finish is a usage failure, never a throw (decision 0022). What is found in a Gemfile's list of groups is
+// hidden as the file is read, then the finished doc is masked (masked-doc.js); what was hidden stays hidden. Synthetic
+// values only.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
@@ -108,6 +109,18 @@ test('the masking only puts (hidden) in the place of something: the rest of a te
       at = next + piece.length;
     }
   }
+});
+
+test('more of what is secret in a list of groups is hidden', () => {
+  const heading = (option) => fromGemfile(`gem "a", ${option}\n`).doc.blocks.find((block) => block.type === 'heading' && block.level === 2).content[0].value;
+  assert.equal(heading('group: "https://bob:Zz9,pw@h.example.test/x"'), 'Groups https://bob:(hidden), (hidden)@h.example.test/x');
+  assert.equal(heading('group: [:test, "https://bob:Zz9,pw@h.example.test/x"]'), 'Groups test, https://bob:(hidden), (hidden)@h.example.test/x');
+  assert.equal(heading('group: "https://bob:Zz9,pw@h.example.test/x,alice@example.com,test"'), 'Groups https://bob:(hidden), (hidden)@h.example.test/x, alice@example.com, test');
+  for (const list of ['https://h.example.test/x?token=${TOKEN},test', 'https://h.example.test:8443/x@v1,alice@example.com']) assert.equal(heading(`group: "${list}"`), `Groups ${list.replace(',', ', ')}`);
+  assert.equal(heading('group: "https://h.example.test/x?token=Zz8,https://h.example.test/x?token=Zz9,pw"'), 'Groups https://h.example.test/x?token=(hidden) https://h.example.test/x?token=(hidden) (hidden)');
+  assert.equal(heading('group: "https://h.example.test/x?token=Zz9,pw&b=2"'), 'Groups https://h.example.test/x?token=(hidden) (hidden)&b=2');
+  for (const list of ['https://bob:Zz9,pw@h.example.test/x,pw@h.example.test/x', 'pw@h.example.test/x,https://bob:Zz9,pw@h.example.test/x', 'https://bob:Zz9,Zz9,pw@h.example.test/x']) assert.ok(!/Zz9|pw@/.test(heading(`group: "${list}"`)), list);
+  for (const [option, shown] of [['groups: [:test, :development]', 'Groups test, development'], ['group: :test', 'Group test'], ['group: "a@b,c"', 'Groups a@b, c']]) assert.equal(heading(option), shown);
 });
 
 test('long runs of the signs in an address are read in linear time', () => {

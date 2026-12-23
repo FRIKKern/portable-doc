@@ -15,7 +15,7 @@
 import { OPENS, call, hidden, tokens, unsecret } from './brewfile-import.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
-import { maskDoc } from './masked-doc.js';
+import { joinList, maskDoc, sameParts, splitList } from './masked-doc.js';
 import { maskedImport } from './url-secret.js';
 import { safeUrl } from './util.js';
 
@@ -72,6 +72,7 @@ function read(source, limits, { title } = {}) {
   const sources = [];
   const facts = [];
   const groups = new Map([['', []]]);
+  const keyParts = new Map(); // a group's name in its parts (splitList), where one of them holds what is secret
   const runtime = [];
   const notices = [];
   const frames = [{ groups: [], platforms: [], from: null }];
@@ -98,10 +99,14 @@ function read(source, limits, { title } = {}) {
     if (o.word !== 'gem') return keep(o.lines, o.line);
     const frame = frames.at(-1);
     const own = (k) => got.opts.filter(([key]) => key === k || key === `${k}s`).map(([, v]) => v.text);
-    const key = [...new Set([...frame.groups, ...own('group').join(', ').split(/,\s*/).filter(Boolean)])].join(', ');
+    const listed = own('group').join(', ');
+    const key = [...new Set([...frame.groups, ...listed.split(/,\s*/).filter(Boolean)])].join(', ');
     const rest = got.opts.filter(([k]) => !['require', 'group', 'groups', 'platform', 'platforms', ...SOURCE_KEYS].includes(k));
     const from = got.opts.some(([k]) => SOURCE_KEYS.includes(k)) ? whence(got.opts) : (frame.from ?? []);
     if (!groups.has(key)) groups.set(key, []);
+    // What is found in the list is hidden in the parts it stands in.
+    const parts = listed.includes(',') ? splitList(listed) : [];
+    if (keyParts.has(key) || parts.some(({ spans }) => spans.length)) keyParts.set(key, sameParts([...(keyParts.get(key) ?? frame.groups.map((text) => ({ text, spans: [] }))), ...parts]));
     groups.get(key).push([
       code(got.name),
       t(got.more.map((v) => v.text).join(', ')),
@@ -218,7 +223,7 @@ function read(source, limits, { title } = {}) {
       written.push(row);
     }
     if (!written.length) continue;
-    blocks.push({ type: 'heading', level: 2, content: t(key ? `${key.includes(', ') ? 'Groups' : 'Group'} ${key}` : 'Default gems') });
+    blocks.push({ type: 'heading', level: 2, content: t(key ? `${key.includes(', ') ? 'Groups' : 'Group'} ${keyParts.has(key) ? joinList(keyParts.get(key)) : key}` : 'Default gems') });
     blocks.push({ type: 'table', head: HEAD.map((h) => t(h)), rows: written });
   }
   if (runtime.length && !cut) {

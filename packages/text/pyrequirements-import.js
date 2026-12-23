@@ -13,7 +13,7 @@
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
-import { maskDoc } from './masked-doc.js';
+import { hideAll, joinList, maskDoc, splitList } from './masked-doc.js';
 import { maskedImport } from './url-secret.js';
 
 export const HIDDEN = '(hidden)';
@@ -34,6 +34,13 @@ const code = (value) => (value ? [{ type: 'code', value }] : []);
 export const hideCredentials = (url) => url.replace(/^([a-z][\w+.-]*:\/\/)([^/?#]*)@/i, (all, scheme, user) => (user === 'git' ? all : `${scheme}${HIDDEN}@`));
 /** The host (and port) of `url`, without user or password; '' when it has none. */
 const hostOf = (url) => /^[a-z][\w+.-]*:\/\/(?:[^/?#]*@)?([^/?#]*)/i.exec(url)?.[1] ?? '';
+// A host with a variable for its port.
+const VARIABLE_PORT = /^(?:[\w.-]+|\$\{[A-Z0-9_]+\}|%\w+%):(?:\$\{[A-Z0-9_]+\}|%\w+%)$/;
+/**
+ * `part`, taken from the address `url`, to show on its own: (hidden) when `url` as the doc shows it has no such part, but
+ * for a host with a variable for its port.
+ */
+const partOf = (url, part) => (!part || VARIABLE_PORT.test(part) || hideAll(hideCredentials(url), PIP_VARIABLES).includes(part) ? part : HIDDEN);
 
 /** True when `text` reads as a requirements file: its first line that is not blank or a comment, in its first 4 kB, is a requirement or a pip option. */
 export function looksLikeRequirements(text) {
@@ -66,12 +73,16 @@ function readPyRequirements(text, limits, { title } = {}) {
   let cutAt = 0;
   let at = 0;
   let commentRun = false;
+  const hostNode = (value) => {
+    const host = partOf(value, hostOf(value));
+    return host && host !== HIDDEN ? code(host) : t(HIDDEN);
+  };
   const option = (name, value) => {
     if (name === '-r' || name === '--requirement') options.push([...t('Requirements from '), ...code(value), ...t(' (not read)')]);
     else if (name === '-c' || name === '--constraint') options.push([...t('Constraints from '), ...code(value), ...t(' (not read)')]);
-    else if (name === '-i' || name === '--index-url') options.push([...t('Index: '), ...(hostOf(value) ? code(hostOf(value)) : t(HIDDEN))]);
-    else if (name === '--extra-index-url') options.push([...t('Extra index: '), ...(hostOf(value) ? code(hostOf(value)) : t(HIDDEN))]);
-    else options.push(code(value ? `${name} ${URLISH.test(value) && hostOf(value) ? hostOf(value) : value}` : name));
+    else if (name === '-i' || name === '--index-url') options.push([...t('Index: '), ...hostNode(value)]);
+    else if (name === '--extra-index-url') options.push([...t('Extra index: '), ...hostNode(value)]);
+    else options.push(code(value ? `${name} ${URLISH.test(value) && hostOf(value) ? partOf(value, hostOf(value)) : value}` : name));
   };
   while (at < src.length) {
     // One logical line: physical lines joined where one ends in \, each charged by its length.
@@ -108,7 +119,7 @@ function readPyRequirements(text, limits, { title } = {}) {
       if (last && /^\s/.test(raw) && (via || /^via\b/.test(note))) {
         const names = via ? note : note.slice(3).trim();
         via = true;
-        for (const name of names.split(/,\s*/)) if (name.trim()) last.via.push(name.trim());
+        for (const name of splitList(names, PIP_VARIABLES)) last.via.push(name);
         continue;
       }
       last = null;
@@ -170,7 +181,7 @@ function readPyRequirements(text, limits, { title } = {}) {
     const rows = [];
     for (const r of s.rows) {
       if (!spend(HEAD.length * CELL_WORK)) break;
-      rows.push([code(r.name), t(r.spec), t(r.extras), code(r.marker), t(r.via.join(', ')), t(r.note)]);
+      rows.push([code(r.name), t(r.spec), t(r.extras), code(r.marker), t(joinList(r.via, PIP_VARIABLES)), t(r.note)]);
     }
     blocks.push({ type: 'table', head: HEAD.map((h) => t(h)), rows });
     if (rows.length < s.rows.length) break;
@@ -196,7 +207,7 @@ function requirement(text, editable, note) {
   let url = urlish ? text : '';
   if (m) {
     row.name = m[1];
-    row.extras = (m[2] ?? '').split(',').map((e) => e.trim()).filter(Boolean).join(', ');
+    row.extras = joinList(splitList(m[2] ?? '', PIP_VARIABLES), PIP_VARIABLES);
     let rest = m[3];
     const semi = rest.indexOf(';');
     if (semi >= 0) {
@@ -210,7 +221,7 @@ function requirement(text, editable, note) {
     // Its name from #egg=, else the last part of its path up to a version, an ending or an @ref.
     const egg = /[#&]egg=([A-Za-z0-9._-]+)/.exec(url);
     const leaf = url.replace(/[?#].*$/, '').split(/[/\\:]/).filter(Boolean).at(-1) ?? '';
-    row.name = egg ? egg[1] : leaf.replace(/@.*$/, '').replace(/(?:\.git|\.whl|\.zip|\.tar\.gz)$/, '').replace(/-\d.*$/, '');
+    row.name = partOf(url, egg ? egg[1] : leaf.replace(/@.*$/, '').replace(/(?:\.git|\.whl|\.zip|\.tar\.gz)$/, '').replace(/-\d.*$/, ''));
   } else {
     row.name = text;
     row.note = ['not read as a requirement', note].filter(Boolean).join('; ');
