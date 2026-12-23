@@ -10,9 +10,10 @@ import { dataImages, writeDataImages } from '../data-images.js';
 import { dryRunImport } from '../dry-run.js';
 import { checkFolder, reportCheck } from '../import-check.js';
 import { importSplit, splitLevel } from '../import-split.js';
-import { INPUT_FORMATS, TEXT_READS, dokuPage, fileRow, formatOf, htmlDoc, markdownDoc, namedRow } from '../import-formats.js';
+import { INPUT_FORMATS, TEXT_READS, dokuPage, fileRow, formatOf, htmlDoc, markdownDoc, namedRow, whyNotRead } from '../import-formats.js';
 import { idLine, withIds } from '../import-ids.js';
 import { noteReport, printReport } from '../import-report.js';
+import { readName } from '../file-names.js';
 import { isNotebook, readNotebook, writeImages } from '../notebook-import.js';
 import { relinkDoc } from '../import-links.js';
 import { isNotion, isNotionHtml, notionDoc, notionHtml, notionLinks, notionTargets } from '../import-notion.js';
@@ -53,6 +54,10 @@ export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids
        portable-doc import <folder> -o <folder> --watch [--prune] [--ids] [--keep-links]
 
 Reads GFM Markdown and prints it as a doc, { "blocks": [...] }, that passes validate.
+A file is told by its usual name, in any case (Dockerfile.prod, nginx.conf, .env.example), else by its ending; a copy or a
+template (a.yml.example, a.yml.bak) as the file it is made from. A .txt or a name with no ending is a text, unless it looks
+like settings, a password or a key. Any other file (.yaml, .npmrc, id_rsa, .js) is refused, exit 2; --from names its
+format, or markdown to take ordinary text as it is.
 A Jupyter notebook (.ipynb, nbformat 4) imports too: Markdown cells as their blocks, code cells as code in
 the kernel's language, stream, text and error outputs as terminal blocks without colour codes, and png or jpeg
 outputs written beside the -o doc as image blocks named for it (-o out/a.json gives a-cell-N.png; left out
@@ -341,7 +346,7 @@ export function convertHtml(text, ids = false, wholePage = false, limits = undef
 
 /** The formats import reads from a file (import-formats.js, less the folder ones); the docs site's Formats page lists every row. */
 export const IMPORT_FORMATS = INPUT_FORMATS.filter((row) => !row.folder);
-/** The endings of the text formats importText tells by a file's name (any other file imports as Markdown). */
+/** The endings of the text formats importText tells by a file's name; any other file imports as Markdown when it is a text, and else is refused (whyNotRead). */
 export const TEXT_ENDINGS = IMPORT_FORMATS.filter((row) => row.text).flatMap((row) => row.ends.map((end) => `.${end}`));
 /** True for a file of one of those formats. */
 export const importsText = (file) => typeof file === 'string' && TEXT_ENDINGS.some((end) => file.toLowerCase().endsWith(end));
@@ -371,7 +376,7 @@ const besideOf = (file) =>
  */
 export function importText(file, text, { ids = false, wholePage = false, allCells = false, outliner = false, images, thread, row: given } = {}, rows = TEXT_READS) {
   const row = given ?? formatOf(file, text, rows) ?? MARKDOWN;
-  const out = row.read(text, { name: file, wholePage, allCells, outliner, images, thread, beside: besideOf(file) });
+  const out = row.read(text, { name: file === undefined ? undefined : readName(file), wholePage, allCells, outliner, images, thread, beside: besideOf(file) });
   if (out.failure) return out;
   const done = ids ? withIds(out.doc, out.notices) : { doc: out.doc, notices: out.notices };
   return out.images ? { ...done, images: out.images.map(({ name, base64 }) => ({ name, data: Buffer.from(base64, 'base64') })) } : done;
@@ -404,6 +409,16 @@ function write(file, doc, mkdir) {
   }
 }
 
+/** The file name in a web address, '' for none: its path decoded, where it can be, and nothing for a folder (/docs/). */
+function nameOfAddress(href) {
+  const { pathname } = new URL(href);
+  try {
+    return pathname.endsWith('/') ? '' : decodeURIComponent(pathname);
+  } catch {
+    return pathname;
+  }
+}
+
 /** A web page's Markdown, fetched with io.fetch (else pinnedFetch, public addresses only), to the -o doc: its relative addresses full, meta.source the address. */
 async function runUrl(href, output, opts, io) {
   if (output === undefined) throw new UsageError('importing a web address needs -o naming the doc to write');
@@ -415,6 +430,8 @@ async function runUrl(href, output, opts, io) {
   };
   const got = await fetchText(href, { fetch: io.fetch });
   if (got.error) return fail(href, { kind: 'read', message: got.error });
+  const not = whyNotRead(nameOfAddress(href), got.text, [MARKDOWN]);
+  if (not) return fail(href, { kind: 'usage', message: `not read: ${not.why}; save it and import the file` });
   const { doc, notices } = convert(dotRelative(got.text), opts.ids);
   fullAddresses(doc, href);
   const pictures = outImages(doc, notices, output, opts);
@@ -667,7 +684,11 @@ async function runParsed(files, opts, io) {
     return 2;
   };
   if (input.failure) return fail(input.name, input.failure);
-  const row = fromRow ?? formatOf(files[0], input.text, TEXT_READS) ?? MARKDOWN;
+  // The whole path: a file's folder may tell its format (nginx/default.conf).
+  const at = files[0] === undefined || files[0] === '-' ? undefined : path.resolve(files[0]);
+  const not = fromRow || !at ? undefined : whyNotRead(at, input.text, TEXT_READS);
+  if (not) return fail(input.name, { kind: 'usage', message: `not read: ${not.why}; --from names its format${not.ordinary ? ', and --from markdown takes ordinary text as it is' : ''}` });
+  const row = fromRow ?? formatOf(at, input.text, TEXT_READS) ?? MARKDOWN;
   picked(row.id);
   const imported = importText(files[0], input.text, { ...opts, row, images: output === undefined ? undefined : path.basename(output, path.extname(output)) });
   if (imported.failure) return fail(input.name, imported.failure);
@@ -705,7 +726,7 @@ lists them); the file is read by that format's reader alone, so a file that is
 not that format fails as that reader says, exit 2. With a folder, \`--from\`
 takes any folder format listed by \`import --help\`, such as \`confluence-html\`.
 
-An \`http\` or \`https\` address is fetched and imported as a \`.md\` file is,
+An \`http\` or \`https\` address of a Markdown page or a text is fetched and imported as a \`.md\` file is,
 with the timeout (10 s), redirect limit (5) and user-agent of \`links --check
 --external\` and a 5 MB cap; a github.com \`blob\` page is fetched through its
 raw form. \`-o\` is required. Each relative link and image (\`./docs/setup.md\`,

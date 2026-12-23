@@ -29,7 +29,7 @@ test('the file way refuses a file one byte over MAX_DOC_BYTES and the doc stays;
   assert.equal(over.entered, false);
   assert.equal(over.text, 'kept');
   assert.equal(over.status, `big.json is too big for the editor (over ${MAX_DOC_BYTES / 1_000_000} MB). The editor still holds your doc.`);
-  const at = await enter('file', new File(['a'.repeat(MAX_DOC_BYTES)], 'big.json'), 'kept');
+  const at = await enter('file', new File(['{"blocks":['.padEnd(MAX_DOC_BYTES, 'a')], 'big.json'), 'kept');
   assert.equal(at.entered, true);
   const unread = await enter('file', { name: 'gone.json', size: 1, text: () => Promise.reject(new Error('NotReadableError')) }, 'kept');
   assert.equal(unread.status, 'Could not read gone.json. The editor still holds your doc.');

@@ -102,7 +102,7 @@ test('an unknown ending names the formats there are', async () => {
   for (const ending of ['.md (markdown)', '.tex (latex)', '.docx (docx)', '.1 (man)', '.xml (confluence)', '.json (json)']) assert.ok(r.stderr.includes(ending), ending);
   const i = await call(['convert', put('six/a.pages', 'x'), at('six/a.md')]);
   assert.equal(i.status, 2);
-  assert.match(i.stderr, /input format .* the endings are .*\.ipynb \(ipynb\)/);
+  assert.match(i.stderr, /a\.pages is not read: it is a settings file, or a kind that is not read here; --from names its format/);
 });
 
 test('--from reads a file under another ending, and .1 writes a man page in section 1', async () => {

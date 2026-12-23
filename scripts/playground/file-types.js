@@ -6,7 +6,8 @@
 // Plain functions, so the tests run them without a browser.
 import { fromAsciiDoc, fromConfluence, fromLatex, fromOrg, fromRst, fromWikitext, readHtml, readMdx } from '@portable-doc/text';
 import { csvDoc } from '../../packages/cli/csv-read.js';
-import { INPUT_FORMATS, formatOf } from '../../packages/cli/import-formats.js';
+import { mayBe, plainName, readName } from '../../packages/cli/file-names.js';
+import { INPUT_FORMATS, askedRow, formatOf, namedRow, whyNotRead } from '../../packages/cli/import-formats.js';
 import { docFromMarkdown, docFromNotebook } from './outputs.js';
 import { tidyJson } from './parse.js';
 import { MAX_DOC_BYTES, overCap } from './share.js';
@@ -22,8 +23,10 @@ export function docOfImport({ doc, notices }, from, limit = MAX_DOC_BYTES) {
   return { text: tidyJson(compact, limit), blocks: doc.blocks.length, notices };
 }
 
+// A file's own name, without its folder: a folder tells the format (nginx/default.conf), and never goes in a title.
+const baseName = (name) => String(name).replace(/^.*[/\\]/, '');
 // The name without its last ending, as the command line titles a CSV doc.
-const stem = (name) => name.replace(/(.)\.[^.]*$/, '$1');
+const stem = (name) => baseName(name).replace(/(.)\.[^.]*$/, '$1');
 
 // The endings the playground words its own way. A .json file is read only when a row's root rule takes it (a
 // Slack export's day); else its read gives undefined and it goes in as it is.
@@ -58,8 +61,8 @@ const said = (row) => OWN.find((type) => type.ends.includes(row.ends[0]))?.from 
 function readRow(text, name, rows) {
   const row = formatOf(name, text, rows);
   if (!row) return { ...docFromMarkdown(text), from: 'the Markdown' };
-  if (!row.browser) return { error: cliWords(name, CLI_ONLY) };
-  const out = row.read(text, { name });
+  if (!row.browser) return { error: cliWords(baseName(name), CLI_ONLY) };
+  const out = row.read(text, { name: readName(baseName(name)) });
   return out.failure ? { error: out.failure.message } : { ...docOfImport(out, said(row)), from: said(row) };
 }
 
@@ -83,9 +86,32 @@ export function fileTypes(rows = INPUT_FORMATS) {
 /** The table for import's table as it is. */
 export const FILE_TYPES = fileTypes();
 
-/** The table's entry for a file `name` by its ending, in any case, or undefined when it has none. */
+const FILE_ROWS = INPUT_FORMATS.filter((row) => !row.folder);
+
+/** Why a file is not opened, as the page says it, or '' when it is. */
+export const notOpened = (name, text) => {
+  const not = whyNotRead(name, text, FILE_ROWS);
+  return not ? `${baseName(name)} is not opened: ${not.why}.${not.ordinary ? ' If it is ordinary text with no passwords or keys in it, give it a name that ends in .md.' : ''}` : '';
+};
+
+/** Whether a folder opened in the page reads a file: one of the table, or by a name that may be a settings file's. */
+export const inFolder = (path) => { const type = fileTypeOf(path); return type ? !type.cli : mayBe(path); };
+
+/**
+ * The table's entry for a file by its text too: a name that may be a settings file's (sites-available/example.org), or one
+ * that tells nothing alone; `type` else, its entry by its name.
+ */
+export const typeByText = (name, text, type) => {
+  const row = askedRow(name, text, FILE_ROWS) ?? (type ? undefined : formatOf(name, text, FILE_ROWS));
+  if (!row) return type;
+  return { ends: [], from: said(row), read: (source, file) => readRow(source, file, FILE_ROWS) };
+};
+
+/** The table's entry for a file `name` by its usual name (Dockerfile) or its ending, in any case, or undefined when it has none. */
 export function fileTypeOf(name) {
-  const end = /\.([^.]+)$/.exec(String(name))?.[1].toLowerCase();
+  const named = namedRow(name, FILE_ROWS);
+  if (named) return named.browser ? { ends: [], from: said(named), read: (text, file) => readRow(text, file, FILE_ROWS) } : { ends: [], cli: CLI_ONLY };
+  const end = /\.([^.]+)$/.exec(plainName(name))?.[1];
   return end === undefined ? undefined : FILE_TYPES.find((type) => type.ends.includes(end));
 }
 

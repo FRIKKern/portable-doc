@@ -3,9 +3,10 @@
 // heading's section, so a script, bot or editor adds notes to a doc without hand-editing its JSON.
 
 import fs from 'node:fs';
+import path from 'node:path';
 import { validate } from '@portable-doc/validate';
 import { closest } from '../closest.js';
-import { TEXT_READS, formatOf } from '../import-formats.js';
+import { TEXT_READS, formatOf, whyNotRead } from '../import-formats.js';
 import { lossyAt } from '../json.js';
 import { heads, locate, renameClashes } from '../move-section-core.js';
 import { UsageError, errorLine, isRenderable, jsonText, moreLine, parseArgs, parseDoc, read, sameFile, writeWords } from '../shared.js';
@@ -96,7 +97,10 @@ export async function run(args, io) {
 
   const note = await read(opts.from ?? '-', io);
   if (note.failure) return io.stderr(`${note.name}: ${note.failure.message}\n`), 2;
-  const row = ROWS.find((r) => r.id === opts.format) ?? (opts.from ? formatOf(opts.from, note.text, ROWS) : undefined) ?? ROWS.find((r) => r.id === 'markdown');
+  const from = opts.from && opts.from !== '-' ? path.resolve(opts.from) : undefined;
+  const not = from && opts.format === undefined ? whyNotRead(from, note.text, ROWS) : undefined;
+  if (not) return io.stderr(`${note.name}: not read: ${not.why}${not.ordinary ? '; --format markdown takes ordinary text as it is' : ''}\n`), 2;
+  const row = ROWS.find((r) => r.id === opts.format) ?? (from ? formatOf(from, note.text, ROWS) : undefined) ?? ROWS.find((r) => r.id === 'markdown');
   const imported = importText(opts.from, note.text, { row });
   if (imported.failure) return io.stderr(`${note.name}: ${imported.failure.message}\n`), 2;
   // A notice's path names a block of the input; in the new doc that block sits `at` further on.

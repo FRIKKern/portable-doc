@@ -8,7 +8,8 @@ import path from 'node:path';
 import { filesUnder, isFolder } from '../check.js';
 import { isInputPath, untilStopped } from '../convert-watch.js';
 import { dryRun } from '../dry-run.js';
-import { INPUT_FORMATS, fileRow, namedRow } from '../import-formats.js';
+import { maybes, plainName } from '../file-names.js';
+import { INPUT_FORMATS, fileRow, formatOf as rowOf, namedRow, whyNotRead } from '../import-formats.js';
 import { UsageError, jsonText, parseArgs, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import * as importCommand from './import.js';
@@ -72,12 +73,24 @@ error, unreadable input or an output that cannot be written, 3 converted with --
 
 const endings = (table) => Object.entries(table).flatMap(([f, ends]) => ends.map((e) => `${e} (${f})`)).join(', ');
 // Exact-named files (such as .eslintrc.json, .eslintrc.yaml) win before suffix matching; a generic .json is a doc.
+const textOf = (file) => {
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch {
+    return ''; // Not there, or a folder: the command says so when it reads it.
+  }
+};
 const formatOf = (table, file) => {
   if (table === FROM) {
     const named = namedRow(file);
     if (named) return named.from ?? named.id;
+    // A name that may also be another file's (package.json) is told with its text.
+    const ids = maybes(path.resolve(file)).map((one) => one.id);
+    const maybe = ids.length ? rowOf(path.resolve(file), textOf(file)) : undefined;
+    if (maybe && ids.includes(maybe.id)) return maybe.from ?? maybe.id;
   }
-  return table.json?.includes(path.extname(file).toLowerCase()) ? 'json' : Object.keys(table).find((f) => table[f].includes(path.extname(file).toLowerCase()));
+  const end = path.extname(table === FROM ? plainName(file) : file).toLowerCase();
+  return table.json?.includes(end) ? 'json' : Object.keys(table).find((f) => table[f].includes(end));
 };
 
 /** The format of `file` on `side` ('from' or 'to'): `given`, else its ending's; a usage error naming the formats when neither. */
@@ -91,13 +104,15 @@ function pick(side, given, file) {
     return name;
   }
   const found = formatOf(table, file);
+  const not = found === undefined && side === 'from' && fs.existsSync(file) && !isFolder(file) ? whyNotRead(path.resolve(file), textOf(file)) : undefined;
+  if (not) throw new UsageError(`${shown(file)} is not read: ${not.why}; --from names its format${not.ordinary ? ', and --from markdown takes ordinary text as it is' : ''}`);
   if (found === undefined) throw new UsageError(`cannot tell the ${side === 'from' ? 'input' : 'output'} format of "${shown(file)}" from its ending; the endings are ${endings(table)}, or give --${side}`);
   return found;
 }
 
 // Each passed option as the argument words its command takes, refusing one the chosen format does not take.
 function passed(opts, from, to) {
-  const out = { import: [], render: [] };
+  const out = { import: [], render: [], given: opts.from !== undefined };
   for (const [flag, side, value, formats] of PASSED) {
     if (opts[flag] === undefined) continue;
     const format = side === 'import' ? from : to;
@@ -125,7 +140,7 @@ async function one(input, output, from, to, args, io) {
         fs.symlinkSync(path.resolve(input), (source = path.join(folder, path.basename(input))));
         const fromId = fileRow(from)?.id;
         if (fromId) fromArgs.push('--from', fromId);
-      }
+      } else if (args.given && fileRow(from)) fromArgs.push('--from', fileRow(from).id);
       doc = path.join(tmp, `${stem}.json`);
       // Names under the temporary folder are said as the input, so each line on stderr names the file given.
       const named = { ...io, stderr: (t) => io.stderr(t.split(shown(source)).join(shown(input))) };

@@ -99,13 +99,13 @@ function readBinary(row, bytes, name) {
   return { doc: one.doc, notices: one.notices, files: one.pictures ?? [] };
 }
 
-// Text as { doc, notices, files }, read as import reads the file `<name>.<ext>`; its data: images move to files as import -o moves them.
+// Text as { doc, notices, files }, read as import reads the file `<name>.<ext>` with --from, so the name never chooses another format; its data: images move to files as import -o moves them.
 function readText(args, name) {
   const t = args.text;
   if (typeof t !== 'string' && !(args.format === 'notebook' && isMap(t))) throw bad(args.format === 'notebook' ? 'text must be the notebook JSON as an object, or its text' : 'text must be a string');
   const text = typeof t === 'string' ? t : JSON.stringify(t);
   if (Buffer.byteLength(text) > MAX_MESSAGE_BYTES) throw bad(`text is over ${MAX_MESSAGE_BYTES} bytes`, 'too_large');
-  const out = importText(`${name}.${FORMATS[args.format].ext}`, text, { ids: args.ids === true, images: name });
+  const out = importText(`${name}.${FORMATS[args.format].ext}`, text, { ids: args.ids === true, images: name, row: TEXT_READS.find((row) => row.id === args.format) });
   if (out.failure) throw bad(out.failure.message);
   const { doc, notices } = out;
   return { doc, notices, files: [...(out.images ?? []), ...dataImages(doc, notices, { stem: name })] };

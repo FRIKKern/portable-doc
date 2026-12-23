@@ -77,7 +77,7 @@ test('a second doc is refused over the size limit, when only the command line op
   assert.match(secondDoc('a'.repeat(MAX_DOC_BYTES + 1), 'big.md').error, /^big\.md is too big to compare \(over \d+(\.\d+)? MB\)$/);
   assert.match(secondDoc('PK', 'copy.docx').error, /only the command line opens/);
   assert.equal(secondDoc('{"title": "no blocks"}').error, 'the pasted doc is not a doc: it has no blocks');
-  assert.match(secondDoc('{ nope', 'copy.json').error, /^copy\.json is not JSON: /);
+  assert.match(secondDoc('{ "blocks": nope', 'copy.json').error, /^copy\.json is not JSON: /);
 });
 
 test('the compare code imports no Node built-in, and the playground bundle builds with it', () => {

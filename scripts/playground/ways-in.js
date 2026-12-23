@@ -6,7 +6,8 @@ import { useEffect, useRef, useState } from 'react';
 import { closestExample } from './near.js';
 import { tidyJson } from './parse.js';
 import { docFromMarkdown } from './outputs.js';
-import { fileTypeOf, useCli } from './file-types.js';
+import { isJson } from '../../packages/cli/file-names.js';
+import { fileTypeOf, notOpened, typeByText, useCli } from './file-types.js';
 import { docFromHtml } from './paste-html.js';
 import { decodeShare, MAX_DOC_BYTES, overCap } from './share.js';
 import { draftAge, pageStorage, readDraft, readDraftAt, replaced, saveDraft, saveReplaced } from './draft.js';
@@ -46,13 +47,13 @@ export const WAYS_IN = Object.freeze({
   html: (html) => imported(docFromHtml(html), 'the pasted page', html),
   /**
    * A file picked with Open file or dropped on the editor (a File, or anything with name, size and
-   * text()), by its ending's entry in FILE_TYPES (file-types.js): a .json file goes in as it is, unless it is a
+   * text()), with its `path` when it is one of a folder, by its usual name or its ending's entry in FILE_TYPES (file-types.js): a .json file goes in as it is, unless it is a
    * Slack export's day; any other ending with an importer is read by it, as `portable-doc import` reads it (a notebook's images
    * inline), its notices in the status as the Markdown way says them; an ending only the command line
-   * reads is refused with that command; a name not in the table is JSON when its text starts with { or [, else Markdown.
+   * reads is refused with that command; a file no format takes is a text or a doc, or is refused (notOpened).
    */
-  file: async (file) => {
-    const type = fileTypeOf(file.name);
+  file: async (file, path = file.name) => {
+    let type = fileTypeOf(path);
     if (type?.cli) return { error: useCli(file.name, type.cli) };
     const refused = { error: `${file.name} is too big for the editor (over ${MB} MB)` };
     if (overCap(file.size ?? 0)) return refused;
@@ -63,8 +64,11 @@ export const WAYS_IN = Object.freeze({
       return { error: `Could not read ${file.name}` };
     }
     if (overCap(text)) return refused;
-    const read = type?.read?.(text, file.name);
-    const json = type ? !read : /^\uFEFF?\s*[[{]/.test(text);
+    const why = notOpened(path, text);
+    if (why) return { error: why, unread: !text.includes('\0') };
+    type = typeByText(path, text, type);
+    const read = type?.read?.(text, path);
+    const json = type ? !read : isJson(text);
     if (json) return { text, status: `Opened ${file.name} as JSON.` };
     if (!type) {
       const made = imported(docFromMarkdown(text), 'the Markdown', text, file.name);

@@ -4,7 +4,7 @@
 import { anchors } from '../../packages/cli/anchors.js';
 import { checkTabOf } from './check.js';
 import { zipBytes, deflateRaw } from './epub.js';
-import { fileTypeOf } from './file-types.js';
+import { inFolder } from './file-types.js';
 import { headingsOf } from './outline.js';
 import { overCap } from './share.js';
 import { WAYS_IN } from './ways-in.js';
@@ -31,22 +31,22 @@ const files = (n) => `${n} ${n === 1 ? 'file' : 'files'}`;
 /**
  * The folder of `list` (Files, or anything with name, size and text()): { docs, open, message }, each doc
  * { path, text, base, past, problems } in path order, read as Open file reads one (WAYS_IN.file), so a
- * non-JSON doc is imported. Only endings the file-types table opens are read; at most `maxFiles` files and
+ * non-JSON doc is imported. Only files the file-types table opens, by name or ending, are read; at most `maxFiles` files and
  * `maxBytes` in all. `message` names what was left out, or is ''.
  */
 export async function readFolder(list, { maxFiles = MAX_FOLDER_FILES, maxBytes = MAX_FOLDER_BYTES } = {}) {
   const all = [...list]
     .map((file) => ({ file, path: pathOf(file) }))
-    .filter(({ path }) => fileTypeOf(path) && !fileTypeOf(path).cli)
+    .filter(({ path }) => inFolder(path))
     .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   const docs = [];
-  const past = { count: all.slice(maxFiles).map(({ path }) => path), bytes: [], refused: [] };
+  const past = { count: all.slice(maxFiles).map(({ path }) => path), bytes: [], unread: [], refused: [] };
   let bytes = 0;
   for (const { file, path } of all.slice(0, maxFiles)) {
     if (overCap(bytes + (file.size ?? 0), maxBytes)) past.bytes.push(path);
     else {
-      const taken = await WAYS_IN.file(file);
-      if (taken.error) past.refused.push(path);
+      const taken = await WAYS_IN.file(file, path);
+      if (taken.error) past[taken.unread ? 'unread' : 'refused'].push(path);
       else {
         bytes += file.size ?? 0;
         docs.push({ path, text: taken.text, base: taken.text, past: [], problems: problemsOf(taken.text) });
@@ -56,6 +56,7 @@ export async function readFolder(list, { maxFiles = MAX_FOLDER_FILES, maxBytes =
   const said = [
     past.count.length ? `${files(past.count.length)} past the ${maxFiles}-file limit (${listed(past.count)})` : '',
     past.bytes.length ? `${files(past.bytes.length)} past ${maxBytes / 1_000_000} MB in all (${listed(past.bytes)})` : '',
+    past.unread.length ? `${files(past.unread.length)} that ${past.unread.length === 1 ? 'is' : 'are'} not read here, such as settings, keys or data (${listed(past.unread)})` : '',
     past.refused.length ? `${files(past.refused.length)} too big or not readable (${listed(past.refused)})` : '',
   ].filter(Boolean);
   return { docs, open: 0, message: said.length ? `Left out ${said.join('; ')}.` : '' };

@@ -102,7 +102,8 @@ test('no source lists an import format by hand: no row outside the format folder
   assert.deepEqual(rows, [], 'an import format written as a row outside its own file. Fix: move it to packages/text/formats/<id>.js (a @portable-doc/text reader) or packages/cli/import-formats/<id>.js, exporting `format`');
   const table = fs.readFileSync(path.join(root, 'packages/cli/import-formats.js'), 'utf8');
   const imports = [...table.matchAll(/^import\b[^;]*?from\s+['"]([^'"]+)['"]/gm)].map((m) => m[1]);
-  assert.deepEqual(imports, ['#import-format-files'], 'import-formats.js reads no format itself: each format file imports its own reader');
+  // file-names.js holds file names by format id, and reads nothing.
+  assert.deepEqual(imports, ['#import-format-files', './file-names.js'], 'import-formats.js reads no format itself: each format file imports its own reader');
   assert.doesNotMatch(table, /\bfrom[A-Z]\w*\(/, 'import-formats.js calls no reader');
   const readers = Object.keys(text).filter((name) => /^(?:from|read)[A-Z]/.test(name) && typeof text[name] === 'function');
   assert.deepEqual(readers.filter((name) => !ROOT_READERS.includes(name)), [], "a reader exported from @portable-doc/text's root. Fix: leave it out of index.js and index.d.ts; its format file (packages/text/formats/<id>.js) is how import, convert, MCP and the playground reach it");

@@ -1920,7 +1920,7 @@ lists them); the file is read by that format's reader alone, so a file that is
 not that format fails as that reader says, exit 2. With a folder, `--from`
 takes any folder format listed by `import --help`, such as `confluence-html`.
 
-An `http` or `https` address is fetched and imported as a `.md` file is,
+An `http` or `https` address of a Markdown page or a text is fetched and imported as a `.md` file is,
 with the timeout (10 s), redirect limit (5) and user-agent of `links --check
 --external` and a 5 MB cap; a github.com `blob` page is fetched through its
 raw form. `-o` is required. Each relative link and image (`./docs/setup.md`,
