@@ -310,3 +310,51 @@ test('words with a ` and no address to link keep that address as text, and a lon
   assert.deepEqual(read('Se `del \\`x\\` her`_ n\u00e5'), [t('Se del `x` her n\u00e5')]);
   for (const s of [`\`\\\`${' '.repeat(80_000)}x\`_`, `\`${' '.repeat(80_000)}x\`_`, `:ref:\`a${' '.repeat(80_000)}x\``]) underBudget(500, () => fromRst(s));
 });
+
+test('a callout of any kind may begin with a list, code, a table, a picture, another callout, a field or nothing: every word is kept', () => {
+  // Each first block: its lines, its words, and what it reads as (null: a paragraph, the callout's own words).
+  const FIRST = {
+    'a bullet list': [['* alpha', '* beta'], ['alpha', 'beta'], 'list'],
+    'a numbered list': [['1. alpha', '2. beta'], ['alpha', 'beta'], 'list'],
+    'a code block': [['.. code-block:: py', '', '   alpha = 1'], ['alpha'], 'code'],
+    'a literal block': [['::', '', '   alpha = 1'], ['alpha'], 'code'],
+    'a grid table': [['+-------+------+', '| alpha | beta |', '+-------+------+'], ['alpha', 'beta'], 'table'],
+    'a simple table': [['===== ====', 'alpha beta', '===== ===='], ['alpha', 'beta'], 'table'],
+    'a list-table': [['.. list-table::', '', '   * - alpha', '     - beta'], ['alpha', 'beta'], 'table'],
+    'an image': [['.. image:: a.png', '   :alt: alpha'], ['alpha'], 'image'],
+    'a figure': [['.. figure:: a.png', '', '   alpha beta'], ['alpha', 'beta'], 'figure'],
+    'a callout': [['.. tip::', '', '   * alpha'], ['alpha'], 'callout'],
+    'a callout with a title': [['.. admonition:: alpha', '', '   * beta'], ['alpha', 'beta'], 'callout'],
+    'a field': [[':Name: alpha'], ['Name', 'alpha'], null],
+    'words': [['alpha beta'], ['alpha', 'beta'], null],
+    'nothing': [[], [], undefined],
+  };
+  const pad = (lines, n) => lines.map((l) => (l === '' ? '' : ' '.repeat(n) + l));
+  const words = (x) => JSON.stringify(x);
+  const HEADS = [
+    ...['note', 'tip', 'warning', 'danger', 'important', 'caution', 'attention', 'hint', 'error', 'admonition'].map((name) => [`.. ${name}::`, '']),
+    ['.. note::\n   :class: wide\n   :name: here', ''],
+    ['.. admonition:: Title words', 'Title words'],
+  ];
+  for (const [head, title] of HEADS) {
+    for (const [what, [lines, kept, type]] of Object.entries(FIRST)) {
+      for (const more of [[], ['', 'gamma'], ['', 'gamma', '', '* delta']]) {
+        const own = [head, '', ...pad([...lines, ...more], 3)].join('\n');
+        for (const rst of [`${own}\n\nafter\n`, `* item\n\n${pad(own.split('\n'), 2).join('\n')}\n\nafter\n`]) {
+          const { doc } = importText('page.rst', rst);
+          assert.equal(validate(doc).ok, true, rst);
+          for (const w of [...kept, ...more.flatMap((l) => l.match(/\w+/g) ?? []), 'after']) assert.ok(words(doc).includes(w), `${what}: ${w} is lost from\n${rst}`);
+        }
+        const [box, after] = importText('page.rst', `${own}\n\nafter\n`).doc.blocks;
+        assert.equal(box.type, 'callout', own);
+        assert.equal(box.title ?? '', title, own);
+        assert.deepEqual(after, { type: 'paragraph', content: [t('after')] }, own);
+        if (type) assert.deepEqual([box.content, box.slots.body[0].type], [[], type], own);
+      }
+    }
+  }
+  // A first paragraph all in bold is still the title, whatever stands after it, and alone it is the words.
+  const read = (rst) => importText('page.rst', rst).doc.blocks[0];
+  assert.deepEqual(read('.. note::\n\n   **Mind**\n\n   * a\n'), { type: 'callout', tone: 'info', title: 'Mind', content: [], slots: { body: [{ type: 'list', ordered: false, items: [[t('a')]] }] } });
+  assert.deepEqual(read('.. note::\n\n   **Mind**\n').content, [{ type: 'strong', children: [t('Mind')] }]);
+});
