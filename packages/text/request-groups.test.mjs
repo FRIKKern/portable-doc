@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { INPUT_FORMATS } from '../cli/import-formats.js';
 import { bodyPlaces } from './body-places.js';
 import { put } from './places.js';
-import { ALL_WORDS, WIDE, secretGroup, secretName, secretSetting } from './secret-name.js';
+import { ALL_WORDS, GROUP_WORDS, WIDE, secretGroup, secretName, secretSetting } from './secret-name.js';
 import { fromTerraform } from './terraform-import.js';
 
 const [JSON_TYPE, FORM] = ['application/json', 'application/x-www-form-urlencoded'];
@@ -22,8 +22,10 @@ const hidden = (text) => put(text, bodyPlaces(text, { mark: '#' })).out;
 // A name as each kind of file writes it.
 const WRITTEN = [(a) => a.join('_'), (a) => a.join('-'), (a) => a.join('.'), (a) => a.join('_').toUpperCase(), (a) => a.map((w, i) => (i ? w[0].toUpperCase() + w.slice(1) : w)).join('')];
 const NAMES = [
-  ...[['password'], ['pwd'], ['pass'], ['passwd'], ['passphrase'], ['passcode'], ['smtp', 'pass'], ['db', 'pwd'], ['pwd', 'by', 'env'], ['login', 'pin'], ['client', 'secret'], ['tokens'], ['credentials'], ['creds'], ['jwt'], ['psk'], ['totp', 'seed'], ['api', 'key'], ['signing', 'key'], ['ssh', 'key']].flatMap((words) => WRITTEN.map((write) => write(words))),
+  ...[['password'], ['pwd'], ['pass'], ['passwd'], ['passphrase'], ['passcode'], ...['smtp', 'user', 'mail', 'ftp', 'admin', 'root', 'wifi', 'guest', 'test'].map((word) => [word, 'pass']), ['db', 'pwd'], ['pwd', 'by', 'env'], ['login', 'pin'], ['client', 'secret'], ['tokens'], ['credentials'], ['creds'], ['jwt'], ['psk'], ['totp', 'seed'], ['api', 'key'], ['signing', 'key'], ['ssh', 'key']].flatMap((words) => WRITTEN.map((write) => write(words))),
   'dbpass', 'smtppass', 'apikey', 'apiKeyId', 'passWord', 'seCret', 'PASSPHRASE', 'kennwort', 'contraseña',
+  // Capitals in odd places, and two rules in one name
+  'SECRETkey', 'TOKENkey', 'TOKENs_key', 'CLIENT_SECRETs_key', 'authTOKENs', 'eventPassWord', 'PWDkey', 'smtpPWDs', 'sessionJWTs', 'pAssphrase', 'boardingPassWord', 'session_tokenizer', 'APIkey', 'PRIVATEkeys', 'myACCESSkey',
 ];
 
 test('all in an object or a list under a secret\'s name is hidden, however deep it stands', () => {
@@ -59,6 +61,24 @@ test('a word that makes one value a secret does so for a group, but for the few 
   for (const name of NAMES) assert.ok(secretGroup(name) && secretName(name), name);
 });
 
+test('no word that makes a group an ordinary one takes away from what has always been hidden, however the name is written', () => {
+  // The rule as it was before those words came: it stands here so that no change of them can change it.
+  const was = /passw|secret|token|credential|(?:api|private|access)[_-]?key/i;
+  const cap = (word) => word.slice(0, 1).toUpperCase() + word.slice(1);
+  const odd = (word) => [word, cap(word), word.toUpperCase(), word.slice(0, 1) + cap(word.slice(1)), word.slice(0, -1) + word.at(-1).toUpperCase(), word.slice(0, 4) + cap(word.slice(4))];
+  const { ticket, result, keyFor } = GROUP_WORDS;
+  assert.ok(ticket.length > 20 && result.length > 10 && keyFor.length > 20);
+  const beside = [...ticket, ...result, ...keyFor, ...WIDE, 'tokenizer', 'secretary', 'compass', 'passes', 'pass', 'public', 'x'];
+  const secret = ['password', 'passwd', 'secret', 'token', 'tokens', 'credential', 'apikey', 'api_key', 'private-key', 'accessKey'];
+  let n = 0;
+  for (const a of beside) for (const b of secret) for (const one of odd(a)) for (const two of odd(b)) for (const sign of ['', '_', '-']) for (const name of [one + sign + two, two + sign + one, `${two}${sign}${one}s_by_env`]) {
+    if (!was.test(name) || !secretName(name)) continue;
+    n++;
+    assert.ok(secretGroup(name), name);
+  }
+  assert.ok(n > 50_000, `${n}`);
+});
+
 // Nothing in these is hidden. In a HAR, all under a name with key, auth, session or password in it always was: those stand in .http alone.
 const ORDINARY = [
   { pass: { count: 3, total: 120, percent: 92.5 }, fail: { count: 1 } },
@@ -73,6 +93,7 @@ const ORDINARY = [
 const IN_HTTP = [
   { password: { type: 'string', minLength: 8, description: 'At least eight signs' } },
   { session: { title: 'Intro to maps', room: 'B2' }, auth: { user: 'ada', scheme: 'basic' }, bearerAuth: { type: 'http', scheme: 'bearer' } },
+  { mapAssetKey: { a: 'left' }, topAssistKeys: { a: 'left' } },
   { sort_key: { a: 'name' }, keyframes: { from: 'left', to: 'right' }, keyboard: { layout: 'no' }, keys: { up: 'Move up' }, authors: [{ first: 'Ada' }] },
 ];
 
@@ -93,6 +114,6 @@ test('what a pass counts is shown, but no number that may be a PIN, and nothing 
 
 test('a map or a list in Terraform goes by the same names', () => {
   const shown = (name, value) => JSON.stringify(fromTerraform(`variable "${name}" {\n  default = ${value}\n}\n`));
-  for (const name of ['password_by_env', 'pwd_by_env', 'pass_by_env', 'jwt_by_env', 'api_key_by_env']) for (const value of ['{ prod = "x9y8" }', '["x9y8"]']) assert.doesNotMatch(shown(name, value), /x9y8/, `${name} ${value}`);
+  for (const name of ['password_by_env', 'pwd_by_env', 'pass_by_env', 'jwt_by_env', 'api_key_by_env', 'authTOKENs_by_env', 'SECRETkey_by_env', 'eventPassWord_by_env']) for (const value of ['{ prod = "x9y8" }', '["x9y8"]']) assert.doesNotMatch(shown(name, value), /x9y8/, `${name} ${value}`);
   for (const name of ['pass_types', 'session_types', 'compass_env', 'pinned_env']) assert.match(shown(name, '["local"]'), /local/, name);
 });

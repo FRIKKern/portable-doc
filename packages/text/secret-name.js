@@ -190,37 +190,42 @@ function kindsOf(name) {
 
 // ---- An object or a list under a name
 
-const NARROW = holding([...WORDS, ...ALSO].filter((word) => !WIDE.has(word)));
+// The least that makes a secret's name one of a group too, however it is written: what is said below only adds to it.
+const ALWAYS = /passw|secret|token|credential|(?:api|private|access)[_-]?key/i;
+const NARROW_WORDS = [...WORDS, ...ALSO].filter((word) => !WIDE.has(word));
+const NARROW = holding(NARROW_WORDS);
 // What a key is for, where it is a secret: signing_key, sshKey. A sort_key or a cache_key is none.
-const KEY_FOR = 'secret auth session encryption encrypt encrypted decryption signing sign ssh master license licence service client app application account storage shared webhook deploy admin root gpg pgp rsa aes hmac crypto cipher'.split(' ');
+const KEY_FOR = 'api private access secret auth session encryption encrypt encrypted decryption signing sign ssh master license licence service client app application account storage shared webhook deploy admin root gpg pgp rsa aes hmac crypto cipher'.split(' ');
 const BEFORE_KEY = new Set(KEY_FOR);
-// A key of these is one wherever it stands: api_key_by_env, apikeyId.
-const ACCESS_KEY = /(?:api|private|access)key/;
 const SECRET_KEY = new RegExp(`(?:${KEY_FOR.join('|')})keys?$|^keyphrase`);
 // Words with a pass in them that is no password; and beside pass, before it what a ticket is for, and after it what is let through or counted.
 const OTHER_PASS = /^pass(?:es|ages?|ions?|ionate|ers?|erby|over|band|able|fail)$|(?:tres|sur|encom|com|by|under|over|band)pass(?:e[sd]|ing)?$|^impasse$/;
 const TICKET = list('boarding ski season day week weekend month monthly year annual bus train rail travel park parking museum event press backstage festival gate hall lift city first second third render shadow vip lounge');
 const RESULT = list('through thru rate rates ratio count counts percent percentage fail failed type types score mark marks criteria threshold total number holder holders');
 
-/** Whether the word at `i` of a secret's name says so, and is none of WIDE. */
+/** The words that make a group's name an ordinary one, or a key a secret, for the test that holds them to ALWAYS. */
+export const GROUP_WORDS = { ticket: [...TICKET], result: [...RESULT], keyFor: KEY_FOR };
+
+/** Whether the word at `i` is a secret's and none of WIDE. */
 function isNarrow(words, i) {
-  const word = words[i];
-  // With any other secret's word beside it, one that only looks like it counts too: tokenizer_session.
-  if (NARROW.test(word.replace(/pass(?!w)/, ' '))) return true;
   if (!holdsSecret(words, i)) return false;
+  const word = words[i];
   if (/^keys?$/.test(word)) return BEFORE_KEY.has(words[i - 1]);
-  if (NARROW.test(word)) return !OTHER_PASS.test(word) && !(word === 'pass' && (TICKET.has(words[i - 1]) || RESULT.has(words[i + 1])));
+  if (NARROW.test(word)) return NARROW.test(word.replace('pass', ' ')) || (!OTHER_PASS.test(word) && !(word === 'pass' && (TICKET.has(words[i - 1]) || RESULT.has(words[i + 1]))));
   return HOLDS.test(word) ? SECRET_KEY.test(word) : !WIDE.has(word);
 }
 
 /** Whether all in an object or a list under `name` is a secret's: `name` is one (secretName), and by more than a word of WIDE. */
 export function secretGroup(name) {
   if (kindsOf(name) === null) return false;
+  if (ALWAYS.test(name)) return true;
   const said = name.slice(-512);
   const words = wordsOf(said).map(bare);
-  if (ACCESS_KEY.test(words.join(''))) return true;
-  if (words.some((_, i) => holdsSecret(words, i))) return words.some((_, i) => isNarrow(words, i));
-  // With a capital in an odd place: seCret.
+  if (words.some((_, i) => isNarrow(words, i))) return true;
+  // A word in capitals with small letters right after it is cut in two: PWDkey is pw dkey.
+  if (NARROW_WORDS.some((word) => said.includes(word.toUpperCase()) && !words.some((one) => one.includes(word)))) return true;
+  if (words.some((_, i) => holdsSecret(words, i))) return false;
+  // With a capital in another odd place: pAssphrase.
   const pieces = wordsOf(said.toLowerCase()).map(bare);
   return pieces.some((_, i) => isNarrow(pieces, i));
 }
