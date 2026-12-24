@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { withinBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { codeActions } from './lsp-actions.js';
 import { frame, framer, lintOptions } from './lsp-core.js';
@@ -81,13 +81,10 @@ test('lsp codeAction: a range over 4,000 empty paragraphs answers each quickfix 
   const rows = Array.from({ length: 4000 }, (_, i) => `    { "type": "paragraph", "content": [] }${i < 3999 ? ',' : ''}`);
   const text = lines('{', '  "blocks": [', ...rows, '  ]', '}');
   const params = { textDocument: { uri: URI }, range: { start: { line: 0, character: 0 }, end: { line: 4004, character: 0 } }, context: { diagnostics: [], only: ['quickfix'] } };
-  const before = process.cpuUsage();
-  const actions = codeActions(text, params, lintOptions(undefined));
-  const { user, system } = process.cpuUsage(before);
+  const actions = underBudget(1000, () => codeActions(text, params, lintOptions(undefined)), 'quickfixes over 4,000 empty paragraphs', { clock: process.cpuUsage });
   assert.equal(actions.length, 4000);
   assert.ok(actions.every((a) => /empty-paragraph/.test(a.title)));
   assert.deepEqual(JSON.parse(apply(text, actions[1].edit)).blocks.length, 3999);
-  withinBudget(1000, user + system, 'quickfixes over 4,000 empty paragraphs');
 });
 
 test('lsp completion: block types in a "type" value, a callout\'s missing fields at its keys', { timeout: LSP_TIMEOUT_MS }, async () => {

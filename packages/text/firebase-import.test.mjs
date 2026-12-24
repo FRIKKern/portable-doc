@@ -17,6 +17,13 @@ import { format } from './formats/firebase.js';
 const words = (nodes) => nodes.map((n) => (n.type === 'link' ? `[${words(n.children)}](${n.href})` : n.type === 'code' ? `\`${n.value}\`` : (n.value ?? words(n.children ?? [])))).join('');
 const short = (b) => (b.type === 'heading' ? `${'#'.repeat(b.level)} ${words(b.content)}` : b.type === 'table' ? [b.head, ...b.rows].map((r) => r.map(words).join(' | ')) : b.type === 'list' ? b.items.map((i) => words(i.content)) : words(b.content));
 
+/** `work`'s result, and how many bytes the heap grew by in it: read inside a budget, so a second reading does not add the first one's. */
+const withHeap = (work) => {
+  const before = process.memoryUsage().heapUsed;
+  const result = work();
+  return { result, grew: process.memoryUsage().heapUsed - before };
+};
+
 const CONFIG = `{
   // Two sites from one project.
   "hosting": [
@@ -359,10 +366,10 @@ test('large (>16 KiB) valid firebase.json detects and imports cleanly as firebas
   // Flatten V8 ConsStrings before measuring so heap delta reflects only firebaseRoot's own allocations.
   assert.equal(multiMbInvalid.charCodeAt(0), 123);
   assert.equal(overBudget.charCodeAt(0), 123);
-  const before = process.memoryUsage().heapUsed;
-  assert.equal(underBudget(500, () => firebaseRoot(multiMbInvalid)), false);
-  assert.equal(underBudget(100, () => firebaseRoot(overBudget)), false);
-  const delta = process.memoryUsage().heapUsed - before;
+  const invalid = underBudget(500, () => withHeap(() => firebaseRoot(multiMbInvalid)));
+  const over = underBudget(100, () => withHeap(() => firebaseRoot(overBudget)));
+  assert.deepEqual([invalid.result, over.result], [false, false]);
+  const delta = invalid.grew + over.grew;
   assert.ok(delta < 4 * 1024 * 1024, `expected < 4 MiB heap growth, got ${(delta / 1024 / 1024).toFixed(1)} MiB`);
 });
 
@@ -422,9 +429,7 @@ test('default budget cuts 110,000 hosting sites, firestore rules, rewrites or ig
 
 test('pre-parse budget rejection counts newlines in O(1) extra memory without splitting the input', () => {
   const huge = `{"hosting":[\n${'{},\n'.repeat(4_100_000)}{}]}`;
-  const before = process.memoryUsage().heapUsed;
-  const { doc, notices } = underBudget(1000, () => fromFirebase(huge));
-  const delta = process.memoryUsage().heapUsed - before;
+  const { result: { doc, notices }, grew: delta } = underBudget(1000, () => withHeap(() => fromFirebase(huge)));
   assert.ok(validate(doc).ok);
   assert.equal(notices.length, 1);
   assert.equal(notices[0].code, 'import_work_spent');
@@ -558,10 +563,8 @@ test('iterative nested validator handles 7.99M-depth and 16M-char inputs linearl
   assert.equal(deepObjects.charCodeAt(0), 123);
   assert.equal(flat16m.charCodeAt(0), 123);
 
-  const before = process.memoryUsage().heapUsed;
-  assert.equal(underBudget(500, () => firebaseRoot(deepArrays)), true);
-  assert.equal(underBudget(500, () => firebaseRoot(deepObjects)), true);
-  assert.equal(underBudget(500, () => firebaseRoot(flat16m)), true);
-  const delta = process.memoryUsage().heapUsed - before;
+  const calls = [deepArrays, deepObjects, flat16m].map((text) => underBudget(500, () => withHeap(() => firebaseRoot(text))));
+  assert.deepEqual(calls.map(({ result }) => result), [true, true, true]);
+  const delta = calls.reduce((sum, { grew }) => sum + grew, 0);
   assert.ok(delta < 8 * 1024 * 1024, `expected < 8 MiB heap growth, got ${(delta / 1024 / 1024).toFixed(1)} MiB`);
 });

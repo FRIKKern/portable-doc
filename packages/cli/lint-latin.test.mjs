@@ -110,11 +110,14 @@ test('MCP lint gives the CLI\'s rows, and its fix writes the same plain words', 
 
 test('opening quote marks left open, each before an e.g., are read in linear time and quote nothing', () => {
   const runs = ['\u201c e.g. ', '\u201e e.g. ', '\u00ab e.g. '].map((run) => run.repeat(20000));
-  const blocks = runs.map((run) => para(run));
+  let blocks = runs.map((run) => para(run));
   const problems = underBudget(250, () => latinProblems(blocks, ON.lint));
   assert.equal(problems.length, 60000);
   assert.deepEqual(new Set(problems.map((p) => p.path)), new Set(['/blocks/0', '/blocks/1', '/blocks/2']));
-  assert.equal(underBudget(250, () => fixLatin(blocks, ON.lint)).length, 60000);
+  const before = () => {
+    blocks = runs.map((run) => para(run));
+  };
+  assert.equal(underBudget(250, () => fixLatin(blocks, ON.lint), 'fixLatin', { before }).length, 60000);
   assert.deepEqual(blocks, ['\u201c', '\u201e', '\u00ab'].map((mark) => para(`${mark} for example `.repeat(20000))));
 });
 

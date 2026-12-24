@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
-import { underBudget, withinBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { parsedWork, readPlan } from './from-markdown.js';
 import { CASES, callouts, calloutsOverQuotes } from './import-work-cases.mjs';
 import { planText } from './import-work.js';
@@ -66,10 +66,7 @@ test('quotes nested deep, lists inside quotes and quotes inside lists keep every
 
 test('100,000 levels of nesting import in under 1.5 s of CPU, with every word kept and no deep stack', () => {
   for (const md of [`${'- '.repeat(100_000)}end0`, `${'>'.repeat(100_000)} end0`, `${'1. '.repeat(100_000)}end0`, `${'> - '.repeat(50_000)}end0`]) {
-    const start = process.cpuUsage();
-    const blocks = fromMarkdown(md);
-    const used = process.cpuUsage(start);
-    withinBudget(1500, used.user + used.system, md.slice(0, 6));
+    const blocks = underBudget(1500, () => fromMarkdown(md), md.slice(0, 6), { clock: process.cpuUsage });
     assert.deepEqual(validate({ blocks }), { ok: true });
     assert.notEqual(blocks[0].type, 'code', md.slice(0, 6));
     assert.ok(JSON.stringify(blocks).includes('end0'), md.slice(0, 6));

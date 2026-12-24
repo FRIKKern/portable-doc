@@ -1637,9 +1637,12 @@ test('nested innerStack speculations, drop confirmation ranges, and char-class s
     `foo /"a"/ ; %Q(${'(#{1}'.repeat(n2)}#{${'b /x/; '.repeat(n2)}}${')'.repeat(n2)}) ;`,
   ];
   for (const payload of f2Cases) {
-    const h0 = process.memoryUsage().heapUsed;
-    const { doc } = underBudget(150, () => fromPodfile(payload, { budget: 2_000_000 }));
-    const hDelta = process.memoryUsage().heapUsed - h0;
+    // The heap is read inside the timed work, so a second reading does not add the first one's.
+    const { doc, hDelta } = underBudget(150, () => {
+      const h0 = process.memoryUsage().heapUsed;
+      const read = fromPodfile(payload, { budget: 2_000_000 });
+      return { doc: read.doc, hDelta: process.memoryUsage().heapUsed - h0 };
+    });
     assert.ok(validate(doc).ok);
     assert.ok(hDelta < 60 * 1024 * 1024, `heap grew ${(hDelta / 1048576).toFixed(1)} MB`);
   }
