@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { filesUnder, isFolder } from '../check.js';
+import { everythingIn, filesUnder, isFolder } from '../check.js';
 import { isInputPath, untilStopped } from '../convert-watch.js';
 import { dryRun } from '../dry-run.js';
 import { INPUT_FORMATS, fileRow, namedRow } from '../import-formats.js';
@@ -66,7 +66,8 @@ data: image, a book's pictures) are written beside the output, packed into it fo
 A folder converts each file under it of a text format import tells by its name, or with --from each of that format
 (dot folders and node_modules skipped), to the same relative path under the output folder, its ending the --to
 format's; one line per file, file -> output, on stdout. The files it does not read are counted on stderr, the first three by
-name, pictures and other media by their number alone; what a system or git keeps beside them is not counted.
+name, links too; pictures and other media, and hidden folders, by their number alone. What a system or a tool keeps beside
+them is not counted.
 --report keeps all of that, then prints the table on stdout: file, notices, losses and the worst, and a total line.
 Exit: 0 converted, 1 the doc is invalid (without --force) or, with --strict, a file has a notice or a loss, 2 usage
 error, unreadable input or an output that cannot be written, 3 converted with --round-trip but some blocks not kept.`;
@@ -200,10 +201,12 @@ function plan(input, outFolder, opts, io) {
     return isInputPath(rel, exact) && (exact || endings.includes(path.extname(base)));
   };
   const files = filesUnder(input, endings, kinds.join(', '), (file) => !wantRel(path.relative(input, file)), names, { allowEmpty: true });
-  const left = opts.from === undefined ? importCommand.leftOutLine(input, files, 'convert does not read from a folder', 'convert one alone') : importCommand.leftOutLine(input, files, `--from ${kinds[0]} does not read`);
+  const all = everythingIn(input);
+  const read = files.map((file) => path.relative(input, file));
+  const left = opts.from === undefined ? importCommand.leftOutLine(input, all, read, 'with a name or an ending that convert does not read from a folder', 'convert one alone') : importCommand.leftOutLine(input, all, read, `with a name or an ending that --from ${kinds[0]} does not read`);
   if (!files.length) {
     if (left) io.stderr(left);
-    throw new UsageError(`no ${kinds.join(', ')} file in ${shown(input)}`);
+    throw new UsageError(`no ${kinds.join(', ')} file in ${shown(input)}${importCommand.besideHidden(all)}`);
   }
   const ending = TO[to][0] ?? '.html';
   const target = (file) => path.join(outFolder, path.relative(input, file).replace(/(?<=[^/\\])\.[^./\\]+$/, '') + ending);

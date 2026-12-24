@@ -93,7 +93,7 @@ export function readInfo(bytes) {
  * references named `<stem>-assets/<file>`, its address ./<stem>-assets/<file>. `limits`: the import's work limits
  * (or its meter). `files`: the bundle already read, a Map of bundle name to bytes (a Bear backup's), read instead of `file`.
  */
-export function readTextBundle(file, { ids = false, stem = path.basename(file, path.extname(file)), limits, files: given } = {}) {
+export function readTextBundle(file, { ids = false, stem = path.basename(file, path.extname(file)), limits, files: given, onRead } = {}) {
   const meter = meterFor(limits);
   let files;
   let read;
@@ -115,6 +115,8 @@ export function readTextBundle(file, { ids = false, stem = path.basename(file, p
   const textName = ['text.md', 'text.markdown', 'text.txt'].find((n) => files.has(n)) ?? [...files.keys()].find((n) => TEXT.test(n));
   const text = textName && read(textName);
   if (!text) return { error: 'no text.md: a TextBundle holds its note as text.md or text.markdown' };
+  // An asset the note does not name has a notice of its own.
+  for (const n of files.keys()) if (n === textName || n === 'info.json' || n.startsWith('assets/')) onRead?.(n);
   const info = files.has('info.json') ? readInfo(read('info.json') ?? Buffer.alloc(0)) : {};
   const markdown = text.toString('utf8');
   // Bare assets/a.png addresses led by ./ so the Markdown reader keeps them; past the budget the text is cut anyway.
@@ -154,7 +156,7 @@ export function runTextBundle(file, output, opts, io) {
     else io.stderr(`${said}: ${error.message}\n`);
     return 2;
   };
-  const got = readTextBundle(file, { ids: opts.ids, stem: path.basename(output, path.extname(output)) });
+  const got = readTextBundle(file, { ids: opts.ids, stem: path.basename(output, path.extname(output)), onRead: io.onRead });
   if (got.error) return fail(shown(file), { kind: 'read', message: got.error });
   let at = output;
   // The doc at -o, as given; its assets beside it through entryWriter (inside-folder.js), never through a symlink out.

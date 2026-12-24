@@ -12,6 +12,7 @@ import { markdownReport } from './check-markdown.js';
 import { compactLines, failureRow, formatOf } from './compact.js';
 import { CONFIG_FILE, excluder, readConfig } from './config.js';
 import { explainAll } from './explain-text.js';
+import { folderKind } from './left-out.js';
 import { picked } from './pick.js';
 import { explainError, refusedWhen, shown } from './words.js';
 
@@ -54,10 +55,36 @@ export function filesUnder(folder, endings, what, skip = () => false, names = []
   return sort ? left.sort() : left;
 }
 
-/** Every file under `folder` that is none of `files`, by its path from it: what filesUnder walks past, whatever its ending. */
-export function otherFiles(folder, files) {
-  const read = new Set(files);
-  return filesUnder(folder, [''], '', (file) => read.has(file), [], { allowEmpty: true }).map((file) => path.relative(folder, file));
+/**
+ * Everything in `folder` that a walk may pass by: { files, links, hidden }, the files and the symbolic links by their paths from it,
+ * sorted, and how many hidden folders with something in them there are, but for a tool's own (left-out.js). Nothing is opened and no
+ * link is followed; a folder that cannot be listed stands among the files, with a / after it.
+ */
+export function everythingIn(folder) {
+  const found = { files: [], links: [], hidden: 0 };
+  const entriesOf = (rel) => {
+    try {
+      return fs.readdirSync(path.join(folder, rel), { withFileTypes: true });
+    } catch {
+      return undefined;
+    }
+  };
+  const dirs = [''];
+  while (dirs.length) {
+    const dir = dirs.pop();
+    const entries = entriesOf(dir);
+    if (!entries && dir) found.files.push(`${dir}/`);
+    for (const e of entries ?? []) {
+      const rel = path.join(dir, e.name);
+      if (e.isSymbolicLink()) found.links.push(rel);
+      else if (!e.isDirectory()) found.files.push(rel);
+      else if (folderKind(e.name) === '') dirs.push(rel);
+      else if (folderKind(e.name) === 'hidden' && entriesOf(rel)?.length !== 0) found.hidden++;
+    }
+  }
+  found.files.sort();
+  found.links.sort();
+  return found;
 }
 
 /**

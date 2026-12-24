@@ -2,7 +2,7 @@
 // the editor, each with its own text, undo steps and Check count, links between them followed in the
 // preview, and Download all as one zip. Plain functions on a plain folder, so the tests run them without a browser.
 import { anchors } from '../../packages/cli/anchors.js';
-import { firstThree, leftOut } from '../../packages/cli/left-out.js';
+import { firstThree, folderKind, leftOut } from '../../packages/cli/left-out.js';
 import { checkTabOf } from './check.js';
 import { zipBytes, deflateRaw } from './epub.js';
 import { fileTypeOf } from './file-types.js';
@@ -28,6 +28,9 @@ export function problemsOf(text) {
 const pathOf = (file) => (file.webkitRelativePath ? file.webkitRelativePath.split('/').slice(1).join('/') : file.name);
 const files = (n) => `${n} ${n === 1 ? 'file' : 'files'}`;
 
+// An importer that does not read a file (a .env, a config it cannot take) gives a doc with none of its words, and a notice of this kind.
+const saysNotRead = ({ notes }) => notes?.notices.some(({ code }) => code.endsWith('_refused')) === true;
+
 /**
  * The folder of `list` (Files, or anything with name, size and text()): { docs, open, message }, each doc
  * { path, text, base, past, problems } in path order, read as Open file reads one (WAYS_IN.file), so a
@@ -40,7 +43,21 @@ export async function readFolder(list, { maxFiles = MAX_FOLDER_FILES, maxBytes =
     .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   const isRead = ({ path }) => fileTypeOf(path) && !fileTypeOf(path).cli;
   const all = sorted.filter(isRead);
-  const left = leftOut(sorted.filter((one) => !isRead(one)).map(({ path }) => path));
+  // A hidden folder with no file that is looked at is counted, not named.
+  const hiddenOf = (path) => {
+    const parts = path.split('/').slice(0, -1);
+    const at = parts.findIndex((part) => folderKind(part) !== '');
+    return at >= 0 && folderKind(parts[at]) === 'hidden' ? parts.slice(0, at + 1).join('/') : undefined;
+  };
+  const looked = new Set(all.map(({ path }) => hiddenOf(path)));
+  const hidden = new Set();
+  const others = sorted.filter((one) => !isRead(one)).map(({ path }) => path).filter((path) => {
+    const at = hiddenOf(path);
+    if (at === undefined || looked.has(at)) return true;
+    hidden.add(at);
+    return false;
+  });
+  const left = leftOut(others, undefined, { hidden: hidden.size });
   const docs = [];
   const past = { count: all.slice(maxFiles).map(({ path }) => path), bytes: [], unread: [], refused: [] };
   let bytes = 0;
@@ -49,8 +66,9 @@ export async function readFolder(list, { maxFiles = MAX_FOLDER_FILES, maxBytes =
     else {
       const taken = await WAYS_IN.file(file, path);
       // What is not read counts toward the size, as it would if it were.
-      if (taken.unread) bytes += file.size ?? 0;
-      if (taken.error) past[taken.unread ? 'unread' : 'refused'].push(path);
+      const unread = taken.unread || saysNotRead(taken);
+      if (unread) bytes += file.size ?? 0;
+      if (unread || taken.error) past[unread ? 'unread' : 'refused'].push(path);
       else {
         bytes += file.size ?? 0;
         docs.push({ path, text: taken.text, base: taken.text, past: [], problems: problemsOf(taken.text) });
@@ -64,8 +82,12 @@ export async function readFolder(list, { maxFiles = MAX_FOLDER_FILES, maxBytes =
     past.refused.length ? `${files(past.refused.length)} too big or not readable (${firstThree(past.refused)})` : '',
     left.said,
   ].filter(Boolean);
-  const alone = left.named ? ' Open one alone to read it, or to see why it is not read.' : past.unread.length ? ' Open one alone to see why, and what to do.' : '';
-  return { docs, open: 0, message: said.length ? `Left out ${said.join('; ')}.${alone}` : '' };
+  // Open file does not offer an ending that is not read; a file dropped on the editor is taken whatever its name.
+  const todo = [
+    left.named ? ' Drop one alone on the editor to read it, or to see why it is not read.' : past.unread.length ? ' Open one alone to see why, and what to do.' : '',
+    past.count.length || past.bytes.length ? ' Open those past the limit as a folder of their own.' : '',
+  ].join('');
+  return { docs, open: 0, message: said.length ? `Left out ${said.join('; ')}.${todo}` : '' };
 }
 
 /** What the status says once a folder is `read` (readFolder): how many docs it gave, or that it gave none, then its message. */

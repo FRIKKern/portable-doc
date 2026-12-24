@@ -66,8 +66,8 @@ test('a 600-file folder lists 500 and names what it left out; 20 MB in all is th
   const folder = await readFolder(many);
   assert.equal(folder.docs.length, 500);
   assert.equal(folder.docs.at(-1).path, 'doc-499.json');
-  assert.equal(folder.message, 'Left out 100 files past the 500-file limit (doc-500.json, doc-501.json, doc-502.json and 97 more).');
+  assert.equal(folder.message, 'Left out 100 files past the 500-file limit (doc-500.json, doc-501.json, doc-502.json and 97 more). Open those past the limit as a folder of their own.');
   const small = await readFolder(THREE(), { maxBytes: Buffer.byteLength(json(A)) + Buffer.byteLength(json(B)) });
   assert.deepEqual(small.docs.map((d) => d.path), ['a.json', 'b.json']);
-  assert.match(small.message, /^Left out 1 file past [\d.]+ MB in all \(c\.md\); 1 picture or other media file\.$/);
+  assert.match(small.message, /^Left out 1 file past [\d.]+ MB in all \(c\.md\); 1 picture or other media file\. Open those past the limit as a folder of their own\.$/);
 });

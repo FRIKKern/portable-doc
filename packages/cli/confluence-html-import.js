@@ -190,7 +190,7 @@ function metaOf(s) {
 }
 
 /** Import the Confluence HTML export `folder` into `out`: { docs: [{ output, notices }], notices } or { error, output? }. */
-export function importConfluenceHtml(folder, out, { ids = false, limits } = {}) {
+export function importConfluenceHtml(folder, out, { ids = false, limits, onRead } = {}) {
   const meter = meterFor(limits);
   let real;
   try {
@@ -205,6 +205,8 @@ export function importConfluenceHtml(folder, out, { ids = false, limits } = {}) 
   if (got.left) return { error: { kind: 'read', message: leftOf('index.html', got.left) } };
   if (!got.data) return { error: { kind: 'read', message: `index.html is over the import's work budget of ${meter.limits.budget}` } };
   const index = got.data.toString('utf8');
+  onRead?.('index.html');
+  onRead?.('styles/site.css');
   const notices = [];
   meter.spend(index.length);
   const { root, cut } = treeOf(index, meter);
@@ -220,6 +222,7 @@ export function importConfluenceHtml(folder, out, { ids = false, limits } = {}) 
     const pageMeter = meterFor(limits);
     const file = fileInside(real, page.href, Math.floor(pageMeter.limits.budget / PASSES), { link: false });
     let s;
+    onRead?.(page.href);
     if (!file) notices.push({ code: 'confluence_page_missing', path: page.href, fix: 'the page tree names a page the export does not hold' });
     else if (file.left) notices.push({ code: 'confluence_page_unreadable', path: page.href, fix: file.left });
     else if (!file.data || !pageMeter.spend(file.size * PASSES)) notices.push(budgetNotice(pageMeter, page.href, 1, 1));
@@ -245,6 +248,7 @@ export function importConfluenceHtml(folder, out, { ids = false, limits } = {}) 
     } catch (error) {
       return { error: { kind: 'write', message: `cannot write: ${writeWords(error)}` }, output: shown(page.file) };
     }
+    for (const from of ctx.copied.keys()) onRead?.(from);
     docs.push({ output: shown(page.file), notices: [...read.notices, ...ctx.left].map((n) => ({ ...n, page: page.href })) });
   }
   return { docs, notices };
@@ -258,7 +262,7 @@ export function runConfluenceHtml(folder, output, opts, io) {
   const inside = path.relative(path.resolve(folder), path.resolve(output));
   if (!inside || (inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside))) throw new UsageError('-o cannot be inside the input folder');
   if (fs.existsSync(output) && !isFolder(output)) throw new UsageError('-o must name a folder when importing a Confluence HTML export');
-  const got = importConfluenceHtml(folder, output, { ids: opts.ids });
+  const got = importConfluenceHtml(folder, output, { ids: opts.ids, onRead: io.onRead });
   if (got.error) {
     if (opts.json) io.stdout(jsonText({ ok: false, file: shown(folder), ...(got.output ? { output: got.output } : {}), error: got.error }));
     else io.stderr(`${got.output ?? shown(folder)}: ${got.error.message}\n`);

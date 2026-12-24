@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fromDokuWiki, fromOrg } from '@portable-doc/text';
-import { filesUnder, isFolder, otherFiles } from '../check.js';
+import { everythingIn, filesUnder, isFolder } from '../check.js';
 import { isCsv, readCsv } from '../csv-import.js';
 import { dataImages, writeDataImages } from '../data-images.js';
 import { dryRunImport } from '../dry-run.js';
@@ -302,8 +302,9 @@ stderr as file:line: code at path: fix. They do not change the exit.
 A folder imports each .md, .markdown, .ipynb, .html and .htm file under it (sorted; dot folders and node_modules skipped)
 to a .json doc at the same relative path under the -o folder, which is created if missing and may
 not be inside the input. One line per file, file -> doc, on stdout; --json prints { ok, files: [...] }.
-The files it does not read are counted on stderr, the first three by name, pictures and other media by their number alone;
-what a system or git keeps beside them (.DS_Store, .gitignore) is not counted.
+The files it does not read are counted on stderr, whatever kind of folder it is, the first three by name; links, which are not
+followed out of it, too; pictures and other media, and hidden folders, by their number alone. What a system or a tool keeps
+beside them (.DS_Store, .git, .obsidian, node_modules) is not counted.
 A relative link to another note of the import (./b.md#use) is renamed to its doc (./b.json#use), one
 link_to_doc notice each; URLs and links to other files stay as written.
 A Notion export (a page's or folder's name ending in a 32-digit hex id; --notion for any) imports with each name
@@ -418,13 +419,18 @@ const notRead = ({ why, todo, from }, alone = '') => ({
 });
 
 /**
- * The line that says which files of `folder` are none of the `files` read from it, '' for none: by their names and endings
- * (left-out.js). `reader` ends "a name or an ending that"; `alone`: what to do with one, when that may read it.
+ * The line that says which files of `folder`, holding `all` (everythingIn), are none of those `read` from it by their paths in it,
+ * '' for none: left-out.js. `reader` says why; `alone`: what to do with one, when that may read it.
  */
-export function leftOutLine(folder, files, reader, alone = '') {
-  const { said, named } = leftOut(otherFiles(folder, files), reader);
+export function leftOutLine(folder, all, read, reader, alone = '') {
+  const own = new Set([...read].map((file) => path.normalize(file)));
+  const [files, links] = [all.files, all.links].map((paths) => paths.filter((file) => !own.has(file)));
+  const { said, named } = leftOut(files, reader, { links, hidden: all.hidden });
   return said && `${shown(folder)}: not read: ${said}${named && alone ? `; ${alone} to read it, or to see why it is not read` : ''}\n`;
 }
+
+/** Where no file to read was found, when there are hidden folders that nobody looked in. */
+export const besideHidden = ({ hidden }) => (hidden ? ` outside its hidden folder${hidden === 1 ? '' : 's'}` : '');
 
 /** The file name in a web address, '' for none: its path decoded, where it can be, and nothing for a folder (/docs/). */
 function nameOfAddress(href) {
@@ -484,10 +490,11 @@ export async function runFolder(folder, outFolder, opts, io, hooks = {}) {
   const endings = notion ? /\.(?:md|markdown|ipynb|html?|org|csv)$/i : /\.(?:md|markdown|ipynb|html?|org)$/i;
   const notes = listed.filter((n) => endings.test(n) || doku(n));
   // Looked for before anything is written, and said last, where it is seen.
-  const left = source ? '' : leftOutLine(folder, notes, 'import does not read from a folder', 'import one alone');
+  const all = source ? { files: [], links: [], hidden: 0 } : everythingIn(folder);
+  const left = leftOutLine(folder, all, notes.map((note) => path.relative(folder, note)), 'with a name or an ending that import does not read from a folder', 'import one alone');
   if (!notes.length) {
     if (left) io.stderr(left);
-    throw new UsageError(`no Markdown (.md or .markdown) file in ${shown(folder)}`);
+    throw new UsageError(`no Markdown (.md or .markdown) file in ${shown(folder)}${besideHidden(all)}`);
   }
   const renamed = notion ? notionTargets(folder, notes, outFolder) : new Map();
   const plain = (note) => path.join(outFolder, path.relative(folder, note).replace(doku(note) ? /\.txt$/i : endings, '.json'));
@@ -698,7 +705,13 @@ async function runParsed(files, opts, io) {
     const loaded = await import(`../${row.module}`);
     if (opts.from === row.id || loaded[row.is](files[0])) {
       picked(row.id);
-      return loaded[row.run](files[0], output, opts, io);
+      if (!folderGiven) return loaded[row.run](files[0], output, opts, io);
+      // Every kind of folder says here what it did not read: its run names each file it reads, copies or gives a notice of to io.onRead, by its path in the folder.
+      const [all, own] = [everythingIn(files[0]), []];
+      const code = await loaded[row.run](files[0], output, opts, { ...io, onRead: (file) => own.push(file) });
+      const left = leftOutLine(files[0], all, own, `that import does not read from a ${row.name.replace(/ \(.*\)$| folder$/, '')}`, 'import one alone');
+      if (left) io.stderr(left);
+      return code;
     }
   }
   const owner = INPUT_FORMATS.find((row) => row.owns?.flags.some((flag) => opts[flag] !== undefined && opts[flag] !== false));
