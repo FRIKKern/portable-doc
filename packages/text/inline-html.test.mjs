@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import MarkdownIt from 'markdown-it';
 import { parseFragment } from 'parse5';
-import { underBudget, withinBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { fitsBudget, underBudget, withinBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { growthOver } from '../../scripts/lib/growth-ratio.mjs';
 import { threadCpu, threadMicrosSince } from '../../scripts/lib/thread-cpu.mjs';
 import { parser } from './from-markdown-inline.js';
@@ -1136,6 +1136,8 @@ test('repeated apparent labels inside raw HTML scale with the source length', ()
     const label = `[${raw}](u) z `;
     // Warm each shape once. Take three samples unconditionally so one CPU
     // spike cannot decide the result. Charge each size against its own budget.
+    // Over it, read three more before failing: a runner can be slower on this code
+    // than on REFERENCE for a moment. A square is over both times.
     const measure = (source) => {
       const start = threadCpu();
       const [line] = parser.parseInline(source, {});
@@ -1148,8 +1150,10 @@ test('repeated apparent labels inside raw HTML scale with the source length', ()
     for (const repetitions of [8000, 16000, 32000, 64000]) {
       const budget = Math.max(230, repetitions / 72);
       const source = 'a ' + label.repeat(repetitions) + 'tail';
-      const times = [measure(source), measure(source), measure(source)].sort((a, b) => a - b);
-      withinBudget(budget, times[1], `raw HTML ${body} × ${repetitions}`);
+      const median = () => [measure(source), measure(source), measure(source)].sort((a, b) => a - b)[1];
+      const first = median();
+      if (fitsBudget(budget, first)) continue;
+      withinBudget(budget, median(), `raw HTML ${body} × ${repetitions}, read twice (first ${Math.round(first / 1000)} ms)`);
     }
   }
 });
