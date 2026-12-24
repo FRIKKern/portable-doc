@@ -12,7 +12,7 @@
 // from the import's work meter (import-work.js); where it runs out the rest is left out, said in a last
 // paragraph and the notice. Nodes are built as text, never read as Markdown, so { } < > stay text.
 
-import { xmlTree } from './docbook-import.js';
+import { rootSaid, xmlTree } from './docbook-import.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { hideText } from './masked-doc.js';
@@ -48,7 +48,7 @@ export function fromSitemap(text, limits) {
     file = { root: null };
   }
   if (!ROOTS.has(file.root)) {
-    const message = file.root ? `not a sitemap: its root element is <${file.root}>, not <urlset> or <sitemapindex>` : 'not a sitemap: it has no <urlset> or <sitemapindex> element';
+    const message = file.root ? `not a sitemap: its root element is ${rootSaid(file.root)}, not <urlset> or <sitemapindex>` : 'not a sitemap: it has no <urlset> or <sitemapindex> element';
     return { doc: null, notices: [], failure: { kind: 'sitemap', message } };
   }
   const index = file.root === 'sitemapindex';

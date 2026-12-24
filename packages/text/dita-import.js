@@ -23,7 +23,7 @@
 // past the budget is its words. The tree is written as Markdown and read with readMarkdown on the same meter.
 
 import { firstWords } from './dita.js';
-import { xmlTree } from './docbook-import.js';
+import { rootSaid, xmlTree } from './docbook-import.js';
 import { readMarkdown } from './heading-attrs.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, meterFor } from './import-work.js';
@@ -246,7 +246,7 @@ export function fromDita(text, limits) {
     file = { root: null };
   }
   if (!ROOTS.has(file.root)) {
-    const message = file.root ? `not a DITA topic: its root element is <${file.root}>, not topic, concept, task or reference` : 'not a DITA topic: it has no root element';
+    const message = file.root ? `not a DITA topic: its root element is ${rootSaid(file.root)}, not topic, concept, task or reference` : 'not a DITA topic: it has no root element';
     return { doc: null, notices: [], failure: { kind: 'dita', message } };
   }
   const notices = [];

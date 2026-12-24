@@ -47,7 +47,7 @@ export function checkEpub(bytes) {
   const xml = (name) => {
     if (!parsed.has(name)) {
       try {
-        parsed.set(name, parseXml(files.get(name).data.toString('utf8')));
+        parsed.set(name, parseXml(files.get(name).data.toString('utf8'), { names: true }));
       } catch (error) {
         parsed.set(name, null);
         say(name, `not well-formed XML: ${error.message}`);

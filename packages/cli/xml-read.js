@@ -25,9 +25,10 @@ export function* elements(node) {
 
 /**
  * The root element of XML `text` as { name, attrs, children, text }, `text` an element's own text and
- * CDATA. Throws an Error, "line N: what is wrong", when the text is not well-formed XML.
+ * CDATA. Throws an Error, "line N: what is wrong", when the text is not well-formed XML. With `names` it
+ * names the tags it means too, as epub-check does.
  */
-export function parseXml(text) {
+export function parseXml(text, { names = false } = {}) {
   let i = 0;
   const fail = (why, at = i) => {
     throw new Error(`line ${text.slice(0, at).split('\n').length}: ${why}`);
@@ -67,18 +68,18 @@ export function parseXml(text) {
       if (!m) fail('a tag that is not well-formed');
       const [whole, close, name, attrText, selfClosing] = m;
       if (close) {
-        if (attrText || selfClosing) fail(`</${name}> has attributes`);
+        if (attrText || selfClosing) fail(names ? `</${name}> has attributes` : 'a closing tag has attributes');
         const open = stack.length > 1 ? stack.pop() : null;
-        if (open?.name !== name) fail(open ? `</${name}> closes <${open.name}>` : `</${name}> closes no open tag`);
+        if (open?.name !== name) fail(!names ? `a closing tag closes ${open ? 'another tag than the open one' : 'no open tag'}` : open ? `</${name}> closes <${open.name}>` : `</${name}> closes no open tag`);
       } else {
         const attrs = {};
         for (const [, key, double, single] of attrText.matchAll(ATTR)) {
           const value = double ?? single;
-          if (Object.hasOwn(attrs, key)) fail(`<${name}> has ${key} twice`);
-          if (BARE_AMP.test(value)) fail(`<${name}> ${key}: a bare & (write &amp;)`);
+          if (Object.hasOwn(attrs, key)) fail(names ? `<${name}> has ${key} twice` : 'a tag has the same attribute twice');
+          if (BARE_AMP.test(value)) fail(names ? `<${name}> ${key}: a bare & (write &amp;)` : 'a bare & in an attribute (write &amp;)');
           attrs[key] = decode(value);
         }
-        if (stack.length === 1 && doc.children.length) fail(`a second root element <${name}>`);
+        if (stack.length === 1 && doc.children.length) fail(names ? `a second root element <${name}>` : 'a second root element');
         const node = { name, attrs, children: [], text: '' };
         stack.at(-1).children.push(node);
         if (!selfClosing) stack.push(node);
@@ -86,7 +87,7 @@ export function parseXml(text) {
       i += whole.length;
     }
   }
-  if (stack.length > 1) fail(`<${stack.at(-1).name}> is not closed`);
+  if (stack.length > 1) fail(names ? `<${stack.at(-1).name}> is not closed` : 'a tag is not closed');
   if (!doc.children.length) fail('no root element');
   return doc.children[0];
 }

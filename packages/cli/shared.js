@@ -121,11 +121,13 @@ export const helpText = (command) => {
 // The engine's text for a read that failed, in plain words where one is known.
 const READ_WORDS = { TOO_BIG: 'is over 32 MiB, the most read from stdin', ENOENT: 'no such file', EISDIR: 'is a folder, not a file', EACCES: 'permission denied', ENOTDIR: 'a folder on its path is a file', ELOOP: 'too many symlinks', EPERM: 'not permitted', UTF16: 'is UTF-16; save it as UTF-8', NOT_UTF8: (e) => `is not UTF-8 (byte ${e.byte} at line ${e.line}, column ${e.column}); save it as UTF-8` };
 const worded = (words, error) => (typeof words === 'function' ? words(error) : words);
-export const readWords = (error) => (Object.hasOwn(READ_WORDS, error?.code ?? '') ? worded(READ_WORDS[error.code], error) : shown(error?.message));
+// A SyntaxError is JSON.parse's.
+const otherWords = (error) => (error instanceof SyntaxError ? 'is not valid JSON' : shown(error?.message));
+export const readWords = (error) => (Object.hasOwn(READ_WORDS, error?.code ?? '') ? worded(READ_WORDS[error.code], error) : otherWords(error));
 // The same for a write: there ENOENT means the folder to write into is missing,
 // and a read-only volume or a full disk or quota gets words, not the engine's text.
 const WRITE_WORDS = { ...READ_WORDS, ENOENT: 'its folder does not exist', EROFS: 'the disk is read-only', ENOSPC: 'the disk is full', EDQUOT: 'the disk quota is used up' };
-export const writeWords = (error) => (Object.hasOwn(WRITE_WORDS, error?.code ?? '') ? worded(WRITE_WORDS[error.code], error) : shown(error?.message));
+export const writeWords = (error) => (Object.hasOwn(WRITE_WORDS, error?.code ?? '') ? worded(WRITE_WORDS[error.code], error) : otherWords(error));
 
 // Strict, as a lenient decode turns bad bytes into U+FFFD and a rewrite would lose them for good.
 const strict = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });

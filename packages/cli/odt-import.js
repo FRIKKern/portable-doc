@@ -123,7 +123,7 @@ function readPart(xml, ctx) {
     }
     if (t.close) {
       const f = stack.pop();
-      if (f?.name !== t.name) throw new Error(f ? `</${t.name}> closes <${f.name}>` : `</${t.name}> closes no open tag`);
+      if (f?.name !== t.name) throw new Error(`a closing tag closes ${f ? 'another tag than the open one' : 'no open tag'}`);
       f.done?.();
       continue;
     }
@@ -133,7 +133,7 @@ function readPart(xml, ctx) {
     open(t.name, a, f, ctx);
     if (t.self) stack.pop().done?.();
   }
-  if (!ctx.meter.over && stack.length) throw new Error(`<${stack.at(-1).name}> is not closed`);
+  if (!ctx.meter.over && stack.length) throw new Error('a tag is not closed');
 }
 
 // What opening element `name` with attributes `a` does; `f.done` what its close does. ctx.* each restored on close.

@@ -117,7 +117,7 @@ function read(source, limits, { title } = {}) {
       for (const v of list) said.Volumes.push({ value: v, stage: stageName(), line });
     } else if (!KNOWN.has(op) && !unknown.has(op) && unknown.size < 32) {
       unknown.add(op);
-      notices.push({ code: UNKNOWN, path: '', line, fix: `${op} is not a Dockerfile instruction this reads; it is skipped` });
+      notices.push({ code: UNKNOWN, path: '', line, fix: 'this line begins with no Dockerfile instruction that is read here; it is skipped' });
     }
   }
 

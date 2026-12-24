@@ -15,6 +15,7 @@ import { unique } from './feed-import.js';
 import { withIds } from './import-ids.js';
 import { addresses } from './link-list.js';
 import { entryWriter } from './inside-folder.js';
+import { jsonOf } from './json.js';
 import { UsageError, jsonText, readWords, writeWords } from './shared.js';
 import { shown } from './words.js';
 import { unzip } from './zip.js';
@@ -89,7 +90,7 @@ export function readBookStack(bytes, { ids = false, limits } = {}) {
     const json = entries.find((e) => e.name === 'data.json');
     if (!json) return { error: { kind: 'read', message: 'no data.json in the zip: is it a BookStack export?' } };
     if (!meter.spend(json.data.length)) return { error: { kind: 'read', message: `data.json is over the import's work budget of ${meter.limits.budget}` } };
-    data = JSON.parse(json.data.toString('utf8'));
+    data = jsonOf(json.data.toString('utf8'), 'data.json');
   } catch (error) {
     return { error: { kind: 'read', message: readWords(error) } };
   }

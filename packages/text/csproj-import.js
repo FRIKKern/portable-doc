@@ -14,7 +14,7 @@
 // runs out the rest is left out, said in a last paragraph and the notice. Nodes are built as text and
 // code, never read as Markdown, so { } < > in the file stay text.
 
-import { xmlTree } from './docbook-import.js';
+import { rootSaid, xmlTree } from './docbook-import.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { ruleFor } from './secret-floor.js';
@@ -59,7 +59,7 @@ export function fromCsproj(text, limits, { title } = {}) {
     file = { root: null };
   }
   if (file.root !== 'project') {
-    const message = file.root ? `not a .NET project file: its root element is <${file.root}>, not <Project>` : 'not a .NET project file: it has no <Project> element';
+    const message = file.root ? `not a .NET project file: its root element is ${rootSaid(file.root)}, not <Project>` : 'not a .NET project file: it has no <Project> element';
     return { doc: null, notices: [], failure: { kind: 'csproj', message } };
   }
   const project = file.top.kids.find((k) => typeof k !== 'string');

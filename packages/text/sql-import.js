@@ -13,6 +13,15 @@ import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { safeUrl } from './util.js';
 
+const STATEMENTS = new Set(
+  (
+    'ALTER ANALYZE AS ATTACH BEGIN CALL CLUSTER COMMENT COMMIT COPY CREATE DEALLOCATE DECLARE DELETE DELIMITER DENY DESCRIBE DETACH DO DROP END EXEC EXECUTE EXPLAIN GO GRANT IF INSERT LOAD LOCK MERGE NOTIFY ' +
+    'OPTIMIZE PRAGMA PREPARE PRINT REFRESH REINDEX RELEASE RENAME REPLACE RESET REVOKE ROLLBACK SAVEPOINT SELECT SET SHOW START TABLE TRUNCATE UNLOCK UPDATE USE VACUUM VALUES WITH ' +
+    'AGGREGATE CAST COLLATION CONVERSION DATABASE DEFINER DOMAIN EVENT EXTENSION FOREIGN FULLTEXT FUNCTION GLOBAL INDEX LANGUAGE LOCAL LOGIN MATERIALIZED OPERATOR OR POLICY PROCEDURE PUBLICATION ROLE RULE SCHEMA ' +
+    'SEQUENCE SERVER SPATIAL STATISTICS SUBSCRIPTION SYNONYM TABLESPACE TEMP TEMPORARY TRIGGER TYPE UNIQUE UNLOGGED USER VIEW VIRTUAL'
+  ).split(' '),
+);
+
 /** The work of one token over its length. */
 export const TOKEN_WORK = 8;
 /** The notice for a statement that is not read (one per kind): it is skipped, never run. */
@@ -194,7 +203,8 @@ export function fromSql(source, limits, { title } = {}) {
   }
   // One notice per kind of statement skipped, for the first 32 kinds; the rest share one.
   const skip = (named, line) => {
-    const kind = kinds.size < 32 || kinds.has(named) ? named : 'Other';
+    // Named by SQL's own words.
+    const kind = (kinds.size < 32 || kinds.has(named)) && named.split(' ').every((one) => STATEMENTS.has(one)) ? named : 'Other';
     if (kinds.has(kind)) return;
     kinds.add(kind);
     notices.push({ code: SKIPPED, path: '', line, fix: `${kind} statements are not read: this reads table definitions only, and nothing is run` });

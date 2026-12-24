@@ -214,9 +214,9 @@ export function parseJson(text) {
   if (!/\S/.test(text)) return { ok: false, error: { line: null, column: null, message: 'the JSON is empty' } };
   try {
     return { ok: true, value: JSON.parse(text) };
-  } catch (error) {
+  } catch {
     const offset = errorOffset(text);
-    if (offset === null) return { ok: false, error: { line: null, column: null, message: error.message } };
+    if (offset === null) return { ok: false, error: { line: null, column: null, message: 'it cannot be read' } };
     const found = text[offset] === undefined ? 'the text ends too early' : `unexpected ${JSON.stringify(text[offset])}`;
     const hint = hintAt(text, offset);
     return { ok: false, error: { ...lineColumn(text, offset), message: hint ? `${found}: ${hint}` : found } };

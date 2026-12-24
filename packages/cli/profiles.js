@@ -8,7 +8,8 @@ import { PROFILES } from './config-extends.js';
 import { parseConfig } from './config.js';
 import { configSchema } from './config-schema.js';
 import { ruleInfo } from './lint-explain.js';
-import { UsageError } from './shared.js';
+import { jsonOf } from './json.js';
+import { UsageError, readWords } from './shared.js';
 import { shown } from './words.js';
 
 // The built-in profiles and the merge live beside portable-doc.json's extends, which takes the same names.
@@ -23,9 +24,9 @@ export function loadProfile(value) {
   if (!fs.existsSync(file) || !fs.statSync(file).isFile()) throw new UsageError(`--profile ${shown(value)} is neither ${Object.keys(PROFILES).join(' nor ')} nor a profile file`);
   let data;
   try {
-    data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    data = jsonOf(fs.readFileSync(file, 'utf8'), 'it');
   } catch (error) {
-    throw new UsageError(`${shown(value)}: cannot be read as JSON (${error.message})`);
+    throw new UsageError(`${shown(value)}: ${readWords(error)}`);
   }
   parseConfig(data, shown(value), file);
   return { name: value, config: data, newOnly: false };

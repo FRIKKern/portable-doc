@@ -93,7 +93,7 @@ export function readNotebook(text, { images: stem, inline, allCells = false } = 
     return fail('not a Jupyter notebook: the file is not JSON');
   }
   if (!nb || typeof nb !== 'object' || Array.isArray(nb)) return fail('not a Jupyter notebook: the JSON is not an object');
-  if (!(Number(nb.nbformat) >= 4)) return fail(`not a Jupyter notebook import reads: nbformat ${nb.nbformat === undefined ? 'missing' : JSON.stringify(nb.nbformat)}, needs 4 or later (nbconvert --to notebook upgrades it)`);
+  if (!(Number(nb.nbformat) >= 4)) return fail(`not a Jupyter notebook import reads: nbformat ${typeof nb.nbformat === 'number' ? nb.nbformat : nb.nbformat === undefined ? 'missing' : 'is no number'}, needs 4 or later (nbconvert --to notebook upgrades it)`);
   if (!Array.isArray(nb.cells)) return fail('not a Jupyter notebook: it has no cells list');
   const lang = [nb.metadata?.kernelspec?.language, nb.metadata?.language_info?.name].find((l) => typeof l === 'string' && l);
   const blocks = [];

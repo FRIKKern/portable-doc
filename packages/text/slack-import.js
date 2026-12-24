@@ -79,8 +79,8 @@ export function fromSlackExport(json, { name, users, thread, limits } = {}) {
   let data;
   try {
     data = JSON.parse(src);
-  } catch (error) {
-    return failure(`not JSON: ${error.message}`);
+  } catch {
+    return failure('the file is not valid JSON');
   }
   if (!Array.isArray(data)) return failure('not a Slack channel export: its root is not an array of messages');
   const names = new Map();
