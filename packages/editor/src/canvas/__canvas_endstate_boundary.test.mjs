@@ -291,6 +291,7 @@ const IMPORTS = [
   {"consumer":"canvas-editor-schema.js","source":"./locks.js","kind":"named","imported":"transactionVetoesLock","local":"transactionVetoesLock"},
   {"consumer":"canvas-editor-schema.js","source":"./note-node.js","kind":"named","imported":"Note","local":"Note"},
   {"consumer":"canvas-editor-schema.js","source":"./opaque-node.js","kind":"named","imported":"Opaque","local":"Opaque"},
+  {"consumer":"canvas-editor-schema.js","source":"./plain-paste.js","kind":"named","imported":"plainHTML","local":"plainHTML"},
   {"consumer":"canvas-editor-schema.js","source":"./remote-selections.js","kind":"named","imported":"remoteSelections","local":"remoteSelections"},
   {"consumer":"canvas-editor-schema.js","source":"./resting-scaffolds.js","kind":"named","imported":"restingScaffolds","local":"restingScaffolds"},
   {"consumer":"canvas-editor-schema.js","source":"./resting-selection.js","kind":"named","imported":"RestingSelection","local":"RestingSelection"},
@@ -394,7 +395,10 @@ const IMPORTS = [
   {"consumer":"canvas-editor-schema.js","source":"./html-table-paste.js","kind":"named","imported":"preparePastedHTML","local":"preparePastedHTML"},
   {"consumer":"canvas-editor-schema.js","source":"./typing-rules.js","kind":"named","imported":"withTypingRules","local":"withTypingRules"},
   {"consumer":"canvas-editor-schema.js","source":"./host-switches.js","kind":"named","imported":"shortcutForHost","local":"shortcutForHost"},
+  {"consumer":"canvas-editor-schema.js","source":"./unseen-text.js","kind":"named","imported":"UnseenText","local":"UnseenText"},
   {"consumer":"canvas-mount.js","source":"./block-handle-switch.js","kind":"named","imported":"syncBlockHandle","local":"syncBlockHandle"},
+  {"consumer":"canvas-mount.js","source":"./paste-says.js","kind":"named","imported":"pasteStatus","local":"pasteStatus"},
+  {"consumer":"canvas-editor-schema.js","source":"./paste-says.js","kind":"named","imported":"PasteSteps","local":"PasteSteps"},
   {"consumer":"canvas-lifecycle.js","source":"./block-handle-switch.js","kind":"named","imported":"syncBlockHandle","local":"syncBlockHandle"},
 ];
 const EXPORTS = [
@@ -500,16 +504,16 @@ const DAG_EDGES = [
 ];
 const FILES = {
   "canvas-editor-schema.js": [
-    773,
-    "9ff0ee3fcc445de5c2a07ba5dcfda6037d3745623b0e5328d1cf7e3c12628554"
+    779,
+    "e72a19dcad5df424a163be924209d9fc8f156bce0bca6832cf58449750a5ad35"
   ],
   "canvas-editor-policy.js": [
     73,
     "82aa5c9aa51b0371cd566639cdf475d95b52c48a9edb6e87e12a4c0ad682b143"
   ],
   "canvas-mount.js": [
-    177,
-    "eab69bc18f2b67232b8ec6005e7f2d31575ec4df228bfd633c83de3a26016fbb"
+    179,
+    "ece32057a6b9bb1ec7bda9071d1642d5351ad6f997c5577f1315e79b12dfc5f2"
   ],
   "canvas-lifecycle.js": [
     531,
@@ -579,7 +583,7 @@ const COMMENT_OWNERS = {
 assert.equal(DEFINITIONS.length, 205, "all class definitions are specified");
 assert.equal(DEFINITIONS.filter((row) => row.exportSymbol).length, 77, "all newly moved definitions are specified");
 assert.equal(DEFINITIONS.filter((row) => row.bodySha256).length, 202, "every non-field body is hash-locked");
-assert.equal(IMPORTS.length, 177, "complete lexical import closure is specified");
+assert.equal(IMPORTS.length, 181, "complete lexical import closure is specified");
 assert.equal(EXPORTS.length, 86, "complete leaf export surface is specified");
 assert.deepEqual(COMMENTS, { count: 1183, multisetSha256: "cbd2ee43a46686e276f011889869443cbda02e9d2bef975f0d2a3c11f1f5df35" });
 
@@ -780,7 +784,7 @@ const legacy = ["canvas-methods-host-api.js", "canvas-methods-keyboard.js", "can
 const added = ["canvas-document.js", "canvas-editor-schema.js", "canvas-focus.js", "canvas-lifecycle.js", "canvas-mount.js", "canvas-ops.js", "canvas-server.js"];
 assert.deepEqual(canvasSourceLeafNames([...legacy, ...added, "canvas-editor-policy.js", "other.js"]), [...legacy, ...added].sort());
 const memberNames = [...new Set(sourceMembers([elementClassBody(texts.get("index.js")), ...canvasSourceLeafNames([...legacy, ...added]).map((name) => texts.get(name) ?? readFileSync(join(here, name), "utf8"))].join("\n")))].sort();
-assert.equal(memberNames.length, 206, "final canvas source-member census");
-assert.equal(sha(memberNames.join("\n") + "\n"), "dd4ac4d163e995eae0475af2edc6aaeefe4540c5df62800c932b40da26b14475");
+assert.equal(memberNames.length, 207, "final canvas source-member census");
+assert.equal(sha(memberNames.join("\n") + "\n"), "b82e5b099107e8fb9a07c2f53f03a91bdf3b33bd14a50e73944ef32edf314e62");
 dom.window.close();
 console.log("canvas endstate boundary passed", { definitions: DEFINITIONS.length, imports: IMPORTS.length, exports: EXPORTS.length, comments: COMMENTS.count });
