@@ -54,9 +54,9 @@ export function parseJsonc(text) {
   const body = blankJsonc(text);
   try {
     return JSON.parse(body);
-  } catch (error) {
+  } catch {
     const at = errorOffset(body);
-    if (at === null) throw error;
+    if (at === null) throw new Error('it is not valid JSON');
     const { line, column } = lineColumn(text, at);
     throw new Error(`${at < body.length ? `unexpected ${JSON.stringify(body[at])}` : 'the text ends too early'} at line ${line}, column ${column}`);
   }

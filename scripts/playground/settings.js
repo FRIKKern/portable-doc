@@ -39,9 +39,9 @@ export function readSettings(text, files = {}) {
   let data;
   try {
     data = JSON.parse(text);
-  } catch (error) {
+  } catch {
     const at = errorOffset(text);
-    return { error: `${NAME}: cannot be read as JSON (${error.message})`, place: at === null ? null : { ...lineColumn(text, at), start: at, end: at } };
+    return { error: `${NAME}: cannot be read as JSON${at === null ? '' : `: line ${lineColumn(text, at).line}, column ${lineColumn(text, at).column}`}`, place: at === null ? null : { ...lineColumn(text, at), start: at, end: at } };
   }
   try {
     const load = (path) => {

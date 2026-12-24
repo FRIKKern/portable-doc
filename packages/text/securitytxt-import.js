@@ -178,7 +178,7 @@ export function fromSecurityTxt(text, limits, { now = Date.now() } = {}) {
   if (!fields.has('expires') && !cutAt) notices.push({ code: MISSING, path: '', line: 1, fix: 'add an Expires: line (RFC 9116 requires exactly one)' });
   for (const { name, line } of unknown.values()) {
     if (!meter.spend(CELL_WORK)) break;
-    notices.push({ code: UNKNOWN, path: '', line, fix: `${name} is no RFC 9116 field; it is kept under Other fields` });
+    notices.push({ code: UNKNOWN, path: '', line, fix: 'this is no RFC 9116 field; it is kept under Other fields' });
   }
   if (syntax) notices.push({ code: SYNTAX, path: '', line: firstSyntax, fix: `${syntax} ${syntax === 1 ? 'line that is' : 'lines that are'} no Field: value line or # comment ${syntax === 1 ? 'was' : 'were'} skipped` });
   if (!cutAt && signed && state !== 'done') notices.push({ code: ARMOUR, path: '', line: armourLine, fix: 'the OpenPGP signature armour is not closed; the signature is noted, never verified' });

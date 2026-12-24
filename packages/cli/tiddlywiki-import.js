@@ -25,6 +25,7 @@ import { slug } from './anchors.js';
 import { isFolder } from './check.js';
 import { unique } from './feed-import.js';
 import { withIds } from './import-ids.js';
+import { notJson } from './json.js';
 import { UsageError, jsonText, readWords, writeWords } from './shared.js';
 import { shown } from './words.js';
 
@@ -120,8 +121,8 @@ function tiddlersOf(text, meter) {
     try {
       const got = JSON.parse(text.replace(/^\uFEFF/, ''));
       return Array.isArray(got) ? { tiddlers: got, cut: false } : { error: 'not an array of tiddlers' };
-    } catch (error) {
-      return { error: `not JSON: ${error.message}` };
+    } catch {
+      return { error: notJson(text.replace(/^\uFEFF/, '')) };
     }
   }
   const tiddlers = [];

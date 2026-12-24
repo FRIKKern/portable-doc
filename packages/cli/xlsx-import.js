@@ -195,7 +195,7 @@ export function readXlsx(bytes, { stem = 'book', sheet, all = false, head = true
   const blocks = [];
   const notices = [];
   for (const s of chosen) {
-    if (!files.has(s.file)) return { error: `sheet ${s.name}: ${s.file} is missing` };
+    if (!files.has(s.file)) return { error: 'a sheet the workbook lists is not in the file' };
     const { grid, spread, cut } = sheetGrid(readSheet(part(s.file), ctx, meter), meter);
     if (all) blocks.push({ type: 'heading', level: 2, content: [{ type: 'text', value: s.name }] });
     const at = `/blocks/${blocks.length}`;

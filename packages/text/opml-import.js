@@ -17,6 +17,7 @@
 // are its siblings, with one notice. The tree is written as Markdown and read with readMarkdown on the
 // same meter. A file whose root is not <opml> is refused with { failure }. Nothing is fetched and no other file is read.
 
+import { rootSaid } from './docbook-import.js';
 import { parser } from './from-markdown-inline.js';
 import { readMarkdown } from './heading-attrs.js';
 import { importMeta } from './import-meta.js';
@@ -172,7 +173,7 @@ export function fromOpml(text, limits) {
     file = { root: null };
   }
   if (file.root !== 'opml') {
-    const message = file.root ? `not an OPML file: its root element is <${file.root}>, not <opml>` : 'not an OPML file: it has no <opml> root element';
+    const message = file.root ? `not an OPML file: its root element is ${rootSaid(file.root)}, not <opml>` : 'not an OPML file: it has no <opml> root element';
     return { doc: null, notices: [], failure: { kind: 'opml', message } };
   }
   const out = [];

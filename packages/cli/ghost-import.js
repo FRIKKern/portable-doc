@@ -26,6 +26,7 @@ import { slug } from './anchors.js';
 import { isFolder } from './check.js';
 import { MAX_ENTRIES, unique } from './feed-import.js';
 import { withIds } from './import-ids.js';
+import { notJson } from './json.js';
 import { UsageError, jsonText, readWords, writeWords } from './shared.js';
 import { shown } from './words.js';
 
@@ -74,8 +75,8 @@ export function readGhost(text, { publishedOnly = false, baseUrl, limits } = {})
   let data;
   try {
     data = JSON.parse(typeof text === 'string' ? text.replace(/^\uFEFF/, '') : '');
-  } catch (error) {
-    return { error: { kind: 'read', message: `not JSON: ${error.message}` } };
+  } catch {
+    return { error: { kind: 'read', message: notJson(typeof text === 'string' ? text.replace(/^\uFEFF/, '') : '') } };
   }
   const db = isObject(data) && Array.isArray(data.db) && isObject(data.db[0]) ? data.db[0].data : undefined;
   if (!isObject(db) || !Array.isArray(db.posts)) return { error: { kind: 'read', message: 'not a Ghost export: it has no db[0].data.posts' } };

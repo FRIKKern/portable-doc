@@ -97,7 +97,7 @@ const ENDINGS = ['md', 'markdown', 'html', 'htm', 'ipynb', 'adoc', 'asciidoc', '
 // sha256 of every `<name> <text>=<all> <text rows> <first 12 hex of sha256 of importText's whole result>` line, sorted:
 // what each name, each text, imported to, on main before the move, but an OpenAPI 3 .json now the openapi format's
 // (with that row left out, the digest is the move's, 6a453910...).
-const DIGEST = 'c76c0d9bb0aadf17c8949ab41e46a43280c1f38f89eeb8ffaa264926a2d4057e';
+const DIGEST = '63e5669c3c79f528d3345ad7a8973d8b565f9089dfff05c21f6ecf135b6e105f';
 
 const legacy = (ids) => ids.filter((id) => ORDER.includes(id));
 const ids = (rows) => rows.map((row) => row.id);

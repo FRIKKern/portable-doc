@@ -18,6 +18,7 @@ import { isFolder } from './check.js';
 import { unique } from './feed-import.js';
 import { withIds } from './import-ids.js';
 import { format } from './import-formats/chat-export.js';
+import { notJson } from './json.js';
 import { UsageError, jsonText, readWords, writeWords } from './shared.js';
 import { shown } from './words.js';
 
@@ -135,8 +136,8 @@ export function readChat(text, { limits, conversation } = {}) {
   let data;
   try {
     data = JSON.parse(typeof text === 'string' ? text.replace(/^\uFEFF/, '') : '');
-  } catch (error) {
-    return { error: { kind: 'read', message: `not JSON: ${error.message}` } };
+  } catch {
+    return { error: { kind: 'read', message: notJson(typeof text === 'string' ? text.replace(/^\uFEFF/, '') : '') } };
   }
   if (!Array.isArray(data) || !isChat(data[0])) return { error: { kind: 'read', message: 'not a ChatGPT or Claude export: its top level is not an array of conversations, each with a mapping or chat_messages' } };
   let chats = data.filter(isChat);

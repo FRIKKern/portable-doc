@@ -18,7 +18,7 @@
 // notice), and the words past the budget are one paragraph with the budget notice. A table is charged its
 // whole grid before it is built. Every word is a text node's value, never markup. Nothing is fetched or read.
 
-import { xmlTree } from './docbook-import.js';
+import { rootSaid, xmlTree } from './docbook-import.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { barePath, safeImageUrl, safeUrl } from './util.js';
@@ -157,7 +157,7 @@ export function fromJats(xml, limits) {
     file = { root: null };
   }
   if (!ROOTS.has(file.root)) {
-    const message = file.root ? `not a JATS article: its root element is <${file.root}>, not article` : 'not a JATS article: it has no root element';
+    const message = file.root ? `not a JATS article: its root element is ${rootSaid(file.root)}, not article` : 'not a JATS article: it has no root element';
     return { doc: null, notices: [], failure: { kind: 'jats', message } };
   }
   const root = file.top.kids.find(isEl);

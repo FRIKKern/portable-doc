@@ -242,7 +242,7 @@ export function readFeed(text, limits) {
   const meter = meterFor(limits);
   const { root, cut } = parseFeed(s, meter);
   if (!root || (root.name !== 'rss' && root.name !== 'feed')) {
-    return { error: { kind: 'read', message: root ? `not an RSS or Atom feed: its root element is <${root.name}>, not <rss> or <feed>` : 'not an RSS or Atom feed: it has no <rss> or <feed> root element' } };
+    return { error: { kind: 'read', message: root ? `not an RSS or Atom feed: its root element is ${/^html$/i.test(root.name) ? '<html>' : 'another'}, not <rss> or <feed>` : 'not an RSS or Atom feed: it has no <rss> or <feed> root element' } };
   }
   const feed = root.name === 'rss' ? kid(root, 'channel') : root;
   const entries = (feed?.kids ?? []).filter((k) => k.name === (root.name === 'rss' ? 'item' : 'entry'));

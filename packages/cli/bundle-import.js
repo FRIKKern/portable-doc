@@ -69,7 +69,7 @@ function wrongWith(entries) {
     if (listed.get(name) !== sha256(data)) return { why: `${shown(name)}: its sha256 does not match manifest.json` };
   }
   const gone = [...listed.keys()].find((name) => !files.has(name));
-  if (gone !== undefined) return { why: `${shown(String(gone))}: listed in manifest.json, not in the zip` };
+  if (gone !== undefined) return { why: 'manifest.json lists a file that is not in the zip' };
   files.delete('manifest.json');
   const own = typeof manifest.doc === 'string' && safeName(manifest.doc) && !manifest.doc.includes('/') && /\.json$/i.test(manifest.doc) && !files.has(manifest.doc);
   return { files, doc: own ? manifest.doc : 'doc.json' };

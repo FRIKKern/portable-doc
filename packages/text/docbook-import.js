@@ -86,6 +86,11 @@ const newlines = (s, from, to) => {
   return n;
 };
 
+// Roots that tell the author which kind of file it is.
+const USUAL_ROOTS = new Set('html svg rss feed opml article book library chapter section topic concept task reference map project urlset sitemapindex tei teicorpus mediawiki worksheet workbook plist configuration settings'.split(' '));
+/** The root element of a file that is not of the kind asked for, in a sentence: by its name when that is a usual one. */
+export const rootSaid = (name) => (USUAL_ROOTS.has(name.toLowerCase()) ? `<${name}>` : 'another');
+
 // The file as { root, top, cut, deep, entities, doctype }: elements { name, as, attrs, kids, line }, text as
 // strings; `cut` the source line and words where the meter ran out; `deep` the first line past LIMIT.
 // A first element not in `roots` ends the read. fromDita reads its files with this too.
@@ -222,7 +227,7 @@ export function fromDocBook(text, limits) {
     file = { root: null };
   }
   if (!ROOTS.has(file.root)) {
-    const message = file.root ? `not a DocBook file: its root element is <${file.root}>, not article, book, chapter or section` : 'not a DocBook file: it has no root element';
+    const message = file.root ? `not a DocBook file: its root element is ${rootSaid(file.root)}, not article, book, chapter or section` : 'not a DocBook file: it has no root element';
     return { doc: null, notices: [], failure: { kind: 'docbook', message } };
   }
   const notices = [];

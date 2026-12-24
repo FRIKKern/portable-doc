@@ -18,6 +18,7 @@ import { unique } from './feed-import.js';
 import { withIds } from './import-ids.js';
 import { addresses, decoded, target } from './link-list.js';
 import { entryWriter } from './inside-folder.js';
+import { jsonOf } from './json.js';
 import { UsageError, jsonText, readWords, writeWords } from './shared.js';
 import { shown } from './words.js';
 import { unzip } from './zip.js';
@@ -88,7 +89,7 @@ export function readOutline(bytes, { ids = false, archived = false, limits } = {
     entries = unzip(bytes);
     const json = entries.find((e) => e.name === 'metadata.json');
     if (json && !meter.spend(json.data.length)) return { error: { kind: 'read', message: `metadata.json is over the import's work budget of ${meter.limits.budget}` } };
-    if (json) metadata = JSON.parse(json.data.toString('utf8')) ?? {};
+    if (json) metadata = jsonOf(json.data.toString('utf8'), 'metadata.json') ?? {};
   } catch (error) {
     return { error: { kind: 'read', message: readWords(error) } };
   }

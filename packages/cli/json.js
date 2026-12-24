@@ -105,12 +105,30 @@ const named = (cp) => (/[\p{Z}\p{Cf}]/u.test(String.fromCodePoint(cp)) ? `U+${cp
 export function parseJson(text) {
   try {
     return { ok: true, value: JSON.parse(text) };
-  } catch (error) {
+  } catch {
     if ([...text].every((c) => WS.has(c))) return { ok: false, line: null, column: null, message: 'the input is empty', empty: true };
     const offset = errorOffset(text);
-    if (offset === null) return { ok: false, line: null, column: null, message: error.message };
+    if (offset === null) return { ok: false, line: null, column: null, message: 'it cannot be read' };
     const found = text[offset] === undefined ? 'the text ends too early' : `unexpected ${named(text.codePointAt(offset))}`;
     return { ok: false, ...lineColumn(text, offset), message: found };
+  }
+}
+
+/** Why `text` is no JSON, for an import's refusal: its line and column, where they can be found. */
+export function notJson(text) {
+  if (!/\S/.test(text)) return 'not JSON: it is empty';
+  const offset = errorOffset(text);
+  if (offset === null) return 'not JSON';
+  const { line, column } = lineColumn(text, offset);
+  return offset < text.length ? `not JSON: line ${line}, column ${column}` : 'not JSON: it ends too early';
+}
+
+/** `text`, the file `name`, as JSON; an Error with notJson's words when it is none. */
+export function jsonOf(text, name) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`${name} is ${notJson(text)}`);
   }
 }
 

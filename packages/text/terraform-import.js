@@ -130,7 +130,7 @@ function tokenize(src, meter) {
   while (at < src.length) {
     TOKEN.lastIndex = at;
     const m = TOKEN.exec(src);
-    if (!m) return stopped({ why: `a character HCL does not use: ${JSON.stringify(src[at])}` });
+    if (!m) return stopped({ why: 'a character HCL does not use' });
     let end = at + m[0].length;
     let tok = null;
     if (m[3]) {
@@ -147,7 +147,7 @@ function tokenize(src, meter) {
       close.lastIndex = end;
       const found = close.exec(src);
       if (!meter.spend(TOKEN_WORK + (found ? found.index + found[0].length : src.length) - at)) return stopped({ budget: true });
-      if (!found) return stopped({ why: `a heredoc <<${m[6]} that is never closed` });
+      if (!found) return stopped({ why: 'a heredoc that is never closed' });
       const lines = heredocValue(src.slice(end, Math.max(end, found.index - 1)), m[5] === '-');
       tok = { k: 'str', v: literal(lines), spans: lines.includes(LITERAL) ? textSpans(lines, true) : [] };
       end = found.index + found[0].length;
@@ -194,12 +194,12 @@ function parse(tokens, src) {
         if (tokens[i].k === 'punct') depth += '([{'.includes(tokens[i].v) ? 1 : ')]}'.includes(tokens[i].v) ? -1 : 0;
       }
       const toks = tokens.slice(from, i);
-      if (!toks.length) return { top, done: from, why: `${tok.v} = has no value` };
+      if (!toks.length) return { top, done: from, why: 'an attribute with no value' };
       body.attrs.set(tok.v, { raw: src.slice(toks[0].at, toks.at(-1).end), str: toks.length === 1 && toks[0].k === 'str' ? toks[0].v : null, spans: toks[0].spans, toks });
     } else if (tok.k === 'name') {
       const block = { type: tok.v, labels: [], attrs: new Map(), blocks: [], tok: i };
       for (i++; tokens[i]?.k === 'str' || tokens[i]?.k === 'name'; i++) block.labels.push(tokens[i].v);
-      if (tokens[i]?.v !== '{') return { top, done: i, why: `expected { after ${tok.v}` };
+      if (tokens[i]?.v !== '{') return { top, done: i, why: 'expected {' };
       i++;
       body.blocks.push(block);
       stack.push(block);
@@ -321,10 +321,12 @@ function readTerraform(text, limits, { title } = {}) {
     return [...code(b.labels[0] ?? ''), ...(source ? t(': ') : []), ...(href ? [{ type: 'link', href, children: t(words(source)) }] : code(source))];
   }));
 
+  // The other blocks Terraform has.
+  const OTHER_BLOCKS = new Set(['locals', 'provider', 'moved', 'import', 'removed', 'check', 'run', 'mock_provider', 'variables', 'backend', 'ephemeral']);
   const kept = new Set(['terraform', 'variable', 'output', 'resource', 'data', 'module']);
   for (const [type, all] of groups) {
     if (kept.has(type) || !spend(CELL_WORK)) continue;
-    notices.push({ code: LEFT_OUT, path: '', line: lineAt(all[0].tok), fix: `${type} blocks are not part of a module reference: ${all.length} left out` });
+    notices.push({ code: LEFT_OUT, path: '', line: lineAt(all[0].tok), fix: `${OTHER_BLOCKS.has(type) ? type : 'other'} blocks are not part of a module reference: ${all.length} left out` });
   }
   if (meter.over || stop?.budget) {
     blocks.push({ type: 'paragraph', content: t(CUT) });

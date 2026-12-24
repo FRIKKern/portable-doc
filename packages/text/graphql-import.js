@@ -62,7 +62,7 @@ function tokenize(src, meter) {
   while (at < src.length) {
     TOKEN.lastIndex = at;
     const m = TOKEN.exec(src);
-    if (!m) return { out, stop: { at, why: `a character GraphQL does not use: ${JSON.stringify(src[at])}` } };
+    if (!m) return { out, stop: { at, why: 'a character GraphQL does not use' } };
     if (m[2]) {
       // A block string: its closing """ found by one scan forward, past each \""".
       let end = src.indexOf('"""', at + 3);
@@ -91,7 +91,7 @@ function parse(tokens) {
   const roots = {};
   const peek = (v) => tokens[i]?.v === v && tokens[i].k !== 'str';
   const fail = (what) => {
-    why = tokens[i] ? `${what}, found ${JSON.stringify(tokens[i].v.slice(0, 40))}` : `${what}, found the end`;
+    why = tokens[i] ? what : `${what}, found the end`;
     throw new Stop();
   };
   const take = (v) => (peek(v) ? (i++, true) : false);

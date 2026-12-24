@@ -16,7 +16,7 @@
 // and links (safeUrl), never read as Markdown, so { } < > in the file stay text.
 
 import { HIDDEN } from './csproj-import.js';
-import { xmlTree } from './docbook-import.js';
+import { rootSaid, xmlTree } from './docbook-import.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { shortSecret } from './secret-name.js';
@@ -69,7 +69,7 @@ export function fromPom(text, limits) {
     file = { root: null };
   }
   if (file.root !== 'project') {
-    const message = file.root ? `not a Maven pom.xml: its root element is <${file.root}>, not <project>` : 'not a Maven pom.xml: it has no <project> element';
+    const message = file.root ? `not a Maven pom.xml: its root element is ${rootSaid(file.root)}, not <project>` : 'not a Maven pom.xml: it has no <project> element';
     return { doc: null, notices: [], failure: { kind: 'pom', message } };
   }
   const pom = els(file.top)[0];

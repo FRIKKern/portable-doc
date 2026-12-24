@@ -20,6 +20,7 @@ import { slug } from './anchors.js';
 import { isFolder } from './check.js';
 import { unique } from './feed-import.js';
 import { withIds } from './import-ids.js';
+import { notJson } from './json.js';
 import { UsageError, jsonText, readWords, writeWords } from './shared.js';
 import { shown } from './words.js';
 
@@ -91,8 +92,8 @@ export function readKeepNote(json, limits) {
   let note;
   try {
     note = JSON.parse(s);
-  } catch (error) {
-    return { skip: { code: 'keep_note_unreadable', fix: error.message } };
+  } catch {
+    return { skip: { code: 'keep_note_unreadable', fix: `the file is ${notJson(s)}` } };
   }
   const isNote = note && typeof note === 'object' && !Array.isArray(note) && ('textContent' in note || 'listContent' in note);
   if (!isNote) return { skip: { code: 'keep_not_a_note', fix: 'it has no textContent or listContent; only Keep notes are imported' } };
