@@ -11,6 +11,9 @@ export const TOO_DEEP = 'Nested too deep to show';
 export const isMap = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 export const asList = (v) => (Array.isArray(v) ? v : []);
 
+/** An inline node's children as a list: the schema lets them be one string or one node too. */
+export const kidsOf = (n) => (typeof n.children === 'string' || isMap(n.children) ? [n.children] : asList(n.children));
+
 /** A string as is, a finite number as every one of its digits (React's str), anything else as ''.
  * A writer that rounds a figure on purpose (stat, chart) calls fmtNum itself; a heatmap, heatNum. */
 export function str(v) {

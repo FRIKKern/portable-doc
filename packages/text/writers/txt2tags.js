@@ -12,7 +12,7 @@ import { codeValue, inlineText, leafValue, objectText, unknownRun } from '../inl
 import { LIST_TYPES, body, codeSource } from '../blocks-prose.js';
 import { calloutLabel } from '../callout-tone.js';
 import { fieldOf, itemOf } from '../read-aliases.js';
-import { MAX_DEPTH, TOO_DEEP, asList, isMap, nonblank, safeImageUrl, safeUrl, str } from '../util.js';
+import { MAX_DEPTH, TOO_DEEP, asList, isMap, kidsOf, nonblank, safeImageUrl, safeUrl, str } from '../util.js';
 import { cellContent, heldText, itemContent, listChildren, tableParts } from '../confluence.js';
 
 // A run of txt2tags marks anywhere: ** // __ -- `` '' "" (two or more of one), [ ] and | (a table cell's
@@ -81,10 +81,12 @@ function link(href, label) {
   if (url === null) return esc(words, 'piece');
   return `[${words === '' ? esc(url, 'piece') : esc(words, 'piece')} ${addr(url)}]`;
 }
-// ``mono``; text holding `` or blank is its words, escaped.
+// ``mono``; text holding `` is its words, escaped. Code of only spaces is a space, so the words beside
+// it stay apart; empty code writes nothing.
 function mono(v) {
   const s = oneLine(v);
-  return s === '' || s.includes('``') ? esc(s, 'piece') : `\`\`${s}\`\``;
+  if (s === '') return str(v) === '' ? '' : ' ';
+  return s.includes('``') ? esc(s, 'piece') : `\`\`${s}\`\``;
 }
 
 const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');
@@ -133,12 +135,13 @@ function signsOf(n) {
   return signs;
 }
 const markedAs = (n, name) => asList(n.marks).some((m) => markName(m) === name);
+const codeWords = (n) => (n.type === 'code' ? codeValue(n) : leafValue(n));
 // Code with no mark around it: a code node, or a leaf marked code and nothing but marks with no sign.
 const bareCode = (n, signs) => isMap(n) && (n.type === 'code' || (n.type === 'text' && signs?.size === 0 && markedAs(n, 'code') && !markedAs(n, 'link')));
 // A node without the mark of one sign: a leaf less its marks of that sign; a mark node of that sign is
 // its children, each leaf of them less that sign too.
 function without(n, sign) {
-  if (n.type !== 'text') return signOf(n.type) === sign ? asList(n.children).flatMap((c) => (isMap(c) && c.type === 'text' ? without(c, sign) : [c])) : [n];
+  if (n.type !== 'text') return signOf(n.type) === sign ? kidsOf(n).flatMap((c) => (isMap(c) && c.type === 'text' ? without(c, sign) : [c])) : [n];
   return [{ ...n, marks: asList(n.marks).filter((m) => signOf(markName(m)) !== sign) }];
 }
 
@@ -158,14 +161,13 @@ function factsOf(n, depth) {
   else if (type === 'code') f = { empty: mono(codeValue(n)) === '', breaks: false };
   else if (type === 'text') {
     const words = leafValue(n);
-    // A link writes its address when it has no words, and a mark that sets words writes them; code of
-    // blanks alone writes nothing, as mono does. Code and links are written on one line, so they break none.
-    const none = words === '' || (markedAs(n, 'code') && mono(words) === '');
+    // A link writes its address when it has no words, and a mark that sets words writes them. Code and
+    // links are written on one line, so they break none.
     const oneLined = markedAs(n, 'code') || markedAs(n, 'link');
-    f = { empty: none && signsOf(n) !== null && !markedAs(n, 'link'), breaks: !oneLined && words.includes('\n') };
+    f = { empty: words === '' && signsOf(n) !== null && !markedAs(n, 'link'), breaks: !oneLined && words.includes('\n') };
   } else if (Object.hasOwn(MARK_OF, type)) {
     f = { empty: true, breaks: false };
-    for (const c of unwrap(asList(n.children))) {
+    for (const c of unwrap(kidsOf(n))) {
       const k = factsOf(c, depth + 1);
       f = { empty: f.empty && k.empty, breaks: f.breaks || k.breaks };
     }
@@ -177,7 +179,8 @@ function factsOf(n, depth) {
 // Inline pieces side by side. Pieces under the same mark, each wrapped on its own, would put a closer
 // right before an opener: **a****b** makes one run of four, which txt2tags reads as bold a** then b**,
 // and ``a````b`` as code a`` then b``; txt2tags has no empty mark to part them. So a row of pieces that
-// share a mark goes in it once (**a//b//**), the longest row first, and code side by side is one span.
+// share a mark goes in it once (**a//b//**), the longest row first, and code side by side is one span,
+// less any code of only spaces at its ends, which stays a space outside it (``npm`` install).
 // Pieces that write nothing are left out first, so they part no row. A piece holding a line end joins
 // no row, so no row spans a line end; byLine first cuts off the words such a leaf has on the line of a
 // neighbour, so they still join it. Each level takes one sign away, so the work stays linear in the row.
@@ -217,8 +220,11 @@ function row(list, depth, linked) {
     }
     if (best !== null) parts.push(wrap(best, row(unwrap(nodes.slice(i, end).flatMap((n) => without(n, best))), depth + 1, linked)));
     else if (signs[i] !== null && bareCode(nodes[i], signs[i])) {
-      while (end < nodes.length && signs[end] !== null && bareCode(nodes[end], signs[end])) end++;
-      parts.push(end - i > 1 ? mono(nodes.slice(i, end).map((n) => (n.type === 'code' ? codeValue(n) : leafValue(n))).join('')) : inline(nodes[i], depth, linked));
+      if (nonblank(codeWords(nodes[i]))) {
+        while (end < nodes.length && signs[end] !== null && bareCode(nodes[end], signs[end])) end++;
+        while (!nonblank(codeWords(nodes[end - 1]))) end--;
+      }
+      parts.push(end - i > 1 ? mono(nodes.slice(i, end).map(codeWords).join('')) : inline(nodes[i], depth, linked));
     } else parts.push(inline(nodes[i], depth, linked));
     i = end;
   }
@@ -242,13 +248,13 @@ function inlineAt(nodes, depth, linked) {
   if (Array.isArray(nodes)) return row(unwrap(nodes), depth + 1, linked);
   if (!isMap(nodes)) return '';
   const n = nodes;
-  const kids = () => inline(asList(n.children), depth + 1, linked);
+  const kids = () => inline(kidsOf(n), depth + 1, linked);
   const type = str(n.type);
   if (Object.hasOwn(MARK_OF, type)) return wrap(MARK_OF[type], kids());
   switch (type) {
     case 'text': return leaf(n, linked);
     case 'code': return mono(codeValue(n));
-    case 'link': return linked ? kids() : link(str(n.href), inlineText(asList(n.children)));
+    case 'link': return linked ? kids() : link(str(n.href), inlineText(kidsOf(n)));
     case 'hardBreak': case 'break': return '\n';
     case 'wikilink': return esc((str(n.alias) || inlineText(n.children) || str(n.target)).trim(), 'piece');
     case 'blockref': return esc(`^${str(n.anchor)}`, 'piece');

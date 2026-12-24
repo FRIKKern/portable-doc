@@ -5,7 +5,7 @@
 // neighbouring leaves that share a mark share one `**…**` or one link.
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
-import { TOO_DEEP, asList, codeSpan, escInline, escLineStart, fullUrl, isMap, isTagName, mdUrl, safeUrl, str } from './util.js';
+import { TOO_DEEP, asList, codeSpan, escInline, escLineStart, fullUrl, isMap, isTagName, kidsOf, mdUrl, safeUrl, str } from './util.js';
 import { readItem } from './read-aliases.js';
 import { wikiOfLink } from './obsidian-flavor.js';
 import { escMystText, mystLineStart, mystLink } from './myst-flavor.js';
@@ -158,7 +158,7 @@ function flatten(nodes, marks, out, depth, literal) {
   }
   if (!isMap(nodes)) return;
   const n = nodes;
-  const kids = (extra) => flatten(asList(n.children), extra ? [...marks, extra] : marks, out, depth + 1, literal);
+  const kids = (extra) => flatten(kidsOf(n), extra ? [...marks, extra] : marks, out, depth + 1, literal);
   const leaf = (text, code = false) => out.push({ text, marks, code });
   switch (str(n.type)) {
     case 'text': return void out.push(leafMarks(n, marks, literal));

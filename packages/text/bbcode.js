@@ -17,7 +17,7 @@ import { codeValue, inlineText, leafValue, objectText, unknownRun } from './inli
 import { LIST_TYPES, body, codeSource } from './blocks-prose.js';
 import { calloutLabel } from './callout-tone.js';
 import { fieldOf, itemOf } from './read-aliases.js';
-import { MAX_DEPTH, TOO_DEEP, asList, isMap, nonblank, safeImageUrl, safeUrl, str } from './util.js';
+import { MAX_DEPTH, TOO_DEEP, asList, isMap, kidsOf, nonblank, safeImageUrl, safeUrl, str } from './util.js';
 import { cellContent, heldText, itemContent, listChildren, tableParts } from './confluence.js';
 
 /** The flavours: phpBB's tags, which vBulletin and XenForo read too, and Steam's, which add headings and tables. */
@@ -191,7 +191,7 @@ function inlinePieces(nodes, depth = 0, linked = false) {
   if (Array.isArray(nodes)) return pieces(unwrap(nodes).map((n) => inlinePieces(n, depth + 1, linked)));
   if (!isMap(nodes)) return EMPTY;
   const n = nodes;
-  const kids = (inLink = linked) => inlinePieces(asList(n.children), depth + 1, inLink);
+  const kids = (inLink = linked) => inlinePieces(kidsOf(n), depth + 1, inLink);
   switch (str(n.type)) {
     case 'text': return leaf(n, linked);
     case 'strong': case 'bold': return wrapped('b', kids());
