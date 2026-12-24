@@ -108,7 +108,7 @@ function iso(stamp) {
  * Import the Joplin RAW `folder` into `out`: { docs: [{ output, notices }], notices } or { error, output? }.
  * With `entries` (untar's, of a .jex archive) the export is read from them, not from `folder`.
  */
-export function importJoplin(folder, out, { ids = false, limits, maxAttachment = MAX_ATTACHMENT, entries } = {}) {
+export function importJoplin(folder, out, { ids = false, limits, maxAttachment = MAX_ATTACHMENT, entries, onRead } = {}) {
   const items = new Map();
   const notices = [];
   const listing = meterFor(limits);
@@ -121,6 +121,7 @@ export function importJoplin(folder, out, { ids = false, limits, maxAttachment =
   }
   if (listing.over) notices.push({ ...over(listing).skip, path: '', fix: "the folder lists more files than the import's work budget holds; the rest are left out" });
   for (const name of names) {
+    onRead?.(name);
     const meter = meterFor(limits);
     let got;
     try {
@@ -189,7 +190,7 @@ export function importJoplin(folder, out, { ids = false, limits, maxAttachment =
           return rel.startsWith('../') ? rel : `./${rel}`;
         }
         if (it.type !== 4) return whole;
-        if (!copied.has(id)) copied.set(id, copy(src, out, dir, base, it, taken, maxAttachment, docNotices));
+        if (!copied.has(id)) copied.set(id, copy(src, out, dir, base, it, taken, maxAttachment, docNotices, onRead));
         return copied.get(id) ?? whole;
       });
       if (unresolved) docNotices.push({ code: 'joplin_link_unresolved', path: '', count: unresolved, fix: 'the export holds no item with that id; export the linked note or resource too' });
@@ -210,11 +211,12 @@ export function importJoplin(folder, out, { ids = false, limits, maxAttachment =
 }
 
 // Resource `it` copied to <out>/<dir>/<base>-files/: its address from the doc, or undefined with a notice.
-function copy(src, out, dir, base, it, taken, maxAttachment, notices) {
+function copy(src, out, dir, base, it, taken, maxAttachment, notices, onRead) {
   const ext = /^[a-z0-9]{1,10}$/i.test(it.props.file_extension ?? '') ? `.${it.props.file_extension}` : '';
   const stat = src.file(`resources/${it.props.id}${ext}`, maxAttachment);
   if (!stat || stat.left) return void notices.push({ code: 'joplin_resource_missing', path: '', file: `resources/${it.props.id}${ext}`, fix: stat?.left ?? 'the export holds no such file under resources/; export it again' });
-  if (stat.size > maxAttachment) return void notices.push({ code: 'joplin_resource_too_large', path: '', file: `resources/${it.props.id}${ext}`, bytes: stat.size, fix: `resources over ${maxAttachment} bytes are left out` });
+  if (stat.size > maxAttachment) return onRead?.(`resources/${it.props.id}${ext}`), void notices.push({ code: 'joplin_resource_too_large', path: '', file: `resources/${it.props.id}${ext}`, bytes: stat.size, fix: `resources over ${maxAttachment} bytes are left out` });
+  onRead?.(`resources/${it.props.id}${ext}`);
   const stem = safe(path.basename(it.title, path.extname(it.title)), it.props.id);
   const name = `${unique(stem, taken, new Map())}${ext.toLowerCase()}`;
   fs.mkdirSync(path.join(out, dir, `${base}-files`), { recursive: true });
@@ -230,7 +232,7 @@ export function runJoplin(folder, output, opts, io) {
   const inside = path.relative(path.resolve(folder), path.resolve(output));
   if (!inside || (inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside))) throw new UsageError('-o cannot be inside the input folder');
   if (fs.existsSync(output) && !isFolder(output)) throw new UsageError('-o must name a folder when importing a Joplin RAW export');
-  return told(folder, importJoplin(folder, output, { ids: opts.ids }), opts, io);
+  return told(folder, importJoplin(folder, output, { ids: opts.ids, onRead: io.onRead }), opts, io);
 }
 
 /** `import notes.jex -o folder`: Joplin's archive, a tar of a RAW export, read in memory and then as runJoplin reads the folder. */

@@ -167,7 +167,7 @@ function titleOf(page) {
 const listOf = (pages) => pages.map((p) => `- [${titleOf(p).replace(/[\\`*_[\]<>!&]/g, '\\$&')}](${encodeURI(`/${p}`).replace(/[()]/g, (c) => (c === '(' ? '%28' : '%29'))})`).join('\n');
 
 /** Import the site in `folder` into `out`: { root, docs: [{ file, output, notices }], notices }, each file under the site's root, or { error, output? }. */
-export function importSite(folder, out, { ids = false, limits } = {}) {
+export function importSite(folder, out, { ids = false, limits, onRead } = {}) {
   const site = siteOf(folder);
   if (!site) return { error: { kind: 'read', message: 'no Docsify or VuePress site here' } };
   const notices = [];
@@ -183,6 +183,8 @@ export function importSite(folder, out, { ids = false, limits } = {}) {
   let root;
   const read = (file) => textInside((root ??= fs.realpathSync(site.root)), file, meter.limits.budget);
   const pages = all.filter((p) => !NAV.test(p));
+  // A Docsify site is told by its index.html, which holds no words of its own.
+  for (const p of site.kind === 'docsify' ? [...all, 'index.html'] : all) onRead?.(path.relative(folder, path.join(site.root, p)));
   const known = new Set(pages);
   const indexName = pages.some((p) => docOf(p) === 'index.json') ? 'site-index.json' : 'index.json';
   for (const p of all) if (NAV.test(p)) notices.push({ code: 'site_page_left_out', path: p, fix: `the site's navigation; the sidebar is ${indexName}, its order each page's meta.order` });
@@ -240,7 +242,7 @@ export function runSidebarSite(folder, output, opts, io) {
   const inside = path.relative(path.resolve(folder), path.resolve(output));
   if (!inside || (inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside))) throw new UsageError('-o cannot be inside the input folder');
   if (fs.existsSync(output) && !isFolder(output)) throw new UsageError('-o must name a folder when importing a site');
-  const got = importSite(folder, output, { ids: opts.ids });
+  const got = importSite(folder, output, { ids: opts.ids, onRead: io.onRead });
   if (got.error) {
     if (opts.json) io.stdout(jsonText({ ok: false, file: shown(folder), ...(got.output ? { output: got.output } : {}), error: got.error }));
     else io.stderr(`${got.output ?? shown(folder)}: ${got.error.message}\n`);

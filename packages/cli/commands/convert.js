@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { filesUnder, isFolder } from '../check.js';
+import { everythingIn, filesUnder, isFolder } from '../check.js';
 import { isInputPath, untilStopped } from '../convert-watch.js';
 import { dryRun } from '../dry-run.js';
 import { INPUT_FORMATS, fileRow, namedRow } from '../import-formats.js';
@@ -65,7 +65,9 @@ Import's notices and render's losses go to stderr. Images import writes beside i
 data: image, a book's pictures) are written beside the output, packed into it for docx. The output may never be the input.
 A folder converts each file under it of a text format import tells by its name, or with --from each of that format
 (dot folders and node_modules skipped), to the same relative path under the output folder, its ending the --to
-format's; one line per file, file -> output, on stdout.
+format's; one line per file, file -> output, on stdout. The files it does not read are counted on stderr, the first three by
+name, links too; pictures and other media, and hidden folders, by their number alone. What a system or a tool keeps beside
+them is not counted.
 --report keeps all of that, then prints the table on stdout: file, notices, losses and the worst, and a total line.
 Exit: 0 converted, 1 the doc is invalid (without --force) or, with --strict, a file has a notice or a loss, 2 usage
 error, unreadable input or an output that cannot be written, 3 converted with --round-trip but some blocks not kept.`;
@@ -180,8 +182,8 @@ function report(rows, json, io) {
   return sorted.some((r) => count(r) || r.losses.length);
 }
 
-/** The files under `input` that --from reads, the --to format and each file's output under `outFolder`. */
-function plan(input, outFolder, opts) {
+/** The files under `input` that --from reads, the --to format and each file's output under `outFolder`; `left`, the line that says which files are not read. */
+function plan(input, outFolder, opts, io) {
   if (opts.to === undefined) throw new UsageError('converting a folder needs --to naming the format to write');
   const to = pick('to', opts.to);
   const inside = path.relative(path.resolve(input), path.resolve(outFolder));
@@ -198,17 +200,24 @@ function plan(input, outFolder, opts) {
     const exact = names.includes(base);
     return isInputPath(rel, exact) && (exact || endings.includes(path.extname(base)));
   };
-  const files = filesUnder(input, endings, kinds.join(', '), (file) => !wantRel(path.relative(input, file)), names);
+  const files = filesUnder(input, endings, kinds.join(', '), (file) => !wantRel(path.relative(input, file)), names, { allowEmpty: true });
+  const all = everythingIn(input);
+  const read = files.map((file) => path.relative(input, file));
+  const left = opts.from === undefined ? importCommand.leftOutLine(input, all, read, 'with a name or an ending that convert does not read from a folder', 'convert one alone') : importCommand.leftOutLine(input, all, read, `with a name or an ending that --from ${kinds[0]} does not read`);
+  if (!files.length) {
+    if (left) io.stderr(left);
+    throw new UsageError(`no ${kinds.join(', ')} file in ${shown(input)}${importCommand.besideHidden(all)}`);
+  }
   const ending = TO[to][0] ?? '.html';
   const target = (file) => path.join(outFolder, path.relative(input, file).replace(/(?<=[^/\\])\.[^./\\]+$/, '') + ending);
   const twice = files.find((f, i) => files.findIndex((g) => target(g) === target(f)) !== i);
   if (twice) throw new UsageError(`${shown(twice)} and another file would both write ${shown(target(twice))}`);
-  return { files, to, target, endings, names, pick: (rel) => (wantRel(rel) ? path.join(input, rel) : undefined) };
+  return { files, to, target, endings, names, left, pick: (rel) => (wantRel(rel) ? path.join(input, rel) : undefined) };
 }
 
 /** Every file under `folder` that --from reads (each ending's own format), to the same relative path under `outFolder` as --to. */
 async function folder(input, outFolder, opts, io, rows) {
-  const { files, to, target } = plan(input, outFolder, opts);
+  const { files, to, target, left } = plan(input, outFolder, opts, io);
   let worst = 0;
   for (const file of files) {
     const from = opts.from !== undefined ? pick('from', opts.from) : formatOf(FROM, file);
@@ -219,6 +228,7 @@ async function folder(input, outFolder, opts, io, rows) {
     // Worst first: a file not converted (2), an invalid doc (1), blocks not kept (3), converted (0).
     if ([0, 3, 1, 2].indexOf(code) > [0, 3, 1, 2].indexOf(worst)) worst = code;
   }
+  if (left) io.stderr(left);
   return worst;
 }
 
@@ -265,7 +275,7 @@ async function reconvert(input, output, from, to, args, io) {
 /** --watch: after the first conversion, watch the input file's folder (that file only) or the input folder, as watch does. */
 function watching(input, output, opts, io, hooks) {
   if (fs.existsSync(input) && isFolder(input)) {
-    const { files, to, target, names, pick: inputAt } = plan(input, output, opts);
+    const { files, to, target, names, pick: inputAt } = plan(input, output, opts, io);
     const again = (file) => {
       const from = opts.from !== undefined ? pick('from', opts.from) : formatOf(FROM, file);
       return reconvert(file, target(file), from, to, { ...passed(opts, from, to), alone: 'convert it alone' }, io);
@@ -287,7 +297,7 @@ function dryRunConvert(input, output, opts, io) {
   if (other) throw new UsageError(`--dry-run and --${other} do not go together`);
   const isDir = fs.existsSync(input) && isFolder(input);
   // The usage errors the real output gives (a folder inside the input, a file where a folder goes), before any work.
-  if (isDir) plan(input, output, opts);
+  if (isDir) plan(input, output, opts, io);
   return dryRun(output, isDir, async (out) => {
     const rows = [];
     const quiet = { ...io, stdout: () => {}, stderr: (t) => io.stderr(t.split(out).join(output)) };

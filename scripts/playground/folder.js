@@ -2,6 +2,7 @@
 // the editor, each with its own text, undo steps and Check count, links between them followed in the
 // preview, and Download all as one zip. Plain functions on a plain folder, so the tests run them without a browser.
 import { anchors } from '../../packages/cli/anchors.js';
+import { firstThree, folderKind, leftOut } from '../../packages/cli/left-out.js';
 import { checkTabOf } from './check.js';
 import { zipBytes, deflateRaw } from './epub.js';
 import { fileTypeOf } from './file-types.js';
@@ -25,20 +26,38 @@ export function problemsOf(text) {
 
 // A file's path in the folder: its path under the folder picked, else its name (a dropped file).
 const pathOf = (file) => (file.webkitRelativePath ? file.webkitRelativePath.split('/').slice(1).join('/') : file.name);
-const listed = (paths) => (paths[3] === undefined ? paths.join(', ') : `${paths.slice(0, 3).join(', ')} and ${paths.slice(3).length} more`);
 const files = (n) => `${n} ${n === 1 ? 'file' : 'files'}`;
+
+// An importer that does not read a file (a .env, a config it cannot take) gives a doc with none of its words, and a notice of this kind.
+const saysNotRead = ({ notes }) => notes?.notices.some(({ code }) => code.endsWith('_refused')) === true;
 
 /**
  * The folder of `list` (Files, or anything with name, size and text()): { docs, open, message }, each doc
  * { path, text, base, past, problems } in path order, read as Open file reads one (WAYS_IN.file), so a
  * non-JSON doc is imported. Only endings the file-types table opens are read; at most `maxFiles` files and
- * `maxBytes` in all. `message` names what was left out, or is ''.
+ * `maxBytes` in all. `message` names what was left out, those never looked at too (left-out.js), or is ''.
  */
 export async function readFolder(list, { maxFiles = MAX_FOLDER_FILES, maxBytes = MAX_FOLDER_BYTES } = {}) {
-  const all = [...list]
+  const sorted = [...list]
     .map((file) => ({ file, path: pathOf(file) }))
-    .filter(({ path }) => fileTypeOf(path) && !fileTypeOf(path).cli)
     .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  const isRead = ({ path }) => fileTypeOf(path) && !fileTypeOf(path).cli;
+  const all = sorted.filter(isRead);
+  // A hidden folder with no file that is looked at is counted, not named.
+  const hiddenOf = (path) => {
+    const parts = path.split('/').slice(0, -1);
+    const at = parts.findIndex((part) => folderKind(part) !== '');
+    return at >= 0 && folderKind(parts[at]) === 'hidden' ? parts.slice(0, at + 1).join('/') : undefined;
+  };
+  const looked = new Set(all.map(({ path }) => hiddenOf(path)));
+  const hidden = new Set();
+  const others = sorted.filter((one) => !isRead(one)).map(({ path }) => path).filter((path) => {
+    const at = hiddenOf(path);
+    if (at === undefined || looked.has(at)) return true;
+    hidden.add(at);
+    return false;
+  });
+  const left = leftOut(others, undefined, { hidden: hidden.size });
   const docs = [];
   const past = { count: all.slice(maxFiles).map(({ path }) => path), bytes: [], unread: [], refused: [] };
   let bytes = 0;
@@ -47,8 +66,9 @@ export async function readFolder(list, { maxFiles = MAX_FOLDER_FILES, maxBytes =
     else {
       const taken = await WAYS_IN.file(file, path);
       // What is not read counts toward the size, as it would if it were.
-      if (taken.unread) bytes += file.size ?? 0;
-      if (taken.error) past[taken.unread ? 'unread' : 'refused'].push(path);
+      const unread = taken.unread || saysNotRead(taken);
+      if (unread) bytes += file.size ?? 0;
+      if (unread || taken.error) past[unread ? 'unread' : 'refused'].push(path);
       else {
         bytes += file.size ?? 0;
         docs.push({ path, text: taken.text, base: taken.text, past: [], problems: problemsOf(taken.text) });
@@ -56,12 +76,24 @@ export async function readFolder(list, { maxFiles = MAX_FOLDER_FILES, maxBytes =
     }
   }
   const said = [
-    past.count.length ? `${files(past.count.length)} past the ${maxFiles}-file limit (${listed(past.count)})` : '',
-    past.bytes.length ? `${files(past.bytes.length)} past ${maxBytes / 1_000_000} MB in all (${listed(past.bytes)})` : '',
-    past.unread.length ? `${files(past.unread.length)} that ${past.unread.length === 1 ? 'is' : 'are'} not read here, such as settings, keys or data (${listed(past.unread)})` : '',
-    past.refused.length ? `${files(past.refused.length)} too big or not readable (${listed(past.refused)})` : '',
+    past.count.length ? `${files(past.count.length)} past the ${maxFiles}-file limit (${firstThree(past.count)})` : '',
+    past.bytes.length ? `${files(past.bytes.length)} past ${maxBytes / 1_000_000} MB in all (${firstThree(past.bytes)})` : '',
+    past.unread.length ? `${files(past.unread.length)} that ${past.unread.length === 1 ? 'is' : 'are'} not read here, such as settings, keys or data (${firstThree(past.unread)})` : '',
+    past.refused.length ? `${files(past.refused.length)} too big or not readable (${firstThree(past.refused)})` : '',
+    left.said,
   ].filter(Boolean);
-  return { docs, open: 0, message: said.length ? `Left out ${said.join('; ')}.${past.unread.length ? ' Open one alone to see why, and what to do.' : ''}` : '' };
+  // Open file does not offer an ending that is not read; a file dropped on the editor is taken whatever its name.
+  const todo = [
+    left.named ? ' Drop one alone on the editor to read it, or to see why it is not read.' : past.unread.length ? ' Open one alone to see why, and what to do.' : '',
+    past.count.length || past.bytes.length ? ' Open those past the limit as a folder of their own.' : '',
+  ].join('');
+  return { docs, open: 0, message: said.length ? `Left out ${said.join('; ')}.${todo}` : '' };
+}
+
+/** What the status says once a folder is `read` (readFolder): how many docs it gave, or that it gave none, then its message. */
+export function readSaid({ docs, message }) {
+  if (docs.length) return `Opened ${docs.length} ${docs.length === 1 ? 'doc' : 'docs'} from the folder.${message ? ` ${message}` : ''}`;
+  return message ? `No file in the folder was opened. ${message}` : 'The folder holds no doc the playground opens.';
 }
 
 /** `folder` with its open doc's text now `text`: the text it held kept as an undo step, and counted again. */

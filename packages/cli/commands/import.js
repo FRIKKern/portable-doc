@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fromDokuWiki, fromOrg } from '@portable-doc/text';
-import { filesUnder, isFolder } from '../check.js';
+import { everythingIn, filesUnder, isFolder } from '../check.js';
 import { isCsv, readCsv } from '../csv-import.js';
 import { dataImages, writeDataImages } from '../data-images.js';
 import { dryRunImport } from '../dry-run.js';
@@ -20,6 +20,7 @@ import { watchNotes } from '../import-watch.js';
 import { dotRelative, fetchText, fullAddresses } from '../import-url.js';
 import { isWeb } from '../links-external.js';
 import { entryWriter } from '../inside-folder.js';
+import { leftOut } from '../left-out.js';
 import { whyNotRead } from '../refused-files.js';
 import { UsageError, jsonText, parseArgs, read, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
@@ -56,7 +57,7 @@ export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids
 Reads GFM Markdown and prints it as a doc, { "blocks": [...] }, that passes validate.
 A settings or key file that no format reads by its name (.yaml, .npmrc, id_rsa, Dockerfile), code, and a text that looks
 like settings, a password or a key are refused, exit 2; --from names a format, or markdown to take ordinary text as it is.
-Text from stdin has no name, and is read as it is.
+Text from stdin has no name: it is read as Markdown, or as --from says, and not looked over for settings, passwords or keys.
 A Jupyter notebook (.ipynb, nbformat 4) imports too: Markdown cells as their blocks, code cells as code in
 the kernel's language, stream, text and error outputs as terminal blocks without colour codes, and png or jpeg
 outputs written beside the -o doc as image blocks named for it (-o out/a.json gives a-cell-N.png; left out
@@ -301,6 +302,9 @@ stderr as file:line: code at path: fix. They do not change the exit.
 A folder imports each .md, .markdown, .ipynb, .html and .htm file under it (sorted; dot folders and node_modules skipped)
 to a .json doc at the same relative path under the -o folder, which is created if missing and may
 not be inside the input. One line per file, file -> doc, on stdout; --json prints { ok, files: [...] }.
+The files it does not read are counted on stderr, whatever kind of folder it is, the first three by name; links, which are not
+followed out of it, too; pictures and other media, and hidden folders, by their number alone. What a system or a tool keeps
+beside them (.DS_Store, .git, .obsidian, node_modules) is not counted.
 A relative link to another note of the import (./b.md#use) is renamed to its doc (./b.json#use), one
 link_to_doc notice each; URLs and links to other files stay as written.
 A Notion export (a page's or folder's name ending in a 32-digit hex id; --notion for any) imports with each name
@@ -414,6 +418,20 @@ const notRead = ({ why, todo, from }, alone = '') => ({
   message: `not read: ${why}; ${todo ?? (from ? (alone ? `${alone} with --from ${from}` : `--from ${from} reads it`) : alone ? `if it is ordinary text, ${alone} with --from markdown` : '--from names its format, and --from markdown takes ordinary text as it is')}`,
 });
 
+/**
+ * The line that says which files of `folder`, holding `all` (everythingIn), are none of those `read` from it by their paths in it,
+ * '' for none: left-out.js. `reader` says why; `alone`: what to do with one, when that may read it.
+ */
+export function leftOutLine(folder, all, read, reader, alone = '') {
+  const own = new Set([...read].map((file) => path.normalize(file)));
+  const [files, links] = [all.files, all.links].map((paths) => paths.filter((file) => !own.has(file)));
+  const { said, named } = leftOut(files, reader, { links, hidden: all.hidden });
+  return said && `${shown(folder)}: not read: ${said}${named && alone ? `; ${alone} to read it, or to see why it is not read` : ''}\n`;
+}
+
+/** Where no file to read was found, when there are hidden folders that nobody looked in. */
+export const besideHidden = ({ hidden }) => (hidden ? ` outside its hidden folder${hidden === 1 ? '' : 's'}` : '');
+
 /** The file name in a web address, '' for none: its path decoded, where it can be, and nothing for a folder (/docs/). */
 function nameOfAddress(href) {
   const { pathname } = new URL(href);
@@ -467,11 +485,17 @@ export async function runFolder(folder, outFolder, opts, io, hooks = {}) {
   const doku = (note) => dokuPage(path.join(path.basename(path.dirname(root)), path.basename(root), path.relative(root, path.resolve(note))));
   const kinds = ['.md', '.markdown', '.ipynb', '.html', '.htm', '.org', '.csv', '.txt'];
   const { source } = hooks;
-  const listed = (source ? source.list(kinds) : filesUnder(folder, kinds, 'Markdown (.md or .markdown)')).filter((n) => !n.endsWith('.txt') || doku(n));
+  const listed = (source ? source.list(kinds) : filesUnder(folder, kinds, 'Markdown (.md or .markdown)', undefined, [], { allowEmpty: true })).filter((n) => !n.endsWith('.txt') || doku(n));
   const notion = !opts.noNotion && (opts.notion || opts.from === 'notion' || isNotion(folder, listed));
   const endings = notion ? /\.(?:md|markdown|ipynb|html?|org|csv)$/i : /\.(?:md|markdown|ipynb|html?|org)$/i;
   const notes = listed.filter((n) => endings.test(n) || doku(n));
-  if (!notes.length) throw new UsageError(`no Markdown (.md or .markdown) file in ${shown(folder)}`);
+  // Looked for before anything is written, and said last, where it is seen.
+  const all = source ? { files: [], links: [], hidden: 0 } : everythingIn(folder);
+  const left = leftOutLine(folder, all, notes.map((note) => path.relative(folder, note)), 'with a name or an ending that import does not read from a folder', 'import one alone');
+  if (!notes.length) {
+    if (left) io.stderr(left);
+    throw new UsageError(`no Markdown (.md or .markdown) file in ${shown(folder)}${besideHidden(all)}`);
+  }
   const renamed = notion ? notionTargets(folder, notes, outFolder) : new Map();
   const plain = (note) => path.join(outFolder, path.relative(folder, note).replace(doku(note) ? /\.txt$/i : endings, '.json'));
   const target = (note) => renamed.get(note) ?? plain(note);
@@ -512,7 +536,11 @@ export async function runFolder(folder, outFolder, opts, io, hooks = {}) {
     }
     return source?.saved(note, doc, put);
   };
-  if (opts.check) return reportCheck(await checkFolder(notes, target, relinked, opts.ids, io), opts.json, io);
+  if (opts.check) {
+    const code = reportCheck(await checkFolder(notes, target, relinked, opts.ids, io), opts.json, io);
+    if (left) io.stderr(left);
+    return code;
+  }
   const files = [];
   const reports = [];
   for (const note of notes) {
@@ -536,6 +564,7 @@ export async function runFolder(folder, outFolder, opts, io, hooks = {}) {
       if (entry.notices.length) io.stderr(entry.notices.map((n) => noticeLine(entry.file, n)).join(''));
     }
   }
+  if (left) io.stderr(left);
   if (opts.report) return printReport(reports, opts, io);
   const ok = files.every((f) => f.ok);
   if (opts.watch) return watchFolder({ folder, notes, endings, target, importNote: (text, note) => relinked(text, opts.ids, note), save, prune: opts.prune, io, ...hooks });
@@ -676,7 +705,13 @@ async function runParsed(files, opts, io) {
     const loaded = await import(`../${row.module}`);
     if (opts.from === row.id || loaded[row.is](files[0])) {
       picked(row.id);
-      return loaded[row.run](files[0], output, opts, io);
+      if (!folderGiven) return loaded[row.run](files[0], output, opts, io);
+      // Every kind of folder says here what it did not read: its run names each file it reads, copies or gives a notice of to io.onRead, by its path in the folder.
+      const [all, own] = [everythingIn(files[0]), []];
+      const code = await loaded[row.run](files[0], output, opts, { ...io, onRead: (file) => own.push(file) });
+      const left = leftOutLine(files[0], all, own, `that import does not read from a ${row.name.replace(/ \(.*\)$| folder$/, '')}`, 'import one alone');
+      if (left) io.stderr(left);
+      return code;
     }
   }
   const owner = INPUT_FORMATS.find((row) => row.owns?.flags.some((flag) => opts[flag] !== undefined && opts[flag] !== false));

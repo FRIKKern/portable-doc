@@ -117,10 +117,13 @@ export function readXml(text, meter) {
 const child = (node, name, meter) => node?.children.find((c) => meter.spend(1) && c.name === name);
 const words = (node) => (node?.text ?? '').replace(/\s+/g, ' ').trim();
 
+const OWN_FILES = ['Files/version.txt', 'Files/search.indexes', 'Files/styles.xml', 'Files/binder.autosave', 'Files/binder.backup', 'Files/user.lock', 'Files/Data/docs.checksum', 'Settings/compile.xml', 'Settings/favorites.xml', 'Settings/recents.txt', 'Settings/ui-common.xml', 'Settings/ui.plist', 'QuickLook/Preview.html', 'QuickLook/Thumbnail.jpg'];
+
 // A file of the project (at real path `root`) as bytes, or a notice why not: read through fileInside (import-file.js),
 // so only a regular file inside the project with one name, never a FIFO, at most MAX_FILE bytes.
-function readInside(root, rel, notices, opts) {
+function readInside(root, rel, notices, opts, onRead) {
   const got = fileInside(root, rel, MAX_FILE, opts);
+  if (got) onRead?.(rel);
   if (got?.data) return got.data;
   if (got) notices.push({ code: 'scrivener_file_left_out', path: '', file: rel, fix: got.left ?? `it is over ${MAX_FILE} bytes` });
   return undefined;
@@ -130,7 +133,7 @@ function readInside(root, rel, notices, opts) {
  * The Scrivener project `project` read as { docs: [{ file, doc, notices }], notices }, `file` each doc's path
  * under the -o folder (index.json for a folder), or { error: { kind, message } }. `limits` are the import's.
  */
-export function readScrivener(project, { research = false, limits } = {}) {
+export function readScrivener(project, { research = false, limits, onRead } = {}) {
   const name = binderFile(project);
   if (name === undefined) return { error: { kind: 'read', message: 'no .scrivx binder in the project' } };
   const notices = [];
@@ -141,8 +144,10 @@ export function readScrivener(project, { research = false, limits } = {}) {
     return { error: { kind: 'read', message: readWords(error) } };
   }
   // The binder as every file the project holds, and not a symbolic link even to one inside it.
-  const binderText = readInside(home, name, notices, { link: false });
+  const binderText = readInside(home, name, notices, { link: false }, onRead);
   if (binderText === undefined) return { error: { kind: 'read', message: notices[0] ? leftOf(name, notices[0].fix) : `cannot read ${name}` } };
+  // What Scrivener keeps for itself beside the texts.
+  for (const own of OWN_FILES) onRead?.(own);
   const meter = meterFor(limits);
   const { root, cut } = readXml(binderText.toString('utf8'), meter);
   const top = child(root, 'ScrivenerProject', meter);
@@ -168,9 +173,9 @@ export function readScrivener(project, { research = false, limits } = {}) {
   const docOf = (item, extra = []) => {
     const id = UUID.test(item.attrs.UUID ?? '') ? item.attrs.UUID : undefined;
     const own = [];
-    const rtf = id === undefined ? undefined : readInside(home, path.join('Files', 'Data', id, 'content.rtf'), own);
+    const rtf = id === undefined ? undefined : readInside(home, path.join('Files', 'Data', id, 'content.rtf'), own, undefined, onRead);
     const read = rtf === undefined ? { doc: { blocks: [] }, notices: [] } : fromRtf(rtf.toString('utf8'), limits);
-    const synopsis = id === undefined ? undefined : readInside(home, path.join('Files', 'Data', id, 'synopsis.txt'), own);
+    const synopsis = id === undefined ? undefined : readInside(home, path.join('Files', 'Data', id, 'synopsis.txt'), own, undefined, onRead);
     const data = child(item, 'MetaData', meter);
     const label = labels.get(words(child(data, 'LabelID', meter)));
     const status = statuses.get(words(child(data, 'StatusID', meter)));
@@ -244,7 +249,7 @@ export function runScrivener(project, output, opts, io) {
     else io.stderr(`${out ?? shown(project)}: ${error.message}\n`);
     return 2;
   };
-  const got = readScrivener(project, { research: opts.research });
+  const got = readScrivener(project, { research: opts.research, onRead: io.onRead });
   if (got.error) return fail(got.error);
   const written = [];
   for (const d of got.docs) {
