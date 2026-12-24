@@ -226,7 +226,8 @@ test('empty code parts no row, words on a line end\'s line still join the row th
   const code = [t('a', ['bold']), { type: 'code', value: '' }, t('b', ['bold'])];
   assert.equal(toTxt2tags([p(...code)]), '\n**ab**\n');
   assert.deepEqual(fromTxt2tags(toTxt2tags([p(...code)])).doc.blocks[0].content, ab);
-  assert.equal(toTxt2tags([p(t('a', ['bold']), t('  ', ['code']), t('b', ['bold']))]), '\n**ab**\n');
+  // Code of only spaces is a space, so the words on each side stay apart.
+  assert.equal(toTxt2tags([p(t('a', ['bold']), t('  ', ['code']), t('b', ['bold']))]), '\n**a** **b**\n');
   // A leaf holding a line end: its words on a neighbour's line join that neighbour's row, none spans the line end.
   assert.equal(toTxt2tags([p(t('a', ['bold']), t('b\n', ['bold']), t('c', ['bold']))]), '\n**ab**\n**c**\n');
   assert.equal(toTxt2tags([p(t('a', ['bold']), t('\nb', ['bold']), t('c', ['bold']))]), '\n**a**\n**bc**\n');
@@ -240,6 +241,24 @@ test('empty code parts no row, words on a line end\'s line still join the row th
   assert.equal(toTxt2tags(doc), '\n**a**\n');
   empty.value = 'x';
   assert.equal(toTxt2tags(doc), '\n**a**x\n');
+});
+
+test('code of only spaces keeps a space: inside a span of code, and outside it beside other words', () => {
+  const code = (value) => ({ type: 'code', value });
+  for (const [content, line, read] of [
+    [[code('npm'), code(' '), code('install')], '``npm install``', [code('npm install')]],
+    [[code('npm'), code(' '), t('install')], '``npm`` install', [code('npm'), t(' install')]],
+    [[t('run'), code(' '), code('npm')], 'run ``npm``', [t('run '), code('npm')]],
+    [[t('a'), code(' '), t('b')], 'a b', [t('a b')]],
+    [[t('a', ['bold']), t(' ', ['bold', 'code']), t('b', ['bold'])], '**a b**', [{ type: 'strong', children: [t('a b')] }]],
+  ]) {
+    assert.equal(toTxt2tags([p(...content)]), `\n${line}\n`);
+    assert.deepEqual(fromTxt2tags(toTxt2tags([p(...content)])).doc.blocks[0].content, read, line);
+  }
+  assert.equal(toTxt2tags([p(code(' '))]), '');
+  const n = 20000;
+  const row = Array.from({ length: n }, (_, i) => code(i % 2 ? ' ' : 'x'));
+  assert.equal(underBudget(250, () => toTxt2tags([p(...row, t('y'))])), `\n\`\`${Array(n / 2).fill('x').join(' ')}\`\` y\n`);
 });
 
 test('a long row of marked leaves holding line ends is written in linear time', () => {

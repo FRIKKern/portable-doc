@@ -33,6 +33,9 @@ function textValue(n, literal) {
   return literal(str(value), name === 'value' ? n : undefined);
 }
 
+/** An inline node's children as a list: the schema lets them be one string or one node too. */
+export const kidsOf = (n) => (typeof n.children === 'string' || isMap(n.children) ? [n.children] : asList(n.children));
+
 /** An inline code node's text: `value`, else its old name `children` read as flat text, through the alias table. */
 export function codeValue(n) {
   return codeText(n, unchanged);
@@ -158,7 +161,7 @@ function flatten(nodes, marks, out, depth, literal) {
   }
   if (!isMap(nodes)) return;
   const n = nodes;
-  const kids = (extra) => flatten(asList(n.children), extra ? [...marks, extra] : marks, out, depth + 1, literal);
+  const kids = (extra) => flatten(kidsOf(n), extra ? [...marks, extra] : marks, out, depth + 1, literal);
   const leaf = (text, code = false) => out.push({ text, marks, code });
   switch (str(n.type)) {
     case 'text': return void out.push(leafMarks(n, marks, literal));

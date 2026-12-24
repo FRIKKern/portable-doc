@@ -8,7 +8,7 @@
 // footnotes at the end and ___ for a divider; a mark inside a word joined to it with Neorg's link modifier :
 // (un:*believ*:able). Doc text goes through one escape, esc.
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
-import { codeValue, inlineText, leafValue, objectText, unknownRun } from '../inline.js';
+import { codeValue, inlineText, kidsOf, leafValue, objectText, unknownRun } from '../inline.js';
 import { LIST_TYPES, body, codeSource } from '../blocks-prose.js';
 import { calloutLabel } from '../callout-tone.js';
 import { fieldOf, itemOf } from '../read-aliases.js';
@@ -175,15 +175,21 @@ const COLON_WORD_START = /^:(?:[\p{L}\p{N}]|$)/u;
 // Pieces side by side, one per node. A mark or code right beside a letter or digit is joined to it with
 // Neorg's link modifier : (un:*believ*:able), as Neorg and fromNorg read no mark inside a word; a : of the
 // words in that place gets its \ (a\:*b*), so it never reads as one, and so does a piece that is that : alone,
-// as the words beside it may be the next piece's. Each edge is looked at once.
+// as the words beside it may be the next piece's. Each edge is looked at once: a list, or a node of a type
+// no writer knows, has no mark of its own, so its edges are those of the run it was just written as (`edges`).
+let edges = null;
 function joined(list, depth, linked) {
   const parts = [];
+  let first = false;
   let closes = false;
   for (const n of list) {
+    edges = null;
     let piece = inline(n, depth + 1, linked);
     if (piece === '') continue;
     const m = outerMark(n, linked);
-    const opens = edgeMark(piece, m, false);
+    const run = m === '' ? edges : null;
+    const opens = run ? run.opens : edgeMark(piece, m, false);
+    if (parts.length === 0) first = opens;
     const last = parts.length - 1;
     if (opens && !closes && last >= 0) {
       const tail = parts[last].slice(-3);
@@ -196,8 +202,9 @@ function joined(list, depth, linked) {
     }
     parts.push(piece);
     // Code whose ` could not wrap it is written as its escaped words: the ` it ends with closes nothing.
-    closes = (m !== '`' || opens) && edgeMark(piece, m, true);
+    closes = run ? run.closes : (m !== '`' || opens) && edgeMark(piece, m, true);
   }
+  edges = { opens: first, closes };
   return parts.join('');
 }
 
@@ -208,13 +215,13 @@ function inline(nodes, depth = 0, linked = false) {
   if (Array.isArray(nodes)) return joined(unwrap(nodes), depth, linked);
   if (!isMap(nodes)) return '';
   const n = nodes;
-  const kids = () => inline(asList(n.children), depth + 1, linked);
+  const kids = () => inline(kidsOf(n), depth + 1, linked);
   const type = str(n.type);
   if (Object.hasOwn(MARK_OF, type)) return wrap(MARK_OF[type], kids());
   switch (type) {
     case 'text': return leaf(n, linked);
     case 'code': return mono(codeValue(n));
-    case 'link': return linked ? kids() : link(str(n.href), inlineText(asList(n.children)));
+    case 'link': return linked ? kids() : link(str(n.href), inlineText(kidsOf(n)));
     case 'hardBreak': case 'break': return '\n';
     case 'wikilink': {
       const words = (str(n.alias) || inlineText(n.children) || str(n.target)).trim();

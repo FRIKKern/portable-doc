@@ -73,6 +73,24 @@ test('a link, and sub, which fromNorg reads no mark for (it keeps H,2,O as its w
   assert.equal(write(t('H'), t('2', ['sub']), t('O')), 'H,2,O\n');
 });
 
+test('a mark at the edge of a list or of a node of a type no writer knows is joined, and a : beside it kept', () => {
+  const b = t('b', ['bold']);
+  const strong = node('strong', 'b');
+  for (const wrap of [(...c) => ({ type: 'highlight', children: c }), (...c) => c, (...c) => [{ type: 'highlight', children: [c] }]]) {
+    assert.equal(write(t('a:'), wrap(b), t(':c')), 'a\\:*b*\\:c\n');
+    assert.deepEqual(back(t('a:'), wrap(b), t(':c')), [t('a:'), strong, t(':c')]);
+    assert.equal(write(t('un'), wrap(b), t('able')), 'un:*b*:able\n');
+    assert.deepEqual(back(t('un'), wrap(b), t('able')), [t('un'), strong, t('able')]);
+    // An edge is its first or last piece that writes anything.
+    assert.equal(write(t('a:'), wrap(t(''), b, t('')), t(':c')), 'a\\:*b*\\:c\n');
+    // Words at the edge join nothing, on the side they are.
+    assert.equal(write(t('a:'), wrap(t('x '), b), t(':c')), 'a:x *b*\\:c\n');
+    assert.equal(write(t('a:'), wrap(b, t(' x')), t(':c')), 'a\\:*b* x:c\n');
+    assert.equal(write(t('a:'), wrap(t('x')), t(':c')), 'a:x:c\n');
+    assert.equal(write(t('a:'), wrap({ type: 'code', value: 'b' }), t(':c')), 'a\\:`b`\\:c\n');
+  }
+});
+
 test('many marks inside words write and read back in linear time', () => {
   const n = 20000;
   const content = [];
