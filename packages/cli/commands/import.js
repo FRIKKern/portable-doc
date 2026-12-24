@@ -710,7 +710,8 @@ async function runParsed(files, opts, io) {
       const [all, own] = [everythingIn(files[0]), []];
       const code = await loaded[row.run](files[0], output, opts, { ...io, onRead: (file) => own.push(file) });
       const left = leftOutLine(files[0], all, own, `that import does not read from a ${row.name.replace(/ \(.*\)$| folder$/, '')}`, 'import one alone');
-      if (left) io.stderr(left);
+      // An import that stopped has said why; what it didn't come to is no news.
+      if (left && code === 0) io.stderr(left);
       return code;
     }
   }
