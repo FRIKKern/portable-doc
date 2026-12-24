@@ -4,7 +4,7 @@
 // (secret-name.js), a connection string's Password=…;, and a password or header in a command. What has the shape of a
 // key is found by plain-keys.js. Every walk is linear: bounded patterns, and each address read once.
 
-import { isAddress, namesValue, secretName, secretSetting } from './secret-name.js';
+import { isAddress, namesValue, secretName, secretSetting, settingsUnder } from './secret-name.js';
 import { secretFlag } from './shell-secrets.js';
 
 // What a login or a flag may hold and still be shown, whole but for what closes something after it: a mark that it is
@@ -248,7 +248,7 @@ function pairs(text, spans) {
     if ((nameQuote && spaced && /^\d{3}$/.test(value) && /Example $/.test(before) && /^ [A-Z]/.test(text.slice(end, end + 2))) || value === '()') continue;
     // Pass: 12 of 14 tests.
     if (mark === ':' && /^pass$/i.test(name) && /^\d{1,3}$/.test(value) && /^[ \t]+of[ \t]+\d/.test(text.slice(end, end + 8))) continue;
-    // password: | in YAML: the value stands on the lines below.
+    // password: | in YAML: the value stands on the lines below (valuesBelow).
     if (!quote && spaced && mark === ':' && /^[|>][+-]?\d?[+-]?$/.test(value)) continue;
     // The version of a package that is named for one: passlib==1.7.4.
     if (mark === '==' && /^\d+(?:\.[\w*]+)+$/.test(value)) continue;
@@ -270,6 +270,63 @@ function pairs(text, spans) {
     }
     spans.push({ start: from, end });
   }
+}
+
+// A name in YAML with its value on the lines below: password: |, password: and one more in, or tokens: and - x. An anchor,
+// a tag or a comment may stand after the colon.
+const MARKED = String.raw`(?:[ \t]{1,8}[&!][^\s"'#[\]{}]{0,60}){0,3}`;
+const BELOW = new RegExp(String.raw`(?:^|\n)([ \t]{0,40})((?:-[ \t]{1,4})?)(["']?)([\p{L}_][\p{L}\w.-]{0,80})\3:${MARKED}(?:[ \t]{1,8}([|>][+-]?\d?[+-]?))?[ \t]{0,8}(?:#[^\n]{0,300})?\r?(?=\n)`, 'gu');
+// And with a list on the same line: tokens: [x, y].
+const FLOW = new RegExp(String.raw`(?:^|\n)[ \t]{0,40}(?:-[ \t]{1,4})?(["']?)([\p{L}_][\p{L}\w.-]{0,80})\1:${MARKED}[ \t]{1,8}\[([^[\]{}\n]{1,4096})\]`, 'gu');
+// And with an anchor or a tag before its value: password: !!str x.
+const TAGGED = new RegExp(String.raw`(?:^|\n)[ \t]{0,40}(?:-[ \t]{1,4})?(["']?)([\p{L}_][\p{L}\w.-]{0,80})\1:(?:[ \t]{1,8}[&!][^\s"'#[\]{}]{0,60}){1,3}[ \t]{1,8}(?![&!#|>[{\s])([^\n]{1,4096})`, 'gu');
+const FIELD = /^(?:-[ \t]+)?["']?[\p{L}_][\p{L}\w.-]*["']?:(?:[ \t]|$)/u;
+const LOOSE = /^(?:keys?|private|auth|sessions?|cookies?)$/i;
+
+/**
+ * Where the values stand in a YAML text on the lines under a secret's name, in a list beside it or after a tag: [{ start, end }], in
+ * order. A line that names a field is judged by its own name. For a body that is YAML: in a note, such lines are a list in words.
+ */
+export function valuesBelow(text) {
+  const spans = [];
+  let under = { name: null, hides: null }; // the last name, read once for all the values under it
+  const add = (name, start, raw) => {
+    if (under.name !== name) under = { name, hides: settingsUnder(name) };
+    const quote = /^(["'])[^]*\1$/.test(raw) && raw.length > 1 ? 1 : 0;
+    const word = raw.slice(quote, raw.length - quote);
+    if (word && !noValue(word, true) && under.hides(word)) spans.push({ start: start + quote, end: start + quote + word.length });
+  };
+  for (const m of text.matchAll(FLOW)) {
+    if (!secretName(m[2]) || LOOSE.test(m[2])) continue;
+    let at = m.index + m[0].length - m[3].length - 1;
+    for (const item of m[3].split(',')) {
+      add(m[2], at + item.length - item.trimStart().length, item.trim());
+      at += item.length + 1;
+    }
+  }
+  for (const m of text.matchAll(TAGGED)) {
+    const value = m[3].replace(/[ \t]#[^\n]*$/, '').trimEnd();
+    if (secretName(m[2]) && !LOOSE.test(m[2])) add(m[2], m.index + m[0].length - m[3].length, value);
+  }
+  let read = 0; // the end of the last lines read, so none is read twice
+  for (const m of text.matchAll(BELOW)) {
+    if (m.index < read || !secretName(m[4]) || LOOSE.test(m[4])) continue;
+    const indent = m[1].length + m[2].length;
+    let at = m.index + m[0].length + 1;
+    while (at < text.length) {
+      const stop = text.indexOf('\n', at) === -1 ? text.length : text.indexOf('\n', at);
+      const line = text.slice(at, stop).trimEnd();
+      const depth = line.length - line.trimStart().length;
+      const item = m[5] ? 0 : (/^-[ \t]+/.exec(line.slice(depth))?.[0].length ?? 0);
+      if (line && (depth < indent || (depth === indent && !item))) break;
+      if (line && !m[5] && FIELD.test(line.slice(depth))) break;
+      const word = line.slice(depth + item);
+      if (m[5] || !word.startsWith('#')) add(m[4], at + depth + item, word);
+      at = stop + 1;
+    }
+    read = at - 1;
+  }
+  return merged(spans);
 }
 
 // ${NAME:-value}, and Caddy's {$NAME:value}: what is used in place of one that isn't set.
@@ -432,6 +489,25 @@ export function addressLogins(text) {
   return spans;
 }
 
+/** `spans` in order, with those that overlap or meet as one. */
+function merged(spans) {
+  spans.sort((a, b) => a.start - b.start || a.end - b.end);
+  const all = [];
+  for (const span of spans) {
+    const last = all.at(-1);
+    if (last && span.start <= last.end) last.end = Math.max(last.end, span.end);
+    else all.push(span);
+  }
+  return all;
+}
+
+/** Where the passwords given to a command in `text` stand: [{ start, end }], in order, none overlapping. */
+export function commandSecrets(text) {
+  const spans = [];
+  flags(text, spans);
+  return merged(spans);
+}
+
 /** Where what is secret in `text` stands, but for keys by their shape: [{ start, end }], in order, none overlapping. */
 export function textSecrets(text) {
   const spans = [];
@@ -442,12 +518,5 @@ export function textSecrets(text) {
   defaults(text, spans);
   named(text, spans);
   flags(text, spans);
-  spans.sort((a, b) => a.start - b.start || a.end - b.end);
-  const all = [];
-  for (const span of spans) {
-    const last = all.at(-1);
-    if (last && span.start <= last.end) last.end = Math.max(last.end, span.end);
-    else all.push(span);
-  }
-  return all;
+  return merged(spans);
 }

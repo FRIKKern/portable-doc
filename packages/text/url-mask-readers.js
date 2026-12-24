@@ -167,12 +167,28 @@ export function readUrlTokens(text, { policy = 'shared', context = 'text', work 
   return complete(text, 0, charge);
 }
 
+// What JSON is made of: signs, texts, numbers and words of its own letters.
+const JSON_SIGNS = /^(?:[\s[\]{},:]|"(?:[^"\\]|\\.)*"|[-+.\dEtruefalsn]+(?![-+.\dEtruefalsn]))*$/;
+let asked = { source: '', is: false };
+/**
+ * Whether `source` is JSON. A try that fails is slow, and a body may hold a hundred thousand short texts like [a]: a short
+ * one is looked over first, and tried once however many ask.
+ */
+export function isJsonText(source) {
+  const short = source.length < 300;
+  if (short && source === asked.source) return asked.is;
+  let is = !short || JSON_SIGNS.test(source);
+  if (is) try { JSON.parse(source); } catch { is = false; }
+  if (short) asked = { source, is };
+  return is;
+}
+
 // JSON.parse validates the entire grammar, including numbers and escapes.
 // Tokenize the original spelling separately. A parsed object would lose
 // duplicate keys, escape widths and the location of repeated values.
 export function readJsonTokens(source, isSecret = secret, { urls = true } = {}) {
   if (source.length > 2_000_000 || !/^[ \r\n\t]*[{"[]/.test(source)) return [];
-  try { JSON.parse(source); } catch { return []; }
+  if (!isJsonText(source)) return [];
   // Only the optional JSON pass can spend this budget. Discard all its
   // grants together, leaving the caller's own limits and legacy path intact.
   const exhausted = Symbol();

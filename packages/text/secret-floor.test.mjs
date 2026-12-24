@@ -29,7 +29,7 @@ const wordFor = (list) => ['token', 'secret'].find((word) => list.test(word) && 
 const AROUND = [(w) => ['dotnet', w], ['ij', 'resharper', 'csharp', 'new', 'max', 'input', 'version', 'keyword', 'public'].map((a) => (w) => [a, w]), (w) => ['proxy', w, 'x'], (w) => [w, 'by', 'env'], (w) => [w, 'map'], (w) => [w, 'store'], (w) => [w, 'provider'], (w) => [w, 'hint'], (w) => ['a', w, 'reset', 'b']].flat();
 
 for (const [id, entry] of Object.entries(IMPORTS)) {
-  const list = FLOOR[entry.floor ?? id];
+  const list = FLOOR[entry.floor ?? id] ?? entry.own;
   if (!list || id === 'terraform') continue; // Terraform's list goes by how a name ends, below
   for (const [where, write] of Object.entries(entry.setting ?? {})) {
     test(`${id}, ${where}: a name on its list hides its value, whatever stands around the word`, () => {

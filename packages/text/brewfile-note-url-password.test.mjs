@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // fromBrewfile shows a URL's password hidden in an option, a note, cask_args and a tap address: a comment or an
 // option that names a mirror with its password printed it as written, and a tap's https address kept a ?token= or a
-// password holding / in its link. A text of any size is read (decision 0025).
+// password holding / in its link. A text of any size is read (decision 0026).
 // Synthetic values only.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -48,7 +48,7 @@ test('a tap address with nothing secret in it stays a link, as written', () => {
   assert.deepEqual(cell, [{ type: 'link', href: 'https://git.example/a/b', children: [{ type: 'text', value: 'https://git.example/a/b' }] }]);
 });
 
-test('a text longer than the shared masking takes is read, its password hidden (decision 0025)', () => {
+test('a text longer than the shared masking takes is read, its password hidden (decision 0026)', () => {
   const result = fromBrewfile(`# https://a:b@h/${'a'.repeat(2_000_001)}\nbrew "x"`);
   assert.equal(result.failure, undefined);
   assert.ok(!JSON.stringify(result.doc).includes('a:b@') && JSON.stringify(result.doc).includes('(hidden)@h/'));
