@@ -59,7 +59,7 @@ function targeted(s) {
 /** A callout's title: a first paragraph all in bold, with more after it, shifted off `inner`; else ''. */
 function boldTitle(inner) {
   const [first] = inner[0]?.type === 'paragraph' && inner.length > 1 ? inner[0].content : [];
-  if (inner[0]?.content.length !== 1 || first?.type !== 'strong' || !first.children.every((n) => n.type === 'text')) return '';
+  if (first?.type !== 'strong' || inner[0].content.length !== 1 || !first.children.every((n) => n.type === 'text')) return '';
   inner.shift();
   return first.children.map((n) => n.value).join('');
 }
@@ -481,7 +481,10 @@ export function fromRst(rst, limits) {
     const [body, next] = indented(lines, k + 1);
     const opts = {};
     let o = 0;
-    for (let f; o < body.length && (f = FIELD.exec(body[o])); o++) opts[f[1].toLowerCase()] = (f[2] ?? '').trim();
+    // A callout's options (its class, name and collapsible) are on the lines right after its first; any other field is its words.
+    const callout = ADMONITIONS.has(name) || name === 'admonition';
+    const isOption = (f) => !callout || (!blank(lines[k + 1]) && /^(?:class|name|collapsible)$/i.test(f[1]));
+    for (let f; o < body.length && (f = FIELD.exec(body[o])) && isOption(f); o++) opts[f[1].toLowerCase()] = (f[2] ?? '').trim();
     const content = body.slice(o);
     while (content.length && content[0] === '') content.shift();
     const line = base + k + 1;
@@ -489,7 +492,7 @@ export function fromRst(rst, limits) {
     // toRst writes code with no language Pygments knows as `text`: read back as none.
     if (CODE.has(name)) own({ type: 'code', value: content.join('\n'), ...(arg && arg.toLowerCase() !== 'text' ? { lang: arg } : {}) });
     else if (table) own(table);
-    else if (ADMONITIONS.has(name) || name === 'admonition') {
+    else if (callout) {
       const inner = [];
       read(name === 'admonition' || !arg ? content : [arg, ...content], base + k + 1, inner, d + 1);
       const title = name === 'admonition' && arg ? arg : boldTitle(inner);
