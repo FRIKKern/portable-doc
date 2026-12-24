@@ -14,7 +14,8 @@
 //   {{info}} {{warning}} {{error}}         callouts of those tones, their body read as blocks
 //   {{toc/}}                               a contents block
 //   {{velocity}} {{groovy}} {{python}} {{html}}  their bodies kept as plain text, never run, one notice per name
-//   any other {{macro}}                    keeps its words, one notice per name
+//   any other {{macro}}                    keeps its words, one notice per name; {{ words }} with no macro's name
+//                                          are the words as written
 // Every line is charged to the import's work meter (import-work.js) before it is read, every inline run and
 // table cell as it is read; where the work passes the budget the rest is one plain paragraph with the
 // budget's notice. Each closer is searched for once from where the last search for it stopped.
@@ -40,6 +41,8 @@ const ROW = /^[ \t]*\|/;
 const RULE = /^[ \t]*-{4,}[ \t]*$/;
 const QUOTE = /^>+[ \t]?/;
 const TAG_HEAD = /(\/?)([A-Za-z][\w.-]*)/y;
+// What {{ }} hold where they are a macro's tag: a name, or / and a name, and nothing joined on to it.
+const MACRO_TAG = /^\/?[A-Za-z][\w.-]*(?:[ \t]*$|[\s/])/;
 const RAW_CLOSE_AT = /\{\{\/([A-Za-z][\w.-]*)[ \t]*\}\}/y;
 const PLAIN_LINE = { inQuote: false, isHeadingOrRow: false, isItem: false, isBlockMacro: false };
 const PARAM = /([\w-]+)[ \t]*=[ \t]*(?:"((?:[^"~\\]|~[~\\"\]{}]|~(?![~\\"\]{}])|\\[\s\S])*)"|'((?:[^'~\\]|~[~\\'\]{}]|~(?![~\\'\]{}])|\\[\s\S])*)')/g;
@@ -552,6 +555,11 @@ export function fromXWiki(xwiki, limits) {
         const end = scanMacroEnd(s, i + 2, macroCache);
         if (end === -1) continue;
         const tag = s.slice(i + 2, end);
+        // No macro: the words stay, their marks and links read as in any text.
+        if (!MACRO_TAG.test(tag) && /\S/.test(tag)) {
+          i++;
+          continue;
+        }
         const m = /^([A-Za-z][\w.-]*)/.exec(tag);
         let nodes = [];
         if (m && tag.endsWith('/')) {

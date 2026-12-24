@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { importText } from '../cli/commands/import.js';
 import { format } from './formats/pandoc-json.js';
 import { fromPandocJson, pandocRoot } from './pandoc-json-import.js';
 import { toPandocJson } from './pandoc-json.js';
@@ -198,4 +199,21 @@ test('a long checklist and one nested deep read in under 1 s', () => {
   const nested = underBudget(1000, () => fromPandocJson(ast([{ t: 'BulletList', c: [deep] }])));
   assert.equal(validate(nested.doc).ok, true);
   assert.equal(nested.doc.blocks[0].task, true);
+});
+
+test("a callout's title comes before its words where the callout is read as words, in a list, a quote or a cell", () => {
+  const read = (json) => {
+    const { doc, notices } = importText('a.json', json);
+    assert.equal(validate(doc).ok, true);
+    assert.deepEqual(notices, []);
+    return doc.blocks;
+  };
+  const box = (title) => ({ t: 'Div', c: [['', ['warning'], [['title', title]]], [para(s('inside'))]] });
+  assert.deepEqual(read(ast([{ t: 'BulletList', c: [[para(s('one')), box('Thin ice')]] }])), [{ type: 'list', ordered: false, items: [[t('one Thin ice inside')]] }]);
+  assert.deepEqual(read(ast([{ t: 'BlockQuote', c: [para(s('a')), box('Thin ice')] }])), [{ type: 'blockquote', content: [t('a\nThin ice inside')] }]);
+  // A title that only says the tone is none, as it is for a callout of its own.
+  assert.deepEqual(read(ast([{ t: 'BlockQuote', c: [box('Warning')] }])), [{ type: 'blockquote', content: [t('inside')] }]);
+  // What toPandocJson writes reads back with the title.
+  const own = toPandocJson({ blocks: [{ type: 'list', items: [{ content: [t('one')], children: [{ type: 'callout', tone: 'warning', title: 'Thin ice', content: [t('inside')] }] }] }] });
+  assert.deepEqual(read(own), [{ type: 'list', ordered: false, items: [[t('one Thin ice inside')]] }]);
 });

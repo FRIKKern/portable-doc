@@ -24,7 +24,7 @@ export const EDITOR_LOSSES = [
   ['editor source', 'a link address', 7, SOURCE_ROUND_TRIP],
   ['editor source', 'a block setting', 16, SOURCE_ROUND_TRIP],
   ['editor source', 'an open field', 1, SOURCE_ROUND_TRIP],
-  ['editor source', 'an old-named field', 4, SOURCE_ROUND_TRIP],
+  ['editor source', 'an old-named field', 2, SOURCE_ROUND_TRIP],
 ];
 
 const SETTINGS = ['id', 'role', 'tone', 'source', 'sourceDefault', 'kind', 'lang'];

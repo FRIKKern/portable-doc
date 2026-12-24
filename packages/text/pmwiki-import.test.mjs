@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { importText } from '../cli/commands/import.js';
 import { format } from './formats/pmwiki.js';
 import { fromPmWiki } from './pmwiki-import.js';
 import { toPmWiki } from './writers/pmwiki.js';
@@ -373,4 +374,15 @@ test('@@code@@ with many [= =] or open [ in it reads in linear time', () => {
     assert.equal(validate(doc).ok, true, source.slice(0, 20));
     if (content) assert.deepEqual(doc.blocks, [{ type: 'paragraph', content }], source.slice(0, 20));
   }
+});
+
+test("a table row with no || at its end keeps its last cell; a line of table attributes is still left out", () => {
+  const read = (page) => {
+    const { doc, notices } = importText('Page.pmwiki', page);
+    assert.equal(validate(doc).ok, true, page);
+    assert.deepEqual(notices, [], page);
+    return doc.blocks;
+  };
+  assert.deepEqual(read('||border=1\n||!Name ||!Age ||\n||Kari ||42\n'), [{ type: 'table', head: [[t('Name')], [t('Age')]], rows: [[[t('Kari')], [t('42')]]] }]);
+  assert.deepEqual(read('||!Name ||in full\n||Kari ||N. ||\n'), [{ type: 'table', head: [[t('Name')], [t('in full')]], rows: [[[t('Kari')], [t('N.')]]] }]);
 });

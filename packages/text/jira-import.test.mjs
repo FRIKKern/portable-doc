@@ -394,3 +394,38 @@ test('a checklist of 100,000 items, and a list of 100,000 boxed items but the la
   assert.equal(mixed.doc.blocks[0].task, undefined);
   assert.deepEqual(mixed.doc.blocks[0].items[0], [t('(x) open')]);
 });
+
+test('[words|url|tip] is a link with the tip its title; a smart-link part is no word, and a tip too long for a title is words after the link', () => {
+  const read = (jira) => {
+    const { doc, notices } = importText('issue.jira', jira);
+    assert.equal(validate(doc).ok, true, jira);
+    assert.deepEqual(notices, [], jira);
+    return doc.blocks;
+  };
+  const href = 'https://example.com/a';
+  const link = (title, ...children) => ({ type: 'link', href, ...(title ? { title } : {}), children });
+  assert.deepEqual(read(`Se [Kontrakten|${href}|Les denne først] nå`), [p(t('Se '), link('Les denne først', t('Kontrakten')), t(' nå'))]);
+  assert.deepEqual(read(`[*Kontrakten*|${href}|Les \\| *denne*]`), [p(link('Les | denne', { type: 'strong', children: [t('Kontrakten')] }))]);
+  assert.deepEqual(read(`|[Kontrakten|${href}|Les denne]|b|`), [{ type: 'table', rows: [[[link('Les denne', t('Kontrakten'))], [t('b')]]] }]);
+  assert.deepEqual(read(`[Kontrakten|${href}|smart-link]`), [p(link('', t('Kontrakten')))]);
+  const long = 'ord '.repeat(100).trim();
+  assert.deepEqual(read(`[Kontrakten|${href}|${long}]`), [p(link('', t('Kontrakten')), t(` (${long})`))]);
+  // An address last is still the link's, whatever bars stand before it.
+  assert.deepEqual(read(`[a|b|${href}]`), [p(link('', t('a|b')))]);
+});
+
+test('a [words|url|tip] in {{code}}, ^raised^ or ~lowered~ text keeps its address and its tip as words; one with no words shows its address', () => {
+  const read = (jira) => {
+    const { doc, notices } = importText('issue.jira', jira);
+    assert.equal(validate(doc).ok, true, jira);
+    assert.deepEqual(notices, [], jira);
+    return doc.blocks[0].content;
+  };
+  const href = 'https://example.com/a';
+  assert.deepEqual(read(`Skriv {{[tekst|${href}|tips]}} for en lenke.`), [t('Skriv '), { type: 'code', value: `tekst|${href}|tips` }, t(' for en lenke.')]);
+  assert.deepEqual(read(`x^[a|${href}|tip]^`), [t('x'), { type: 'text', value: `a|${href}|tip`, marks: ['sup'] }]);
+  assert.deepEqual(read(`x~[a|${href}|tip]~`), [t('x'), { type: 'text', value: `a|${href}|tip`, marks: ['sub'] }]);
+  assert.deepEqual(read(`[|${href}|tip]`), [{ type: 'link', href, title: 'tip', children: [t(href)] }]);
+  // A bar inside {{code}} parts no words from an address.
+  assert.equal(JSON.stringify(read(`[{{a|${href}}}|page]`)).includes('"href"'), false);
+});
