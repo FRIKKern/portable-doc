@@ -303,3 +303,10 @@ test('a link whose words hold a ` reads back as that link, and `words` that are 
   assert.deepEqual(read('`C:\\` og `D`'), [p(em('C:\\'), t(' og '), em('D'))]);
   for (const unit of ['`a\\` ', ':ref:`\\` ', '\\`', '`\\`_ ']) underBudget(1000, () => fromRst(unit.repeat(40_000)));
 });
+
+test('words with a ` and no address to link keep that address as text, and a long run of spaces in them reads in linear time', () => {
+  const read = (rst) => importText('page.rst', rst).doc.blocks[0].content;
+  assert.deepEqual(read('Se `kj\u00f8r \\`x\\` <javascript:alert(1)>`_ n\u00e5'), [t('Se kj\u00f8r `x` <javascript:alert(1)> n\u00e5')]);
+  assert.deepEqual(read('Se `del \\`x\\` her`_ n\u00e5'), [t('Se del `x` her n\u00e5')]);
+  for (const s of [`\`\\\`${' '.repeat(80_000)}x\`_`, `\`${' '.repeat(80_000)}x\`_`, `:ref:\`a${' '.repeat(80_000)}x\``]) underBudget(500, () => fromRst(s));
+});

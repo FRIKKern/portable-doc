@@ -413,3 +413,19 @@ test('[words|url|tip] is a link with the tip its title; a smart-link part is no 
   // An address last is still the link's, whatever bars stand before it.
   assert.deepEqual(read(`[a|b|${href}]`), [p(link('', t('a|b')))]);
 });
+
+test('a [words|url|tip] in {{code}}, ^raised^ or ~lowered~ text keeps its address and its tip as words; one with no words shows its address', () => {
+  const read = (jira) => {
+    const { doc, notices } = importText('issue.jira', jira);
+    assert.equal(validate(doc).ok, true, jira);
+    assert.deepEqual(notices, [], jira);
+    return doc.blocks[0].content;
+  };
+  const href = 'https://example.com/a';
+  assert.deepEqual(read(`Skriv {{[tekst|${href}|tips]}} for en lenke.`), [t('Skriv '), { type: 'code', value: `tekst|${href}|tips` }, t(' for en lenke.')]);
+  assert.deepEqual(read(`x^[a|${href}|tip]^`), [t('x'), { type: 'text', value: `a|${href}|tip`, marks: ['sup'] }]);
+  assert.deepEqual(read(`x~[a|${href}|tip]~`), [t('x'), { type: 'text', value: `a|${href}|tip`, marks: ['sub'] }]);
+  assert.deepEqual(read(`[|${href}|tip]`), [{ type: 'link', href, title: 'tip', children: [t(href)] }]);
+  // A bar inside {{code}} parts no words from an address.
+  assert.equal(JSON.stringify(read(`[{{a|${href}}}|page]`)).includes('"href"'), false);
+});

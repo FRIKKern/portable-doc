@@ -75,9 +75,10 @@ const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : ''
 const markAttr = (m, k) => (isMap(m) ? str((isMap(m.attrs) ? m.attrs[k] : undefined) ?? m[k]) : '');
 const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.content) && n.content.length ? n.content : [n]));
 // Underline, strike, sup and sub have no Haddock mark: their words stay, unmarked.
+const WORD = /[\p{L}\p{N}]/u;
 const MARK_OF = { bold: '__', strong: '__', italic: '/', em: '/', var: '/', underline: '', u: '', strike: '', s: '', strikethrough: '', sup: '', superscript: '', sub: '', subscript: '' };
 
-function leaf(n, linked, open) {
+function leaf(n, linked, open, near) {
   let value = leafValue(n);
   let isCode = false;
   const wraps = [];
@@ -96,45 +97,66 @@ function leaf(n, linked, open) {
     else if (name === 'valueref') value = markAttr(m, 'fallback');
   }
   let out = url !== undefined ? link(url, value) : isCode ? mono(value) : esc(value, 'piece');
-  for (const w of [...new Set(wraps)]) if (w !== '/' || !hasSlash(out)) out = wrap(w, out);
+  for (const w of [...new Set(wraps)]) out = w !== '/' ? wrap(w, out) : hasSlash(out) ? out : italic(out, near.before, near.after(), near);
   return out;
 }
 
+// A run in /emphasis/. In a text with a link (`links`), a run that touches a letter or a digit outside it is its
+// words alone: read back, a / opens nothing after one and closes nothing before one, and a / left over would pair
+// with the one in an address.
+const italic = (run, left, right, { links }) => (links && ((WORD.test(left) && /^\S/.test(run)) || (WORD.test(right) && /\S$/.test(run))) ? run : wrap('/', run));
 // Pieces in /emphasis/: as one run, or, where a link is among them, each run beside it, the link as it is.
-function emphasis(pieces) {
-  if (!pieces.some(hasSlash)) return wrap('/', pieces.join(''));
+function emphasis(pieces, near) {
   let out = '';
   let run = '';
   for (const piece of pieces) {
     if (hasSlash(piece)) {
-      out += wrap('/', run) + piece;
+      out += italic(run, out.slice(-1) || near.before, piece[0], near) + piece;
       run = '';
     } else run += piece;
   }
-  return out + wrap('/', run);
+  return out + italic(run, out.slice(-1) || near.before, near.after(), near);
 }
+// What stands beside a run: the character before it, what finds the one after it, and whether the text holds a link.
+const ALONE = { before: '', after: () => '', links: false };
 
 /**
  * Inline content as Haddock, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. open holds
  * the marks already open around it: a mark open again inside itself is written once, since Haddock reads
- * __a __b__ c__ as the words a, then a strong b c.
+ * __a __b__ c__ as the words a, then a strong b c. near is what stands beside it (ALONE).
  */
-function inline(nodes, depth = 0, linked = false, open = []) {
+function inline(nodes, depth = 0, linked = false, open = [], near = ALONE) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP, 'piece');
   if (typeof nodes === 'string' || typeof nodes === 'number') return esc(str(nodes), 'piece');
-  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, depth + 1, linked, open)).join('');
+  if (Array.isArray(nodes)) {
+    const list = unwrap(nodes);
+    let out = '';
+    list.forEach((n, i) => {
+      const after = () => {
+        for (let j = i + 1; j < list.length; j++) {
+          const first = inlineText([list[j]])[0];
+          if (first) return first;
+        }
+        return near.after();
+      };
+      out += inline(n, depth + 1, linked, open, { ...near, before: out.slice(-1) || near.before, after });
+    });
+    // An unescaped < is a link's: the whole text is written again, with its emphasis clear of the addresses.
+    if (depth === 0 && !near.links && out.replace(/\\[^]/g, '').includes('<')) return inline(nodes, 0, linked, open, { ...near, links: true });
+    return out;
+  }
   if (!isMap(nodes)) return '';
   const n = nodes;
-  const kids = (inner = open) => inline(asList(n.children), depth + 1, linked, inner);
+  const kids = (inner = open, beside = near) => inline(asList(n.children), depth + 1, linked, inner, beside);
   const type = str(n.type);
   if (Object.hasOwn(MARK_OF, type)) {
     const mark = MARK_OF[type];
     if (mark === '' || open.includes(mark)) return kids();
-    if (mark === '/' && depth + 1 < MAX_VALUE_DEPTH) return emphasis(unwrap(asList(n.children)).map((k) => inline(k, depth + 2, linked, [...open, mark])));
-    return wrap(mark, kids([...open, mark]));
+    if (mark === '/' && depth + 1 < MAX_VALUE_DEPTH) return emphasis(unwrap(asList(n.children)).map((k) => inline(k, depth + 2, linked, [...open, mark])), near);
+    return wrap(mark, kids([...open, mark], { ...ALONE, links: near.links }));
   }
   switch (type) {
-    case 'text': return leaf(n, linked, open);
+    case 'text': return leaf(n, linked, open, near);
     case 'code': return mono(codeValue(n));
     case 'link': return linked ? kids() : link(str(n.href), inlineText(asList(n.children)));
     case 'hardBreak': case 'break': return '\n';
@@ -145,7 +167,7 @@ function inline(nodes, depth = 0, linked = false, open = []) {
     case 'valueref': return esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback), 'piece');
     default: {
       const run = unknownRun(n);
-      return run ? inline(run, depth + 1, linked, open) : esc(objectText(n), 'piece');
+      return run ? inline(run, depth + 1, linked, open, near) : esc(objectText(n), 'piece');
     }
   }
 }

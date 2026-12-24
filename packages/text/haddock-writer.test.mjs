@@ -194,3 +194,25 @@ test('a link in emphasis is written beside the emphasis, never in it, so its add
     assert.deepEqual(doc.blocks, [back], haddock);
   }
 });
+
+test('in a text with a link, emphasis that touches a letter outside it is written without its mark, so no address after it breaks', () => {
+  const href = 'https://example.com/p';
+  const link = (words) => ({ type: 'link', href, children: [t(words)] });
+  const em = (...children) => ({ type: 'em', children });
+  const cases = [
+    [p(t('ord'), em(t('les:'), link('boka'))), `ordles:<${href} boka>\n`],
+    [p(t('ord'), em(t('les '), link('boka'), t(' nå'))), `ordles <${href} boka> /nå/\n`],
+    [p(em(t('les '), link('boka'), t(' nå')), t('ord og '), link('mer')), `/les/ <${href} boka> nåord og <${href} mer>\n`],
+    [p(t('ord '), em(t('les '), link('boka'), t(' nå')), t('.')), `ord /les/ <${href} boka> /nå/.\n`],
+    [p(em(t('les')), t('ord, og '), em(link('boka'))), `lesord, og <${href} boka>\n`],
+    [p(t('les', ['em']), t('ord, og '), t('boka', ['em', ...a(href)])), `lesord, og <${href} boka>\n`],
+    [p(em(t('les')), t('ord')), '/les/ord\n'],
+    [p(t('ord'), { type: 'underline', children: [em(t('les:'), link('boka'), t('nå'))] }, t('9')), `ordles:<${href} boka>nå9\n`],
+  ];
+  for (const [block, haddock] of cases) {
+    assert.equal(toHaddock([block]), haddock);
+    const back = JSON.stringify(importText('a.haddock', haddock).doc.blocks);
+    assert.equal(back.split(`"href":"${href}"`).length - 1, haddock.split(href).length - 1, back);
+    assert.equal(back.includes('https:"'), false, back);
+  }
+});

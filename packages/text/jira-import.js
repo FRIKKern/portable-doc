@@ -221,7 +221,8 @@ export function fromJira(jira, limits) {
         else if (v[0] === '&') out.push(text(entity(v)));
         else if (/^[a-z]+:/i.test(v)) out.push(!inLink && safeUrl(v) ? { type: 'link', href: safeUrl(v), children: [text(v)] } : text(v));
         else if (MARK[v] && opens(t) && (c = after(v, t, b)) > t && toks[c].at > k.end) {
-          const kids = build(t + 1, c, k.end, toks[c].at, inLink);
+          // Raised and lowered text is plain words: a link in it is its words and its address, as in {{code}}.
+          const kids = build(t + 1, c, k.end, toks[c].at, inLink || v === '^' || v === '~');
           out.push(v === '^' || v === '~' ? { type: 'text', value: plain(kids), marks: [MARK[v]] } : { type: MARK[v], children: kids });
           [t, pos] = [c, toks[c].end];
         } else if (v === '{{' && (c = after('}}', t, b)) > t) {
@@ -235,17 +236,20 @@ export function fromJira(jira, limits) {
           let tip = '';
           const second = bar < 0 || url(href) ? -1 : before('|', t, bar);
           const target = second < 0 ? '' : s.slice(toks[second].end, toks[bar].at).trim();
-          if (url(target)) {
+          // An address holds no { or }: that bar is inside a {{code}} of the words.
+          if (url(target) && !/[{}]/.test(target)) {
             if (!SHOWN_AS.test(href)) tip = plain(build(bar + 1, c, toks[bar].end, toks[c].at, true)).replace(/\s+/g, ' ').trim();
-            [bar, href] = [second, target];
+            // Where no link can stand the address stays among the words, and the tip after it.
+            if (!inLink) [bar, href] = [second, target];
           }
           const words = bar < 0 ? [text(href)] : build(t + 1, bar, k.end, toks[bar].at, true);
           const safe = inLink ? null : url(href);
-          // A tip a title can't hold whole, or with no link to be the title of, is words after it.
+          // A tip a title can't hold whole is words after the link.
           const title = safe && linkTitle(tip) === tip ? tip : '';
-          if (safe) out.push({ type: 'link', href: safe, ...(title ? { title } : {}), children: flat(words) });
-          else for (const n of words) out.push(n);
-          if (tip !== title) out.push(text(` (${tip})`));
+          const shown = safe ? flat(words) : words;
+          if (safe) out.push({ type: 'link', href: safe, ...(title ? { title } : {}), children: shown.length ? shown : [text(href)] });
+          else for (const n of shown) out.push(n);
+          if (tip !== title) out.push(text(safe ? ` (${tip})` : `|${tip}`));
           [t, pos] = [c, toks[c].end];
         } else if (v === '!' && (c = after('!', t, b)) > t && IMAGE_BODY.test(s.slice(k.end, toks[c].at))) {
           const [addr, ...rest] = s.slice(k.end, toks[c].at).split('|');
