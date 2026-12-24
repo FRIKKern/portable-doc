@@ -8,11 +8,11 @@
 // footnotes at the end and ___ for a divider; a mark inside a word joined to it with Neorg's link modifier :
 // (un:*believ*:able). Doc text goes through one escape, esc.
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
-import { codeValue, inlineText, kidsOf, leafValue, objectText, unknownRun } from '../inline.js';
+import { codeValue, inlineText, leafValue, objectText, unknownRun } from '../inline.js';
 import { LIST_TYPES, body, codeSource } from '../blocks-prose.js';
 import { calloutLabel } from '../callout-tone.js';
 import { fieldOf, itemOf } from '../read-aliases.js';
-import { MAX_DEPTH, TOO_DEEP, asList, isMap, nonblank, safeImageUrl, safeUrl, str } from '../util.js';
+import { MAX_DEPTH, TOO_DEEP, asList, isMap, kidsOf, nonblank, safeImageUrl, safeUrl, str } from '../util.js';
 import { cellContent, heldText, itemContent, listChildren, tableParts } from '../confluence.js';
 
 // Always text: what opens or parts a link, a link target, an escape or a free-form mark.

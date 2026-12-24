@@ -13,11 +13,11 @@
 // Nothing is fetched or read.
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
-import { codeValue, inlineText, kidsOf, leafValue, objectText, unknownRun } from './inline.js';
+import { codeValue, inlineText, leafValue, objectText, unknownRun } from './inline.js';
 import { LIST_TYPES, body, codeSource } from './blocks-prose.js';
 import { calloutLabel } from './callout-tone.js';
 import { fieldOf, itemOf } from './read-aliases.js';
-import { MAX_DEPTH, TOO_DEEP, asList, isMap, nonblank, safeImageUrl, safeUrl, str } from './util.js';
+import { MAX_DEPTH, TOO_DEEP, asList, isMap, kidsOf, nonblank, safeImageUrl, safeUrl, str } from './util.js';
 import { cellContent, heldText, itemContent, listChildren, tableParts } from './confluence.js';
 
 /** The flavours: phpBB's tags, which vBulletin and XenForo read too, and Steam's, which add headings and tables. */

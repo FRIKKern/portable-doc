@@ -5,7 +5,7 @@
 // neighbouring leaves that share a mark share one `**…**` or one link.
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
-import { TOO_DEEP, asList, codeSpan, escInline, escLineStart, fullUrl, isMap, isTagName, mdUrl, safeUrl, str } from './util.js';
+import { TOO_DEEP, asList, codeSpan, escInline, escLineStart, fullUrl, isMap, isTagName, kidsOf, mdUrl, safeUrl, str } from './util.js';
 import { readItem } from './read-aliases.js';
 import { wikiOfLink } from './obsidian-flavor.js';
 import { escMystText, mystLineStart, mystLink } from './myst-flavor.js';
@@ -32,9 +32,6 @@ function textValue(n, literal) {
   const { name, value } = readItem(n, 'inline:text', 'value');
   return literal(str(value), name === 'value' ? n : undefined);
 }
-
-/** An inline node's children as a list: the schema lets them be one string or one node too. */
-export const kidsOf = (n) => (typeof n.children === 'string' || isMap(n.children) ? [n.children] : asList(n.children));
 
 /** An inline code node's text: `value`, else its old name `children` read as flat text, through the alias table. */
 export function codeValue(n) {
