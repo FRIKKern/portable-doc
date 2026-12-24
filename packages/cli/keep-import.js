@@ -157,8 +157,6 @@ export function importKeep(folder, out, { ids = false, limits, maxAttachment = M
   }
   for (const name of names) {
     onRead?.(name);
-    // Takeout writes each note twice, as .json and as a page.
-    onRead?.(name.replace(/\.json$/i, '.html'));
     const meter = meterFor(limits);
     let got;
     try {
@@ -167,6 +165,8 @@ export function importKeep(folder, out, { ids = false, limits, maxAttachment = M
     } catch (error) {
       got = { skip: { code: 'keep_note_unreadable', fix: readWords(error) } };
     }
+    // Takeout writes each note twice, as .json and as a page; a page beside another .json is a file of its own.
+    if (!got.skip || got.skip.code === 'keep_note_trashed') onRead?.(name.replace(/\.json$/i, '.html'));
     if (got.skip) {
       notices.push({ ...got.skip, path: name });
       continue;
