@@ -224,3 +224,22 @@ test('links are counted and named, and never followed; so are hidden folders, wi
   // The page: a hidden folder with nothing in it that is read.
   assert.equal((await page({ 'a.md': TIDE, '.drafts/x.yml': '', '.drafts/y.yml': '', '.more/z.png': '', '.git/HEAD': '' })).message, 'Left out 2 hidden folders.');
 });
+
+test('a page beside a .json that is no Keep note is a file of its own', async () => {
+  const got = await ran(cli, folderOf({ ...KINDS.keep.files, 'recipe.json': '{ "name": "Soup" }', 'recipe.html': '<p>Soup</p>', 'gone.json': '{"title":"Gone","textContent":"x","createdTimestampUsec":1,"isTrashed":true}', 'gone.html': 'x' }));
+  assert.equal(got.code, 0);
+  assert.match(got.err, /\nnotes: not read: 1 file that import does not read from a Google Keep export \(recipe\.html\);[^\n]+\n$/);
+});
+
+test('an import that stopped says why, and not what it did not come to', async () => {
+  const dir = folderOf({ ...KINDS['github-wiki'].files, 'sub/more.md': TIDE, 'compose.yml': 'x' });
+  fs.chmodSync(path.join(dir, 'sub'), 0);
+  try {
+    const got = await ran(cli, dir);
+    // The root user opens any folder.
+    if (process.getuid?.() !== 0) assert.deepEqual([got.code, got.err], [2, 'notes: permission denied\n']);
+    else assert.equal(got.code, 0);
+  } finally {
+    fs.chmodSync(path.join(dir, 'sub'), 0o755);
+  }
+});
