@@ -9,8 +9,8 @@
 // Ruby line (and what is inside its block) is kept as written in an "Evaluated at runtime" list, one notice.
 // Written: the file name as the title; a facts table (platform, sources, flags, workspace, project); per
 // target a heading, nested under its abstract target, its own settings and a pods table (pod, constraint,
-// source, subspecs, note). A user or password in an address, and a value whose name holds KEY, TOKEN, SECRET
-// or PASSWORD, show as (hidden). Every line is charged to the import's work meter (import-work.js) before it
+// source, subspecs, note). A user or password in an address, and a value whose name is a secret's (secret-floor.js),
+// show as (hidden). Every line is charged to the import's work meter (import-work.js) before it
 // is read, every target before it is opened and every table before it is written.
 
 import { call, scanRubyEscape, tokens } from './brewfile-import.js';
@@ -18,8 +18,11 @@ import { hideSecrets } from './composer-import.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { maskDoc } from './masked-doc.js';
+import { ruleFor } from './secret-floor.js';
 import { maskedImport } from './url-secret.js';
 import { safeUrl } from './util.js';
+
+const { secretName } = ruleFor('podfile');
 
 /** The work of one line over its length. */
 export const LINE_WORK = 8;
@@ -27,7 +30,6 @@ export const LINE_WORK = 8;
 export const RUNTIME = 'podfile_runtime';
 const CUT = "The rest of this Podfile was not read: the import's work budget ran out.";
 const HIDDEN = '(hidden)';
-const SECRET = /KEY|TOKEN|SECRET|PASSWORD/i;
 const HOOKS = new Set(['pre_install', 'post_install', 'pre_integrate', 'post_integrate']);
 const WORDS = new Set(['pod', 'platform', 'source', 'workspace', 'project']);
 const SOURCE_KEYS = ['git', 'branch', 'tag', 'commit', 'path', 'podspec'];
@@ -2557,7 +2559,9 @@ function secretValueAt(line, tokens, i) {
   const keyStart = quoted(key) ? key.start + 1 : key.start;
   const keyEnd = quoted(key) ? key.end - 1 : key.end;
   if (keyEnd - keyStart < 3) return null;
-  return SECRET.test(line.slice(keyStart, keyEnd)) ? op + 1 : null;
+  // Judged with its value when that is one text and nothing follows it.
+  const whole = value && quoted(value) && !value.interpolated && /^\s*(?:$|[,)}\]#])/.test(line.slice(value.end)) ? line.slice(value.start + 1, value.end - 1) : undefined;
+  return secretName(line.slice(keyStart, keyEnd), whole || undefined) ? op + 1 : null;
 }
 
 function maskUrlSpan(line, start, end, edits) {
@@ -2707,7 +2711,7 @@ function fallbackQuiet(s) {
         isQuotedKey = true;
       }
     }
-    if (keyStart !== -1 && keyEnd - keyStart >= 3 && SECRET.test(s.slice(keyStart, keyEnd))) {
+    if (keyStart !== -1 && keyEnd - keyStart >= 3 && secretName(s.slice(keyStart, keyEnd))) {
       let p = afterKey;
       if (s[p] === ']') {
         p++;
@@ -2928,7 +2932,7 @@ const doAt = (bare) => (bare.includes('do') ? doIn(codeOf(bare)) : null);
 const opens = (bare) => BLOCK_WORD.test(bare) || doAt(bare) !== null;
 
 const hideValue = (s) => (SCHEME_SEP.test(stripUrlCtl(s)) ? scrubUrl(s)[0] : hideText(s));
-const shown = ([k, v]) => (SECRET.test(k) ? HIDDEN : hideValue(v.text));
+const shown = ([k, v]) => (secretName(k, v.text) ? HIDDEN : hideValue(v.text));
 
 // Scrub collection values before call() flattens them, while each scalar still has its own boundary.
 function scrubCollectionTokens(tk) {
@@ -2955,7 +2959,7 @@ function scrubCollectionTokens(tk) {
       if (key !== null && valAt < tk.length && 'synw'.includes(tk[valAt][0])) {
         for (let j = i; j < valAt; j++) out.push(tk[j]);
         const val = tk[valAt];
-        out.push([val[0], SECRET.test(key) ? HIDDEN : hideValue(val[1])]);
+        out.push([val[0], secretName(key, val[1]) ? HIDDEN : hideValue(val[1])]);
         i = valAt;
         continue;
       }
@@ -2965,7 +2969,8 @@ function scrubCollectionTokens(tk) {
   return out;
 }
 
-// An address as inline nodes: a link when it is http(s), safe and holds no credentials or control chars; else text, credentials hidden.
+// An address as inline nodes: a link when it is http(s), safe and holds no credentials or control chars; else text,
+// credentials hidden.
 function address(s) {
   const [out, tainted] = scrubUrl(s);
   const href = !tainted && /^https?:\/\//i.test(out) ? safeUrl(out) : null;

@@ -15,6 +15,7 @@
 import { xmlTree } from './docbook-import.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
+import { hideText } from './masked-doc.js';
 import { numberText } from './number-text.js';
 import { safeUrl } from './util.js';
 
@@ -58,7 +59,7 @@ export function fromSitemap(text, limits) {
   // split; the first one past the budget ends the doc there.
   for (const n of els(els(file.top)[0])) {
     if (n.name !== (index ? 'sitemap' : 'url')) continue;
-    const loc = field(n, 'loc');
+    const loc = hideText(field(n, 'loc'));
     const langs = els(n).filter((k) => k.name === 'link' && /alternate/i.test(k.attrs.get('rel') ?? '') && k.attrs.get('hreflang')).map((k) => k.attrs.get('hreflang'));
     if (!meter.spend(PAGE_HEAD.length * CELL_WORK + loc.length + langs.join().length)) {
       cutLine = n.line;

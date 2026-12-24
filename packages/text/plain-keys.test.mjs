@@ -74,6 +74,7 @@ function sample(source) {
 
 const HIDDEN = '(hidden)';
 const KEY = new RegExp(`${KEY_SHAPES.at(-1)}|(?:(?<![\\w-])|(?<=\\\\[nrt]|-----))(?:${KEY_SHAPES.join('|')})[\\w-]*`, 'y');
+const FIVE_PARTS = new RegExp(`(?<=\\\\[nrt]|-----)(?:${KEY_SHAPES.find((shape) => shape.startsWith('eyJ') && shape.split('\\.').length === 5)})[\\w-]*`, 'y');
 const VALUE = /[^&;#\s"'`<>\\]+/y;
 const PRIVATE_KEY = new RegExp(KEY_SHAPES.at(-1), 'g');
 /**
@@ -90,6 +91,10 @@ function mayEnd(text, at) {
   };
   if (key?.startsWith('-----')) ends.push(lastLine(at + key.length));
   else if (key && !/^sk-\D*$/.test(key)) ends.push(at + key.length);
+  // A token of five parts whose first three read as a signed one: all of it goes too.
+  FIVE_PARTS.lastIndex = at;
+  const five = FIVE_PARTS.exec(text)?.[0];
+  if (five) ends.push(at + five.length);
   const word = /[^\s"'`<>]*$/.exec(text.slice(0, at))[0];
   const name = /[?&;]([^&;=]*)=$/.exec(word)?.[1];
   if (name !== undefined && word.includes('/') && [name, ...name.split('?').slice(1)].some((n) => secret([...new URLSearchParams(`${n}=`).keys()][0] ?? ''))) {
@@ -143,7 +148,7 @@ const coded = (name) => {
   const at = pick(name.length);
   return `${name.slice(0, at)}%${name.charCodeAt(at).toString(16)}${name.slice(at + 1)}`;
 };
-const names = START.flatMap((start) => Array.from({ length: 14 }, (_, n) => start + (n % 4 ? sample(SECRET.source) : coded(sample(SECRET.source))))).filter((name) => secret([...new URLSearchParams(`${name}=`).keys()][0] ?? ''));
+const names = START.flatMap((start) => Array.from({ length: 16 }, (_, n) => start + (n % 4 ? sample(SECRET.source) : coded(sample(SECRET.source))))).filter((name) => secret([...new URLSearchParams(`${name}=`).keys()][0] ?? ''));
 const HOSTS = ['h.example.test', 'h.example.test:8443', '[::1]:8080', '192.0.2.1'];
 const AROUND = [(a) => a, (a) => `see ${a} there`, (a) => `"${a}"`, (a) => `{${a}}`, (a) => `(${a}).`, (a) => `a b\n${a}\nc`, (a) => `https://docs.example.test/x,${a}`, (a) => `${a}|https://docs.example.test/guide`];
 const IMPORTS = {
@@ -205,7 +210,9 @@ test('all that differs from the first step is a (hidden) in the place of a key o
     const first = hideInText(text);
     const shown = hideAll(text);
     if (shown !== first) differs++;
-    assert.ok(onlyTakes(first, shown), `${text}\n${first}\n${shown}`);
+    // A key the first step took a part of (1234567890:AA… before an @) goes whole, with what it took.
+    const over = importedKeySpans(text).map(({ start, end }) => text.slice(start, end)).filter((key) => !first.includes(key));
+    assert.ok(over.length ? over.every((key) => !shown.includes(key)) : onlyTakes(first, shown), `${text}\n${first}\n${shown}`);
   }
   assert.ok(differs > 10_000, `${differs} differ`);
 });

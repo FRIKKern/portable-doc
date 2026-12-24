@@ -18,8 +18,12 @@
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { hideLogins, maskDoc } from './masked-doc.js';
+import { ruleFor } from './secret-floor.js';
 import { maskedImport } from './url-secret.js';
 import { safeUrl } from './util.js';
+
+const { floor } = ruleFor('nginx');
+const { secretName: secretHeader } = ruleFor('nginx header');
 
 /** The work of one token over its length. */
 export const TOKEN_WORK = 8;
@@ -33,7 +37,8 @@ const CUT = "The rest of this config was not read: the import's work budget ran 
 const TOKEN = /([^\S\n]+)|(\n)|#([^\n]*)|([{};])|(["'])|((?:\$\{[\w]*\}|[^\s{};"'#])(?:\$\{[\w]*\}|[^\s{};])*)/y;
 // A variable ($arg_id, $1, ${name}): no password to hide.
 const NGINX_VARIABLES = /^(?:\$(?:\w+|\{\w+\}))+$/;
-const SECRET = /key|password|passwd|secret|user_file/i;
+// A directive whose value is a secret, or the file that holds one.
+const secret = floor;
 const MATCH = { '=': 'exact', '~': 'regex', '~*': 'regex, any case', '^~': 'prefix, before regex' };
 const FACTS = [['root', 'Root'], ['index', 'Index'], ['ssl_protocols', 'SSL protocols'], ['ssl_certificate', 'Certificate'], ['return', 'Returns'], ['proxy_pass', 'Proxy to']];
 const BALANCING = ['least_conn', 'ip_hash', 'hash', 'random', 'least_time', 'sticky', 'ntlm'];
@@ -111,9 +116,8 @@ function parse(tokens, meter) {
   return { top, done, why: words.length ? 'a directive with no ;' : body !== top ? 'a block that is never closed' : '' };
 }
 
-// A header whose value is a credential: Authorization and Cookie ones, and any whose name holds key, token,
-// secret, password or auth (X-Api-Key, X-Auth-Token).
-const hiddenHeader = (args) => /^(?:authorization|cookie|proxy-authorization|set-cookie)$|key|token|secret|passw|auth/i.test(args[0] ?? '');
+// A header whose value is a credential (Authorization, Cookie, X-Api-Key, X-Auth-Token).
+const hiddenHeader = (args) => secretHeader(args[0] ?? '', args.slice(1).filter((arg) => arg !== 'always').join(' '));
 // A URL's user and password (proxy_pass http://user:password@host), from each //, bounded so the scan is linear.
 const CREDS = /\/\/[^\s/@'"]{1,256}@/g;
 const creds = (s) => hideLogins(s, CREDS, NGINX_VARIABLES);
@@ -175,7 +179,7 @@ function readNginx(text, limits, { title } = {}) {
     fact('Listen', all('listen').map((d) => code(d.args.join(' '))));
     fact('Names', names.map(code));
     for (const [name, label] of FACTS) fact(label, all(name).map((d) => code(creds(d.args.join(' ')))));
-    for (const d of s.kids) if (!d.kids && d.name !== 'ssl_certificate' && SECRET.test(d.name)) facts.push(() => [code(d.name), t(HIDDEN)]);
+    for (const d of s.kids) if (!d.kids && d.name !== 'ssl_certificate' && secret(d.name)) facts.push(() => [code(d.name), t(HIDDEN)]);
     fact('Headers', s.kids.filter((d) => /^(add_header|proxy_set_header)$/.test(d.name)).map((d) => [...code(d.args[0] ?? ''), ...t(' '), ...(hiddenHeader(d.args) ? t(HIDDEN) : code(creds(d.args.slice(1).join(' '))))]));
     if (facts.length) table(['Setting', 'Value'], facts);
     const locations = [];
@@ -202,7 +206,7 @@ function readNginx(text, limits, { title } = {}) {
           return [[...t('returns '), ...(href ? [...code(d.args.slice(0, -1).join(' ')), ...t(' '), { type: 'link', href, children: t(target) }] : code(all))]];
         }
         if (d.name === 'proxy_set_header' || d.name === 'add_header') return [[...t('header '), ...code(d.args[0] ?? ''), ...t(' '), ...(hiddenHeader(d.args) ? t(HIDDEN) : code(creds(d.args.slice(1).join(' '))))]];
-        if (SECRET.test(d.name)) return [[...code(d.name), ...t(` ${HIDDEN}`)]];
+        if (secret(d.name)) return [[...code(d.name), ...t(` ${HIDDEN}`)]];
         return [];
       });
       return [t(match), code(l.args.at(-1) ?? ''), joined(does, '; '), t(l.note)];

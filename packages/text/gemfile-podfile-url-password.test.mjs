@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // fromGemfile and fromPodfile show a password in an address hidden, wherever it is written: a source, an option, a
-// name, a note, a block and a line kept as code. A file with no password in an address reads as it did. URL masking
-// that cannot finish is a usage failure, never a throw (decision 0022). What is found in a Gemfile's list of groups is
+// name, a note, a block and a line kept as code. A file with no password in an address reads as it did. A text of any size is read (decision 0025). What is found in a Gemfile's list of groups is
 // hidden as the file is read, then the finished doc is masked (masked-doc.js); what was hidden stays hidden. Synthetic
 // values only.
 import assert from 'node:assert/strict';
@@ -129,8 +128,9 @@ test('long runs of the signs in an address are read in linear time', () => {
   }
 });
 
-test('URL masking that cannot finish is a usage failure, not a throw (decision 0022)', () => {
-  const failure = { doc: null, notices: [], failure: { kind: 'usage', message: 'URL masking could not finish' } };
-  assert.deepEqual(fromGemfile(`# https://a:b@h/${'a'.repeat(2_000_001)}\ngem "x"`), failure);
-  assert.deepEqual(fromPodfile(`# https://a:b@h/${'a'.repeat(2_000_001)}\npod "x"`), failure);
+test('a text longer than the shared masking takes is read, its password hidden (decision 0025)', () => {
+  for (const result of [fromGemfile(`# https://a:b@h/${'a'.repeat(2_000_001)}\ngem "x"`), fromPodfile(`# https://a:b@h/${'a'.repeat(2_000_001)}\npod "x"`)]) {
+    assert.equal(result.failure, undefined);
+    assert.ok(!JSON.stringify(result.doc).includes('a:b@') && JSON.stringify(result.doc).includes('(hidden)@h/'));
+  }
 });

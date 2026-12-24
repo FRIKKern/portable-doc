@@ -18,12 +18,13 @@ export const format = {
     const file = (typeof name === 'string' && name.replace(/^.*[/\\]/, '')) || undefined;
     return fromEslintrc(text, limits, { title: file, name: file });
   }),
-  help: `A legacy ESLint config (.eslintrc, or a .json whose root has a rules object and extends or plugins;
-convert --from eslintrc) imports as a lint rules doc titled by its file name, read as JSON with comments and
-trailing commas allowed. root and parser are facts; Extends and Plugins are lists, named only; Rules is a table
-sorted by rule, each rule as code (a core rule linked to its page), its level as off, warn or error (0, 1 and 2
-too) and its options as code; each of the Overrides is a heading of its files, a line of its excludedFiles and
-its own rules table; env is a list, globals a table of readonly or writable, ignorePatterns a list. ESLint never
-runs and nothing it names is read: a config that is code (.eslintrc.js, .cjs) or YAML is refused with a notice.`,
+  help: `A legacy ESLint config (.eslintrc, or a .json whose root has a rules object and extends or plugins; convert --from
+eslintrc) imports as a lint rules doc titled by its file name, read as JSON with comments and trailing commas
+allowed. root and parser are facts; Extends and Plugins are lists, named only; Rules is a table sorted by rule,
+each rule as code (a core rule linked to its page), its level as off, warn or error (0, 1 and 2 too) and its
+options as code; each of the Overrides is a heading of its files, a line of its excludedFiles and its own rules
+table; env is a list, globals a table of readonly or writable, ignorePatterns a list. Passwords, tokens and keys
+show as (hidden) where a name, an address or their shape tells them. ESLint never runs and nothing it names is
+read: a config that is code (.eslintrc.js, .cjs) or YAML is refused with a notice.`,
   sample: '{\n  // House rules.\n  "root": true,\n  "extends": ["eslint:recommended"],\n  "rules": {\n    "semi": ["error", "always"],\n    "no-console": "warn",\n  },\n  "env": { "node": true },\n}\n',
 };

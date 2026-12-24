@@ -8,24 +8,26 @@
 //   Grouping       each group name and the rules that make it, and the group: presets
 //   Host rules     a table by host: its type and settings, a token, password or encrypted value (hidden)
 //   Other settings their names only
-// Hidden: a URL's user and password, and a value whose name holds KEY, TOKEN, SECRET or PASSWORD (composer-import's
+// Hidden: a URL's user and password, and a value whose name is a secret's (secret-floor.js) (composer-import's
 // hideSecrets, the one redaction the package importers share). Text only: Renovate never runs, no preset is fetched
 // or resolved, no file is read. All the work is drawn from the import's work meter (import-work.js); where it runs
 // out the rest is left out, said in a last paragraph and the budget notice.
 
 import { hideSecrets } from './composer-import.js';
+import { ruleFor } from './secret-floor.js';
 import { describe } from './crontab-import.js';
 import { importMeta } from './import-meta.js';
 import { numberText } from './number-text.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { safeUrl } from './util.js';
 
+const { secretName } = ruleFor('renovate');
+const { secretName: secretHost } = ruleFor('renovate host');
+
 const ROOT_BYTES = 16_384;
 const SCHEMA = /^https?:\/\/docs\.renovatebot\.com\/renovate-schema\.json$/i;
 // The first preset of a Renovate extends list: config:recommended, :semanticCommits, group:…, github>org/repo.
 const PRESET = /^(?:config|group|schedule|helpers|npm|docker|workarounds|replacements|monorepo|packages|customManagers|regexManagers|security|mergeConfidence|default|preview):|^:[A-Za-z]|^(?:github|gitlab|gitea|bitbucket|local)>/;
-const SECRET = /KEY|TOKEN|SECRET|PASSWORD/i;
-const HOST_SECRET = /KEY|TOKEN|SECRET|PASSWORD|ENCRYPTED/i;
 const HOST_NAMES = ['matchHost', 'hostName', 'domainName', 'baseUrl'];
 const SHOWN = ['$schema', 'extends', 'timezone', 'schedule', 'automerge', 'automergeType', 'rangeStrategy', 'prConcurrentLimit', 'labels', 'lockFileMaintenance', 'packageRules', 'hostRules', 'groupName'];
 const HIDDEN = '(hidden)';
@@ -178,7 +180,7 @@ export function fromRenovate(text, limits, { title = 'renovate.json' } = {}) {
     table(['#', 'Matches', 'Effect'], rules, (rule) => {
       n++;
       const all = entries(rule);
-      const matches = all.filter(([k]) => k.startsWith('match')).flatMap(([k, v], i) => [...(i ? t('; ') : []), ...code(SECRET.test(k) ? `${k}: ${HIDDEN}` : `${k}: ${plain(v)}`)]);
+      const matches = all.filter(([k]) => k.startsWith('match')).flatMap(([k, v], i) => [...(i ? t('; ') : []), ...code(secretName(k, plain(v)) ? `${k}: ${HIDDEN}` : `${k}: ${plain(v)}`)]);
       const effect = [];
       for (const [k, v] of all) {
         if (k === 'automerge' && typeof v === 'boolean') effect.push(v ? 'automerge' : 'no automerge');
@@ -210,7 +212,7 @@ export function fromRenovate(text, limits, { title = 'renovate.json' } = {}) {
       const raw = str(HOST_NAMES.map((k) => rule[k]).find((v) => typeof v === 'string'));
       const host = words(raw);
       const href = host === raw && /^https?:/i.test(host) ? safeUrl(host) : null;
-      const settings = all.filter(([k]) => !HOST_NAMES.includes(k) && k !== 'hostType').map(([k, v]) => (HOST_SECRET.test(k) ? `${k}: ${HIDDEN}` : isObject(v) || Array.isArray(v) ? k : `${k}: ${words(v)}`));
+      const settings = all.filter(([k]) => !HOST_NAMES.includes(k) && k !== 'hostType').map(([k, v]) => (secretHost(k, isObject(v) || Array.isArray(v) ? undefined : words(v)) ? `${k}: ${HIDDEN}` : isObject(v) || Array.isArray(v) ? k : `${k}: ${words(v)}`));
       return [href ? [{ type: 'link', href, children: t(host) }] : host ? t(host) : t('(any host)'), cell(rule.hostType), cell(settings.join(', '))];
     });
   }

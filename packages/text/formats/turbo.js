@@ -15,11 +15,12 @@ export const format = {
   browser: true,
   read: hidesKeys((text, { name, limits } = {}) => fromTurbo(text, limits, { title: typeof name === 'string' && name ? name.replace(/^.*[/\\]/, '') : 'turbo.json' })),
   help: `A Turborepo turbo.json (a .json with a turbo $schema, or a tasks or pipeline key holding dependsOn, outputs or
-persistent; convert --from turbo; comments and trailing commas allowed) imports as a build pipeline doc: the file's
-name as the title; a facts table ($schema, extends, globalDependencies, globalEnv); Tasks as a table in the file's
-order of each task, what it depends on (^name: that task in each dependency first; pkg#task a package's own task),
-outputs, inputs, cache, persistent and env names; and Run order, the tasks sorted by their dependsOn, a cycle given
-a notice. The 1.x pipeline key is read as tasks with a notice. Env lists give names only, never values, and a value
-whose name holds KEY, TOKEN, SECRET or PASSWORD shows as (hidden). Turbo never runs; no package or workspace is read.`,
+persistent; convert --from turbo; comments and trailing commas allowed) imports as a build pipeline doc: the
+file's name as the title; a facts table ($schema, extends, globalDependencies, globalEnv); Tasks as a table in
+the file's order of each task, what it depends on (^name: that task in each dependency first; pkg#task a
+package's own task), outputs, inputs, cache, persistent and env names; and Run order, the tasks sorted by their
+dependsOn, a cycle given a notice. The 1.x pipeline key is read as tasks with a notice. Env lists give names
+only, never values, and a password in an address and what has the shape of a key show as (hidden). Turbo never
+runs; no package or workspace is read.`,
   sample: '{"$schema": "https://turbo.build/schema.json", "globalEnv": ["CI"], "tasks": {"build": {"dependsOn": ["^build"], "outputs": ["dist/**"]}, "test": {"dependsOn": ["build"]}, "dev": {"cache": false, "persistent": true}}}',
 };

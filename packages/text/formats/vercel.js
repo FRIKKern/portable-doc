@@ -20,7 +20,8 @@ vercel) imports as a deployment reference doc titled by its file name: a facts t
 output directory, clean URLs, trailing slash); Redirects as a table in file order (source, destination, status,
 has and missing conditions in words) with a line saying the first match wins; Rewrites the same; Headers as a
 table per source; Functions as glob, runtime, memory and max duration; Crons as path and schedule, as written and
-in words; env and build.env by name only. Set-Cookie and Authorization values, a value whose name holds KEY,
-TOKEN, SECRET or PASSWORD and the user and password in a URL show as (hidden). Nothing is deployed or requested.`,
+in words; env and build.env by name only. Set-Cookie and Authorization values show as (hidden). Passwords, tokens
+and keys show as (hidden) where a name, an address or their shape tells them, also in the build command. Nothing
+is deployed or requested.`,
   sample: '{"$schema": "https://openapi.vercel.sh/vercel.json", "framework": "nextjs", "cleanUrls": true, "redirects": [{"source": "/old", "destination": "/new"}], "rewrites": [{"source": "/api/(.*)", "destination": "/api/index"}], "headers": [{"source": "/(.*)", "headers": [{"key": "X-Frame-Options", "value": "DENY"}]}], "crons": [{"path": "/api/nightly", "schedule": "30 2 * * 1-5"}]}',
 };

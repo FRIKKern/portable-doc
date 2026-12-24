@@ -155,6 +155,7 @@ const NOT_A_WRITER_PINNED = [
   ['@portable-doc/text isOutliner', 'says whether Markdown reads as a Logseq or Roam page; writes no text'],
   ['@portable-doc/text meterFor', 'makes the work meter one import draws from; writes no text'],
   ['@portable-doc/text keySpans', 'finds where the keys and tokens in a string stand; writes no text'],
+  ['@portable-doc/text lastCheck', 'hides what a last look finds secret in what an import reads; writes no text'],
   ['@portable-doc/text redactUrlText', 'masks a string and reports its spans and whether the text changed'],
   ['@portable-doc/text renumberMarkers', "renumbers [n] footnote markers in a doc in place for lint --fix; writes no text"],
   ['@portable-doc/text readHtml', 'reads an HTML page into blocks and notices'],

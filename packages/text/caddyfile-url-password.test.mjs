@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // fromCaddyfile shows a password in an address hidden in its doc and its notices, and what it hid itself stays hidden:
-// the masking reads the finished doc only (masked-doc.js). A file with no password in an address reads as it did. URL
-// masking that cannot finish is a usage failure, never a throw (decision 0022). Synthetic values only.
+// the masking reads the finished doc only (masked-doc.js). A file with no password in an address reads as it did. A text of any size is read (decision 0025). Synthetic values only.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
@@ -52,7 +51,7 @@ test('a link, its target and the notice for an import are hidden alike, and the 
 test('what the reader hides stays hidden beside any address', () => {
   const lines = (address) => [
     `header Authorization "Bearer VALUE ${address}"`, `header Set-Cookie VALUE`, `api_token VALUE ${address}`, `secret_key ${address} VALUE`, `reverse_proxy ${address} {\n    header_up Authorization VALUE\n  }`, `basic_auth {\n    bob VALUE\n  }`,
-    `tls ${address} VALUE`, `tls {\n    dns part VALUE\n    ca ${address}\n  }`, `@m {\n    header Cookie VALUE\n  }`, `password_file ${address} VALUE`,
+    `tls ${address} VALUE`, `tls {\n    dns part VALUE\n    ca ${address}\n  }`, `@m {\n    header Cookie VALUE\n  }`, `password ${address} VALUE`,
   ];
   let files = 0;
   for (const address of ['https://h.example.test/x', 'https://h.example.test/x?token=Tok1', 'https://h.example.test/x?pass=1', 'https://bob:Tok1@h.example.test/x', '"https://h.example.test/x?token=Tok1"', '`https://bob:Tok1@h.example.test`']) {
@@ -81,6 +80,8 @@ test('a long address and many addresses are read in linear time', () => {
   for (const text of [`https://bob:${'x'.repeat(1_000_000)}@h.example.test`, 'https://a:b@h/x?token=q '.repeat(40_000), 'https://a:b@h/x?token=q|'.repeat(40_000)]) underBudget(500, () => at('a.example {\n  respond "§"\n}', text));
 });
 
-test('URL masking that cannot finish is a usage failure, not a throw (decision 0022)', () => {
-  assert.deepEqual(at('a.example {\n  respond "§"\n}', `https://a:b@h/${'a'.repeat(2_000_001)}`), { doc: null, notices: [], failure: { kind: 'usage', message: 'URL masking could not finish' } });
+test('a text longer than the shared masking takes is read, its password hidden (decision 0025)', () => {
+  const result = at('a.example {\n  respond "§"\n}', `https://a:b@h/${'a'.repeat(2_000_001)}`);
+  assert.equal(result.failure, undefined);
+  assert.ok(!JSON.stringify(result.doc).includes('a:b@') && JSON.stringify(result.doc).includes('(hidden)@h/'));
 });

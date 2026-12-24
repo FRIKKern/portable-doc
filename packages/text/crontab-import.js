@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // fromCrontab: a crontab file as a schedule doc, to review what runs when. Read line by line: # lines right
-// above a job are its description, NAME=value lines the environment (a KEY, TOKEN, SECRET or PASSWORD value
-// hidden), and each job's five-field schedule (lists, ranges, steps, month and day names) or @ shorthand put
+// above a job are its description, NAME=value lines the environment (a secret's value hidden), and each job's
+// five-field schedule (lists, ranges, steps, month and day names) or @ shorthand put
 // in plain words ("at 02:30 on Monday to Friday"). `system` reads a /etc/crontab or cron.d file, whose jobs
 // name a user before the command. Written: an Environment table and a Jobs table (schedule as written, in
 // words, user, command cut at 200 characters with a leading secret-named NAME=value shown as (hidden),
@@ -13,7 +13,12 @@
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { numberText } from './number-text.js';
-import { hideUrlPassword, maskedImport, protectUrls } from './url-secret.js';
+import { ruleFor } from './secret-floor.js';
+import { hideCommand, hideCut, hideNote } from './masked-doc.js';
+import { MaskingRefused } from './url-mask-map.js';
+import { protectUrls } from './url-secret.js';
+
+const { secretSetting } = ruleFor('crontab');
 
 /** The work of one line or one list item over its length. */
 export const ITEM_WORK = 8;
@@ -24,7 +29,6 @@ export const SYNTAX = 'crontab_syntax';
 /** Commands longer than this are cut, with an ellipsis. */
 export const COMMAND_CUT = 200;
 const CUT = "The rest of this crontab was not read: the import's work budget ran out.";
-const SECRET = /KEY|TOKEN|SECRET|PASSWORD/i;
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const short = (names) => names.map((n) => n.slice(0, 3).toLowerCase());
@@ -56,17 +60,36 @@ const pad = (n) => numberText(n).padStart(2, '0');
 
 const SETTING = /([A-Za-z_]\w*)=("[^"]*"|'[^']*'|\S*)(\s+|$)/y;
 
-/** `command` with each leading NAME=value word whose name holds KEY, TOKEN, SECRET or PASSWORD shown as NAME=(hidden). */
+/** `command` with each leading NAME=value word whose name is a secret's shown as NAME=(hidden). */
 function hideSettings(command) {
   let out = '';
   let at = 0;
   let m;
   SETTING.lastIndex = 0;
   while ((m = SETTING.exec(command)) && m[0]) {
-    out += `${m[1]}=${SECRET.test(m[1]) ? '(hidden)' : m[2]}${m[3]}`;
+    out += `${m[1]}=${secretSetting(m[1], m[2]) ? '(hidden)' : m[2]}${m[3]}`;
     at = SETTING.lastIndex;
   }
   return out + command.slice(at);
+}
+
+// The shared masking of addresses (url-secret.js) on the whole command, and then the cut; for one too large for it, the cut alone.
+function maskedUrls(command) {
+  try {
+    return protectUrls(command, { cut: COMMAND_CUT });
+  } catch (error) {
+    if (!(error instanceof MaskingRefused)) throw error;
+    return { previous: command, shown: command.slice(0, COMMAND_CUT) };
+  }
+}
+/**
+ * `command` cut at COMMAND_CUT characters, counted after its addresses are masked, with what else is secret in it shown as
+ * (hidden), also what the cut falls inside; and its `cost`, by that length, so that what is hidden brings no later job into view.
+ */
+function shownCommand(command) {
+  const { previous, shown } = maskedUrls(command);
+  if (previous.length <= COMMAND_CUT) return { command: hideCommand(hideNote(command)), cost: previous.length };
+  return { command: `${hideCut(previous, hideCommand(hideNote(shown)), COMMAND_CUT)}…`, cost: COMMAND_CUT + 1 };
 }
 
 /** A field's items, each { a, b, step, star }, or { bad } naming what is wrong; each item charged to `meter`, null when it ran out. */
@@ -136,7 +159,7 @@ export function describe(parts, meter) {
  * for a file whose jobs name a user. `limits` are the import's limits or its meter. Never throws.
  */
 export function fromCrontab(source, limits, options = {}) {
-  return maskedImport(read, source, limits, options);
+  return read(source, limits, options);
 }
 
 function read(source, limits, { title, system = false } = {}) {
@@ -164,7 +187,7 @@ function read(source, limits, { title, system = false } = {}) {
       if (!/^#+\s*m\s+h\s+dom\s+mon\s+dow\b/i.test(text)) note.push(text.replace(/^#+\s*/, ''));
     }
     else if ((m = /^([A-Za-z_]\w*)\s*=\s*(.*)$/.exec(text))) {
-      env.push({ name: m[1], value: SECRET.test(m[1]) ? '(hidden)' : hideUrlPassword(m[2].replace(/^(["'])(.*)\1$/, '$2')) });
+      env.push({ name: m[1], value: secretSetting(m[1], m[2]) ? '(hidden)' : hideNote(m[2].replace(/^(["'])(.*)\1$/, '$2')) });
       note = [];
     } else if ((m = /^(@\w+|(?:\S+\s+){4}\S+)\s+(.+)$/.exec(text)) && !(system && !/\s/.test(m[2]))) {
       const when = m[1][0] === '@' ? Object.hasOwn(SHORTHAND, m[1].slice(1).toLowerCase()) ? { words: SHORTHAND[m[1].slice(1).toLowerCase()] } : { bad: `${m[1]} is no cron shorthand` } : describe(m[1].split(/\s+/), meter);
@@ -175,7 +198,7 @@ function read(source, limits, { title, system = false } = {}) {
       const bad = when.bad;
       if (bad) notices.push({ code: RANGE, path: '', line: line + 1, fix: `this job's schedule is not valid: ${bad}` });
       const [, user, command] = system ? /^(\S+)\s+([\s\S]*)$/.exec(m[2]) : [, '', m[2]];
-      jobs.push({ schedule: m[1].replace(/\s+/g, ' '), words: bad ? `not valid: ${bad}` : when.words, user, command: protectUrls(hideSettings(command), { cut: COMMAND_CUT }), desc: note.join(' ') });
+      jobs.push({ schedule: m[1].replace(/\s+/g, ' '), words: bad ? `not valid: ${bad}` : when.words, user, ...shownCommand(hideSettings(command)), desc: note.join(' ') });
       note = [];
     } else {
       notices.push({ code: SYNTAX, path: '', line: line + 1, fix: `this line is no job, setting or comment, so it is left out${system ? '' : ' (a /etc/crontab or cron.d file names a user before each command)'}` });
@@ -194,11 +217,8 @@ function read(source, limits, { title, system = false } = {}) {
   } else if (env.length) cut = true;
   const rows = [];
   for (const job of jobs) {
-    const { previous, shown } = job.command;
-    const charge = Math.min(COMMAND_CUT, previous.length) + Number(previous.length > COMMAND_CUT);
-    // A growing marker must not push an old visible neighbour past the cut.
-    const command = previous.length > COMMAND_CUT ? shown + '…' : shown;
-    if (!pay(CELL_WORK * 5 + charge + job.words.length + job.desc.length)) {
+    const { command, cost } = job;
+    if (!pay(CELL_WORK * 5 + cost + job.words.length + job.desc.length)) {
       cut = true;
       break;
     }

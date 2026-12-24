@@ -9,12 +9,18 @@
 //   # Replace         module, version, replacement (a module as code, a local path as text), its version, note
 //   # Exclude         module, version, note
 //   # Retract         a list of versions or [low, high] ranges, each with its reason
-// A user or password in any URL, and the value of any name=value whose name holds KEY, TOKEN, SECRET or
-// PASSWORD, is shown as "(hidden)". Every line and cell is drawn from the import's work meter
+// A user or password in any URL, and the value of any name=value whose name is a secret's (secret-floor.js), is shown
+// as "(hidden)". Every line and cell is drawn from the import's work meter
 // (import-work.js); where it runs out the rest is left out, said in a last paragraph and the notice.
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
+import { hideText } from './masked-doc.js';
+import { FLOOR, harmless, ruleFor } from './secret-floor.js';
+
+const { floor, secretName } = ruleFor('gomod');
+// The import's own names go by any sign between a name and its value, the shared rule by an = alone.
+const hides = (name, sep, value) => (floor(name) ? value.includes(HIDDEN) || !harmless(name, value) : sep.includes('=') && value[0] !== '[' && secretName(name, value));
 
 export const HIDDEN = '(hidden)';
 const CUT = "The rest of this file was not read: the import's work budget ran out.";
@@ -29,7 +35,8 @@ const NAMED_VALUE = /(?<!\S)([^\s=:]+)(\s*[=:]\s*)((?:[Bb]earer|[Bb]asic|[Tt]oke
 // The same with any word as the value, for a second pass: a secret name's value ending in = or : (base64 padding,
 // API_KEY=c2VjcmV0==) is still its value.
 const NAMED_ANY = /(?<!\S)([^\s=:]+)(\s*[=:]\s*)((?:[Bb]earer|[Bb]asic|[Tt]oken|[Dd]igest)[ \t]+\S+|"[^"]*"?|'[^']*'?|\S+)/g;
-const SECRET_NAME = /KEY|TOKEN|SECRET|PASSW|(?:^|_)PASS(?:$|_)|(?:^|_)PAT(?:$|_)|AUTH(?!ORS?(?:$|_))|CREDENTIAL/i;
+// A run of an address that may hold a secret's name.
+const SECRET_WORD = /key|token|secret|pass|pwd|pat|auth|cred/i;
 const LOCAL = /^(?:\.{1,2}(?:[/\\]|$)|[/\\]|[A-Za-z]:[/\\])/;
 
 // Every cell the doc shows goes through hide(), so no place a go.mod carries text (a version, go, toolchain, tool,
@@ -40,14 +47,23 @@ const code = (value) => (value ? [{ type: 'code', value: hide(value) }] : []);
 /** `text` with URL credentials and secret-named values shown as (hidden); linear in its length. */
 export function hide(text) {
   if (text === HIDDEN) return text;
+  // The import's own steps read the text as it is written, and hideText what they leave.
   const once = named(innerPairs(userAtHost(hideUrls(text))), 2);
-  return once.replace(NAMED_ANY, (all, name, sep, value) => (value !== HIDDEN && SECRET_NAME.test(name) ? `${name}${sep}${HIDDEN}` : all));
+  const shown = hideText(once.replace(NAMED_ANY, (all, name, sep, value) => (value !== HIDDEN && hides(name, sep, value) ? `${name}${sep}${HIDDEN}` : all)));
+  // A note's lists and marks are plain only as it is written: a word hideText takes out there is out here too. Not where
+  // an address stands: that has steps of its own.
+  const first = text.includes('//') ? text : hideText(text);
+  if (first === text) return shown;
+  const kept = new Set(first.match(WORD));
+  const written = new Set(text.match(WORD));
+  return shown.replace(WORD, (word) => (written.has(word) && !kept.has(word) ? HIDDEN : word));
 }
+const WORD = /[^\s,;]+/g;
 
 /** NAMED_VALUE over `text`: a secret name's value hidden; a harmless name's value read again (TODO: API_KEY=X), `depth` times. */
 const named = (text, depth) =>
   text.replace(NAMED_VALUE, (all, name, sep, value) =>
-    value === HIDDEN ? all : SECRET_NAME.test(name) ? `${name}${sep}${HIDDEN}` : depth > 0 && /[=:]/.test(value) ? `${name}${sep}${named(value.replace(/^["']/, (q) => `${q} `), depth - 1).replace(/^(["']) /, '$1')}` : all,
+    value === HIDDEN ? all : hides(name, sep, value) ? `${name}${sep}${HIDDEN}` : depth > 0 && /[=:]/.test(value) ? `${name}${sep}${named(value.replace(/^["']/, (q) => `${q} `), depth - 1).replace(/^(["']) /, '$1')}` : all,
   );
 
 /** Each word's NAME=value parts split at ; , & and ? (x=1;token=X, a=b&api_key=X) with a secret one's value hidden. */
@@ -61,7 +77,7 @@ const innerPairs = (text) =>
     // A quoted value (NAME="a b") is left whole to NAMED_VALUE, which reads it to its closing quote.
     if (last <= 0 || last === part.length - 1 || part[last + 1] === '"' || part[last + 1] === "'") return part;
     const name = part.slice(part.lastIndexOf('=', last - 1) + 1, last);
-    return SECRET_NAME.test(name) ? `${part.slice(0, last + 1)}${HIDDEN}` : part;
+    return secretName(name, part.slice(last + 1)) ? `${part.slice(0, last + 1)}${HIDDEN}` : part;
   });
 
 /** A word user:password@host with no scheme (deploy:S@git.example.com) with the password hidden; no / before the :. */
@@ -88,7 +104,7 @@ function hideUrls(text) {
   // its query for the token to be hidden); with none there either, the last @ does when a : comes before that first /
   // (a password holding / # ? or @).
   // The last @ is taken over the first only when the run between them can change no later reading (innerPairs, named
-  // and NAMED_ANY read names and values from = : quotes and ; , &, and test names with SECRET_NAME): with any of those
+  // and NAMED_ANY read names and values from = : quotes and ; , &, and test names with secretName): with any of those
   // in it, or a secret name, the first @ ends the user part, so https://u@h&token=abc@x still hides abc.
   let out = '';
   let at = 0;
@@ -116,7 +132,7 @@ function hideUrls(text) {
     }
     // An @ before the first / ? or # is also one before the first /, so atBeforeSlash <= atBeforeQuery here; the run
     // between them is tested with the two @ around it, as the later readings see it.
-    const lastAtSafe = atBeforeQuery > atBeforeSlash && !UNSAFE_USER_RUN.test(text.slice(atBeforeSlash + 1, atBeforeQuery)) && !SECRET_NAME.test(text.slice(atBeforeSlash, atBeforeQuery + 1));
+    const lastAtSafe = atBeforeQuery > atBeforeSlash && !UNSAFE_USER_RUN.test(text.slice(atBeforeSlash + 1, atBeforeQuery)) && !SECRET_WORD.test(text.slice(atBeforeSlash, atBeforeQuery + 1)) && !FLOOR.gomod.test(text.slice(atBeforeSlash, atBeforeQuery + 1));
     const end = lastAtSafe ? atBeforeQuery : atBeforeSlash !== -1 ? atBeforeSlash : colonBeforeSlash ? lastAt : -1;
     if (end > i + 2) {
       out += text.slice(at, i + 2) + HIDDEN;

@@ -229,6 +229,9 @@ export function protectUrls(text, { scan, permitted, cut = Infinity } = {}) {
   return { previous, shown: result.shown, spans };
 }
 
+/** previousPasswords for an importer, for a text of any size (decision 0025). */
+export const passwordsOfAnySize = (text) => previousPasswords(text);
+
 export function urlPasswords(text) {
   return typeof text === 'string' ? protectUrls(text).spans : [];
 }
