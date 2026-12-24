@@ -221,7 +221,8 @@ export function fromJira(jira, limits) {
         else if (v[0] === '&') out.push(text(entity(v)));
         else if (/^[a-z]+:/i.test(v)) out.push(!inLink && safeUrl(v) ? { type: 'link', href: safeUrl(v), children: [text(v)] } : text(v));
         else if (MARK[v] && opens(t) && (c = after(v, t, b)) > t && toks[c].at > k.end) {
-          // Raised and lowered text is plain words: a link in it is its words and its address, as in {{code}}.
+          // Raised and lowered text is plain words, as {{code}} is: a [words|url|tip] in it keeps its address and
+          // its tip as words, and a [words|url] only its words.
           const kids = build(t + 1, c, k.end, toks[c].at, inLink || v === '^' || v === '~');
           out.push(v === '^' || v === '~' ? { type: 'text', value: plain(kids), marks: [MARK[v]] } : { type: MARK[v], children: kids });
           [t, pos] = [c, toks[c].end];
