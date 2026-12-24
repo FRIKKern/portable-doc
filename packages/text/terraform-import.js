@@ -20,7 +20,7 @@ import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { hideAlso, maskDoc, secretSpans } from './masked-doc.js';
 import { harmless, ruleFor } from './secret-floor.js';
-import { isOpen, secretKind, secretSetting } from './secret-name.js';
+import { isOpen, secretGroup, secretKind, secretSetting } from './secret-name.js';
 import { maskedImport } from './url-secret.js';
 import { safeUrl } from './util.js';
 
@@ -47,7 +47,7 @@ const LITERAL = '$${';
 const KEY_ELSEWHERE = /^(?:kms_)?key$|^(?:(?:aws|ssh|ec2|node|kms|cache|log|customer|master)_)*key_(?:name|pair|pair_name|id|arn|alias|usage|spec)$/i;
 const secretHere = (name) => floor(name) || (secretKind(name) === 'secret' && !KEY_ELSEWHERE.test(name));
 // A map or a list under a name that says something of secrets holds them: secrets_by_env.
-const groupHere = (name, toks) => /passw|secret|token|credential/i.test(name) && secretKind(name) !== '' && !KEY_ELSEWHERE.test(name) && /^[[{]$/.test(toks?.[0]?.v ?? '');
+const groupHere = (name, toks) => secretGroup(name) && !KEY_ELSEWHERE.test(name) && /^[[{]$/.test(toks?.[0]?.v ?? '');
 const YES = /^"?true"?$/;
 
 const t = (value) => [{ type: 'text', value }];

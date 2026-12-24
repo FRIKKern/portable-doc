@@ -13,7 +13,7 @@
 import { hideLastly, textPlaces } from './masked-doc.js';
 import { andThen, joined, pairPlaces, put } from './places.js';
 import { knownKeySpans } from './plain-keys.js';
-import { isAddress, secretName, settingsUnder } from './secret-name.js';
+import { isAddress, secretGroup, secretName, settingsUnder } from './secret-name.js';
 import { commandSecrets, valuesBelow } from './secret-text.js';
 import { isJsonText } from './url-mask-readers.js';
 
@@ -54,10 +54,11 @@ export const fieldSecret = (name, value) => fieldUnder(name)(value);
 
 // ---- JSON
 
-// All that stands in an object or a list under such a name is hidden, but for the fields of OPEN.
-const GROUP = /passw|secret|token|credential|(?:api|private|access)[_-]?key/i;
 /** Whether all in an object or a list under `name` is hidden, but for the fields of OPEN. */
-const isGroup = (name) => name !== null && GROUP.test(name) && isSecretName(name);
+const isGroup = (name) => name !== null && isSecretName(name) && secretGroup(name);
+// How many pass: "pass": { "count": 3, "percent": 92.5 }. A PIN has four digits or more.
+const RESULTS = /^pass$/i;
+const FEW = /^\d{1,3}(?:\.\d{1,3})?$/;
 const OPEN = {
   text: new Set('type format kind pattern $ref required name title label description summary user username login email'.split(' ')),
   number: new Set('minlength maxlength minitems maxitems min max length size count expiresin ttl'.split(' ')),
@@ -149,10 +150,15 @@ function walk(text, mark, kind, goesOn) {
     return known.get(own);
   };
   let unquoted = 0; // up to here, a ' is no quote
+  // The name a value goes by: its own, that of the list it stands in, or in "session": { "value": … } the one above it.
+  const nameHere = (top) => {
+    if (!top || (name !== null && (top.list || top.name === null || !/^value$/i.test(name)))) return name;
+    return top.list || (name !== null && under(top.name).hides !== none) ? top.name : name;
+  };
 
   const value = (start, end, raw, write) => {
     const top = stack.at(-1);
-    const own = name ?? (top?.list ? top.name : null);
+    const own = nameHere(top);
     const owner = top?.list ? top.owner : top && /^value$/i.test(name ?? '') ? top : null;
     const quoted = write !== undefined;
     if (top && !top.list && quoted && /^(?:name|key)$/i.test(name ?? '') && raw.length <= 200 && isSecretName(raw)) top.label = raw;
@@ -162,11 +168,12 @@ function walk(text, mark, kind, goesOn) {
     const hide = (quoted || !bareName) && hides(raw);
     if (!hide && !watched && !owner) return;
     if (owner) owner.values.push(found.length);
-    found.push({ start, end, write: write ?? `"${mark}"`, raw, hide, inGroup: watched > 0 && inGroup(raw, quoted) });
+    const isCount = watched === 1 && !quoted && !top.list && RESULTS.test(top.name ?? '') && FEW.test(raw);
+    found.push({ start, end, write: write ?? `"${mark}"`, raw, hide, inGroup: watched > 0 && !isCount && inGroup(raw, quoted) });
   };
   const open = (list) => {
     const top = stack.at(-1);
-    const own = name ?? (top?.list ? top.name : null);
+    const own = nameHere(top);
     const owner = top?.list ? top.owner : top && /^value$/i.test(name ?? '') ? top : null;
     name = null;
     if (list && own === null && !owner) return stack.push(PLAIN_LIST);
