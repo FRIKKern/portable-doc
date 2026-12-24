@@ -14,7 +14,7 @@ import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { numberText } from './number-text.js';
 import { ruleFor } from './secret-floor.js';
-import { hideCommand, hideCut, hideNote } from './masked-doc.js';
+import { hideCut, hideNote, hideNoteCommand } from './masked-doc.js';
 import { MaskingRefused } from './url-mask-map.js';
 import { protectUrls } from './url-secret.js';
 
@@ -88,8 +88,8 @@ function maskedUrls(command) {
  */
 function shownCommand(command) {
   const { previous, shown } = maskedUrls(command);
-  if (previous.length <= COMMAND_CUT) return { command: hideCommand(hideNote(command)), cost: previous.length };
-  return { command: `${hideCut(previous, hideCommand(hideNote(shown)), COMMAND_CUT)}…`, cost: COMMAND_CUT + 1 };
+  if (previous.length <= COMMAND_CUT) return { command: hideNoteCommand(command), cost: previous.length };
+  return { command: `${hideCut(previous, hideNoteCommand(shown), COMMAND_CUT)}…`, cost: COMMAND_CUT + 1 };
 }
 
 /** A field's items, each { a, b, step, star }, or { bad } naming what is wrong; each item charged to `meter`, null when it ran out. */

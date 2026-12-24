@@ -77,12 +77,14 @@ export const hideInText = (text, variables) => put(text, addressSpans(text, vari
  */
 export function secretSpans(text, variables, own = [], hosts = false) {
   const [known, fewer = known] = [variables].flat();
+  const keys = importedKeySpans(text);
   let spans = own;
-  for (const find of [(left, names) => addressSpans(left, names, hosts), unmarked(fieldSpans), unmarked(importedKeySpans)]) {
+  // With nothing hidden before it, the last step reads `text` itself: its keys are found already.
+  for (const find of [(left, names) => addressSpans(left, names, hosts), unmarked(fieldSpans), unmarked((left) => (left === text ? keys : importedKeySpans(left)))]) {
     const { out, marks } = put(text, spans);
     spans = union(spans, back(marks, find(out, known)));
   }
-  const more = [importedKeySpans(text)];
+  const more = [keys];
   if (fewer !== known) more.push(unmarked(fieldSpans)(text, fewer), addressSpans(text, fewer, hosts));
   return more.reduce(union, spans);
 }
@@ -102,19 +104,22 @@ export function textPlaces(text, variables, hosts = true) {
 /** `text` with all of textPlaces shown as (hidden): what the imports that share the rule show goes through here last. */
 export const hideText = (text, variables, hosts = true) => put(text, textPlaces(text, variables, hosts)).out;
 
-/**
- * hideText, and every password=… the shared masking finds in `text`, in an address or not (url-secret.js), but for a value
- * that is harmless by itself: for the imports whose notes and values have gone by it.
- */
-export function hideNote(text) {
+/** Where hideNote finds something: [{ start, end }], in order. All that hideText finds is among it. */
+function notePlaces(text) {
   const pairs = passwordsIn(text).filter(({ start, end }) => {
     const found = text.slice(start, end);
     if (found === '(hidden)') return false;
     const name = /([A-Za-z_][\w.-]{0,64})=$/.exec(text.slice(Math.max(0, start - 66), start))?.[1];
     return !harmless(name ?? '', found);
   });
-  return put(text, [secretSpans(text, undefined, [], true), unmarked(textSecrets)(text), pairs].reduce(union)).out;
+  return [secretSpans(text, undefined, [], true), unmarked(textSecrets)(text), pairs].reduce(union);
 }
+
+/**
+ * hideText, and every password=… the shared masking finds in `text`, in an address or not (url-secret.js), but for a value
+ * that is harmless by itself: for the imports whose notes and values have gone by it.
+ */
+export const hideNote = (text) => put(text, notePlaces(text)).out;
 
 /**
  * `shown`, what an importer shows of the first `at` characters of `text`, with more hidden in the word the cut falls in: what
@@ -148,8 +153,15 @@ export function cutText(text, limit, hide = hideText) {
 }
 
 /** hideText for a command line: what the commands' own rule (shell-secrets.js) finds in it is hidden too. */
-export function hideCommand(text, variables) {
-  const shown = hideText(text, variables);
+export const hideCommand = (text, variables) => hideShell(hideText(text, variables));
+
+/** hideCommand(hideNote(text)). Where hideNote finds nothing, hideText has nothing to find in the same text, so it is not read again. */
+export function hideNoteCommand(text) {
+  const places = notePlaces(text);
+  return places.length ? hideCommand(put(text, places).out) : hideShell(text);
+}
+
+function hideShell(shown) {
   try {
     return hideShellSecrets(shown, 0, false, true).text;
   } catch (error) {
