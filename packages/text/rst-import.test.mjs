@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { importText } from '../cli/commands/import.js';
 import { fromRst, toRst } from './index.js';
 
 const t = (value) => ({ type: 'text', value });
@@ -282,4 +283,30 @@ test('a :ref: in a link\'s words, or to a heading whose words hold a link or a :
     type: 'paragraph',
     content: [link('https://a.example/', [{ type: 'em', children: [t('see https://c.example/ or guide_')] }])],
   });
+});
+
+test('a link whose words hold a ` reads back as that link, and `words` that are no link read as before', () => {
+  const read = (rst) => {
+    const { doc, notices } = importText('page.rst', rst);
+    assert.equal(validate(doc).ok, true, rst);
+    assert.deepEqual(notices, [], rst);
+    return doc.blocks;
+  };
+  const p = (...content) => ({ type: 'paragraph', content });
+  const href = 'https://example.com/p';
+  for (const words of ['Se `npm run` her', '`npm`', 'a ` b', 'a\\`']) {
+    const rst = toRst({ blocks: [p({ type: 'link', href, children: [t(words)] }, t(' slutt'))] });
+    assert.deepEqual(read(rst), [p({ type: 'link', href, children: [t(words)] }, t(' slutt'))], rst);
+  }
+  assert.deepEqual(read('See :ref:`the \\`care\\` part <care>` now.'), [p(t('See '), { type: 'link', href: '#care', children: [t('the `care` part')] }, t(' now.'))]);
+  const em = (value) => ({ type: 'em', children: [t(value)] });
+  assert.deepEqual(read('`C:\\` og `D`'), [p(em('C:\\'), t(' og '), em('D'))]);
+  for (const unit of ['`a\\` ', ':ref:`\\` ', '\\`', '`\\`_ ']) underBudget(1000, () => fromRst(unit.repeat(40_000)));
+});
+
+test('words with a ` and no address to link keep that address as text, and a long run of spaces in them reads in linear time', () => {
+  const read = (rst) => importText('page.rst', rst).doc.blocks[0].content;
+  assert.deepEqual(read('Se `kj\u00f8r \\`x\\` <javascript:alert(1)>`_ n\u00e5'), [t('Se kj\u00f8r `x` <javascript:alert(1)> n\u00e5')]);
+  assert.deepEqual(read('Se `del \\`x\\` her`_ n\u00e5'), [t('Se del `x` her n\u00e5')]);
+  for (const s of [`\`\\\`${' '.repeat(80_000)}x\`_`, `\`${' '.repeat(80_000)}x\`_`, `:ref:\`a${' '.repeat(80_000)}x\``]) underBudget(500, () => fromRst(s));
 });

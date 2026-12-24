@@ -1800,8 +1800,8 @@ cell more; where it runs out the rest keeps its words as one paragraph, with the
 `fromJira(text)` reads Jira wiki markup, the text of a Jira issue or comment, into `{ doc, notices }`,
 and reads back what `toJira` writes with its words. `h1.` to `h6.` are headings; `*bold*`, `_italic_`,
 `-strike-`, `+underline+` and `{{monospace}}` are marks, `^sup^` and `~sub~` text marked `sup` or `sub`;
-`[words|url]`, `[url]` and bare addresses are links when `safeUrl` keeps them, else their words; `*` and
-`#` lines are lists, nested by repeating the marker (`**`, `#*`); `||head||` and `|cell|` rows are a table,
+`[words|url]`, `[url]` and bare addresses are links when `safeUrl` keeps them, else their words, and the tip
+of `[words|url|tip]` is the link's title; `*` and `#` lines are lists, nested by repeating the marker (`**`, `#*`); `||head||` and `|cell|` rows are a table,
 a first row of head cells its head; `{code:lang}` and `{noformat}` are code, `{quote}` and `bq.`
 blockquotes, `{info}` `{tip}` `{note}` `{warning}` and `{panel:title=…}` callouts with their tone and
 title; `!url!` and `!url|alt=…!` are images, kept as their address and never fetched (a `..` path is its

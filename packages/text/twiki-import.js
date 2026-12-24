@@ -7,8 +7,10 @@
 //   !WikiWord                              the word as written, the ! left out
 //   three spaces then * or 1.              lists, nested by each three spaces more
 //   three spaces then $ term: words        a list of strong terms, each with its definition
-//   | *head* | cell |                      table rows, a first row of *head* cells the head
-//   <verbatim> <pre>                       a code block to its closing tag (or the end)
+//   | *head* | cell |                      table rows, a first row of *head* cells the head; a row's last cell
+//                                          may lack its closing |
+//   <verbatim> <pre>                       a code block to its closing tag (or the end); the rest of that line
+//                                          is read as a line of its own
 //   --- alone   %TOC%                      a divider; a contents block
 //   %META:…% lines                         left out
 //   any other %MACRO% or %MACRO{…}%        its name as words, never expanded, one notice per name
@@ -200,7 +202,7 @@ export function fromTWiki(source, limits) {
     return !meter.over;
   };
   const opens = (l) => HEADING.test(l) || RULE.test(l) || ITEM.test(l) || TERM.test(l) || ROW.test(l) || VERBATIM.test(l) || META.test(l);
-  // A table row's cells, split at the | outside [[ ]]; the words after the last | left out.
+  // A table row's cells, split at the | outside [[ ]]; `open` when the last one has no | after it.
   function cells(row) {
     const s = row.trim().slice(1);
     const parts = [];
@@ -215,7 +217,9 @@ export function fromTWiki(source, limits) {
         start = i + 1;
       }
     }
-    return parts;
+    const last = s.slice(start).trim();
+    if (last !== '') parts.push(last);
+    return { parts, open: last !== '' };
   }
 
   let cut = null;
@@ -234,14 +238,16 @@ export function fromTWiki(source, limits) {
       const close = new RegExp(`</${m[1]}\\s*>`, 'i');
       const body = [l.slice(m[0].length)];
       let c = k;
-      let at = body[0].search(close);
-      while (at === -1 && ++c < all.length && pay(c)) at = (body[body.length] = all[c]).search(close);
+      let shut = close.exec(body[0]);
+      while (!shut && ++c < all.length && pay(c)) shut = close.exec((body[body.length] = all[c]));
       if (meter.over) continue;
-      if (at !== -1) body[body.length - 1] = body.at(-1).slice(0, at);
+      const rest = shut ? body.at(-1).slice(shut.index + shut[0].length) : '';
+      if (shut) body[body.length - 1] = body.at(-1).slice(0, shut.index);
       if (body[0].trim() === '') body.shift();
       if (body.length && body.at(-1).trim() === '') body.pop();
       own({ type: 'code', value: body.join('\n') });
-      k = c + 1;
+      if (BLANK.test(rest)) k = c + 1;
+      else all[(k = c)] = rest;
     } else if ((m = HEADING.exec(l))) {
       const content = flat(unblock(inline(l.slice(m[0].length))));
       if (content.length) own({ type: 'heading', level: m[1].length, content });
@@ -289,15 +295,16 @@ export function fromTWiki(source, limits) {
       const rows = [];
       const first = k;
       for (; k < all.length && pay(k) && ROW.test(all[k]); k++) {
-        const parts = cells(all[k]);
+        const { parts, open } = cells(all[k]);
         if (!parts.length) continue;
         if (!meter.spend(parts.length * CELL_WORK)) break;
         // A *head* cell is one strong mark from its first * to its last: in a head row its words, elsewhere
-        // kept strong. Cells such as *a* and *b* read as words with marks, never as one cell's head.
-        rows.push(parts.map((p) => {
+        // kept strong. Cells such as *a* and *b* read as words with marks, never as one cell's head. Words after
+        // a head row's last | leave it a head row.
+        rows.push(parts.map((p, i) => {
           const cell = flat(inline(p));
           const head = p.startsWith('*') && p.endsWith('*') && cell.length === 1 && cell[0].type === 'strong';
-          return { head, cell, words: head ? cell[0].children : cell };
+          return { head: head || (open && i > 0 && i === parts.length - 1), cell, words: head ? cell[0].children : cell };
         }));
       }
       let width = 0;

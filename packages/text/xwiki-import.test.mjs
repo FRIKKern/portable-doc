@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { importText } from '../cli/commands/import.js';
 import { format } from './formats/xwiki.js';
 import { fromXWiki } from './xwiki-import.js';
 
@@ -158,5 +159,25 @@ test('hostile inputs end with the budget notice in under 1 s, every word kept', 
 test('anything at all reads without throwing, as a valid doc', () => {
   for (const s of [undefined, '', '=', '= =', '====== x ======', '======= x', '*', '1.', '|', '|=', '{{', '}}', '[[]]', '[[>>]]', '[[image:]]', '{{toc/}}', '{{toc depth="9"/}}', '{{code}}{{/code}}', '{{info}}{{/info}}', '{{/info}}', '----', '**', '~', '>', 'http://']) {
     assert.equal(validate(fromXWiki(s).doc).ok, true, JSON.stringify(s) ?? 'undefined');
+  }
+});
+
+test('{{ words }} that name no macro stay as written, on one line or over several, and read in linear time', () => {
+  const read = (page) => {
+    const { doc, notices } = importText('Page.xwiki', page);
+    assert.equal(validate(doc).ok, true, page);
+    return { blocks: doc.blocks, codes: notices.map((n) => n.kind) };
+  };
+  const p = (...content) => ({ type: 'paragraph', content });
+  for (const page of ['Hei {{ kundenavn }}, velkommen', 'Hei {{\nkundenavn\n}}, velkommen', '{{ kundenavn }}, hei', 'Hei {{Kjære kunde}}!', 'Hei {{/ kunde }}!']) {
+    assert.deepEqual(read(page), { blocks: [p(t(page))], codes: [] }, page);
+  }
+  assert.deepEqual(read('Hei {{ **du** }}').blocks, [p(t('Hei {{ '), { type: 'strong', children: [t('du')] }, t(' }}'))]);
+  assert.deepEqual(read('| {{ a | b }} | c').blocks, [{ type: 'table', rows: [[[t('{{ a | b }}')], [t('c')]]] }]);
+  // A macro's tag is still no word, and is told of.
+  assert.deepEqual(read('a {{box title="x"}}b{{/box}} c'), { blocks: [p(t('a b c'))], codes: ['box'] });
+  for (const page of ['{{ a }} '.repeat(20_000), `a ${'{{ '.repeat(20_000)}b }}`]) {
+    const { doc } = underBudget(1000, () => fromXWiki(page));
+    assert.equal(strings(doc.blocks).join(''), page.trimEnd());
   }
 });

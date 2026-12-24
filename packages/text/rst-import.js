@@ -48,6 +48,14 @@ const norm = (label) => labelId(label).toLowerCase();
 // whitespace is removed), so toRst's x\ *a*\ y between a word and a mark reads back as x, em a, y.
 const unescape = (s) => s.replace(/\\(?:\s|(.))/g, (_, c) => c ?? '');
 
+/** `words <target>` as [words, target], or null when `s` ends in no <target>. One look from the end, no regex:
+ * a lazy one read a long run of spaces again from each of them. */
+function targeted(s) {
+  const at = s.lastIndexOf('<');
+  const to = s.endsWith('>') && at !== -1 ? s.slice(at + 1, -1) : '';
+  return to === '' || to.includes('>') ? null : [s.slice(0, at).trimEnd(), to];
+}
+
 /** A callout's title: a first paragraph all in bold, with more after it, shifted off `inner`; else ''. */
 function boldTitle(inner) {
   const [first] = inner[0]?.type === 'paragraph' && inner.length > 1 ? inner[0].content : [];
@@ -146,6 +154,12 @@ function inlineMatches(s) {
     const j = firstIn(mark, mark === '**' ? strongClosers : every(mark), i + 3);
     return j !== -1 && lineEnd(i + 2) >= j ? match(i, s.slice(i, j + 2), group, [s.slice(i + 2, j)]) : null;
   };
+  // A \` in a link's words is a ` of them, as toRst writes one: the ` that ends the words, from `from` on, is the
+  // first that no backslash escapes. -1 when none is, or when no \` stands before it.
+  const linkEnd = (from) => {
+    const j = firstIn('tick', () => every('`')().filter((k) => !isEscaped(k)), from);
+    return j !== -1 && s.slice(from, j).includes('\\`') ? j : -1;
+  };
   const at1 = (i) => {
     const c = s[i];
     if (c === '`' && s[i + 1] === '`') {
@@ -162,10 +176,17 @@ function inlineMatches(s) {
       if (j !== -1 && lineEnd(i + 2) >= j - 1) return match(i, s.slice(i, j + 1), 3, [s.slice(i + 1, j)]);
     }
     if (c === ':') {
+      const j = s.startsWith(':ref:`', i) ? linkEnd(i + 6) : -1;
+      if (j !== -1) return match(i, s.slice(i, j + 1), 4, ['ref', s.slice(i + 6, j)]);
       const r = sticky(ROLE, i, 4);
       if (r) return r;
     }
     if (c === '`') {
+      const j = isEscaped(i) ? -1 : linkEnd(i + 1);
+      if (j !== -1 && s[j + 1] === '_') {
+        const mark = s[j + 2] === '_' ? '__' : '_';
+        return match(i, s.slice(i, j + 1) + mark, 6, [s.slice(i + 1, j), mark]);
+      }
       const r = sticky(TICKS, i, 6);
       if (r) return r;
     }
@@ -288,7 +309,7 @@ export function fromRst(rst, limits) {
       else if (m[2] !== undefined) out.push({ type: 'strong', children: inline(m[2], line, inLink) });
       else if (m[3] !== undefined) out.push({ type: 'em', children: inline(m[3], line, inLink) });
       else if (m[4] !== undefined) {
-        const [, words, label] = /^(.*?)\s*<([^<>]+)>$/s.exec(m[5]) ?? [, '', m[5]];
+        const [words, label] = targeted(m[5]) ?? ['', m[5]];
         if (m[4] === 'ref') link(`#${labels.get(norm(label))?.id ?? norm(label)}`, words || (!inLink && labels.get(norm(label))?.words) || label);
         else if (ROLE_CODE.has(m[4])) out.push({ type: 'code', value: m[5] });
         else if (m[4] === 'strong' || m[4] === 'emphasis') out.push({ type: m[4] === 'strong' ? 'strong' : 'em', children: [text(m[5])] });
@@ -297,8 +318,11 @@ export function fromRst(rst, limits) {
           out.push(text(words || m[5]));
         }
       } else if (m[6] !== undefined && m[7]) {
-        const [, words, to] = /^(.*?)\s*<([^<>]+)>$/s.exec(m[6]) ?? [, m[6], ''];
-        link(to ? (to.endsWith('_') ? named(to.slice(0, -1)) : address(to.replace(/\s+/g, ''))) : named(words), words || to);
+        const [words, to] = targeted(m[6]) ?? [m[6], ''];
+        const href = to ? (to.endsWith('_') ? named(to.slice(0, -1)) : address(to.replace(/\s+/g, ''))) : named(words);
+        // No link after all: words that hold a \` are read as text, their address with them.
+        if (href === null && m[6].includes('\\`')) out.push(text(unescape(m[6])));
+        else link(href, words || to);
       } else if (m[6] !== undefined) out.push({ type: 'em', children: [text(m[6])] });
       else if (m[8] !== undefined) out.push(inLink ? text(m[8]) : { type: 'link', href: m[8], children: [text(m[8])] });
       else if (m[9] !== undefined) out.push(inLink || named(m[9]) === null ? text(m[0]) : { type: 'link', href: named(m[9]), children: [text(m[9])] });

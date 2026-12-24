@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { importText } from '../cli/commands/import.js';
 import { format } from './formats/twiki.js';
 import { fromTWiki } from './twiki-import.js';
 
@@ -174,4 +175,28 @@ test('anything at all reads without throwing, as a valid doc', () => {
   for (const s of [undefined, '', '---+', '---++++++++', '---', '*', '**', '***', '_', '=', '==', '|', '||', '| * |', '[[]]', '[[][]]', '%', '%%', '%A{', '%A{}%', '%META:X{}%', '%TOC%', '<verbatim>', '<pre></pre>', '   *', '   $ :', '!', 'http://']) {
     assert.equal(validate(fromTWiki(s).doc).ok, true, JSON.stringify(s) ?? 'undefined');
   }
+});
+
+/** The blocks the import command reads from a topic, valid. */
+const imported = (topic) => {
+  const { doc, notices } = importText('Topic.twiki', topic);
+  assert.equal(validate(doc).ok, true, topic);
+  assert.deepEqual(notices, [], topic);
+  return doc.blocks;
+};
+
+test("a table row with no | at its end keeps its last cell, and words after a head row's last | leave it the head", () => {
+  assert.deepEqual(imported('| *Name* | *Age* |\n| Kari | 42\n| Ola\n'), [{ type: 'table', head: [[t('Name')], [t('Age')]], rows: [[[t('Kari')], [t('42')]], [[t('Ola')], []]] }]);
+  assert.deepEqual(imported('| *Name* | *Age*\n| Kari | 42 |\n'), [{ type: 'table', head: [[t('Name')], [t('Age')]], rows: [[[t('Kari')], [t('42')]]] }]);
+  assert.deepEqual(imported('| *Name* | in full\n| Kari | N. |\n'), [{ type: 'table', head: [[t('Name')], [t('in full')]], rows: [[[t('Kari')], [t('N.')]]] }]);
+});
+
+test('words after </verbatim> or </pre> on its line are kept, and a run of <pre></pre> on one line reads in linear time', () => {
+  const code = (value) => ({ type: 'code', value });
+  const p = (value) => ({ type: 'paragraph', content: [t(value)] });
+  assert.deepEqual(imported('<verbatim>a</verbatim> and more\n'), [code('a'), p('and more')]);
+  assert.deepEqual(imported('<pre>\nx\n</pre> the end\n\nnext\n'), [code('x'), p('the end'), p('next')]);
+  assert.deepEqual(imported('<pre>a</pre> <verbatim>b</verbatim>\n'), [code('a'), code('b')]);
+  const { doc } = underBudget(1000, () => fromTWiki('<pre>a</pre>'.repeat(20_000)));
+  assert.equal(doc.blocks.length, 20_000);
 });

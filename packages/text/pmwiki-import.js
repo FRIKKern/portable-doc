@@ -11,7 +11,8 @@
 //   Attach:x.png"alt"                      an image through safeImageUrl, never read; out of the folder: words
 //   * ** # ##                              lists, nested by how many markers
 //   :term:definition                       strong terms with definitions; extra colons nest under list items
-//   ||a||!b||                              table rows; ! cells of the first row its head; attribute lines left out
+//   ||a||!b||                              table rows; ! cells of the first row its head; attribute lines (one ||)
+//                                          left out; a row's last cell may lack its closing ||
 //   lines led by a space   ----   ->a      code; a divider; a quote
 //   a\\ at a line's end                     a line break (a \n in the words); \ alone joins the lines
 // Every line is charged to the import's work meter (import-work.js) before it is read, every inline run and
@@ -413,7 +414,8 @@ export function fromPmWiki(source, limits) {
   // A [@ line with no @] after it opens a code block.
   const fence = (l) => l.startsWith('[@') && !l.includes('@]', 2);
   const opens = (l) => HEADING.test(l) || ROW.test(l) || RULE.test(l) || ITEM.test(l) || definitionLine(l) || QUOTE.test(l) || PRE.test(l) || fence(l);
-  // A table row's cells, split at the || outside [[ ]], [@ @] and [= =]; null for a line of table attributes.
+  // A table row's cells, split at the || outside [[ ]], [@ @] and [= =], `open` when the last one has no || after
+  // it; null for a line of table attributes.
   function cells(row) {
     const s = row.trim().slice(2);
     const parts = [];
@@ -432,7 +434,10 @@ export function fromPmWiki(source, limits) {
         i++;
       }
     }
-    return parts.length ? parts : null;
+    if (!parts.length) return null;
+    const open = s.slice(start).trim() !== '';
+    if (open) parts.push(s.slice(start));
+    return { parts, open };
   }
 
   let cut = null;
@@ -544,11 +549,13 @@ export function fromPmWiki(source, limits) {
       const rows = [];
       const first = k;
       for (; k < all.length && pay(k) && ROW.test(all[k]); k++) {
-        const parts = cells(all[k]);
-        if (!parts) continue;
+        const row = cells(all[k]);
+        if (!row) continue;
+        const { parts, open } = row;
         last = lastOf(k);
         if (!meter.spend(parts.length * CELL_WORK)) break;
-        rows.push(parts.map((p) => ({ head: p.startsWith('!'), cell: flat(unblock(inline(p.startsWith('!') ? p.slice(1) : p))) })));
+        // Words after a head row's last || leave it a head row.
+        rows.push(parts.map((p, i) => ({ head: p.startsWith('!') || (open && i === parts.length - 1), cell: flat(unblock(inline(p.startsWith('!') ? p.slice(1) : p))) })));
       }
       let width = 0;
       for (const r of rows) width = Math.max(width, r.length);
