@@ -447,6 +447,9 @@ const URL_FLAG = /^(?:url|uri|dsn)$/;
 // requirepass X, as redis.conf writes it.
 const SETTING = /(?<![\w.-])(?:requirepass|masterauth),?[ \t]{1,8}(?=[^\s=:])/g;
 
+/** text.matchAll(pattern), which makes a new expression each time, only for a text that has a match: most have none. */
+const matches = (text, pattern) => (text.search(pattern) === -1 ? [] : text.matchAll(pattern));
+
 function flags(text, spans) {
   if (!/-|signtool|requirepass|masterauth|identified|passw/i.test(text)) return;
   let done = 0; // the end of the last value read: a flag before it is a part of that value
@@ -460,7 +463,7 @@ function flags(text, spans) {
     if (end <= start || noValue(value) || (words && !quote && AFTER_FLAG.test(value))) return;
     spans.push({ start, end });
   };
-  for (const m of text.matchAll(FLAG)) {
+  for (const m of matches(text, FLAG)) {
     if (m.index < done) continue;
     const name = m[1].replace(/^-/, '');
     const property = m[1][0] === 'D' && m[2] === '=';
@@ -473,13 +476,13 @@ function flags(text, spans) {
     else if (/^["']/.test(m[2])) take(from, false);
   }
   done = 0;
-  for (const m of text.matchAll(SETTING)) {
+  for (const m of matches(text, SETTING)) {
     const from = m.index + m[0].length;
     if (m.index < done) continue;
     if (!/^[\p{L}]+[ \t]+[\p{L}(]/u.test(text.slice(from, from + 80))) take(from, true);
   }
   if (/chpasswd|identified|password/i.test(text)) for (const pattern of OTHER_COMMANDS) for (const m of text.matchAll(pattern)) take(m.index + m[0].length, false);
-  for (const pattern of SHORT_FLAGS) for (const m of text.matchAll(pattern)) if (!/^\d+(?::\d+)?(?![\w@])/.test(text.slice(m.index + m[0].length, m.index + m[0].length + 24)) || pattern !== SHORT_FLAGS[3]) take(m.index + m[0].length, false);
+  for (const pattern of SHORT_FLAGS) for (const m of matches(text, pattern)) if (!/^\d+(?::\d+)?(?![\w@])/.test(text.slice(m.index + m[0].length, m.index + m[0].length + 24)) || pattern !== SHORT_FLAGS[3]) take(m.index + m[0].length, false);
 }
 
 /** Where the passwords in the addresses of `text` stand, those with a scheme: [{ start, end }], in order. */
