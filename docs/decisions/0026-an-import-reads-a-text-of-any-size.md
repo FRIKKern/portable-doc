@@ -1,4 +1,4 @@
-# 0025 An import reads a text of any size
+# 0026 An import reads a text of any size
 
 Date: 2026-12-23 · Status: accepted · Clarifies [0023](0023-local-masking-limits.md)
 
@@ -19,8 +19,7 @@ own. So in an import, a text past the budget keeps every mask of the other
 steps. `secret-text.js` reads each address to its last `@` and each name and
 value too, in linear time and with no limit.
 
-**Five are outside this.** The imports of `.http` files, Postman, Insomnia, Bruno
-and HAR have rules and limits of their own (`hides-keys.js`).
+**Three are outside this.** The imports of Postman, Insomnia and Bruno have rules and limits of their own (`hides-keys.js`).
 
 **Redaction still refuses.** `portable-doc redact`, `hideUrlPassword` and
 `urlPasswords` follow [0022](0022-url-masking-refusal.md) as before. What

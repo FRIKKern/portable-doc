@@ -4,6 +4,7 @@
 // the place of something, so what the importer hid stays hidden.
 
 import { fieldSpans, importedKeySpans, knownKeySpans, union } from './plain-keys.js';
+import { back, put } from './places.js';
 import { harmless } from './secret-floor.js';
 import { secretSetting } from './secret-name.js';
 import { addressLogins, textSecrets } from './secret-text.js';
@@ -16,7 +17,7 @@ const VARIABLES = /^(?:#\{[^{}]*\}|\$?\{(?:[A-Z][A-Z\d_]*|[a-z][a-z_.]*)\}|\$(?:
 // What is hidden already, and what closes something after it: {https://h/x?token=(hidden)}.
 const HIDDEN = /^\(hidden\)[()[\]}:;,.]*$/;
 
-/** urlPasswords; past the size its reader of whole addresses takes, all but what that reader adds (decision 0025). */
+/** urlPasswords; past the size its reader of whole addresses takes, all but what that reader adds (decision 0026). */
 function passwordsIn(text) {
   try {
     return urlPasswords(text);
@@ -52,32 +53,6 @@ function addressSpans(text, variables, hosts = false) {
     spans.push(span);
   }
   return spans;
-}
-
-/** `text` with each of `spans` shown as (hidden), and `marks`: where each (hidden) stands there, and its span. */
-function put(text, spans) {
-  const marks = [];
-  let out = '';
-  let at = 0;
-  for (const { start, end } of spans) {
-    out += text.slice(at, start);
-    marks.push({ from: out.length, to: out.length + 8, start, end });
-    out += '(hidden)';
-    at = end;
-  }
-  return { out: out + text.slice(at), marks };
-}
-
-/** `found`, spans in the text put() gave, as spans in the text it was given: one that touches a (hidden) takes it whole. */
-function back(marks, found) {
-  let i = 0;
-  let moved = 0; // how much longer the given text is, up to here
-  const place = (p, isEnd) => {
-    for (; i < marks.length && (marks[i].to < p || (marks[i].to === p && !isEnd)); i++) moved = marks[i].end - marks[i].to;
-    const mark = marks[i];
-    return mark && mark.from < p + (isEnd ? 0 : 1) ? (isEnd ? mark.end : mark.start) : p + moved;
-  };
-  return found.map(({ start, end }) => ({ start: place(start, false), end: place(end, true) }));
 }
 
 /** The spans `find` gives in `text`, but for those that name a variable or are marked as hidden already. */
@@ -116,13 +91,16 @@ export function secretSpans(text, variables, own = [], hosts = false) {
 export const hideAll = (text, variables) => put(text, secretSpans(text, variables)).out;
 
 /**
- * hideAll, and all else that is secret in a settings file's text (secret-text.js): what the imports
- * that share the rule show goes through here last. It finishes for a text of any size (decision 0025). `hosts`: see addressSpans.
+ * Where all that is secret in a settings file's text stands: [{ start, end }], in order. That is secretSpans, and all else
+ * that is secret by secret-text.js. It finishes for a text of any size (decision 0026). `hosts`: see addressSpans.
  */
-export function hideText(text, variables, hosts = true) {
+export function textPlaces(text, variables, hosts = true) {
   const fewer = [variables].flat().at(-1);
-  return put(text, union(secretSpans(text, variables, [], hosts), unmarked(textSecrets)(text, fewer))).out;
+  return union(secretSpans(text, variables, [], hosts), unmarked(textSecrets)(text, fewer));
 }
+
+/** `text` with all of textPlaces shown as (hidden): what the imports that share the rule show goes through here last. */
+export const hideText = (text, variables, hosts = true) => put(text, textPlaces(text, variables, hosts)).out;
 
 /**
  * hideText, and every password=… the shared masking finds in `text`, in an address or not (url-secret.js), but for a value
@@ -183,7 +161,7 @@ export function hideCommand(text, variables) {
 /** hideAll, with `spans` of `text` hidden too. */
 export const hideAlso = (text, spans, variables) => put(text, union(secretSpans(text, variables), spans)).out;
 
-/** hideAll for a text that is an address, with all the shared masking (url-secret.js) finds in it; of any size (decision 0025). */
+/** hideAll for a text that is an address, with all the shared masking (url-secret.js) finds in it; of any size (decision 0026). */
 export const hideAddress = (text) => hideAlso(text, passwordsIn(text));
 
 // More of the same login.

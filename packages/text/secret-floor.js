@@ -5,7 +5,7 @@
 //   any other name ──────────────► the rule the imports share (secret-name.js)
 //
 // The lists stand here as each import has had them. They only grow: a name taken off one would show what was hidden.
-// The imports of .http files, Postman, Insomnia, Bruno and HAR have rules of their own (hides-keys.js), and are not here.
+// The imports of .http files, HAR, Postman, Insomnia and Bruno have lists of their own, and are not here.
 
 import { isPlace, secretKind, secretSetting as sharedSetting, wordsOf } from './secret-name.js';
 

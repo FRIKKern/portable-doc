@@ -104,7 +104,7 @@ export function policies([, parent, api]) {
     api.fromMakefile('# ' + nested + '\ntest:\n  echo', undefined, { just: true }),
     api.fromOpenApi(JSON.stringify(spec)),
   ]) {
-    // An import reads it, its words kept (decision 0025).
+    // An import reads it, its words kept (decision 0026).
     assert.equal(result.failure, undefined);
     assert.ok(JSON.stringify(result.doc).includes(nested));
   }

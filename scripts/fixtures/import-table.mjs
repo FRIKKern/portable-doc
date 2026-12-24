@@ -39,6 +39,9 @@ export const SECRET_NAMES = [
   'account key', 'private key', 'stripe key', 'jwt secret', 'session secret', 'session cookie', 'basic auth', 'password', 'passwd', 'token', 'secret', 'credentials', 'pgpass', 'appsid',
 ].map(named);
 
+/** And in a form, a request or its answer. In a settings file PWD is a folder. */
+export const FIELD_NAMES = ['pwd', 'pass', 'passwd', 'authorization', 'cookie'].map(named);
+
 /** A secret inside a value with an ordinary name. */
 export const SECRET_VALUES = [
   holding('postgres://', (x) => `postgres://ada:${x}@db.example.com/shop`, 1, ['(hidden)@db.example.com/shop']),
@@ -174,6 +177,9 @@ const hash = (v) => v.replace(/#/g, '\\#');
 const has = (...signs) => (c) => signs.some((sign) => c.value.includes(sign));
 const notHttps = (c) => !/^https?:\/\/\S+$/.test(c.value);
 
+const har = ({ headers = [], url = 'https://api.example.com/x', postData, answer = '', title = 'P' }) =>
+  json({ log: { version: '1.2', creator: { name: 'c', version: '1' }, pages: [{ id: 'p', title }], entries: [{ startedDateTime: '2026-01-01T00:00:00Z', time: 1, request: { method: 'POST', url, headers, ...(postData ? { postData } : {}) }, response: { status: 200, statusText: 'OK', headers: [], content: { size: 0, mimeType: 'text/yaml', text: answer } } }] } });
+const http = (headers, body = '') => `POST https://api.example.com/x\n${headers}\n\n${body}\n`;
 const pom = (inside) => `<project><modelVersion>4.0.0</modelVersion><groupId>g</groupId><artifactId>a</artifactId><version>1</version>${inside}</project>`;
 const csproj = (inside) => `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>${inside}</PropertyGroup></Project>`;
 const pkg = (more) => json({ name: 'shop', version: '1.0.0', scripts: { a: 'b' }, ...more });
@@ -190,11 +196,13 @@ const xmlName = (w) => words.dot(w);
 
 /**
  * How each settings import's format writes a setting (a name and a value), a value under an ordinary name, a command and
- * a note: each a whole file, from the words of the name and the value. `skip` says which values the format can't write
- * there, `floor` whose list of names it goes by (secret-floor.js; its own id's, if not said), `before` the ordinary values its
+ * a note: each a whole file, from the words of the name and the value. `address` names the places that are a field of an
+ * address: they go by the rule of every address too (url-mask-readers.js), which hides ?max_tokens=2048. `skip` says which
+ * values the format can't write there, `floor` whose list of names it goes by (secret-floor.js; its own id's, if not said), `before` the ordinary values its
  * own older steps hide, `whole` which values it hides whole, `leavesOut` the places where an address is shown without its
- * login and no word of it, and `more` are files with what only this format has. A format with no such place says why in
- * `lacks`. `name` is the file's name. The imports that have rules of their own (hidesByOwnRules) are not here.
+ * login and no word of it, `own` the names under which an import of requests hides all, harmless or not, `fields` that its
+ * settings are fields of a request, and `more` are files with what only this format has. A format with no such place says
+ * why in `lacks`. `name` is the file's name. The imports that have rules of their own (hidesByOwnRules) are not here.
  */
 export const IMPORTS = {
   dotenv: {
@@ -297,6 +305,50 @@ file('a list of addresses, each with a login', (x, y) => `CACHE=redis://default:
     skip: has("'"),
     command: { script: (v) => composer({ scripts: { a: v } }) },
     note: { description: (v) => composer({ description: v }), about: (v) => composer({ scripts: { a: 'b' }, 'scripts-descriptions': { a: v } }) },
+  },
+  http: {
+    own: /KEY|TOKEN|SECRET|PASSWORD|^(?:authorization|proxy-authorization|cookie)$/i,
+    address: ['query'],
+    more: [
+      file('a form in parts', (x) => `POST https://api.example.com/x\nContent-Type: multipart/form-data; boundary=b\n\n--b\nContent-Disposition: form-data; name="user"\n\nada\n--b\nContent-Disposition: form-data; name="password"\n\n${x}\n--b--\n`, ['ada', 'name="password"']),
+    ],
+    fields: true,
+    name: 'a.http',
+    setting: {
+      variable: (n, v) => `@${words.camel(n)} = ${v}\n\nGET https://api.example.com/x\n`,
+      header: (n, v) => http(`${words.header(n)}: ${v}`),
+      json: (n, v) => http('Content-Type: application/json', json({ [words.snake(n)]: v })),
+      form: (n, v) => http('Content-Type: application/x-www-form-urlencoded', `log=ada&${words.snake(n)}=${v}`),
+      query: (n, v) => `GET https://api.example.com/x?a=1&${words.snake(n)}=${v}\n`,
+      yaml: (n, v) => http('Content-Type: application/yaml', `user: ada\n${words.snake(n)}: ${v}\nport: 80`),
+      xml: (n, v) => http('Content-Type: application/xml', `<login><${words.camel(n)}>${xml(v)}</${words.camel(n)}></login>`),
+      graphql: (n, v) => http('Content-Type: application/graphql', `mutation { login(${words.camel(n)}: ${json(v)}) { ok } }`),
+    },
+    value: { variable: (v) => `@thing = ${v}\n\nGET https://api.example.com/x\n`, header: (v) => http(`X-Thing: ${v}`) },
+    lacks: { command: 'it sends requests and runs nothing' },
+    note: { above: (v) => `### A\n# ${v}\nGET https://api.example.com/x\n` },
+  },
+  har: {
+    own: /KEY|TOKEN|SECRET|PASSWORD|SESSION|AUTH|^\s*(?:cookie|set-cookie)\s*$/i,
+    address: ['query', 'path'],
+    more: [
+      file('a form that is JSON', (x, y) => har({ postData: { mimeType: 'application/x-www-form-urlencoded', text: `{"login":{"user":"ada","pwd":"${x}=a&b"},"tokens":{"a":"${y}"}}` } }), ['ada'], 2),
+      file('a webhook, its path in the heading too', (x) => har({ url: `https://hooks.${'slack.com/services/'}T0ABCDEFG1/B0ABCDEFG2/${x}aZ3kQ9mB7xaZ3kQ9` }), ['POST (hidden)']),
+    ],
+    fields: true,
+    name: 'a.har',
+    setting: {
+      header: (n, v) => har({ headers: [{ name: words.header(n), value: v }] }),
+      path: (n, v) => har({ headers: [{ name: ':path', value: `/x?a=1&${words.snake(n)}=${v}` }] }),
+      form: (n, v) => har({ postData: { mimeType: 'application/x-www-form-urlencoded', text: `log=ada&${words.snake(n)}=${encodeURIComponent(v)}` } }),
+      field: (n, v) => har({ postData: { mimeType: 'multipart/form-data', params: [{ name: words.snake(n), value: v }] } }),
+      json: (n, v) => har({ postData: { mimeType: 'application/json', text: json({ user: 'ada', [words.camel(n)]: v }) } }),
+      query: (n, v) => har({ url: `https://api.example.com/x?a=1&${words.snake(n)}=${v}` }),
+      yaml: (n, v) => har({ answer: `user: ada\n${words.snake(n)}: ${v}\nport: 80` }),
+    },
+    value: { header: (v) => har({ headers: [{ name: 'X-Thing', value: v }] }), form: (v) => har({ postData: { mimeType: 'application/x-www-form-urlencoded', text: `thing=${encodeURIComponent(v)}` } }) },
+    lacks: { command: 'it records requests and runs nothing' },
+    note: { title: (v) => har({ title: v }) },
   },
   caddyfile: {
     more: [

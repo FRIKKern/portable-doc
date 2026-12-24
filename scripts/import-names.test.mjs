@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { INPUT_FORMATS } from '../packages/cli/import-formats.js';
 import { FLOOR, harmless } from '../packages/text/secret-floor.js';
 import { ABOUT, secretName, secretSetting } from '../packages/text/secret-name.js';
+import { secret as addressField } from '../packages/text/url-mask-readers.js';
 import { IMPORTS } from './fixtures/import-table.mjs';
 
 const BEFORE = ['', 'db', 'app', 'my', 'stripe', 'client', 'user', 'jwt', 'signing', 'session', 'x', 'openai', 'github', 'smtp', 'admin', 'private', 'google maps', 'aws secret access', 'webhook'];
@@ -107,7 +108,7 @@ for (const [id, entry] of Object.entries(IMPORTS)) {
       for (const [name, value] of OTHER_KIND) assert.ok(!JSON.stringify(row.read(write(name.toLowerCase().split('_'), value), { name: entry.name })).includes(value), `${name}=${value}`);
       if (entry.hides?.includes(where)) return;
       const set = (name, value) => JSON.stringify(row.read(write(name.toLowerCase().split('_'), value), { name: entry.name }));
-      for (const [name, value] of FITS) if (!FLOOR[entry.floor ?? id]?.test(name) || harmless(name, value)) assert.ok(set(name, value).includes(value), `${name}=${value}`);
+      for (const [name, value] of FITS) if (!entry.own?.test(name) && !(entry.address?.includes(where) && addressField(name)) && (!FLOOR[entry.floor ?? id]?.test(name) || harmless(name, value))) assert.ok(set(name, value).includes(value), `${name}=${value}`);
     });
   }
 }

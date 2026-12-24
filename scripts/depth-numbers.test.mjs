@@ -33,6 +33,7 @@ export const OWN = {
   'packages/cli/email-audit.js MAX_BLOCK_DEPTH': { why: 'the Email Safe Checkpoint flags deeper layouts for readability in a 600px column', pinned: 4 },
   'packages/mcp/limits.js ARGS_LEVEL': { why: "not the format's depth: the one level the arguments object wraps a doc in" },
   'packages/text/pandoc-import.js MAX_DIV_DEPTH': { why: "not the format's depth: how many Pandoc fenced divs deep the pass re-counts colons for; deeper divs keep their fence lines as text, so the colons it writes stay linear in the text" },
+  'packages/text/body-places.js DEPTH': { why: "not the format's depth: how many JSON texts inside one another a request's body is read for secrets in; a deeper one is read as plain text" },
   'packages/text/sitemap-import.js DEPTH': { why: "not the format's depth: the six heading levels a page path is grouped under; the 6th holds the rest of a deeper path joined, so headings never pass level 6" },
 };
 

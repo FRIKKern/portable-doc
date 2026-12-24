@@ -192,14 +192,21 @@ export const secretName = (name, value) => (value === undefined ? kindsOf(name) 
 const PWD = /^\W*(?:OLD)?PWD$/;
 const isFolder = (value) => /^(?:\/|[A-Za-z]:[\\/])[\w@.\\/-]*$/.test(value) || (value !== '' && FOLDER.test(value)) || /^\$?[(`]+ ?pwd ?[)`]+$/.test(value);
 
-/** Whether `value`, set under `name`, is hidden: under a secret's name, all that is not harmless for that kind of name. */
-export function secretSetting(name, value) {
-  if (value === '') return false;
+/** secretSetting for many values under one `name`, which is read once: a function of the value. */
+export function settingsUnder(name) {
   const kinds = kindsOf(name);
-  if (kinds === null) return false;
-  const inner = /^(["'])(.*)\1$/s.exec(value)?.[2] ?? value;
-  if (PWD.test(name) && isFolder(inner)) return false;
-  // A bare number is no harmless one where a password, a PIN or a secret is named.
-  if (/^\d{3,}$/.test(inner) && /pass|pwd|pin|secret/i.test(name)) return true;
-  return !fits(inner, kinds);
+  if (kinds === null) return () => false;
+  const shell = PWD.test(name);
+  const noNumber = /pass|pwd|pin|secret/i.test(name);
+  return (value) => {
+    if (value === '') return false;
+    const inner = /^(["'])(.*)\1$/s.exec(value)?.[2] ?? value;
+    if (shell && isFolder(inner)) return false;
+    // A bare number is no harmless one where a password, a PIN or a secret is named.
+    if (noNumber && /^\d{3,}$/.test(inner)) return true;
+    return !fits(inner, kinds);
+  };
 }
+
+/** Whether `value`, set under `name`, is hidden: under a secret's name, all that is not harmless for that kind of name. */
+export const secretSetting = (name, value) => value !== '' && settingsUnder(name)(value);

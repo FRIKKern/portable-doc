@@ -120,6 +120,24 @@ test('a refusal of a file in an archive or an export folder does too', async () 
   assert.ok(told >= 3 * BROKEN.json.length, `the broken note was told of ${told} times`);
 });
 
+test('a request file that is broken: nothing hidden in it is in what is said', async () => {
+  const har = put('shop.har', `{"log": {"entries": [{"request": {"url": "https://ada:${WORD}@h.example.com/a?token=${WORD}", "headers": [{"name": "Authorization", "value": "Bearer ${WORD}"}]}} {`);
+  assert.deepEqual(await heard(cli, [har, '-o', next('x.json')]), { code: 2, said: `${har}: not a HAR file: its text is not JSON\n` });
+  await silent(har, [], 'a HAR');
+  await silentPage('shop.har', fs.readFileSync(har, 'utf8'), 'a HAR');
+  // A .http file is read as text, broken JSON in a body too: it is taken, and the doc shows none of it either.
+  const http = put('shop.http', `POST https://ada:${WORD}@h.example.com/a?token=${WORD}\nAuthorization: Bearer ${WORD}\nContent-Type: application/json\n\n{"page": 2, "token": "${WORD}" "password": "${WORD}\n\n> {% client.log("${WORD}") %}\n`);
+  const out = next('x.json');
+  fs.mkdirSync(path.dirname(out));
+  const { code, said } = await heard(cli, [http, '-o', out]);
+  assert.equal(code, 0, said);
+  assert.ok(!strays(said) && !strays(fs.readFileSync(out, 'utf8')), said);
+  assert.match(fs.readFileSync(out, 'utf8'), /h\.example\.com[^]*page[^]*hidden/);
+  await silent(http, [], 'a .http file');
+  await silentPage('shop.http', fs.readFileSync(http, 'utf8'), 'a .http file');
+  assert.deepEqual(found.splice(0), []);
+});
+
 test('a refusal of broken JSON names the place', () => {
   assert.equal(notJson(`{\n  "key": ${WORD}\n}`), 'not JSON: line 2, column 10');
   assert.equal(notJson(`{"key": "${WORD}`), 'not JSON: it ends too early');

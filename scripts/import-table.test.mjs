@@ -10,12 +10,13 @@ import { formatRows } from '../packages/cli/import-format-rows.js';
 import { INPUT_FORMATS } from '../packages/cli/import-formats.js';
 import { FLOOR, harmless } from '../packages/text/secret-floor.js';
 import { SETTINGS } from '../packages/cli/refused-files.js';
-import { CASES, IMPORTS, PLACES } from './fixtures/import-table.mjs';
+import { secret as addressField } from '../packages/text/url-mask-readers.js';
+import { CASES, FIELD_NAMES, IMPORTS, PLACES } from './fixtures/import-table.mjs';
 
 const AS_WRITTEN = JSON.parse(fs.readFileSync(new URL('./fixtures/import-secrets/as-written.json', import.meta.url), 'utf8'));
 const rows = new Map(INPUT_FORMATS.map((row) => [row.id, row]));
 // The imports that have rules of their own (hidesByOwnRules in packages/text/hides-keys.js).
-const OWN_RULES = ['bruno', 'har', 'http', 'insomnia', 'postman'];
+const OWN_RULES = ['bruno', 'insomnia', 'postman'];
 const rowOf = (id) => rows.get(id) ?? rows.get(id.replace(/-\w+$/, ''));
 
 /** Every text in the doc and its notices, one on each line. */
@@ -27,9 +28,10 @@ function texts(node, out = []) {
 
 /**
  * Whether the import's own list (secret-floor.js) hides this ordinary value, or an older step of its own (`before`). It
- * keeps to what it has hidden, but for the values that are harmless by themselves.
+ * keeps to what it has hidden, but for the values that are harmless by themselves; an import of requests (`own`) to all of it.
  */
 function asBefore(entry, id, c) {
+  if (c.name && entry.own) return [c.name.join('_'), c.name.join('')].some((one) => entry.own.test(one));
   const list = FLOOR[entry.floor ?? id];
   const name = c.name && [c.name.join('_'), c.name.join('')].find((one) => list?.test(one));
   return c.name ? Boolean(name) && !harmless(c.name.join('_'), c.value) : Boolean(entry.before?.includes(c.value));
@@ -56,7 +58,7 @@ function run(id, place, all = false) {
     const [first] = CASES[place].plain.filter((c) => !skipped(c));
     const always = entry.hides?.includes(where);
     if (!always && !entry.split?.includes(where)) assert.ok(read(first).includes(first.shown), `${id} ${place} ${where} is not in the doc:\n${read(first)}`);
-    for (const c of CASES[place].secret) {
+    for (const c of [...CASES[place].secret, ...(place === 'setting' && entry.fields ? FIELD_NAMES : [])]) {
       if (skipped(c)) continue;
       of[0]++;
       const text = read(c);
@@ -70,7 +72,7 @@ function run(id, place, all = false) {
     }
     if (always) continue;
     for (const c of CASES[place].plain) {
-      if (skipped(c)) continue;
+      if ((skipped(c) || (entry.address?.includes(where) && addressField(c.name.join('_')))) && !(all && !skipped(c))) continue;
       of[1]++;
       const text = read(c);
       const stays = entry.split?.includes(where) ? c.shown.split(' ').every((word) => text.includes(word)) : text.includes(c.shown);
@@ -133,7 +135,7 @@ if (process.argv.includes('--table')) {
     assert.ok(cut > 500, `${cut} were cut`);
   });
   test("a password as redis.conf writes it is hidden wherever it is read, and the words about it stay", () => {
-    for (const [id, name] of [['gemfile', 'Gemfile'], ['brewfile', 'Brewfile'], ['podfile', 'Podfile'], ['caddyfile', 'Caddyfile']]) {
+    for (const [id, name] of [['gemfile', 'Gemfile'], ['brewfile', 'Brewfile'], ['podfile', 'Podfile'], ['caddyfile', 'Caddyfile'], ['http', 'a.rest']]) {
       const all = JSON.stringify(rows.get(id).read('requirepass Sommer1x\nport 6379\n', { name }));
       assert.doesNotMatch(all, /Sommer/, id);
       assert.match(all, /requirepass/, id);

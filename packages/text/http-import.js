@@ -10,11 +10,13 @@
 // value hidden), then per request a heading, its description, an api-endpoint block, a headers table (Authorization,
 // Cookie and KEY/TOKEN/SECRET/PASSWORD-named values hidden) and the body as code in the language its Content-Type names. A
 // secret-named query parameter (in the heading and endpoint), JSON body key or form body field has its value hidden too,
-// as the HAR import does. Every line and row is drawn from the import's work meter (import-work.js); where it runs out, the rest is left out, said in a last
+// as the HAR import does, and so has what body-places.js finds. Every line and row is drawn from the import's work meter (import-work.js); where it runs out, the rest is left out, said in a last
 // paragraph and the budget notice.
 
+import { addressPlaces, bodyPlaces, fieldSecret, told, valuePlaces, written } from './body-places.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
+import { andThen, moved, pairPlaces } from './places.js';
 
 /** The work of one line over its length. */
 export const LINE_WORK = 8;
@@ -39,21 +41,26 @@ const decode = (s) => {
     return s;
   }
 };
-// name=value pairs joined by & with each secret-named value hidden; a part with no = is kept as written.
-const hidePairs = (q) => q.split('&').map((part) => (part.includes('=') && SECRET_NAME.test(decode(part.slice(0, part.indexOf('='))))) ? `${part.slice(0, part.indexOf('='))}=${HIDDEN}` : part).join('&');
-// A request URL with each secret query parameter's value hidden.
-const hideUrl = (url) => (url.includes('?') ? `${url.slice(0, url.indexOf('?'))}?${hidePairs(url.slice(url.indexOf('?') + 1))}` : url);
-// JSON text with the values after each secret-named key hidden: strings and numbers up to the next key.
-function hideJson(text) {
+// Where the values to hide stand (places.js): each step gives places, and nothing is written until all are found. First this
+// import's own steps, one after the other: what they have always hidden stays hidden. Then the rule the imports share
+// (body-places.js), which reads the text as it is written and only adds.
+//
+// Those of the secret-named values in name=value pairs joined by &; a part with no = is kept as written.
+const secret = (name) => SECRET_NAME.test(decode(name));
+// Those of a request URL's secret query parameters.
+const inQuery = (url) => (url.includes('?') ? moved(pairPlaces(url.slice(url.indexOf('?') + 1), secret, HIDDEN), url.indexOf('?') + 1) : []);
+// Those after each secret-named key in JSON text: strings and numbers up to the next key, with their quotes.
+function jsonPlaces(text) {
+  const places = [];
   let hide = false;
-  return text.replace(JSON_TOKEN, (m, key, colon) => {
-    if (colon) {
-      hide = SECRET_NAME.test(key);
-      return m;
-    }
-    return hide ? `"${HIDDEN}"` : m;
-  });
+  for (const m of text.matchAll(JSON_TOKEN)) {
+    if (m[2]) hide = SECRET_NAME.test(m[1]);
+    else if (hide) places.push({ start: m.index, end: m.index + m[0].length, write: `"${HIDDEN}"` });
+  }
+  return places;
 }
+// Those of a form body, a line at a time, as the step before left it.
+const formPlaces = (text) => pairPlaces(text, secret, HIDDEN, /[&\n]/);
 // A request line's address without its closing HTTP/x version, as url.replace(/\s+HTTP\/[\d.]+$/i, '') reads it, but
 // in one pass: that regex tried again from each space of a run inside the address and scanned to its end, a square.
 // The version is the trailing run of digits and dots, right after HTTP/ (any case) with white space before it.
@@ -136,25 +143,30 @@ export function fromHttp(text, limits, { title } = {}) {
   }
 
   const blocks = [];
+  // A value under its name: hidden whole when the name says so.
+  const setting = (value, hide) => (hide ? t(HIDDEN) : value ? code(told(value, [], valuePlaces(value, HIDDEN))) : []);
   if (vars.length) {
     blocks.push({ type: 'heading', level: 1, content: t('Variables') });
-    blocks.push({ type: 'table', head: [t('Name'), t('Value')], rows: vars.map((v) => [code(v.name), SECRET_NAME.test(v.name) ? t(HIDDEN) : v.value ? code(v.value) : []]) });
+    blocks.push({ type: 'table', head: [t('Name'), t('Value')], rows: vars.map((v) => [code(v.name), setting(v.value, SECRET_NAME.test(v.name) || fieldSecret(v.name, v.value))]) });
   }
   for (const r of requests) {
-    r.url = hideUrl(r.url);
-    blocks.push({ type: 'heading', level: 1, content: t(r.title || `${r.method} ${r.url}`) });
+    const [own, added] = [inQuery(r.url), addressPlaces(r.url, HIDDEN)];
+    const before = r.method.length + 1;
+    blocks.push({ type: 'heading', level: 1, content: t(r.title || told(`${r.method} ${r.url}`, moved(own, before), moved(added, before))) });
     if (r.notes.length) blocks.push({ type: 'paragraph', content: t(r.notes.join(' ')) });
-    blocks.push({ type: 'api-endpoint', method: r.method, path: r.url });
+    blocks.push({ type: 'api-endpoint', method: r.method, path: told(r.url, own, added) });
     if (r.headers.length) {
-      blocks.push({ type: 'table', head: [t('Header'), t('Value')], rows: r.headers.map((h) => [t(h.name), SECRET_HEADER.test(h.name) || SECRET_NAME.test(h.name) ? t(HIDDEN) : h.value ? code(h.value) : []]) });
+      blocks.push({ type: 'table', head: [t('Header'), t('Value')], rows: r.headers.map((h) => [t(h.name), setting(h.value, SECRET_HEADER.test(h.name) || SECRET_NAME.test(h.name) || fieldSecret(h.name, h.value))]) });
     }
     while (r.body.length && !r.body.at(-1).trim()) r.body.pop();
     while (r.body.length && !r.body[0].trim()) r.body.shift();
     if (r.body.length) {
       const type = (r.headers.find((h) => /^content-type$/i.test(h.name))?.value ?? '').toLowerCase();
       const lang = LANGS.find(([re]) => re.test(type))?.[1];
-      const body = hideJson(r.body.join('\n'));
-      blocks.push({ type: 'code', value: /x-www-form-urlencoded/.test(type) ? body.split('\n').map(hidePairs).join('\n') : body, ...(lang ? { lang } : {}) });
+      const text = r.body.join('\n');
+      const names = jsonPlaces(text);
+      const own = /x-www-form-urlencoded/.test(type) ? andThen(text, names, formPlaces) : names;
+      blocks.push({ type: 'code', value: told(text, own, bodyPlaces(text, { mark: HIDDEN, type })), ...(lang ? { lang } : {}) });
     }
     for (const file of r.files) blocks.push({ type: 'paragraph', content: [...t('Body from the file '), ...code(file), ...t(' (not read).')] });
   }
@@ -165,5 +177,5 @@ export function fromHttp(text, limits, { title } = {}) {
     blocks.push({ type: 'paragraph', content: t(CUT) });
     notices.push(budgetNotice(meter, `/blocks/${blocks.length - 1}`, line + 1, 1));
   }
-  return { doc: importMeta({ ...(title ? { title } : {}), blocks }), notices };
+  return written({ doc: importMeta({ ...(title ? { title } : {}), blocks }), notices });
 }

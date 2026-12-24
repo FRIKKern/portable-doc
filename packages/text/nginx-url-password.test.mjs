@@ -99,7 +99,7 @@ test('a long address and many addresses are read in linear time', () => {
   for (const piece of ['//', '//a', '//a@', '@', 'a@b@', '://a:b//']) underBudget(500, () => at(PLACES[0], `https://a:b@h/x${piece.repeat(1_000_000 / piece.length)}`));
 });
 
-test('a text longer than the shared masking takes is read, its password hidden (decision 0025)', () => {
+test('a text longer than the shared masking takes is read, its password hidden (decision 0026)', () => {
   const result = at(PLACES[4], `https://a:b@h/${'a'.repeat(2_000_001)}`);
   assert.equal(result.failure, undefined);
   assert.ok(!JSON.stringify(result.doc).includes('a:b@') && JSON.stringify(result.doc).includes('(hidden)@h/'));
