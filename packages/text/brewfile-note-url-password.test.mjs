@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // fromBrewfile shows a URL's password hidden in an option, a note, cask_args and a tap address: a comment or an
 // option that names a mirror with its password printed it as written, and a tap's https address kept a ?token= or a
-// password holding / in its link. URL masking that cannot finish is a usage failure, never a throw (decision 0022).
+// password holding / in its link. A text of any size is read (decision 0025).
 // Synthetic values only.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -48,12 +48,10 @@ test('a tap address with nothing secret in it stays a link, as written', () => {
   assert.deepEqual(cell, [{ type: 'link', href: 'https://git.example/a/b', children: [{ type: 'text', value: 'https://git.example/a/b' }] }]);
 });
 
-test('URL masking that cannot finish is a usage failure, not a throw (decision 0022)', () => {
-  // A note longer than URL masking takes (2,000,000 characters) but inside the import's work budget.
-  const src = `# ${'a'.repeat(2_000_001)}\nbrew "x"`;
-  assert.deepEqual(fromBrewfile(src), {
-    doc: null, notices: [], failure: { kind: 'usage', message: 'URL masking could not finish' },
-  });
+test('a text longer than the shared masking takes is read, its password hidden (decision 0025)', () => {
+  const result = fromBrewfile(`# https://a:b@h/${'a'.repeat(2_000_001)}\nbrew "x"`);
+  assert.equal(result.failure, undefined);
+  assert.ok(!JSON.stringify(result.doc).includes('a:b@') && JSON.stringify(result.doc).includes('(hidden)@h/'));
 });
 
 test('ordinary notes and options are kept as written', () => {

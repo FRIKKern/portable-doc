@@ -2,7 +2,7 @@
 // A Bruno .bru request file, read as text: no request is sent, no script or variable is evaluated and no named file is read. No other format ends in .bru, so it needs no root rule. One row of portable-doc import's table (packages/cli/import-formats.js): this file is the whole of it.
 import { stem } from '../format-kit.js';
 import { fromBruno } from '../bruno-import.js';
-import { hidesKeys } from '../hides-keys.js';
+import { hidesByOwnRules } from '../hides-keys.js';
 
 export const format = {
   order: 266,
@@ -10,7 +10,7 @@ export const format = {
   name: 'Bruno request file',
   ends: ['bru'],
   browser: true,
-  read: hidesKeys((text, { name, limits } = {}) => fromBruno(text, limits, { title: stem(name) })),
+  read: hidesByOwnRules((text, { name, limits } = {}) => fromBruno(text, limits, { title: stem(name) })),
   help: `A Bruno .bru request file (convert --from bruno) imports as an API usage doc, read as text: no request is sent,
 no script or variable is evaluated and no @file() is read. meta's name is the title and the docs block (Markdown)
 the intro; then an endpoint block with the method, URL and query and path params (disabled ~ ones marked), a

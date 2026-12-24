@@ -7,17 +7,21 @@
 //   Functions  a table of glob, runtime, memory and max duration
 //   Crons      a table of path and schedule, as written and in words (crontab-import.js describe)
 //   env, build.env  the names only, values hidden
-// Hidden as composer-import.js hides them (hideSecrets): a URL's user and password, and a value whose name holds
-// KEY, TOKEN, SECRET or PASSWORD. Text only: nothing is deployed, requested or evaluated. All the work is drawn
+// Hidden as composer-import.js hides them (hideSecrets): a URL's user and password, and a value whose name is a
+// secret's (secret-floor.js). Text only: nothing is deployed, requested or evaluated. All the work is drawn
 // from the import's work meter (import-work.js); where it runs out the rest is left out, said in a last
 // paragraph and the budget notice.
 
 import { hideSecrets } from './composer-import.js';
+import { cutText, hideText } from './masked-doc.js';
+import { ruleFor } from './secret-floor.js';
 import { describe } from './crontab-import.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { numberText } from './number-text.js';
 import { safeUrl } from './util.js';
+
+const { secretName, secretSetting } = ruleFor('vercel');
 
 /** The work of one rule (a redirect, rewrite, header, function or cron) over its cells. */
 export const ROW_WORK = 2048;
@@ -25,7 +29,6 @@ export const ROW_WORK = 2048;
 export const VALUE_CUT = 500;
 const ROOT_BYTES = 16_384;
 const HIDDEN = '(hidden)';
-const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD|^(?:set-)?cookie$|^(?:proxy-)?authorization$/i;
 const SCHEMA = /^https?:\/\/openapi\.vercel\.sh\/vercel\.json\b/;
 // vercel.json's top-level keys, and those only it has: a .json is taken when every key is one and one is its own.
 const KEYS = new Set(['$schema', 'alias', 'build', 'buildCommand', 'builds', 'bunVersion', 'cleanUrls', 'crons', 'devCommand', 'env', 'fluid', 'framework', 'functions', 'git', 'github', 'headers', 'ignoreCommand', 'images', 'installCommand', 'name', 'outputDirectory', 'public', 'redirects', 'regions', 'functionFailoverRegions', 'rewrites', 'routes', 'scope', 'trailingSlash', 'version']);
@@ -78,7 +81,7 @@ export function fromVercel(text, limits, { title = 'vercel.json' } = {}) {
   const shown = (v, code = false) => {
     const s = str(v);
     if (!s || !meter.spend(s.length)) return '';
-    return hideSecrets(s.length > VALUE_CUT ? `${s.slice(0, VALUE_CUT)}...` : s, { code });
+    return `${cutText(s, VALUE_CUT, (text) => hideText(hideSecrets(text, { code })))}${s.length > VALUE_CUT ? '...' : ''}`;
   };
   const words = (v) => t(shown(v).replace(/\s+/g, ' ').trim());
   const code = (v) => {
@@ -123,7 +126,7 @@ export function fromVercel(text, limits, { title = 'vercel.json' } = {}) {
     const out = [];
     for (const [word, list] of [['has', rule.has], ['missing', rule.missing]]) {
       for (const c of each(list, (c) => isObject(c) && c)) {
-        const hide = SECRET_NAME.test(str(c.key)) || c.type === 'cookie';
+        const hide = secretName(str(c.key), str(c.value)) || c.type === 'cookie';
         const value = c.value === undefined ? '' : isObject(c.value) ? '(a match rule)' : hide ? HIDDEN : shown(c.value);
         const key = shown(c.key);
         out.push([word, shown(c.type), key, value && key ? `= ${value}` : value].filter(Boolean).join(' '));
@@ -146,7 +149,7 @@ export function fromVercel(text, limits, { title = 'vercel.json' } = {}) {
   section('Redirects', 'Redirects apply in file order: the first whose source and conditions match wins.', redirects, (rows) => table(['Source', 'Destination', 'Status', 'Conditions'], rows));
   const rewrites = each(config.rewrites, (r) => isObject(r) && [code(r.source), target(r.destination), conditions(r)]);
   section('Rewrites', 'Rewrites apply in file order, after redirects and the files: the first whose source and conditions match wins.', rewrites, (rows) => table(['Source', 'Destination', 'Conditions'], rows));
-  const header = (h) => isObject(h) && [code(h.key), SECRET_NAME.test(str(h.key)) ? t(HIDDEN) : code(h.value)];
+  const header = (h) => isObject(h) && [code(h.key), secretSetting(str(h.key), str(h.value)) ? t(HIDDEN) : code(h.value)];
   const headers = each(config.headers, (rule) => isObject(rule) && { source: shown(rule.source, true) || '(no source)', when: conditions(rule), rows: each(rule.headers, header) });
   section('Headers', 'Every rule whose source and conditions match adds its headers.', headers, (rules) => {
     for (const rule of rules) {

@@ -144,8 +144,11 @@ test('a keyed table row stops at its last value, blanks kept between', () => {
 test('the cells of sparse row objects under many keyed columns are mapped in linear time, in column order', () => {
   const M = 12_000;
   const b = { type: 'table', columns: Array.from({ length: M }, (_, j) => ({ key: `k${j}` })), rows: Array.from({ length: M }, () => ({ k3: 1, k1: 2, other: 3 })) };
-  const seen = [];
-  const out = underBudget(250, () => mapTableCells(b, (x, path) => (seen.push(path), x * 10)));
+  let seen;
+  const out = underBudget(250, () => {
+    seen = [];
+    return mapTableCells(b, (x, path) => (seen.push(path), x * 10));
+  });
   assert.equal(seen.length, 2 * M);
   assert.deepEqual(seen.slice(0, 4), ['/rows/0/k1', '/rows/0/k3', '/rows/1/k1', '/rows/1/k3']);
   assert.deepEqual(out.rows[0], { k3: 10, k1: 20, other: 3 });

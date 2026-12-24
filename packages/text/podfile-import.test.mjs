@@ -1102,8 +1102,8 @@ test('assignments inside interpolated Ruby strings are hidden', () => {
     ["%Q(set #{API_TOKEN = 'synth_percent_q'})", "%Q(set #{API_TOKEN = '(hidden)'})"],
     ["%(set #{API_TOKEN = 'synth_percent'})", "%(set #{API_TOKEN = '(hidden)'})"],
     ['"outer #{"inner #{API_TOKEN = \'synth_nested\'}"}"', '"outer #{"inner #{API_TOKEN = \'(hidden)\'}"}"'],
-    [String.raw`"escaped \#{API_TOKEN = 'visible'}"`, String.raw`"escaped \#{API_TOKEN = 'visible'}"`],
-    ["%q(set #{API_TOKEN = 'visible'})", "%q(set #{API_TOKEN = 'visible'})"],
+    [String.raw`"escaped \#{API_TOKEN = 'synth_escaped'}"`, String.raw`"escaped \#{API_TOKEN = '(hidden)'}"`],
+    ["%q(set #{API_TOKEN = 'synth_literal'})", "%q(set #{API_TOKEN = '(hidden)'})"],
   ];
   const { doc } = fromPodfile(literals.map(([literal]) => 'puts ' + literal).join('\n'));
   assert.ok(validate(doc).ok);
@@ -1637,9 +1637,12 @@ test('nested innerStack speculations, drop confirmation ranges, and char-class s
     `foo /"a"/ ; %Q(${'(#{1}'.repeat(n2)}#{${'b /x/; '.repeat(n2)}}${')'.repeat(n2)}) ;`,
   ];
   for (const payload of f2Cases) {
-    const h0 = process.memoryUsage().heapUsed;
-    const { doc } = underBudget(150, () => fromPodfile(payload, { budget: 2_000_000 }));
-    const hDelta = process.memoryUsage().heapUsed - h0;
+    // The heap is read inside the timed work, so a second reading does not add the first one's.
+    const { doc, hDelta } = underBudget(150, () => {
+      const h0 = process.memoryUsage().heapUsed;
+      const read = fromPodfile(payload, { budget: 2_000_000 });
+      return { doc: read.doc, hDelta: process.memoryUsage().heapUsed - h0 };
+    });
     assert.ok(validate(doc).ok);
     assert.ok(hDelta < 60 * 1024 * 1024, `heap grew ${(hDelta / 1048576).toFixed(1)} MB`);
   }

@@ -17,6 +17,7 @@ and an OpenPGP cleartext signature is stripped and noted, never verified. Contac
 https: links; a facts table of Expires as written with "expired" or "valid until" against the import's clock,
 Preferred-Languages, Canonical and signed yes or no; Encryption, Policy, Acknowledgments, Hiring and CSAF as link
 lists; unknown fields as a table with a notice per name. A missing Contact or Expires, or an Expires over a year
-ahead, gives a notice.`,
+ahead, gives a notice. Passwords, tokens and keys show as (hidden) where a name, an address or their shape tells
+them.`,
   sample: 'Contact: mailto:security@example.com\nContact: https://example.com/report\nExpires: 2030-01-01T00:00:00Z\nPreferred-Languages: en, nb\nCanonical: https://example.com/.well-known/security.txt\nPolicy: https://example.com/disclosure\n',
 };

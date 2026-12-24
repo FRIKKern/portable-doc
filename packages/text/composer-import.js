@@ -9,7 +9,7 @@
 //   Scripts        a table of each script, its commands as code (an @name naming another script a link to
 //                  the Scripts heading) and its scripts-descriptions words
 //   Repositories   a table of type and url, as text; Extra and Config, their keys by name only
-// Hidden: a URL's user and password, and a value whose name holds KEY, TOKEN, SECRET or PASSWORD (a script
+// Hidden: a URL's user and password, and a value whose name is a secret's (secret-floor.js) (a script
 // so named, a NAME=value in a command, quoted or not, a URL query value), an Authorization: Bearer or Basic
 // word, an _auth= or _authToken= value and the value after a --password, --token or --secret flag, are
 // shown as (hidden).
@@ -19,12 +19,17 @@
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
+import { hideCommand } from './masked-doc.js';
+import { harmless, ruleFor } from './secret-floor.js';
+import { secretKind } from './secret-name.js';
 import { safeUrl } from './util.js';
+
+const { floor, secretName } = ruleFor('composer');
+const { floor: secretScript } = ruleFor('composer script');
 
 const ROOT_BYTES = 16_384;
 const NAME = /^[a-z0-9][a-z0-9_.-]*\/[a-z0-9][a-z0-9_.-]*$/i;
 const PLATFORM = /^(?:php(?:-64bit|-ipv6|-zts|-debug)?|hhvm|composer(?:-plugin-api|-runtime-api)?|(?:ext|lib)-.+)$/i;
-const SECRET = /KEY|TOKEN|SECRET|PASSWORD/i;
 const HIDDEN = '(hidden)';
 const AUTOLOAD = ['psr-4', 'psr-0', 'classmap', 'files', 'exclude-from-classmap'];
 const CUT = "The rest of this composer.json was not read: the import's work budget ran out.";
@@ -35,15 +40,15 @@ const t = (value) => [{ type: 'text', value }];
 const para = (value) => ({ type: 'paragraph', content: t(value) });
 const fail = (message) => ({ doc: null, notices: [], failure: { kind: 'usage', message: `not a composer.json: ${message}` } });
 
-// A name whose value is a secret: KEY, TOKEN, SECRET or PASSWORD in it, or an AUTH word (.npmrc's _auth).
-const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD|(?:^|[_-])AUTH(?:$|[_-])/i;
 // A flag whose whole last word is a secret (--password, --api-key, --token), not one that only holds it (--sort-keys).
 const SECRET_FLAG = /(?:^|-)(?:api-?key|key|token|secret|client-secret|password|passwd|pass)$/i;
-// A value: double or single quoted (escapes and line breaks kept inside, a PEM key too), a $( ) or ${ } expansion, else up to a space, quote or
+// A value: double or single quoted (escapes and line breaks kept inside, a PEM key too), a $( ) or ${ } expansion,
+// else up to a space, quote or
 // shell separator. Every alternative is linear.
 const VALUE = String.raw`"(?:[^"\\]|\\.){0,4096}"|'(?:[^'\\]|\\.){0,4096}'|\$\([^()\n]{0,4096}\)|\$\{[^{}\n]{0,4096}\}|[^\s"'` + '`' + String.raw`;&|)<>,]*`;
 // "NAME=value" or 'NAME=value' as one quoted word: the value runs to the closing quote, spaces and escapes and all.
 // A pair never starts at an escaped quote, and its value is bounded, so a run of \" is scanned once.
+// A name about a secret that is on no list is judged by the word after it, as in a command ('AUTH_URL=… next dev').
 const QUOTED_PAIR = /(?<!\\)(["'])(-{0,2}[A-Za-z_][\w.-]*)=((?:\\.|(?!\1)[^\\]){0,4096})\1/g;
 // NAME=value after a start, a space, a quote, a colon or a slash (so //registry/:_authToken=x counts); one already
 // (hidden) is left.
@@ -66,7 +71,7 @@ const plainWord = (v) => /^[A-Za-z]{1,11}$/.test(v);
 // mysql -pPASSWORD, and a Cookie header's whole value.
 const NPM_SETTING = /(:_(?:authToken|auth|password)[ \t]+)(?!\(hidden\))[^\s'"`]+/gi;
 const USER_PASSWORD = /((?:^|\s)(?:-u|--user)(?:[ \t]+|=))([^\s:'"`]{1,256}):(?!\(hidden\))[^\s'"`]+/g;
-const MYSQL_PASSWORD = /(\b(?:mysql|mysqldump|mysqladmin|mariadb)\b[^\n;&|]{0,200}?[ \t]-p)(?=[^\s'"`-])[^\s'"`]+/g;
+const MYSQL_PASSWORD = /(\b(?:mysql|mysqldump|mysqladmin|mariadb)\b[^\n;&|]{0,200}?[ \t]-p)(?:\\?'[^'\\\n]{1,256}\\?'|\\?"[^"\\\n]{1,256}\\?"|(?=[^\s'"`-])[^\s'"`]+)/g;
 const COOKIE = /(\bCookie:[ \t]*)(?!\(hidden\))[^'"`\n]+/gi;
 // A header or YAML key: a name with a - or _ in it (X-Api-Key, PRIVATE-TOKEN, api_key), so `key: done` is words.
 // Its name's parts are split only at - or _ and bounded, so a long run of letters and _ is tried once, not at every split.
@@ -78,33 +83,35 @@ const FLAG_VALUE = new RegExp(String.raw`(^|\s)(--?[A-Za-z][\w-]*)(\s+)(?!\(hidd
 
 // NAME=value hidden when its name is secret; else its value is read again (at most `depth` times), so a pair a
 // non-secret quoted value swallowed (KEY='a //h/:_auth=x b') is still found.
-const namedValue = (depth) => (all, before, name, value) =>
-  SECRET_NAME.test(name) ? `${before}${name}=${HIDDEN}` : depth > 0 && value.includes('=') ? `${before}${name}=${value.replace(NAME_VALUE, namedValue(depth - 1))}` : all;
+const namedValue = (secretName, depth) => (all, before, name, value) =>
+  value === '(' ? all : secretName(name, value) ? `${before}${name}=${HIDDEN}` : depth > 0 && value.includes('=') ? `${before}${name}=${value.replace(NAME_VALUE, namedValue(secretName, depth - 1))}` : all;
 
 /**
- * `s` with a URL's user and password, a query value whose name holds KEY, TOKEN, SECRET or PASSWORD, and such a
+ * `s` with a URL's user and password, a query value whose name is a secret's (secret-floor.js), and such a
  * NAME=value or --name=value (quoted, escaped or after a colon, as in //registry/:_authToken=) shown as (hidden).
  * With { code: true } (a script or command, never words), also an Authorization header's or a Bearer token's
  * credentials, a secret-named Header: value or JSON "key": "value", and a --password, --token or --api-key value.
  * A password holding a raw @ is hidden up to the last @ before a /, ? or # (see REST_OF_PASSWORD).
- * Every pattern is linear in `s`.
+ * Every pattern is linear in `s`. The steps go by the names on the list first, on `s` as it is written, and then by the
+ * shared rule on what they leave.
  */
 export function hideSecrets(s, { code = false } = {}) {
-  return hideAll(s, code).replace(REST_OF_PASSWORD, `//${HIDDEN}@`);
+  return [listed, secretName].reduce((left, rule) => hideAll(left, code, rule).replace(REST_OF_PASSWORD, `//${HIDDEN}@`), s);
 }
+const listed = (name, value) => floor(name) && !harmless(name, value);
 
 // What is left of a password after the first pass hid it only up to its first @ (//u:p@ss@host): the rest, up to
 // the last @ before a /, ? or #, as in //(hidden)@ss@host or //(hidden)@@x@host. It runs last and only takes text
 // away, so it never shows a word the other patterns hid, and an @ in a query or fragment is left alone.
 const REST_OF_PASSWORD = /\/\/\(hidden\)@(?:[^\s/?#@]*@)+/g;
 
-function hideAll(s, code) {
+function hideAll(s, code, secretName) {
   const out = s
     .replace(/\/\/[^\s/@]+@/g, `//${HIDDEN}@`)
-    .replace(/([?&][\w.-]+)=([^&#\s]*)/g, (all, name) => (SECRET.test(name) ? `${name}=${HIDDEN}` : all))
+    .replace(/([?&][\w.-]+)=([^&#\s]*)/g, (all, name, value) => (secretName(name, value) ? `${name}=${HIDDEN}` : all))
     .replace(BARE_JWT, HIDDEN)
-    .replace(QUOTED_PAIR, (all, quote, name) => (SECRET_NAME.test(name) ? `${quote}${name}=${HIDDEN}${quote}` : all))
-    .replace(NAME_VALUE, namedValue(2))
+    .replace(QUOTED_PAIR, (all, quote, name, value) => (secretName(name, floor(name) || secretKind(name) !== 'about' ? value : value.split(/\s/, 1)[0]) ? `${quote}${name}=${HIDDEN}${quote}` : all))
+    .replace(NAME_VALUE, namedValue(secretName, 2))
     .replace(AUTHORIZATION, (all, head, scheme, value) => (code || tokenLike(value) ? `${head}${scheme}${HIDDEN}` : all))
     .replace(BEARER, (all, head, value) => (code || tokenLike(value) ? `${head}${HIDDEN}` : all))
     .replace(FLAG_VALUE, (all, before, flag, gap, value) => (SECRET_FLAG.test(flag) && !/^--no-/i.test(flag) && (code || !plainWord(value)) ? `${before}${flag}${gap}${HIDDEN}` : all));
@@ -114,10 +121,10 @@ function hideAll(s, code) {
     .replace(NPM_SETTING, `$1${HIDDEN}`)
     .replace(USER_PASSWORD, `$1$2:${HIDDEN}`)
     .replace(MYSQL_PASSWORD, `$1${HIDDEN}`)
-    .replace(COOKIE, `$1${HIDDEN}`)
-    .replace(HEADER, (all, before, name, colon) => (SECRET_NAME.test(name) ? `${before}${name}${colon}${HIDDEN}` : all))
-    .replace(JSON_PAIR, (all, head, name) => (SECRET_NAME.test(name) ? `${head}"${HIDDEN}"` : all))
-    .replace(ESCAPED_JSON_PAIR, (all, head, name) => (SECRET_NAME.test(name) ? `${head}\\"${HIDDEN}\\"` : all));
+    .replace(COOKIE, (all, head) => (all.slice(head.length).trim() === HIDDEN ? all : `${head}${HIDDEN}`))
+    .replace(HEADER, (all, before, name, colon, value) => (secretName(name, value) ? `${before}${name}${colon}${HIDDEN}` : all))
+    .replace(JSON_PAIR, (all, head, name, value) => (secretName(name, value) ? `${head}"${HIDDEN}"` : all))
+    .replace(ESCAPED_JSON_PAIR, (all, head, name, value) => (secretName(name, value) ? `${head}\\"${HIDDEN}\\"` : all));
 }
 
 /** True when the first 16 kB of `text` are a JSON object with a vendor/package name string and a require or autoload key. */
@@ -158,7 +165,7 @@ export function fromComposer(text, limits, { title } = {}) {
     const w = words(v);
     return w ? t(w) : [];
   };
-  const code = (v) => (str(v) && meter.spend(str(v).length) ? [{ type: 'code', value: hideSecrets(str(v), { code: true }) }] : []);
+  const code = (v, hide = (s) => hideSecrets(s, { code: true })) => (str(v) && meter.spend(str(v).length) ? [{ type: 'code', value: hide(str(v)) }] : []);
   const list = (v) => (Array.isArray(v) ? (meter.spend(v.length) ? v.filter((x) => typeof x === 'string').join(', ') : '') : str(v));
   const section = (value, id) => {
     if (!meter.over) blocks.push({ type: 'heading', level: 2, ...(id ? { id } : {}), content: t(value) });
@@ -222,11 +229,11 @@ export function fromComposer(text, limits, { title } = {}) {
     const named = new Set(scripts.map(([k]) => k));
     const about = isObject(pkg['scripts-descriptions']) ? pkg['scripts-descriptions'] : null;
     // A command as code, or a link to the Scripts heading when it is @name of another script here.
-    const command = (c) => (/^@[^\s@]+$/.test(c) && named.has(c.slice(1)) ? [{ type: 'link', href: '#scripts', children: cell(c) }] : code(c));
+    const command = (c) => (/^@[^\s@]+$/.test(c) && named.has(c.slice(1)) ? [{ type: 'link', href: '#scripts', children: cell(c) }] : code(c, (s) => hideCommand(hideSecrets(s, { code: true }))));
     section('Scripts', 'scripts');
     table(['Script', 'Runs', ...(about ? ['About'] : [])], scripts, ([name, value]) => {
       const all = Array.isArray(value) ? (meter.spend(value.length) ? value : []) : [value];
-      const runs = SECRET.test(name) ? t(HIDDEN) : all.filter((c) => typeof c === 'string').flatMap((c, i) => [...(i ? t(', ') : []), ...command(c)]);
+      const runs = secretScript(name) ? t(HIDDEN) : all.filter((c) => typeof c === 'string').flatMap((c, i) => [...(i ? t(', ') : []), ...command(c)]);
       return [code(name), runs, ...(about ? [cell(Object.hasOwn(about, name) ? about[name] : '')] : [])];
     });
   }

@@ -16,12 +16,13 @@ export const format = {
   browser: true,
   read: hidesKeys((text, { name, limits } = {}) => fromPackageJson(text, limits, { title: stem(name) })),
   help: `An npm package.json (a .json whose root has name, version and scripts, dependencies, exports or bin; convert
---from packagejson) imports as a package reference doc: name and version as the title, the description first, then a
-facts table (license, homepage, repository, type, main, types, private, workspaces); Scripts as a table of each name
-and command, a pre or post script noted on its row; Commands from bin with their files; Exports as a table of subpath,
-condition and file, nested conditions flattened; Engines, OS and CPU as lines; and Dependencies, Dev dependencies, Peer
-dependencies and Optional dependencies as tables of package and range, sorted, each range as written (workspace: and
-file: ones never read). A URL's credentials and a secret-named NAME=value in a command show as (hidden). No script
-runs, no registry is asked and no dependency is resolved.`,
+--from packagejson) imports as a package reference doc: name and version as the title, the description first, then
+a facts table (license, homepage, repository, type, main, types, private, workspaces); Scripts as a table of each
+name and command, a pre or post script noted on its row; Commands from bin with their files; Exports as a table of
+subpath, condition and file, nested conditions flattened; Engines, OS and CPU as lines; and Dependencies, Dev
+dependencies, Peer dependencies and Optional dependencies as tables of package and range, sorted, each range as
+written (workspace: and file: ones never read). Passwords, tokens and keys show as (hidden) where a name, an
+address or their shape tells them, also in a command. No script runs, no registry is asked and no dependency is
+resolved.`,
   sample: '{"name": "@acme/lights", "version": "1.2.0", "description": "Turns the lights on.", "license": "MIT", "type": "module", "bin": {"lights": "./bin/lights.js"}, "scripts": {"pretest": "npm run build", "test": "node --test"}, "exports": {".": {"types": "./index.d.ts", "import": "./index.js"}}, "engines": {"node": ">=20"}, "dependencies": {"zod": "^3.23.0", "chalk": "^5.3.0"}}',
 };

@@ -8,8 +8,8 @@
 //          and its [group('…')] (a [private] recipe or one named _x is left out, as just --list does);
 //   both   variable assignments (=, :=, ::=, ?=, +=, != in make; := in just) with a # comment after or above
 //          as their help, and include, -include, import and mod lines, listed as words and never read.
-//          A variable or a just recipe parameter whose name holds KEY, TOKEN, SECRET or PASSWORD, or ends in
-//          PWD or PASS (secret-name.js), has its default shown as "(set)", and the password of a URL anywhere is shown as (hidden) (url-secret.js).
+//          A variable or a just recipe parameter whose name is a secret's (secret-floor.js) has its default shown as
+//          "(set)", and the password of a URL anywhere is shown as (hidden) (url-secret.js).
 // Written: the file name as the title; a Targets (or Recipes) table, one more under a heading for each group;
 // a Variables table; an Includes list. Recipe bodies (lines led by a tab, or in a justfile any indented line)
 // are never shown. Every line is charged to the import's work meter (import-work.js) before it is read, and
@@ -18,30 +18,39 @@
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
-import { shortSecret } from './secret-name.js';
-import { hideUrlPassword, maskedImport } from './url-secret.js';
+import { hideNote } from './masked-doc.js';
+import { ruleFor } from './secret-floor.js';
+import { secretKind } from './secret-name.js';
+
+const { secretSetting } = ruleFor('makefile');
 
 /** The work of one source line over its length. */
 export const LINE_WORK = 8;
 const CUT = "The rest of this file was not read: the import's work budget ran out.";
 
 // Every cell goes through these, so a URL's password is (hidden) wherever it is shown.
-const t = (value) => (value ? [{ type: 'text', value: hideUrlPassword(value) }] : []);
-const code = (value) => (value ? [{ type: 'code', value: hideUrlPassword(value) }] : []);
+const t = (value) => (value ? [{ type: 'text', value: hideNote(value) }] : []);
+const code = (value) => (value ? [{ type: 'code', value: hideNote(value) }] : []);
 const words = (s) => s.replace(/\s+/g, ' ').trim();
 const SPECIAL = /^\.[A-Z_]+$|^\.[^./\s]+\.[^./\s]+$/;
 const MAKE_SET = /^(?:(?:export|override|private)\s+)*([^\s:#=?+!$()]+)\s*(:::=|::=|:=|\?=|\+=|!=|=)/;
 const JUST_SET = /^(?:export\s+)?([A-Za-z_][\w-]*)\s*:=/;
 const MAKE_SKIP = /^(?:ifn?eq|ifn?def|else|endif|vpath|unexport|undefine)\b/;
 const JUST_SKIP = /^(?:set|alias|unexport)\s/;
-// A variable named so holds a secret: its default is shown as (set), as the Dockerfile import does.
-const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD/i;
-// A just recipe parameter as written, its default shown as (set) when its name (after a + * or $) is one of those.
+// A secret's default is shown as (set), as the Dockerfile import does. A just recipe parameter is shown as written,
+// its default as (set) when its name (after a + * or $) is a secret's.
 // Each is hidden on its own, so the , that joins them is never read as part of a name=value it follows.
-const secret = (name, value) => SECRET_NAME.test(name) || shortSecret(name, value);
 const paramOf = (p) => {
   const eq = p.indexOf('=');
-  return eq !== -1 && secret(p.slice(0, eq), p.slice(eq + 1)) ? `${p.slice(0, eq)}=(set)` : hideUrlPassword(p);
+  return eq !== -1 && secretSetting(p.slice(0, eq), p.slice(eq + 1)) ? `${p.slice(0, eq)}=(set)` : hideNote(p);
+};
+// `Password: x9…` or `"password": "x9…",` read as a rule: what stands after a secret's name is hidden when it looks like
+// a value, one that is quoted or of letters and digits, and no target or file. password: venv stays as written.
+const VALUE = /^(?:(["']).+\1,?|(?=\D*\d)(?=[^A-Za-z]*[A-Za-z])[^\s/.$%()*?]{6,}|(?=[^!@&^]*[!@&^])[^\s/$%()*?]+)$/;
+const depsOf = (name, deps, targets) => {
+  const words = [...deps].join(' ');
+  if (!/^s/.test(secretKind(name.replace(/^["']|["']$/g, '')))) return words;
+  return words.split(' ').map((d) => (VALUE.test(d) && !targets.has(d) ? '(hidden)' : d)).join(' ');
 };
 const shown = (value) => (value ? [{ type: 'text', value }] : []);
 
@@ -98,7 +107,7 @@ export const isJustfile = (name) => /(?:^|[/\\])\.?justfile$|\.just$/i.test(type
  * throws, runs nothing, reads no file and fetches nothing.
  */
 export function fromMakefile(text, limits, options = {}) {
-  return maskedImport(read, text, limits, options);
+  return read(text, limits, options);
 }
 
 function read(text, limits, { title, just = false } = {}) {
@@ -229,7 +238,7 @@ function read(text, limits, { title, just = false } = {}) {
   const table = (head, rows) => {
     if (rows.length && meter.spend((rows.length + 1) * head.length * CELL_WORK)) blocks.push({ type: 'table', head: head.map((h) => t(h)), rows });
   };
-  const rowOf = (name, r) => (just ? [code(name), t(r.help), shown(r.params), t([...r.deps].join(' '))] : [code(name), t(r.help), t([...r.deps].join(' ')), t(phony.has(name) ? 'yes' : '')]);
+  const rowOf = (name, r) => (just ? [code(name), t(r.help), shown(r.params), t(depsOf(name, r.deps, targets))] : [code(name), t(r.help), t(depsOf(name, r.deps, targets)), t(phony.has(name) ? 'yes' : '')]);
   const head = just ? ['Recipe', 'Help', 'Parameters', 'Dependencies'] : ['Target', 'Help', 'Prerequisites', 'Phony'];
   if (targets.size) {
     blocks.push({ type: 'heading', level: 1, content: t(just ? 'Recipes' : 'Targets') });
@@ -247,7 +256,7 @@ function read(text, limits, { title, just = false } = {}) {
   }
   if (vars.size && !meter.over) {
     blocks.push({ type: 'heading', level: 1, content: t('Variables') });
-    table(['Variable', 'Default', 'Help'], [...vars].map(([name, v]) => [code(name), v.value.length && secret(name, v.value.join(' ')) ? t('(set)') : code(v.value.join(' ')), t(v.help)]));
+    table(['Variable', 'Default', 'Help'], [...vars].map(([name, v]) => [code(name), v.value.length && secretSetting(name, v.value.join(' ')) ? t('(set)') : code(v.value.join(' ')), t(v.help)]));
   }
   if (includes.length && !meter.over && meter.spend(includes.length * CELL_WORK)) {
     blocks.push({ type: 'heading', level: 1, content: t('Includes') }, { type: 'paragraph', content: t('Listed as written; never read.') });

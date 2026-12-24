@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { withinBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { main } from './index.js';
 import { loadCommands } from './registry.js';
 import { number } from './shared.js';
@@ -92,10 +92,7 @@ const range = (row) => `${row.integer ? 'a whole number' : 'a number'} from ${ro
 async function call(args) {
   const r = { stdout: '', stderr: '' };
   const io = { stdout: (t) => void (r.stdout += t), stderr: (t) => void (r.stderr += t), readStdin: async () => doc, stdinIsTTY: false };
-  const started = process.cpuUsage();
   r.status = await main(args, io);
-  const { user, system } = process.cpuUsage(started);
-  r.cpu = user + system;
   return r;
 }
 
@@ -133,9 +130,10 @@ test('a value in range is taken, and the largest finishes within a second on a s
   for (const row of ROWS.filter((r) => !r.long)) {
     // The smallest warms the command's imports; the largest (1000000000 when there is no top) is timed.
     for (const v of [String(row.min), row.max === Infinity ? '1000000000' : String(row.max)]) {
-      const r = await call([row.command, ...row.args, `${row.flag}=${v}`]);
-      assert.ok(!r.stderr.includes(`${row.flag} takes`), `${row.command} ${row.flag}=${v}: ${r.stderr}`);
-      if (v !== String(row.min)) withinBudget(1000, r.cpu, `${row.command} ${row.flag}=${v}`);
+      const what = `${row.command} ${row.flag}=${v}`;
+      const run = () => call([row.command, ...row.args, `${row.flag}=${v}`]);
+      const r = await (v === String(row.min) ? run() : underBudget(1000, run, what, { clock: process.cpuUsage }));
+      assert.ok(!r.stderr.includes(`${row.flag} takes`), `${what}: ${r.stderr}`);
     }
   }
 });

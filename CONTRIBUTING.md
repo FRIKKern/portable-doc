@@ -29,7 +29,7 @@ A root test file sits directly in `scripts/` or `packages/<name>/`; the run look
 
 GitHub runs `npm run check` on every push to `main` and every pull request ([check workflow](.github/workflows/check.yml)), split into two parallel jobs: one runs `npm run check:fast` and half the root tests, the other the rest. The job named `check` is green only when both are. When the repository variable `USE_STUDIO_RUNNER` is `true`, pushes and pull requests from branches in this repository run on the owner's Mac Studio (self-hosted, label `studio-pd`); pull requests from forks run on GitHub's `ubuntu-latest`, need the owner's approval to run at all, and are refused by the Studio runners themselves if a fork's edited workflow asks for them. Setting the variable to `false` sends everything back to `ubuntu-latest`. A red run on `main` is fixed before anything else lands.
 
-A speed or growth test that reads over its bar is measured, never rerun away. Rerunning a shard that failed a CPU budget or a growth ratio (a test file using `scripts/lib/growth-ratio.mjs`, `cpu-budget.mjs`, `thread-cpu.mjs` or `cpu-reference.mjs`) does not turn it green by passing once more. The rerun times that test on the change's base and head, 7 pairs on the same runner, and stays red when head fails more runs than base, or takes 1.2 times base's time or more ([0024](docs/decisions/0024-a-rerun-measures-a-timing-failure.md)). A rerun after any other failure runs as before.
+A speed or growth test that reads over its bar is measured, never rerun away. It takes one more reading by itself before it fails, and names both ([0025](docs/decisions/0025-a-cpu-budget-reads-twice.md)), so time work with `underBudget` that does the same each time: input the work edits is built in its `before`. Rerunning a shard that failed a CPU budget or a growth ratio (a test file using `scripts/lib/growth-ratio.mjs`, `cpu-budget.mjs`, `thread-cpu.mjs` or `cpu-reference.mjs`) does not turn it green by passing once more. The rerun times that test on the change's base and head, 7 pairs on the same runner, and stays red when head fails more runs than base, or takes 1.2 times base's time or more ([0024](docs/decisions/0024-a-rerun-measures-a-timing-failure.md)). A rerun after any other failure runs as before.
 
 ## Run it
 
@@ -82,7 +82,12 @@ fixture in `scripts/fixtures/import-secrets/`, where tokens, passwords, keys, au
 credentials are planted (`@@name@@`, from `planted.mjs`), and fails when a planted value, or a key or token
 `redact` finds, is in the import. A new format brings `<id>.<ending>` there, planting a secret in each place it
 can carry one, or a line in `as-written.json` saying it keeps text as written and promises to hide nothing.
-Hide a secret as the format's other hidden values are, never by a second redaction list of its own.
+Ask `packages/text/secret-name.js` whether a name is a secret's, or `ruleFor` in `secret-floor.js` for a format that has a
+list of names there (a list only grows), and give the finished doc to `hidesKeys`; never keep a redaction of the
+format's own. `scripts/import-table.test.mjs` runs one set of made-up
+secrets and one set of ordinary values through the imports of settings files: a new one brings a line in
+`scripts/fixtures/import-table.mjs`, saying how it writes a setting, a value, a command and a note. The imports of
+`.http` files, Postman, Insomnia, Bruno and HAR have rules of their own (`hidesByOwnRules`) and are not in it.
 
 `packages/cli/import-formats-folder.test.mjs` fails on a format listed by hand, and
 `import-formats-order.test.mjs` on a change to how an older format's ending is told apart. Still shared:

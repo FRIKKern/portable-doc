@@ -20,7 +20,8 @@ exclude, files or references; convert --from tsconfig) imports as a settings doc
 and /* */ comments and trailing commas are allowed; a comment on its own line above an option is that option's
 note. extends is a line, never read; the compiler options are tables grouped by purpose (Type checking, Modules,
 Emit, Language, Projects, Other), each option with its value and, for the most used ones, what it does in plain
-words; paths is a table of alias and targets; include, exclude and files are lists; references is a list of
-paths, never read. tsc never runs and no other file is read.`,
+words; paths is a table of alias and targets; include, exclude and files are lists; references is a list of paths,
+never read. Passwords, tokens and keys show as (hidden) where a name, an address or their shape tells them. tsc
+never runs and no other file is read.`,
   sample: '{\n  "extends": "./tsconfig.base.json",\n  "compilerOptions": {\n    // Catch more mistakes.\n    "strict": true,\n    "module": "nodenext",\n    "outDir": "dist",\n    "paths": { "@app/*": ["src/*"] },\n  },\n  "include": ["src"],\n}\n',
 };

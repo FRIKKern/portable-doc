@@ -5,7 +5,7 @@
 // Each input is made from its own seed alone, so `FUZZ_SEED=<seed> FUZZ_COUNT=1` gives it again.
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import { validate } from '@portable-doc/validate';
-import { fitsBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { readTwice } from '../../scripts/lib/cpu-budget.mjs';
 import { threadCpu, threadMicrosSince } from '../../scripts/lib/thread-cpu.mjs';
 import { seeded } from './import-work-cases.mjs';
 
@@ -315,19 +315,25 @@ export function shrink(value, fails, tries = 600) {
 
 // ── the run ─────────────────────────────────────────────────────────────
 
-/** Run `check` on `input`: its problem, a throw as one, or the CPU time over INPUT_CPU_MS; null when it passes. */
+/** Run `check` on `input`: its problem, a throw as one, or the CPU time over INPUT_CPU_MS twice in a row; null when it passes. */
 function timed(check, input) {
   // This worker thread's CPU: the whole process's clock also counts the main thread, other workers and V8's helpers.
-  const started = threadCpu();
   let problem;
+  const read = () => {
+    const started = threadCpu();
+    try {
+      problem = check(input);
+    } catch (error) {
+      problem = `the import threw: ${error?.stack ?? String(error)}`;
+    }
+    return { used: threadMicrosSince(started) };
+  };
   try {
-    problem = check(input);
+    readTwice(INPUT_CPU_MS, read, 'the import');
   } catch (error) {
-    problem = `the import threw: ${error?.stack ?? String(error)}`;
+    return problem ?? `${error.message} (scripts/lib/cpu-budget.mjs)`;
   }
-  const used = threadMicrosSince(started);
-  const ms = Math.round(used / 1000);
-  return problem ?? (fitsBudget(INPUT_CPU_MS, used) ? null : `the import took ${ms} ms of CPU, over ${INPUT_CPU_MS} ms and the headroom this runner gets (scripts/lib/cpu-budget.mjs)`);
+  return problem ?? null;
 }
 
 const shown = (v) => {

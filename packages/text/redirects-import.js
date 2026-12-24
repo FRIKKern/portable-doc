@@ -5,7 +5,7 @@
 // none; a trailing ! forces it) and conditions (Country=, Language=, Role=, Cookie=). # lines right above a rule
 // are its note. Written under the file name: a line saying the first match wins, then one table in file order
 // of source, destination (an external one a link through safeUrl), status in words, forced, conditions and
-// note (with splat and placeholder use). A value whose name holds KEY, TOKEN, SECRET or PASSWORD, a cookie's
+// note (with splat and placeholder use). A value whose name is a secret's (secret-floor.js), a cookie's
 // value and the user and password in a URL are shown as (hidden). Notices: a rule shadowed by an earlier one
 // with the same source and no conditions, a status Netlify does not accept, and a line with no destination.
 // Every line, word and row is drawn from the import's work meter (import-work.js) before it is read or
@@ -13,7 +13,10 @@
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
+import { ruleFor } from './secret-floor.js';
 import { safeUrl } from './util.js';
+
+const { secretName } = ruleFor('redirects');
 
 /** The work of one line or one word over its length. */
 export const ITEM_WORK = 8;
@@ -26,7 +29,6 @@ export const SYNTAX = 'redirects_syntax';
 export const HIDDEN = '(hidden)';
 const CUT = "The rest of this file was not read: the import's work budget ran out.";
 const FIRST = 'Rules apply top to bottom: the first rule that matches a request wins.';
-const SECRET = /KEY|TOKEN|SECRET|PASSWORD/i;
 const ABSOLUTE = /^[a-z][\w+.-]*:\/\//i;
 const STATUS_WORD = /^(\d{3})(!?)$/;
 const STATUSES = {
@@ -46,8 +48,8 @@ const t = (value) => (value ? [{ type: 'text', value }] : []);
 const code = (value) => (value ? [{ type: 'code', value }] : []);
 const para = (value) => ({ type: 'paragraph', content: t(value) });
 
-/** `name=value` with the value hidden when the name holds KEY, TOKEN, SECRET or PASSWORD. */
-const pair = (word) => word.replace(/^([^=]*)=([^]*)$/, (all, name, value) => (SECRET.test(name) && value ? `${name}=${HIDDEN}` : all));
+/** `name=value` with the value hidden when the name is a secret's (secret-floor.js). */
+const pair = (word) => word.replace(/^([^=]*)=([^]*)$/, (all, name, value) => (value && secretName(name, value) ? `${name}=${HIDDEN}` : all));
 // A ? or & and the name after it, then its = and value when the name ends at an = (not at &, # or the end).
 // The = part is optional so a name with no = after it is passed over in one match: a required = left each
 // ? or & of a long run with none to scan the rest of the run again, a square on a hostile address.
@@ -56,7 +58,7 @@ const QUERY_PAIR = /([?&])([^=&#]*)(=([^&#]*))?/g;
 const hideUrl = (url) =>
   url
     .replace(/^([a-z][\w+.-]*:\/\/)[^/@?#]*@/i, `$1${HIDDEN}@`)
-    .replace(QUERY_PAIR, (all, sep, name, eq, value) => (eq !== undefined && SECRET.test(name) && value ? `${sep}${name}=${HIDDEN}` : all));
+    .replace(QUERY_PAIR, (all, sep, name, eq, value) => (eq !== undefined && value && secretName(name, value) ? `${sep}${name}=${HIDDEN}` : all));
 /** A condition as shown: a cookie's names kept and any value after them hidden, a secret-named value hidden. */
 const condition = (word) => (/^cookie=/i.test(word) ? word.replace(/^([^=]*=)([^]*)$/, (all, key, list) => key + list.split(',').map((c) => c.replace(/=.*$/, `=${HIDDEN}`)).join(',')) : pair(word));
 
@@ -76,9 +78,13 @@ function uses(source, query, to, meter) {
   if (source.includes('*')) out.push(/:splat\b/.test(to) ? 'the * splat goes on as :splat' : 'the * splat is not passed on');
   const kept = [];
   const lost = [];
-  for (const name of new Set(Array.from(`${source} ${query.join(' ')}`.matchAll(/:([A-Za-z_]\w*)/g), (m) => m[1]))) {
+  const placeholders = (text) => new Set(Array.from(text.matchAll(/:([A-Za-z_]\w*)/g), (m) => m[1]));
+  // One in a secret's value is named only when the destination has it too.
+  const shown = placeholders(`${source} ${query.map(pair).join(' ')}`);
+  for (const name of placeholders(`${source} ${query.join(' ')}`)) {
     if (!meter.spend(ITEM_WORK + to.length)) return null;
-    (new RegExp(`:${name}\\b`).test(to) ? kept : lost).push(`:${name}`);
+    const used = new RegExp(`:${name}\\b`).test(to);
+    if (used || shown.has(name)) (used ? kept : lost).push(`:${name}`);
   }
   if (kept.length) out.push(`${kept.join(', ')} passed on`);
   if (lost.length) out.push(`${lost.join(', ')} not used`);

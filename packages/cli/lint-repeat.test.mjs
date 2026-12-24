@@ -53,31 +53,41 @@ test('__proto__ and constructor are words like any other', () => {
 // Each was squared before: the last copy found by /\S+$/ from every character of the match, each match's leaf by
 // a scan of every leaf, each cut by a walk of every leaf and a copy of the whole leaf, and each empty leaf by an
 // indexOf and a splice of the whole list.
+/** What fixRepeats, inside its budget, gives on `build()`'s blocks, and those blocks: it edits them, so each run gets new ones. */
+function fixedInTime(build) {
+  let blocks;
+  const before = () => {
+    blocks = build();
+  };
+  const fixes = underBudget(250, () => fixRepeats(blocks), 'fixRepeats', { before });
+  return { fixes, blocks };
+}
+
 test('a long doubled word is read and fixed in linear time', () => {
   const word = 'a'.repeat(80000);
   assert.equal(underBudget(250, () => repeatProblems([para(text(`${word} ${word}`))])).length, 1);
-  const blocks = [para(text(`${word} ${word}`))];
-  assert.equal(underBudget(250, () => fixRepeats(blocks)).length, 1);
+  const { fixes, blocks } = fixedInTime(() => [para(text(`${word} ${word}`))]);
+  assert.equal(fixes.length, 1);
   assert.equal(blocks[0].content[0].value, word);
 });
 
 test('many leaves with a pair each are read and fixed in linear time', () => {
   const many = () => [para(...Array.from({ length: 80000 }, () => text('the the x ')))];
   assert.equal(underBudget(250, () => repeatProblems(many())).length, 80000);
-  const blocks = many();
-  assert.equal(underBudget(250, () => fixRepeats(blocks)).length, 80000);
+  const { fixes, blocks } = fixedInTime(many);
+  assert.equal(fixes.length, 80000);
   assert.deepEqual(new Set(blocks[0].content.map((n) => n.value)), new Set(['the x ']));
 });
 
 test('many pairs in one leaf are fixed in linear time', () => {
-  const blocks = [para(text('the the x '.repeat(80000)))];
-  assert.equal(underBudget(250, () => fixRepeats(blocks)).length, 80000);
+  const { fixes, blocks } = fixedInTime(() => [para(text('the the x '.repeat(80000)))]);
+  assert.equal(fixes.length, 80000);
   assert.equal(blocks[0].content[0].value, 'the x '.repeat(80000));
 });
 
 test('many leaves left empty are taken out in linear time', () => {
-  const blocks = [para(...Array.from({ length: 40000 }, (_, i) => (i % 2 ? text(' the x ', ['strong']) : text('the'))))];
-  assert.equal(underBudget(250, () => fixRepeats(blocks)).length, 20000);
+  const { fixes, blocks } = fixedInTime(() => [para(...Array.from({ length: 40000 }, (_, i) => (i % 2 ? text(' the x ', ['strong']) : text('the'))))]);
+  assert.equal(fixes.length, 20000);
   assert.equal(blocks[0].content.length, 20000);
   assert.deepEqual(blocks[0].content[0], text('the x ', ['strong']));
 });

@@ -18,8 +18,11 @@
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { maskDoc } from './masked-doc.js';
+import { harmless, ruleFor } from './secret-floor.js';
 import { maskedImport } from './url-secret.js';
 import { safeUrl } from './util.js';
+
+const { floor, secretSetting } = ruleFor('caddyfile');
 
 /** The work of one token over its length. */
 export const TOKEN_WORK = 8;
@@ -31,7 +34,6 @@ export const HIDDEN = '(hidden)';
 const CUT = "The rest of this Caddyfile was not read: the import's work budget ran out.";
 // Blanks; a line end; a comment; a quote opening a token; a word.
 const TOKEN = /([^\S\n]+)|(\n)|#([^\n]*)|(["`])|([^\s"`#]\S*)/y;
-const SECRET = /key|token|secret|password/i;
 const CONTAINERS = new Set(['handle', 'handle_path', 'route', 'handle_errors']);
 // A placeholder: no password to hide.
 const PLACEHOLDERS = /^(?:\{(?:\$|env\.|file\.|vars\.|http\.)[\w./-]+\})+$/;
@@ -117,13 +119,20 @@ function parse(tokens, meter) {
 const matcherOf = (d) => (/^[@/*]/.test(d.args[0] ?? '') && (d.args.length > 1 || !NEEDS_TARGET.has(d.name)) ? d.args[0] : '');
 
 const AUTH_HEADER = /^[+-]?(authorization|cookie|proxy-authorization|set-cookie)$/i;
+// What sets a name to a value: header X-Api-Key x, header_up -Cookie, env DB_PASSWORD x, vars token x.
+const NAMES_A_VALUE = /header|^(?:env|vars|query|set)$/;
 
 /** A directive's arguments as inline nodes, with secret values hidden. */
 function shown(name, args) {
-  if (SECRET.test(name)) return t(HIDDEN);
+  if (floor(name) && !harmless(name, args.join(' '))) return t(HIDDEN);
+  const secret = (named, value) => !PLACEHOLDERS.test(value) && secretSetting(named, value);
+  // These are directives of their own, and set no secret.
+  if (!/^(?:forward_auth|authorize|authenticate|authentication|authorization|session|cookies?)$/.test(name) && secret(name, args.join(' '))) return t(HIDDEN);
   if (name === 'dns' || name === 'acme_dns') return [...code(args[0] ?? ''), ...t(args.length > 1 ? ` ${HIDDEN}` : '')];
+  const at = NAMES_A_VALUE.test(name) ? args.findIndex((a) => /^[+?>-]?[A-Za-z_][\w.-]*$/.test(a)) : -1;
   const auth = args.findIndex((a) => AUTH_HEADER.test(a));
   if (auth >= 0 && /header/.test(name)) return [...code(args.slice(0, auth + 1).join(' ')), ...t(` ${HIDDEN}`)];
+  if (at !== -1 && secret(args[at], args.slice(at + 1).join(' '))) return [...code(args.slice(0, at + 1).join(' ')), ...t(` ${HIDDEN}`)];
   return code(args.join(' '));
 }
 

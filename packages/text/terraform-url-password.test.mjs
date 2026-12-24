@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // fromTerraform shows a password in an address hidden, wherever the doc shows the address, and changes nothing else: the
-// masking reads the finished doc only (masked-doc.js). URL masking that cannot finish is a usage failure, never a throw
-// (decision 0022). Synthetic values only.
+// masking reads the finished doc only (masked-doc.js). A text of any size is read (decision 0025). Synthetic values only.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
@@ -68,6 +67,8 @@ test('a long address and many addresses are read in linear time', () => {
   for (const text of [`https://bob:${'x'.repeat(1_000_000)}@h.example.test`, 'https://a:b@h/x?token=q '.repeat(40_000), 'https://a:b@h/x?token=q|'.repeat(40_000)]) underBudget(500, () => at(PLACES[2], text));
 });
 
-test('URL masking that cannot finish is a usage failure, not a throw (decision 0022)', () => {
-  assert.deepEqual(at(PLACES[4], `https://a:b@h/${'a'.repeat(2_000_001)}`), { doc: null, notices: [], failure: { kind: 'usage', message: 'URL masking could not finish' } });
+test('a text longer than the shared masking takes is read, its password hidden (decision 0025)', () => {
+  const result = at(PLACES[4], `https://a:b@h/${'a'.repeat(2_000_001)}`);
+  assert.equal(result.failure, undefined);
+  assert.ok(!JSON.stringify(result.doc).includes('a:b@') && JSON.stringify(result.doc).includes('(hidden)@h/'));
 });

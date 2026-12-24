@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { withinBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { completionScript } from './commands/completion.js';
 import { MAX_ANCHORS, completions, docPaths } from './completion-dynamic.js';
 import { main } from './index.js';
@@ -93,11 +93,8 @@ test('10,000 docs list within the time budget', async () => {
     fs.mkdirSync(path.join(big, `f${f}`));
     for (let d = 0; d < 100; d++) fs.writeFileSync(path.join(big, `f${f}`, `d${d}.json`), '{"blocks":[]}');
   }
-  const started = process.cpuUsage();
-  const found = await docPaths('', big);
-  const { user, system } = process.cpuUsage(started);
+  const found = await underBudget(300, () => docPaths('', big), '10,000 docs', { clock: process.cpuUsage });
   assert.equal(found.length, 10000);
-  withinBudget(300, user + system, '10,000 docs');
 });
 
 test('the bash, zsh and fish scripts call __complete for the doc commands and the ids they do not hold', async () => {

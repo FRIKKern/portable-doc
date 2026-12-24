@@ -134,6 +134,15 @@ test('a variable named for a token, key, secret or password has its default show
   for (const gone of ['abc123', 'hunter2', 'k1', 's3cr3t']) assert.equal(all.includes(gone), false, gone);
 });
 
+test('a line of another settings file in a Makefile or a justfile goes by its own name', () => {
+  const text = 'Password: Sommer1x\n\n"apiKey": "Sommer2x",\n\nurl = https://ada:Sommer3x@h.example.com/y\n\npassword: venv login2 keys/a1.pem\n\nsecrets: build.v2 $(OUT2) login2\n\nlogin2: clean\n';
+  for (const just of [false, true]) {
+    const all = JSON.stringify(fromMakefile(text, undefined, { just }).doc);
+    assert.equal(all.includes('Sommer'), false, all);
+    for (const kept of just ? ['venv login2 keys/a1.pem', 'build.v2 $(OUT2) login2', 'h.example.com/y'] : ['venv', 'login2', 'keys/a1.pem', 'build.v2', '$(OUT2)', 'h.example.com/y']) assert.ok(all.includes(kept), `${kept} ${all}`);
+  }
+});
+
 test('the format takes .mk and .just files, and a file named Makefile or justfile through its reader', () => {
   assert.equal(formatOf('build.mk', MAKEFILE)?.id, 'makefile');
   assert.equal(formatOf('tasks.just', JUSTFILE)?.id, 'makefile');
@@ -167,10 +176,6 @@ test('100,000 targets, a 5 MB line continued by \\ 50,000 times and 20,000 neste
     assert.equal(notices.at(-1)?.code, 'import_work_spent', name);
     assert.equal(short(doc.blocks.at(-1)), "The rest of this file was not read: the import's work budget ran out.", name);
   }
-  // The importer can admit a field larger than the masking budget.
-  assert.deepEqual(underBudget(1000, () => fromMakefile(CASES.continued)), {
-    doc: null, notices: [], failure: { kind: 'usage', message: 'URL masking could not finish' },
-  });
-  for (const text of [CASES.targets, CASES.nested, CASES.continued.slice(0, 1_900_000)])
+  for (const text of Object.values(CASES))
     assert.ok(validate(underBudget(1000, () => fromMakefile(text)).doc).ok);
 });

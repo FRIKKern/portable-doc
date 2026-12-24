@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // fromPyRequirements shows a password in an address hidden in its doc and its notices. What is found in a name, a host
 // or a list is hidden as the file is read, then the finished doc is masked (masked-doc.js), and what was hidden stays
-// hidden. A file with no password in an address reads as it did. URL masking that cannot finish is a usage failure,
-// never a throw (decision 0022). Synthetic values only.
+// hidden. A file with no password in an address reads as it did. A text of any size is read (decision 0025). Synthetic values only.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
@@ -106,6 +105,8 @@ test('a long address and many addresses are read in linear time', () => {
   for (const piece of [',', ',a', '://', ',a://b:c', '@', 'a', ',a@']) for (const place of ['pkg==1\n    # via §', 'pkg[§]==1', '§', '-i §']) underBudget(500, () => at(place, `https://a:b@h/${piece.repeat(1_000_000 / piece.length)}`));
 });
 
-test('URL masking that cannot finish is a usage failure, not a throw (decision 0022)', () => {
-  assert.deepEqual(at('pkg==1 # §', `https://a:b@h/${'a'.repeat(2_000_001)}`), { doc: null, notices: [], failure: { kind: 'usage', message: 'URL masking could not finish' } });
+test('a text longer than the shared masking takes is read, its password hidden (decision 0025)', () => {
+  const result = at('pkg==1 # §', `https://a:b@h/${'a'.repeat(2_000_001)}`);
+  assert.equal(result.failure, undefined);
+  assert.ok(!JSON.stringify(result.doc).includes('a:b@') && JSON.stringify(result.doc).includes('(hidden)@h/'));
 });

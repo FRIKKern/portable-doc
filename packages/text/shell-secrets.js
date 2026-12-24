@@ -4,6 +4,7 @@
 // rescan it. Only whole values are hidden, as "(hidden)"; every other character is kept as written. Used by the
 // systemd import for Exec lines, Environment values and other key values; nothing is run or expanded.
 
+import { ruleFor } from './secret-floor.js';
 import { readJsonTokens } from './url-mask-readers.js';
 import { MaskingRefused } from './url-mask-map.js';
 import { candidates, commandTokens, Origins, wordRange } from './url-mask-shell.js';
@@ -18,10 +19,6 @@ const SECRET_PART = ['password', 'passwd', 'passphrase', 'secret', 'apikey', 'cr
 // A flag that names where a secret is, or switches one off, not the secret itself.
 const NOT_A_VALUE = new Set(['file', 'path', 'dir', 'stdin', 'env', 'name', 'id', 'length', 'type', 'prompt', 'helper', 'command', 'cmd']);
 const PASS_THROUGH = new Set(['pass-through', 'passthrough', 'bypass', 'cache-key', 'sort-key', 'partition-key', 'primary-key', 'routing-key', 'hash-key', 'range-key']);
-// An environment name whose value is a secret.
-const SECRET_NAME = /KEY|TOKEN|SECRET|PASSW|PASSPHRASE|(?:^|_)PASS(?:$|_)|(?:^|_)PWD(?:$|_)|AUTH(?!ORS?(?:$|_))|COOKIE|SESSION|SESSID|CREDENTIAL|PRIVATE|SID(?:$|_)|(?:^|_)PAT(?:$|_)/i;
-// A header whose value is a secret.
-const SECRET_HEADER = /^(?:authorization|proxy-authorization|cookie|set-cookie)$|key|token|secret|passw|auth/i;
 // Commands whose -p is a flag of its own, never a password (mkdir -p, cp -p, ssh -p 2222, docker -p 8080:80), unless a
 // mysql-family command comes later in the same command (docker exec db mysql -pX).
 // Judged by the name the -p comes right after (mkdir -p, ssh -p), never by the line's first command: java -jar a.jar
@@ -32,6 +29,8 @@ const P_UPPER_FLAG = new Set(['ssh', 'scp', 'sftp', 'docker', 'podman', 'rsync',
 const MYSQL = new Set(['mysql', 'mysqldump', 'mysqladmin', 'mysqlimport', 'mysqlshow', 'mariadb', 'mariadb-dump', 'mariadb-admin', 'sshpass']);
 // A -p value that is a flag cluster (-pv, -pr) or a port (-p2222, -p 8080:80, -p 53/udp), never a password.
 const P_SAFE_VALUE = /^(?:[A-Za-z]{1,3}|\d+(?::\d+){0,2}(?:\/\w+)?)$/;
+// And in the commands of the imports that share the rule, but systemd's (`known`), a folder or a file here (-p ., -p tsconfig.json).
+const P_PLACE = /^(?:\.{1,2}(?:\/[\w./-]*)?|[\w./-]+\.(?:json|ya?ml|toml|xml|ini|conf|cfg|m?[jt]s))$/;
 // Short flags whose value is a password for these commands only (-P is a port or a switch elsewhere).
 const SHORT_SECRET = { '-a': new Set(['redis-cli', 'keydb-cli']), '-P': new Set(['mosquitto_pub', 'mosquitto_sub', 'sqlcmd', 'bcp', 'zip', 'unzip', 'ldapsearch', 'ldapmodify']), '-w': new Set(['ldapsearch', 'ldapmodify', 'ldapadd', 'ldapdelete']), '-k': new Set(['openssl']), '-N': new Set(['ssh-keygen']) };
 // Short flags whose value is user:password for these commands (curl -u, curl -U and httpie -a).
@@ -41,10 +40,12 @@ const SHELLS = new Set(['sh', 'bash', 'dash', 'zsh', 'ksh', 'ash']);
 const SEPARATORS = new Set(['&&', '||', ';', '|', '&']);
 // The tables a command's names are looked up in, by label: a name seen once marks its label for the whole command, so
 // each word is judged in constant time however many names came before it.
-const TABLES = { mysql: MYSQL, cookie: COOKIE_FLAG, '-u': USER_FLAG['-u'], '-U': USER_FLAG['-U'], '-a user': USER_FLAG['-a'], '-a': SHORT_SECRET['-a'], '-P': SHORT_SECRET['-P'], '-w': SHORT_SECRET['-w'], '-k': SHORT_SECRET['-k'], '-N': SHORT_SECRET['-N'], login: new Set(['login']), htpasswd: new Set(['htpasswd']), env: new Set(['docker', 'podman', 'nerdctl', 'kubectl']) };
+const TABLES = { mysql: MYSQL, cookie: COOKIE_FLAG, '-u': USER_FLAG['-u'], '-U': USER_FLAG['-U'], '-a user': USER_FLAG['-a'], '-a': SHORT_SECRET['-a'], '-P': SHORT_SECRET['-P'], '-w': SHORT_SECRET['-w'], '-k': SHORT_SECRET['-k'], '-N': SHORT_SECRET['-N'], login: new Set(['login', 'mongo', 'mongosh', 'mongodump', 'mongorestore', 'mongoexport', 'mongoimport', 'mongostat', 'mongotop']), htpasswd: new Set(['htpasswd']), env: new Set(['docker', 'podman', 'nerdctl', 'kubectl']) };
 // Each name's labels, looked up once per word.
 const LABELS = new Map();
 for (const [label, names] of Object.entries(TABLES)) for (const name of names) LABELS.set(name, [...(LABELS.get(name) ?? []), label]);
+// A value that only names a variable.
+const VARIABLE = /^\$(?:\w+|\{[^{}]*\}|\([\w.-]+\))$/;
 const WRAPPERS = /^(?:env|exec|sudo|nohup|doas|nice|timeout|flock|chroot|setsid|stdbuf|ionice|runuser|su)$/;
 const flagTail = (name) => name.slice(Math.max(name.lastIndexOf('-'), name.lastIndexOf('_')) + 1);
 
@@ -58,8 +59,13 @@ export function secretFlag(name) {
   return SECRET_LAST.has(last) || SECRET_PART.some((p) => n.includes(p)) || n.includes('api-key') || n.includes('api_key') || /[a-z0-9](?:Token|Password|Passwd|Secret|Key|Pat|Auth)$/.test(name);
 }
 
-/** Whether an environment or option name carries a secret value. */
-export const secretName = (name) => SECRET_NAME.test(name);
+// Whether an environment or option name, or a header's, carries a secret value (secret-floor.js).
+const LISTED = { ...ruleFor('shell'), secretHeader: ruleFor('shell header').secretName };
+// A command of an import that has had no list for commands goes by the shared rule alone (`known`).
+const SHARED = { ...ruleFor('command'), secretHeader: ruleFor('command').secretName };
+let names = LISTED; // for the command being read
+export const secretName = (name, value) => names.secretName(name, value);
+
 
 // A letter, digit or _ cannot come right before a JWT (a - may, as in -eyJ... after a flag).
 const isNameChar = (c) => (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c === 95;
@@ -162,17 +168,29 @@ export function shellWords(line) {
  * -D...password=X, a user:password (-u, -U, --user, httpie -a), a cookie (-b, --cookie), a secret header's value
  * (-H "Authorization: Bearer X"), a -p password (mysql -pX, an app's -p X; not mkdir -pv or ssh -p2222), redis-cli -a,
  * a secret NAME=value (env DB_PASS=X), a word holding a JWT, a URL's user and password, and the same inside a shell
- * script (sh -c, bash -lc, env -S). `depth` stops a script nested three deep.
+ * script (sh -c, bash -lc, env -S). `depth` stops a script nested three deep. `known`: a -p is a password only after a
+ * command whose -p is one, for commands of every kind (next dev -p 3000, find -print), and a host with a port or a
+ * query is told from a user (`hosts`).
  */
-export function hideShellSecrets(line, depth = 0, systemd = false) {
+export function hideShellSecrets(line, depth = 0, systemd = false, known = false) {
+  const before = names;
+  names = known ? SHARED : LISTED;
+  try {
+    return readShell(line, depth, systemd, known);
+  } finally {
+    names = before;
+  }
+}
+
+function readShell(line, depth, systemd, known) {
   if (line.length > 2_000_000) throw new MaskingRefused('masking_limit');
   const words = shellWords(line);
   const tokens = depth ? [] : commandTokens(line, words, systemd);
-  if (!tokens.length) return previousShell(line, depth, words);
+  if (!tokens.length) return previousShell(line, depth, words, undefined, undefined, known);
   try {
     const trace = new Origins(line.length);
     const counted = new Set();
-    const prior = previousShell(line, depth, words, trace, counted);
+    const prior = previousShell(line, depth, words, trace, counted, known);
     const { shown, added } = trace.finish(line.length, prior.text, tokens);
     for (const [, , id] of added) counted.add(tokens[id - 1].word);
     return { text: shown, hidden: counted.size };
@@ -180,7 +198,7 @@ export function hideShellSecrets(line, depth = 0, systemd = false) {
     if (!(error instanceof MaskingRefused && error.code === 'masking_boundary')) throw error;
     // Projection is optional. Retry the untouched legacy decisions without
     // any mapping so ambiguity cannot turn into a document refusal.
-    return previousShell(line, depth, words);
+    return previousShell(line, depth, words, undefined, undefined, known);
   }
 }
 
@@ -189,7 +207,7 @@ export function hideSystemdText(value, environment) {
   return environment ? previousShell(value, 0) : valueSecrets(value, []);
 }
 
-function previousShell(line, depth, words = shellWords(line), trace, counted) {
+function previousShell(line, depth, words = shellWords(line), trace, counted, known = false, hosts = known) {
   const maps = new Map();
   function origin(k) {
     if (!trace || !words[k]) return;
@@ -200,6 +218,7 @@ function previousShell(line, depth, words = shellWords(line), trace, counted) {
   let hidden = 0;
   // Simple rules replace one suffix. Multi-edit rules pass their map.
   const set = (k, text, mapped = false) => {
+    if (text === words[k].value) return; // hidden already
     if (trace) counted.add(wordRange(words[k]));
     if (trace && !mapped) origin(k).edit([[text.length - HIDDEN.length, origin(k).map.length]]);
     if (!replace.has(k)) hidden++;
@@ -210,7 +229,7 @@ function previousShell(line, depth, words = shellWords(line), trace, counted) {
     // No projection inside scripts. Drop all provisional grants if the
     // legacy pass classified a word as a script.
     if (trace) throw new MaskingRefused('masking_boundary');
-    const inner = previousShell(value, depth + 1);
+    const inner = previousShell(value, depth + 1, undefined, undefined, undefined, known, hosts);
     if (inner.hidden) {
       set(k, `'${inner.text.replace(/'/g, "'\\''")}'`, true);
       hidden += inner.hidden - 1;
@@ -267,7 +286,7 @@ function previousShell(line, depth, words = shellWords(line), trace, counted) {
       const last = flagTail(name);
       if (name === 'user' || name === 'proxy-user') take(value === undefined ? value : userPassword(value));
       else if (name === 'env' || name === 'build-arg' || name === 'set-env') take(value === undefined ? value : namedPair(value));
-      else if (ADDRESS_LAST.has(last)) take(value === undefined ? value : userAtHost(urlCredentialsBase(value, map, offset), map, offset), true);
+      else if (ADDRESS_LAST.has(last)) take(value === undefined ? value : userAtHost(urlCredentialsBase(value, map, offset, hosts), map, offset), true);
       else if (name === 'cookie') take(HIDDEN);
       else if (name === 'header') take(value === undefined ? value : header(value, map, offset), true);
       // A --key or --tls-key that names a file (/etc/k, ./k) is a path, not the key.
@@ -324,14 +343,14 @@ function previousShell(line, depth, words = shellWords(line), trace, counted) {
         if (words[k + off]) set(k + off, HIDDEN), (k += off);
       }
       else if (flag === '-P' && v === '-P' && !P_UPPER_FLAG.has(command) && nextValue !== undefined && !nextValue.startsWith('-') && !/^\d+$/.test(nextValue)) take(HIDDEN);
-      else if (flag === '-p' && (has('mysql') || has('login') || !P_FLAG.has(lastName)) && value !== undefined && !value.startsWith('-') && !P_SAFE_VALUE.test(value)) take(HIDDEN);
+      else if (flag === '-p' && (has('mysql') || has('login') || (!known && !P_FLAG.has(lastName))) && !(known && VARIABLE.test(value ?? '')) && value !== undefined && !value.startsWith('-') && !P_SAFE_VALUE.test(value) && !(known && P_PLACE.test(value))) take(HIDDEN);
       else if (shell && v.length <= 16 && v.includes('c') && /^-[A-Za-z]+$/.test(v) && next) script(k + 1, nextValue), k++;
       else if (flag === '-S' && lastName === 'env' && next) script(k + 1, nextValue), k++;
       // -o username=u,password=X / -opassword=X: a flag's value holding pairs.
       else if (joined.includes('=') || (!joined && nextValue !== undefined && nextValue.includes('='))) take(hidePairs(joined || nextValue, map, joined ? 2 : 0), true);
       continue;
     }
-    if (eqAt > 0 && /^[A-Za-z_][\w.-]*=/.test(v) && secretName(v.slice(0, eqAt))) {
+    if (eqAt > 0 && /^[A-Za-z_][\w.-]*=/.test(v) && secretName(v.slice(0, eqAt), v.slice(eqAt + 1))) {
       set(k, `${v.slice(0, eqAt)}=${HIDDEN}`);
     } else if (eqAt > 0 && /header=/i.test(v.slice(0, eqAt + 1)) && header(v.slice(eqAt + 1)) !== v.slice(eqAt + 1)) {
       // git -c http.extraheader="AUTHORIZATION: bearer X"
@@ -341,7 +360,7 @@ function previousShell(line, depth, words = shellWords(line), trace, counted) {
       set(k + 1, HIDDEN), k++;
     } else if (/:_(?:authtoken|auth|password)=/i.test(v)) {
       set(k, `${v.slice(0, v.indexOf('=', v.search(/:_(?:authtoken|auth|password)=/i)))}=${HIDDEN}`);
-    } else if (secretName(v) && /^(?:set|config|get-secret)$/.test(words[k - 1]?.value ?? '') && nextValue !== undefined) {
+    } else if ((names.floor(v) || (!v.includes('=') && secretName(v))) && /^(?:set|config|get-secret)$/.test(words[k - 1]?.value ?? '') && nextValue !== undefined) {
       // aws configure set aws_secret_access_key X, git config KEY X: a secret-named setting and its value.
       set(k + 1, HIDDEN), k++;
     } else if (v.length === 14 && /^authorization:$/i.test(v) && next) {
@@ -352,7 +371,7 @@ function previousShell(line, depth, words = shellWords(line), trace, counted) {
     else if (v.includes('=') || v.includes('//')) {
       // Pairs anywhere in a word (a connection string, a ?api_key= query, -o a,password=X) and a URL's user and password.
       const map = origin(k);
-      const shown = urlCredentialsBase(v.includes('=') ? hidePairs(v, map) : v, map);
+      const shown = urlCredentialsBase(v.includes('=') ? hidePairs(v, map) : v, map, 0, hosts);
       if (shown !== v) set(k, shown, true);
       scrubbed.add(k);
     }
@@ -363,7 +382,7 @@ function previousShell(line, depth, words = shellWords(line), trace, counted) {
     if (scrubbed.has(k)) continue;
     const before = replace.has(k) ? replace.get(k) : words[k].value;
     if (before === HIDDEN || !(before.includes('=') || before.includes('//') || before.includes('eyJ'))) continue;
-    const after = scrub(before, origin(k));
+    const after = scrub(before, origin(k), hosts);
     if (after !== before) set(k, after, true);
   }
   if (!replace.size) return { text: line, hidden };
@@ -383,7 +402,7 @@ function previousShell(line, depth, words = shellWords(line), trace, counted) {
 }
 
 /** `word` with a JWT after its first = (or the whole word when it holds one), URL credentials and secret pairs hidden. */
-function scrub(word, map) {
+function scrub(word, map, hosts) {
   const eq = word.indexOf('=');
   if (word.includes('eyJ')) {
     if (eq > 0 && holdsJwt(word.slice(eq + 1))) {
@@ -395,11 +414,11 @@ function scrub(word, map) {
       return HIDDEN;
     }
   }
-  return word.includes('=') ? hidePairs(urlCredentialsBase(word, map), map) : urlCredentialsBase(word, map);
+  return word.includes('=') ? hidePairs(urlCredentialsBase(word, map, 0, hosts), map) : urlCredentialsBase(word, map, 0, hosts);
 }
 
 /** NAME=value with the value hidden when NAME is a secret one. */
-const namedPair = (pair) => (pair.indexOf('=') > 0 && secretName(pair.slice(0, pair.indexOf('='))) ? `${pair.slice(0, pair.indexOf('='))}=${HIDDEN}` : pair);
+const namedPair = (pair) => (pair.indexOf('=') > 0 && secretName(pair.slice(0, pair.indexOf('=')), pair.slice(pair.indexOf('=') + 1)) ? `${pair.slice(0, pair.indexOf('='))}=${HIDDEN}` : pair);
 
 /** user:password@host (no scheme) with the password hidden. */
 function userAtHost(value, map, offset) {
@@ -423,7 +442,7 @@ function hidePairs(s, map, offset = 0) {
     const last = part.lastIndexOf('=');
     if (last <= 0 || last === part.length - 1) return part;
     const name = part.slice(part.lastIndexOf('=', last - 1) + 1, last).replace(/^-+/, '');
-    if (!name || !secretName(name)) return part;
+    if (!name || !secretName(name, part.slice(last + 1))) return part;
     if (map) edits.push([offset + at + last + 1, offset + at + part.length]);
     return `${part.slice(0, last + 1)}${HIDDEN}`;
   });
@@ -444,7 +463,7 @@ function header(value, map, offset) {
   const colon = value.indexOf(':');
   if (colon === -1) return value;
   const name = value.slice(0, colon).trim();
-  if (!SECRET_HEADER.test(name)) return value;
+  if (!names.secretHeader(name, value.slice(colon + 1).trim())) return value;
   // An Authorization value keeps its scheme word (Bearer, Basic): the credential after it is what is secret.
   const rest = value.slice(colon + 1).trimStart();
   const scheme = /^(bearer|basic|token|digest)\s+/i.exec(rest);
@@ -458,13 +477,16 @@ function header(value, map, offset) {
   return `${name}: ${scheme ? `${scheme[1]} ` : ''}${HIDDEN}`;
 }
 
+// A host's name or an IPv6 one with a port or none, and then a ? or #.
+const HOST_AND_MORE = /^(?:\[[\da-f.]*:[\da-f:.]*\]|localhost|[a-z\d-]+(?:\.[a-z\d-]+)+)(?::\d{1,5})?[?#](?:[\w.%-]+=|$)/i;
+
 /**
  * `word` with each URL's user and password (scheme://user:password@host) hidden. From each //, to the end of its
  * word: the first @ before the host's first / ends the user part (https://TOKEN@host/mod@v1 keeps its path); with none
  * there, the last @ does when a : comes before that first / (a password holding / # ? , or @). Each character is read
  * once per //.
  */
-function urlCredentialsBase(word, map, offset = 0) {
+function urlCredentialsBase(word, map, offset = 0, hosts = false) {
   const edits = [];
   if (!word.includes('@')) return word;
   let out = '';
@@ -485,7 +507,11 @@ function urlCredentialsBase(word, map, offset = 0) {
         if (firstSlash === -1 && atBeforeSlash === -1) atBeforeSlash = j;
       } else if (c === ':' && firstSlash === -1) colonBeforeSlash = true;
     }
-    const end = atBeforeSlash !== -1 ? atBeforeSlash : colonBeforeSlash ? lastAt : -1;
+    // A port and a path that holds an @ (host:8443/users/@me) are no password.
+    const port = hosts && colonBeforeSlash && firstSlash !== -1 && /:\d{2,5}$/.test(word.slice(Math.max(i, firstSlash - 6), firstSlash));
+    let end = atBeforeSlash !== -1 ? atBeforeSlash : colonBeforeSlash && !port ? lastAt : -1;
+    // A user with (hidden) after it is hidden already, and a host and then a query (h.example?p=@babel/core) is no user.
+    if (hosts && end > i + 2 && (/^[^:]*:\(hidden\)$/.test(word.slice(i + 2, end)) || HOST_AND_MORE.test(word.slice(i + 2, end)))) end = -1;
     if (end > i + 2) {
       if (map) edits.push([offset + i + 2, offset + end]);
       out += word.slice(at, i + 2) + HIDDEN;
@@ -545,7 +571,7 @@ function valueSecrets(value, tokens) {
   if (urls !== value) hidden++;
   const text = urls.replace(/[^,\s]+/g, (part, at) => {
     const eq = part.search(/[=:]/);
-    const keep = eq > 0 && part[eq] === '=' && secretName(part.slice(0, eq)) ? eq + 1 : 0;
+    const keep = eq > 0 && part[eq] === '=' && secretName(part.slice(0, eq), part.slice(eq + 1)) ? eq + 1 : 0;
     if (!keep && !holdsJwt(part)) return part;
     if (map) edits.push([at + keep, at + part.length]);
     hidden++;

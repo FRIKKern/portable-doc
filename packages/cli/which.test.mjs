@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { withinBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { main } from './index.js';
 
 async function call(args) {
@@ -75,10 +75,7 @@ test('which answers on a folder of 10,000 docs within the time budget', async ()
     fs.writeFileSync(path.join(many, `${i}.json`), JSON.stringify(doc));
   }
   // CPU time, so a loaded runner's queue does not count; about 300 ms on a laptop, the budget leaves room.
-  const started = process.cpuUsage();
-  const r = await call(['which', 'page 9999', many]);
-  const { user, system } = process.cpuUsage(started);
-  withinBudget(3000, user + system, 'which on 10,000 docs');
+  const r = await underBudget(3000, () => call(['which', 'page 9999', many]), 'which on 10,000 docs', { clock: process.cpuUsage });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, `${path.join(many, '9999.json')}  Page 9999\n`);
 });

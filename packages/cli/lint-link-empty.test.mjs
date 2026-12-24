@@ -135,19 +135,25 @@ test('the fix unwraps many links, and a link of many children, in time linear in
   assert.deepEqual(few, [para(text('a '), text('one'), text(' b '), link('x.html', 'two'), text(' '), text('three'), text('.'))]);
 
   const n = 60_000;
-  const content = [];
-  for (let i = 0; i < n; i++) content.push(link('#', `w${i}`), text(' '));
-  const many = [{ type: 'paragraph', content }];
-  const fixes = underBudget(250, () => fixEmptyLinks(many));
+  let many;
+  const buildMany = () => {
+    const content = [];
+    for (let i = 0; i < n; i++) content.push(link('#', `w${i}`), text(' '));
+    many = [{ type: 'paragraph', content }];
+  };
+  const fixes = underBudget(250, () => fixEmptyLinks(many), 'many links', { before: buildMany });
   assert.equal(fixes.length, n);
   assert.deepEqual(fixes[n - 1], { rule: 'link-empty', path: '/blocks/0', message: 'link to # -> plain text' });
   assert.equal(many[0].content.length, 2 * n);
   assert.deepEqual(many[0].content.slice(0, 4), [text('w0'), text(' '), text('w1'), text(' ')]);
   assert.deepEqual(many[0].content.at(-2), text(`w${n - 1}`));
 
-  const children = Array.from({ length: 200_000 }, (_, i) => text(`c${i}`));
-  const wide = [para(text('before'), { type: 'link', href: '#', children }, text('after'))];
-  assert.deepEqual(underBudget(250, () => fixEmptyLinks(wide)), [{ rule: 'link-empty', path: '/blocks/0', message: 'link to # -> plain text' }]);
+  let wide;
+  const buildWide = () => {
+    const children = Array.from({ length: 200_000 }, (_, i) => text(`c${i}`));
+    wide = [para(text('before'), { type: 'link', href: '#', children }, text('after'))];
+  };
+  assert.deepEqual(underBudget(250, () => fixEmptyLinks(wide), 'a wide link', { before: buildWide }), [{ rule: 'link-empty', path: '/blocks/0', message: 'link to # -> plain text' }]);
   assert.equal(wide[0].content.length, 200_002);
   assert.deepEqual([wide[0].content[0], wide[0].content[1], wide[0].content[200_000], wide[0].content[200_001]], [text('before'), text('c0'), text('c199999'), text('after')]);
 });
@@ -364,8 +370,11 @@ test('a run of marked leaves after one leaf of many marks is read in time linear
   const problems = underBudget(250, () => linkEmptyProblems([{ type: 'paragraph', content: told.content }]));
   assert.equal(problems.length, 1);
   assert.equal(problems[0].message, `the link "a${'m'.repeat(n)}" goes to (no address), a placeholder that leads nowhere; give it its address or remove the link`);
-  const fixed = build();
-  assert.deepEqual(underBudget(250, () => fixEmptyLinks([{ type: 'paragraph', content: fixed.content }])), [{ rule: 'link-empty', path: '/blocks/0', message: 'link to (no address) -> plain text' }]);
+  let fixed;
+  const before = () => {
+    fixed = build();
+  };
+  assert.deepEqual(underBudget(250, () => fixEmptyLinks([{ type: 'paragraph', content: fixed.content }]), 'many marks', { before }), [{ rule: 'link-empty', path: '/blocks/0', message: 'link to (no address) -> plain text' }]);
   assert.equal(fixed.first.marks.length, n);
   assert.ok(fixed.first.marks.every((m) => m === 'bold'));
   assert.deepEqual(fixed.content.slice(1, 3), [text('m'), text('m')]);

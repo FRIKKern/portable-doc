@@ -19,7 +19,7 @@ export function example(value) {
 }
 
 export function activated(apis, sample) {
-  const { source, target, old } = sample;
+  const { source, target } = sample;
   const marker = '[redacted secret]';
   const observations = apis.map(api => traces({
     ...sharedImports(api, source, target.shown),
@@ -28,7 +28,9 @@ export function activated(apis, sample) {
   const [original, parent, current] = observations;
   assert.notEqual(original, parent);
   assert.notEqual(parent, current);
-  assert.deepEqual(parent, current);
+  // A job's and a Dockerfile's command go by the imports' own rule too (secret-text.js), which finds the field in free text.
+  const free = ({ job, dockerfile, ...rest }) => rest;
+  assert.deepEqual(free(parent), free(current));
   for (const [key, exit] of Object.entries(current)) {
     const prior = original[key];
     assert.equal(exit.source, prior.source);
@@ -37,14 +39,13 @@ export function activated(apis, sample) {
       assert.deepEqual(exit.hidden, [[0, source.length]]);
       continue;
     }
-    // The job and Dockerfile command are free text. Keep both unchanged.
     const command = key === 'job' || key === 'dockerfile';
     const prefix = command ? 'curl ' : '';
     assert.equal(exit.source, prefix + source);
-    assert.equal(exit.shown, command ? prefix + old.shown : exit.target);
+    assert.equal(exit.shown, exit.target);
     const before = [[prefix.length + 10, prefix.length + 11]];
     assert.deepEqual(prior.hidden, before);
-    const fixture = command ? { ...sample, source: exit.source, owners: [] } : sample;
+    const fixture = command ? { ...sample, source: exit.source, owners: sample.owners.map((owner) => owner.map((at) => at + prefix.length)) } : sample;
     protection(fixture, before, { hidden: exit.hidden, shown: exit.shown.replaceAll(marker, '(hidden)') });
   }
   return Object.keys(current).length;
@@ -102,7 +103,11 @@ export function policies([, parent, api]) {
     api.fromMakefile('test: ## ' + nested + '\n\techo'),
     api.fromMakefile('# ' + nested + '\ntest:\n  echo', undefined, { just: true }),
     api.fromOpenApi(JSON.stringify(spec)),
-  ]) assert.deepEqual(result, { doc: null, notices: [], failure: { kind: 'usage', message: 'URL masking could not finish' } });
+  ]) {
+    // An import reads it, its words kept (decision 0025).
+    assert.equal(result.failure, undefined);
+    assert.ok(JSON.stringify(result.doc).includes(nested));
+  }
   const refused = { blocks: [{ text: nested }] };
   assert.throws(() => api.redactDoc(refused), { code: 'bad_argument', message: 'URL masking could not finish' });
   assert.throws(() => api.handler({ doc: refused }, {}), e => e.code === -32602 && e.data.code === 'bad_argument');
@@ -366,7 +371,8 @@ export function shellControls([, parent, api]) {
   const service = '[Service]\nExecStart=' + ambiguous;
   const previous = parent.fromSystemd(service);
   assert.ok(previous.doc.blocks.some(block => block.value?.includes('--token (hidden)')));
-  assert.deepEqual(api.fromSystemd(service), previous);
+  // The imports' own rule finds the field of the address too.
+  assert.deepEqual(api.fromSystemd(service), JSON.parse(JSON.stringify(previous).replace('sig=x', 'sig=(hidden)')));
   for (const source of [
     "sh -c DB=https://h?sig=x' curl -u u:p'", 'sh -c DB=https://h?sig=x" curl -u u:p"',
   ]) {

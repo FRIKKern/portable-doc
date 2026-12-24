@@ -9,7 +9,7 @@
 //   Engines, OS and CPU as lines; then Dependencies, Dev dependencies, Peer dependencies and Optional
 //   dependencies as tables of package and range, sorted by name, every range as written (workspace:, file:
 //   and link: ones are never read)
-// Hidden: a URL's user and password, a NAME=value whose name holds KEY, TOKEN, SECRET or PASSWORD (quoted or
+// Hidden: a URL's user and password, a NAME=value whose name is a secret's (secret-name.js) (quoted or
 // not), an Authorization: Bearer or Basic word, an _authToken= value and a --password, --token or --secret
 // flag's value in a command, as composer-import.js hides them. Text only: no script runs, no registry is asked, no dependency
 // is resolved and no file is read. All the work is drawn from the import's work meter (import-work.js);
@@ -18,6 +18,7 @@
 import { hideSecrets } from './composer-import.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
+import { hideCommand } from './masked-doc.js';
 import { numberText } from './number-text.js';
 import { safeUrl } from './util.js';
 
@@ -107,7 +108,7 @@ export function fromPackageJson(text, limits, { title } = {}) {
     const w = words(v);
     return w ? t(w) : [];
   };
-  const code = (v) => (str(v) && meter.spend(str(v).length) ? [{ type: 'code', value: hide(str(v), { code: true }) }] : []);
+  const code = (v, more = (s) => s) => (str(v) && meter.spend(str(v).length) ? [{ type: 'code', value: more(hide(str(v), { code: true })) }] : []);
   const link = (v) => {
     const shown = words(v);
     const href = shown === str(v).trim() && /^https?:/i.test(shown) ? safeUrl(shown) : null;
@@ -166,7 +167,7 @@ export function fromPackageJson(text, limits, { title } = {}) {
       return of && named.has(of) ? `runs ${when === 'pre' ? 'before' : 'after'} ${of}` : '';
     };
     section('Scripts');
-    table(['Script', 'Runs', 'Note'], scripts, ([key, command]) => [code(key), code(command), cell(note(key))]);
+    table(['Script', 'Runs', 'Note'], scripts, ([key, command]) => [code(key), code(command, hideCommand), cell(note(key))]);
   }
 
   const bin = typeof pkg.bin === 'string' ? [[name.replace(/^@[^/]*\//, ''), pkg.bin]] : entries(pkg.bin);

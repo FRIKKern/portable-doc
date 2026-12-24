@@ -5,8 +5,8 @@
 // name and Description as the title; per section a heading and a table of key, value and note: [Unit] with
 // Documentation as links; [Service] split into its facts, the Exec* lines as code, Environment as a table (an
 // EnvironmentFile named, never read) and the hardening keys as their own table; [Timer] with OnCalendar and the
-// On*Sec spans in words beside the raw value. Credentials in a URL, values whose name holds KEY, TOKEN, SECRET or
-// PASSWORD (in Environment also COOKIE, SESSION, SID or AUTH), an inline credential, and on an Exec line (in any
+// On*Sec spans in words beside the raw value. Credentials in a URL, values whose name is a secret's (secret-floor.js)
+// (in Environment also COOKIE, SESSION, SID or AUTH), an inline credential, and on an Exec line (in any
 // section) a secret flag's value, a user:password, a cookie, a secret header's value, mysql's -pPASSWORD, a secret
 // NAME=value and the same in a sh -c script (shell-secrets.js, one linear pass over shell words), and any JWT or
 // cookie-shaped value (name=value; pairs) are "(hidden)",
@@ -15,11 +15,15 @@
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
+import { ruleFor } from './secret-floor.js';
 import { MaskingRefused } from './url-mask-map.js';
 import { commandLineEligible } from './url-mask-shell.js';
 import { maskedImport } from './url-secret.js';
-import { hideShellSecrets, hideSystemdText, holdsJwt, secretName, shellWords, previousCredentials } from './shell-secrets.js';
+import { hideShellSecrets, hideSystemdText, holdsJwt, shellWords, previousCredentials } from './shell-secrets.js';
 import { safeUrl } from './util.js';
+
+const { secretSetting: secretVariable } = ruleFor('shell');
+const { secretSetting: secretKey } = ruleFor('systemd key');
 
 /** The work of one line over its length. */
 export const LINE_WORK = 8;
@@ -32,8 +36,6 @@ export const UNIT_ROOT = /^[ \t]*\[(?:Unit|Service|Timer|Socket|Path|Install)\][
 const CUT = "The rest of this file was not read: the import's work budget ran out.";
 const HARDENING = /^(?:Protect|Private|Restrict)|^(?:NoNewPrivileges|CapabilityBoundingSet)$/;
 const FACTS = ['Type', 'User', 'WorkingDirectory', 'Restart', 'RestartSec'];
-const SECRET_KEY = /(?:Key|Token|Secret|Password)(?![a-z])|KEY|TOKEN|SECRET|PASSWORD/;
-const SECRET_VAR = /KEY|TOKEN|SECRET|PASSWORD/i;
 const COOKIE_VAR = /COOKIE|SESSION|SID|AUTH/i;
 /** A cookie or session value: name=value pairs joined by ;, or one pair whose name is a cookie or session's. */
 const COOKIE_PAIRS = /^[\w.-]+=[^;\s]*(?:;\s*[\w.-]+=[^;\s]*)*;?$/;
@@ -228,11 +230,11 @@ function readSystemd(source, limits, { name } = {}) {
   // with any secret among them hidden (OPTS=--token X, JAVA_OPTS=-Dapp.password=X).
   const envValue = (n, value, has) => {
     if (!has) return value;
-    if (!paid(value) || SECRET_VAR.test(n) || secretName(n) || holdsJwt(value) || cookieLike(value)) return hidden++, null;
+    if (!paid(value) || secretVariable(n, value) || holdsJwt(value) || cookieLike(value)) return hidden++, null;
     return counted(hideSystemdText(value, true));
   };
   const valueCell = (k) => {
-    if (SECRET_KEY.test(k.key)) return hidden++, t('(hidden)');
+    if (secretKey(k.key, k.value)) return hidden++, t('(hidden)');
     // An Exec line in any section ([Socket], [Path]) is hidden as [Service]'s are.
     if (/^Exec/.test(k.key)) return code(shownExec(k));
     // An Environment line outside [Service] keeps each quoted pair whole, as [Service]'s table does.

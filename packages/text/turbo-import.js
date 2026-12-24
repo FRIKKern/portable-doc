@@ -7,7 +7,7 @@
 //              pipeline key with one notice
 //   Run order  the tasks sorted by the dependsOn names that are tasks of this file; a cycle, a notice
 // Env lists give names only, never a value (NAME=value keeps NAME); other words pass hideSecrets, so a value
-// whose name holds KEY, TOKEN, SECRET or PASSWORD shows as (hidden).
+// whose name is a secret's (secret-name.js) shows as (hidden).
 // Text only: turbo never runs, no package or workspace is read and nothing is fetched. All the work is drawn
 // from the import's work meter (import-work.js); where it runs out the rest is left out, said in a last
 // paragraph and the budget notice.

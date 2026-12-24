@@ -128,11 +128,11 @@ test('strong survives escaped brackets in a single run', () => {
 test('seeded marked paragraphs keep text and marks across export and import', (t) => {
   const seed = 0x3659;
   t.diagnostic(`seed 0x${seed.toString(16)}`);
-  const next = seeded(seed);
-  const joins = new Set();
-  const reached = { strong: 0, em: 0, code: 0, link: 0 };
   const sample = ids => ids.map(id => runs[id]);
-  underBudget(500, () => {
+  const { joins, reached } = underBudget(500, () => {
+    const next = seeded(seed);
+    const joins = new Set();
+    const reached = { strong: 0, em: 0, code: 0, link: 0 };
     // Draw the original 64 word sequences before drawing their inline variants.
     const cases = Array.from({ length: 64 }, () => Array.from({ length: 1 + next(8) }, () => next(runs.length)));
     for (const [i, ids] of cases.entries()) {
@@ -160,6 +160,7 @@ test('seeded marked paragraphs keep text and marks across export and import', (t
       const types = new Set(blocks[0].content.flatMap(run => (run.marks ?? []).map(mark => mark.type)));
       for (const type of types) reached[type]++;
     }
+    return { joins, reached };
   });
   assert.equal(joins.size, 9, 'three separators × three outer mark choices between runs');
   t.diagnostic(`generated paragraphs by mark ${JSON.stringify(reached)}`);

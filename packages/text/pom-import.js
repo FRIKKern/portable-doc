@@ -10,7 +10,7 @@
 //   # Dependency management, # Build plugins (coordinates, version, executions), # Repositories
 //   # Modules              their paths, never read
 //   # Profiles             their ids
-// A value whose name holds KEY, TOKEN, SECRET or PASSWORD, or ends in PWD or PASS (secret-name.js), and any user
+// A value whose name is a secret's (secret-floor.js) and any user
 // or password in a URL, are "(hidden)". The parse and every row are drawn from the import's work meter (import-work.js); where it
 // runs out the rest is left out, said in a last paragraph and the notice. Nodes are built as text, code
 // and links (safeUrl), never read as Markdown, so { } < > in the file stay text.
@@ -19,12 +19,13 @@ import { HIDDEN } from './csproj-import.js';
 import { rootSaid, xmlTree } from './docbook-import.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
-import { shortSecret } from './secret-name.js';
+import { ruleFor } from './secret-floor.js';
 import { safeUrl } from './util.js';
+
+const { secretSetting } = ruleFor('pom');
 
 const CUT = "The rest of this pom.xml was not read: the import's work budget ran out.";
 const ROOTS = new Set(['project']);
-const SECRET = /key|token|secret|password/i;
 const SCOPES = ['compile', 'provided', 'runtime', 'test', 'system', 'import'];
 const JAVA = ['maven.compiler.release', 'java.version', 'maven.compiler.target', 'maven.compiler.source'];
 
@@ -91,7 +92,7 @@ export function fromPom(text, limits) {
 
   const intro = [];
   if (val(pom, 'description')) take(intro, at(pom, 'description'), t(val(pom, 'description')));
-  const props = rows(['properties'], undefined, (p) => [code(p.as), t(squash(textOf(p)) && (SECRET.test(p.as) || shortSecret(p.as, squash(textOf(p)))) ? HIDDEN : val(p))]);
+  const props = rows(['properties'], undefined, (p) => [code(p.as), t(secretSetting(p.as, squash(textOf(p))) ? HIDDEN : val(p))]);
   const prop = (name) => props.find((r) => r[0][0]?.value === name)?.[1][0]?.value ?? '';
   const java = JAVA.map(prop).find(Boolean) || val(each(pom, ['build', 'plugins'], 'plugin').find((p) => val(p, 'artifactid') === 'maven-compiler-plugin'), 'configuration', 'release');
   const facts = [];

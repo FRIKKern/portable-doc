@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { withinBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { main } from './index.js';
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-anchors-since-')));
@@ -106,11 +106,8 @@ test('--since names every anchor lost from a doc of 3,000 renamed 400-character 
   const blank = Array.from({ length: 3000 }, () => ({ type: 'paragraph', text: 'Note.' }));
   put(dir, 'reference.json', { title: 'Reference', blocks: [...blank, ...Array.from({ length: 3000 }, (_, i) => heading(long('Part', i)))] });
   // CPU time of this process: the guesses run here, git in its own children.
-  const started = process.cpuUsage();
-  const r = await call(['anchors', path.join(dir, 'reference.json'), '--since', 'HEAD', '--json']);
-  const { user, system } = process.cpuUsage(started);
+  const r = await underBudget(2000, () => call(['anchors', path.join(dir, 'reference.json'), '--since', 'HEAD', '--json']), 'anchors --since', { clock: process.cpuUsage });
   assert.equal(r.status, 0, r.stderr);
-  withinBudget(2000, user + system, 'anchors --since');
   const [doc] = JSON.parse(r.stdout);
   assert.equal(doc.removed.length, 3000);
   assert.ok(doc.removed.every((d, i) => d.anchor.startsWith(`section-${i}-tide`) && d.was === long('Section', i).trim()));

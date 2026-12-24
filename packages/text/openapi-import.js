@@ -17,7 +17,8 @@
 import { readMarkdown } from './heading-attrs.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
-import { hideUrlPassword, maskedImport } from './url-secret.js';
+import { hideAddress } from './masked-doc.js';
+import { maskedImport } from './url-secret.js';
 
 /** The work of one operation, tag, media type or server over its words; finding an operation costs REF_WORK. */
 export const OP_WORK = 256;
@@ -269,7 +270,7 @@ function read(text, limits, { title } = {}) {
   const servers = [];
   for (const s of Array.isArray(api.servers) ? api.servers : []) {
     if (!meter.spend(OP_WORK)) break;
-    if (isObject(s) && str(s.url)) servers.push({ content: t([hideUrlPassword(words(s.url)), words(s.description)].filter(Boolean).join(' — ')) });
+    if (isObject(s) && str(s.url)) servers.push({ content: t([hideAddress(words(s.url)), words(s.description)].filter(Boolean).join(' — ')) });
   }
   if (servers.length) blocks.push(para('Servers:'), { type: 'list', ordered: false, items: servers });
   const groups = [...tags.values()];

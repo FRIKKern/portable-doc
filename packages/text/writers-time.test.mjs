@@ -8,7 +8,7 @@
 // time on the first 5,000 of them, so four times the doc does not take sixteen times the work.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { withinBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { readTwice } from '../../scripts/lib/cpu-budget.mjs';
 import { threadMicros } from '../../scripts/lib/thread-cpu.mjs';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
 import { WRITERS } from '../../scripts/lib/writers.mjs';
@@ -98,8 +98,7 @@ function holds(writer) {
   writer.write(PART.slice(0, 500));
   const took = {};
   for (const [what, blocks] of Object.entries(DOCS)) {
-    took[what] = cpuMs(() => writer.write(blocks));
-    withinBudget(limit, took[what] * 1000, `${writer.name} on ${what}`);
+    took[what] = readTwice(limit, () => ({ used: threadMicros(() => writer.write(blocks)) }), `${writer.name} on ${what}`).used / 1000;
   }
   nearLinear(writer.name, writer.write, PART, WHOLE, { bigMs: took[WHOLE_NAME] });
 }

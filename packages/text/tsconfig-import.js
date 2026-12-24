@@ -12,6 +12,7 @@
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
+import { cutText } from './masked-doc.js';
 import { numberText } from './number-text.js';
 
 const ROOT_BYTES = 16_384;
@@ -234,7 +235,7 @@ export function fromTsconfig(text, limits, { title } = {}) {
       for (let k = items.length - 1; k >= 0; k--) stack.push([depth + 1, items[k][1], `${k ? ', ' : ''}${array ? '' : `${JSON.stringify(items[k][0])}: `}`]);
       if (out.length < SHOWN) out += array ? '[' : '{';
     }
-    return out.length > SHOWN ? `${out.slice(0, SHOWN)}…` : out;
+    return out.length > SHOWN ? `${cutText(out, SHOWN)}…` : out;
   };
 
   const extendsOf = typeof config.extends === 'string' ? [config.extends] : Array.isArray(config.extends) ? entries(config.extends).map(([, x]) => str(x)).filter(Boolean) : [];
