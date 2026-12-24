@@ -5,6 +5,7 @@
 //   a name with one of WORDS in it, anywhere ─► a secret's: its value is hidden
 //     but not a name on the short list of whole words that only look like one (PLAIN: keyword, author, keycloak)
 //     and not a value that is harmless for that kind of name (fits: a time for TOKEN_TTL, a path for KEY_FILE)
+//   an object or a list under such a name ─► all of it, but under a word that names more than a secret (WIDE) (secretGroup)
 //
 // A name nobody has thought of is hidden. The whole value must fit, never its beginning. Each call is linear in the name
 // and the value.
@@ -14,10 +15,18 @@ const list = (words) => new Set(words.split(' '));
 // What the name of a secret holds, in one piece with other words or not: DB_PASS, dbPassword, KEYPHRASE, SESSIONHASH.
 export const WORDS = 'key token secret pass pwd private session sessid cookie jwt bearer credential creds auth encrypted'.split(' ');
 // The same in other languages, and as it is misspelled.
-const ALSO = 'pasword kennwort wachtwoord contrasen losenord mnemonic';
-const HOLDS = new RegExp(`${[...WORDS, ...ALSO.split(' ')].join('|')}|(?:pw|sid)$`);
+const ALSO = 'pasword kennwort wachtwoord contrasen losenord mnemonic'.split(' ');
+const holding = (words) => new RegExp(`${words.join('|')}|(?:pw|sid)$`);
+const HOLDS = holding([...WORDS, ...ALSO]);
 // Short ones, which are a secret only as a word of their own.
 const ALONE = list('pat sid psk sig signature totp cred');
+/** Every word that makes a name a secret's, but for those that need another beside them (user_pin, totp_seed). */
+export const ALL_WORDS = [...WORDS, ...ALSO, ...ALONE];
+/**
+ * Those that name more than a secret: an object or a list under one holds ordinary things too, as a session has a title and a
+ * signature a date. Under a name with any other word, all of it is hidden (secretGroup).
+ */
+export const WIDE = list('key private session cookie auth encrypted bearer sig signature');
 const PIN = /^(?:admin|user|login|card|sim|door|unlock|security)$/;
 // Whole words that only look like one.
 const PLAIN = list(
@@ -177,6 +186,43 @@ function kindsOf(name) {
   if (words[last] === 'credentials' && words[last - 1] === 'application') kinds.push('place');
   if (words[last] === 'pwd' && last === words.length - 1) kinds.push('pwd');
   return kinds;
+}
+
+// ---- An object or a list under a name
+
+const NARROW = holding([...WORDS, ...ALSO].filter((word) => !WIDE.has(word)));
+// What a key is for, where it is a secret: signing_key, sshKey. A sort_key or a cache_key is none.
+const KEY_FOR = 'secret auth session encryption encrypt encrypted decryption signing sign ssh master license licence service client app application account storage shared webhook deploy admin root gpg pgp rsa aes hmac crypto cipher'.split(' ');
+const BEFORE_KEY = new Set(KEY_FOR);
+// A key of these is one wherever it stands: api_key_by_env, apikeyId.
+const ACCESS_KEY = /(?:api|private|access)key/;
+const SECRET_KEY = new RegExp(`(?:${KEY_FOR.join('|')})keys?$|^keyphrase`);
+// Words with a pass in them that is no password; and beside pass, before it what a ticket is for, and after it what is let through or counted.
+const OTHER_PASS = /^pass(?:es|ages?|ions?|ionate|ers?|erby|over|band|able|fail)$|(?:tres|sur|encom|com|by|under|over|band)pass(?:e[sd]|ing)?$|^impasse$/;
+const TICKET = list('boarding ski season day week weekend month monthly year annual bus train rail travel park parking museum event press backstage festival gate hall lift city first second third render shadow vip lounge');
+const RESULT = list('through thru rate rates ratio count counts percent percentage fail failed type types score mark marks criteria threshold total number holder holders');
+
+/** Whether the word at `i` of a secret's name says so, and is none of WIDE. */
+function isNarrow(words, i) {
+  const word = words[i];
+  // With any other secret's word beside it, one that only looks like it counts too: tokenizer_session.
+  if (NARROW.test(word.replace(/pass(?!w)/, ' '))) return true;
+  if (!holdsSecret(words, i)) return false;
+  if (/^keys?$/.test(word)) return BEFORE_KEY.has(words[i - 1]);
+  if (NARROW.test(word)) return !OTHER_PASS.test(word) && !(word === 'pass' && (TICKET.has(words[i - 1]) || RESULT.has(words[i + 1])));
+  return HOLDS.test(word) ? SECRET_KEY.test(word) : !WIDE.has(word);
+}
+
+/** Whether all in an object or a list under `name` is a secret's: `name` is one (secretName), and by more than a word of WIDE. */
+export function secretGroup(name) {
+  if (kindsOf(name) === null) return false;
+  const said = name.slice(-512);
+  const words = wordsOf(said).map(bare);
+  if (ACCESS_KEY.test(words.join(''))) return true;
+  if (words.some((_, i) => holdsSecret(words, i))) return words.some((_, i) => isNarrow(words, i));
+  // With a capital in an odd place: seCret.
+  const pieces = wordsOf(said.toLowerCase()).map(bare);
+  return pieces.some((_, i) => isNarrow(pieces, i));
 }
 
 /** 'secret' for a secret's name, 'about' for one that says something about it (TOKEN_TTL, KEY_FILE), '' for any other. */
