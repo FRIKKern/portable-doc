@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { withinBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { MAX_SYMBOLS, workspaceSymbols } from './lsp-workspace-symbols.js';
 
 const FILE = 1;
@@ -91,21 +91,18 @@ test('a 2,000-doc folder answers within the budget, at most MAX_SYMBOLS', async 
         ],
       });
     }
-    const index = workspaceSymbols(() => undefined);
-    index.start([dir]);
-    // The first query builds the index; later ones read only it.
-    let started = process.cpuUsage();
-    const cold = await index.query({ query: 'doc' });
-    let used = process.cpuUsage(started);
-    withinBudget(5000, used.user + used.system, 'first query, index built');
+    // The first query builds the index; later ones read only it. So a second reading starts from a new index.
+    let index;
+    const cold = await underBudget(5000, () => {
+      index = workspaceSymbols(() => undefined);
+      index.start([dir]);
+      return index.query({ query: 'doc' });
+    }, 'first query, index built', { clock: process.cpuUsage });
     assert.equal(cold.length, MAX_SYMBOLS);
     assert.ok(cold.every((s) => s.kind === FILE));
 
     for (const query of ['', 'part', 'table', 'e']) {
-      started = process.cpuUsage();
-      const list = await index.query({ query });
-      used = process.cpuUsage(started);
-      withinBudget(1000, used.user + used.system, `query "${query}"`);
+      const list = await underBudget(1000, () => index.query({ query }), `query "${query}"`, { clock: process.cpuUsage });
       assert.equal(list.length, MAX_SYMBOLS);
     }
     const all = await index.query({ query: '#all' });

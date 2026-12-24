@@ -122,8 +122,11 @@ test('a long run of ", “, ‘ or « with no closer is read in linear time', ()
 });
 
 test('--fix of 40,000 hits in one string is written in linear time', () => {
-  const run = [para('You will see it, '.repeat(40000))];
-  const fixes = underBudget(250, () => fixFutureTense(run, { on: true }));
+  let run;
+  const before = () => {
+    run = [para('You will see it, '.repeat(40000))];
+  };
+  const fixes = underBudget(250, () => fixFutureTense(run, { on: true }), 'fixFutureTense', { before });
   assert.equal(fixes.length, 40000);
   assert.deepEqual(fixes[0], { rule: 'future-tense', path: '/blocks/0', message: '"will see" -> "see"' });
   assert.equal(run[0].content[0].value, 'You see it, '.repeat(40000));

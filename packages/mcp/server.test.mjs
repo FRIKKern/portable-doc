@@ -12,7 +12,7 @@ import { MAX_BODY_BYTES, MAX_HTML_BYTES, render } from './render.js';
 import { MAX_MESSAGE_BYTES } from './stdio.js';
 import { MAX_OPS } from './tools.js';
 import { FAKE_TOKEN, readerHtml, startFakeReader } from './test/fake-reader.mjs';
-import { withinBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { readTwice } from '../../scripts/lib/cpu-budget.mjs';
 import { HANG_MS } from '../../scripts/lib/hang.mjs';
 import { READER_WAIT, REQUEST } from './test/request.mjs';
 
@@ -82,10 +82,12 @@ async function connectTimed(env = {}) {
   };
   client.underBudget = async (limitMs, what, work) => {
     await reportsIn();
-    const from = cpu.at(-1);
-    const result = await work();
-    await reportsIn();
-    withinBudget(limitMs, cpu.at(-1) - from, what);
+    const { result } = await readTwice(limitMs, async () => {
+      const from = cpu.at(-1);
+      const result = await work();
+      await reportsIn();
+      return { used: cpu.at(-1) - from, result };
+    }, what);
     return result;
   };
   return client;

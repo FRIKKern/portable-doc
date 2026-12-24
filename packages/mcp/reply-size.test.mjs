@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { toMarkdown } from '@portable-doc/text';
 import { validate } from '@portable-doc/validate';
-import { withinBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { readTwice } from '../../scripts/lib/cpu-budget.mjs';
 import { threadCpu, threadMicrosSince } from '../../scripts/lib/thread-cpu.mjs';
 import { MAX_MESSAGE_BYTES } from './stdio.js';
 import { MAX_REPLY_BYTES, TOOLS, callTool } from './tools.js';
@@ -217,12 +217,15 @@ const seen = new Map();
 for (const [label, tool, args] of CASES) {
   const budget = BUDGET_MS[label] ?? DEFAULT_MS;
   test(`${label}: a complete reply under the cap, or a refusal naming its size, inside ${budget} ms of CPU`, async (ctx) => {
-    const started = threadCpu();
-    const reply = await callTool({}, tool, args).catch((error) => error);
-    const used = threadMicrosSince(started);
-    ctx.diagnostic(`${label}: ${Math.round(used / 1000)} ms of CPU`);
-    seen.set(label, reply instanceof Error ? refusal(label, reply.message) : outcome(label, reply));
-    withinBudget(budget, used, label);
+    await readTwice(budget, async () => {
+      const started = threadCpu();
+      const reply = await callTool({}, tool, args).catch((error) => error);
+      const used = threadMicrosSince(started);
+      ctx.diagnostic(`${label}: ${Math.round(used / 1000)} ms of CPU`);
+      // What it answers is checked before how long it took, so a wrong reply is named first.
+      seen.set(label, reply instanceof Error ? refusal(label, reply.message) : outcome(label, reply));
+      return { used };
+    }, label);
   });
 }
 

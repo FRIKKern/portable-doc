@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import MarkdownIt from 'markdown-it';
 import { parseFragment } from 'parse5';
-import { fitsBudget, underBudget, withinBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { readTwice, underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { growthOver } from '../../scripts/lib/growth-ratio.mjs';
 import { threadCpu, threadMicrosSince } from '../../scripts/lib/thread-cpu.mjs';
 import { parser } from './from-markdown-inline.js';
@@ -1136,8 +1136,7 @@ test('repeated apparent labels inside raw HTML scale with the source length', ()
     const label = `[${raw}](u) z `;
     // Warm each shape once. Take three samples unconditionally so one CPU
     // spike cannot decide the result. Charge each size against its own budget.
-    // Over it, read three more before failing: a runner can be slower on this code
-    // than on REFERENCE for a moment. A square is over both times.
+    // Over it, readTwice takes three more before it fails.
     const measure = (source) => {
       const start = threadCpu();
       const [line] = parser.parseInline(source, {});
@@ -1150,10 +1149,8 @@ test('repeated apparent labels inside raw HTML scale with the source length', ()
     for (const repetitions of [8000, 16000, 32000, 64000]) {
       const budget = Math.max(230, repetitions / 72);
       const source = 'a ' + label.repeat(repetitions) + 'tail';
-      const median = () => [measure(source), measure(source), measure(source)].sort((a, b) => a - b)[1];
-      const first = median();
-      if (fitsBudget(budget, first)) continue;
-      withinBudget(budget, median(), `raw HTML ${body} × ${repetitions}, read twice (first ${Math.round(first / 1000)} ms)`);
+      const median = () => ({ used: [measure(source), measure(source), measure(source)].sort((a, b) => a - b)[1] });
+      readTwice(budget, median, `raw HTML ${body} × ${repetitions}`);
     }
   }
 });
@@ -1752,7 +1749,7 @@ const addresses = (value, key = '') => {
 };
 
 test('an <img> alt shows no word a browser hides and no refused address, and is lost only past an element it reads unlike the body', () => {
-  const next = seeded(3109);
+  let next;
   const pick = (choices) => choices[next(choices.length)];
   let n = 0;
   const w = () => `w${n++}x`;
@@ -1769,6 +1766,7 @@ test('an <img> alt shows no word a browser hides and no refused address, and is 
   ])();
   const guard = /<(?:template|select|textarea|svg|math)\b/i;
   underBudget(1500, () => {
+    next = seeded(3109);
     for (let i = 0; i < 400; i++) {
       n = 0;
       const md = Array.from({ length: 1 + next(3) }, piece).join('\n\n');

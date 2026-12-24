@@ -32,10 +32,15 @@ test('the depth limit still stops the walk: a tag at MAX_VALUE_DEPTH is not read
 });
 
 test('removing a tag used many times in one paragraph takes each list once', () => {
-  const children = [];
-  for (let i = 0; i < 60_000; i++) children.push(text('a'), tag('old'), tag('keep'));
-  const doc = { blocks: [{ type: 'paragraph', children }] };
-  const changes = underBudget(250, () => retag(doc, 'old', null));
+  // retag edits the doc, so each run gets a new one; so do the two tests below that time it.
+  let children;
+  let doc;
+  const before = () => {
+    children = [];
+    for (let i = 0; i < 60_000; i++) children.push(text('a'), tag('old'), tag('keep'));
+    doc = { blocks: [{ type: 'paragraph', children }] };
+  };
+  const changes = underBudget(250, () => retag(doc, 'old', null), 'retag', { before });
   assert.equal(changes.length, 60_000);
   assert.deepEqual(changes[0], { at: '/blocks/0/children/1', before: '#old', after: null });
   assert.deepEqual(changes.at(-1), { at: `/blocks/0/children/${3 * 60_000 - 2}`, before: '#old', after: null });
@@ -45,10 +50,13 @@ test('removing a tag used many times in one paragraph takes each list once', () 
 });
 
 test('a long meta.tags list is renamed with each tag kept once', () => {
-  const tags = [];
-  for (let i = 0; i < 60_000; i++) tags.push(`area/${i}`, `area/${i}`);
-  const doc = { blocks: [], meta: { tags } };
-  const changes = underBudget(250, () => retag(doc, 'area', 'zone'));
+  let doc;
+  const before = () => {
+    const tags = [];
+    for (let i = 0; i < 60_000; i++) tags.push(`area/${i}`, `area/${i}`);
+    doc = { blocks: [], meta: { tags } };
+  };
+  const changes = underBudget(250, () => retag(doc, 'area', 'zone'), 'retag', { before });
   assert.equal(changes.length, 120_000);
   assert.deepEqual(changes[1], { at: '/meta/tags', before: 'area/0', after: 'zone/0' });
   assert.equal(doc.meta.tags.length, 60_000);
@@ -78,11 +86,16 @@ test('removing keeps a list as one splice per tag would leave it: holes, shared 
 });
 
 test('a list shared in the doc keeps its splices without slowing the other lists', () => {
-  const shared = [tag('old'), text('s'), tag('old')];
-  const children = [];
-  for (let i = 0; i < 60_000; i++) children.push(text('a'), tag('old'), tag('keep'));
-  const doc = { blocks: [shared, { type: 'paragraph', children }, shared] };
-  const changes = underBudget(250, () => retag(doc, 'old', null));
+  let shared;
+  let children;
+  let doc;
+  const before = () => {
+    shared = [tag('old'), text('s'), tag('old')];
+    children = [];
+    for (let i = 0; i < 60_000; i++) children.push(text('a'), tag('old'), tag('keep'));
+    doc = { blocks: [shared, { type: 'paragraph', children }, shared] };
+  };
+  const changes = underBudget(250, () => retag(doc, 'old', null), 'retag', { before });
   assert.equal(changes.length, 60_004);
   assert.deepEqual(changes.slice(0, 2).map((c) => c.at), ['/blocks/0/0', '/blocks/0/2']);
   assert.deepEqual(changes.slice(-2).map((c) => c.at), ['/blocks/2/0', '/blocks/2/2']);
