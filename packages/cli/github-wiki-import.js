@@ -109,7 +109,7 @@ export function readWikiPage(text, from, byName, limits, seen = []) {
 }
 
 /** Import the wiki clone `folder` into `out`: { docs: [{ file, output, notices }], notices } or { error, output? }. */
-export function importWiki(folder, out, { ids = false, limits } = {}) {
+export function importWiki(folder, out, { ids = false, limits, onRead } = {}) {
   const notices = [];
   let all;
   const meter = meterFor(limits);
@@ -123,6 +123,7 @@ export function importWiki(folder, out, { ids = false, limits } = {}) {
   let root;
   const read = (page) => textInside((root ??= fs.realpathSync(folder)), page, meter.limits.budget);
   const pages = all.filter((p) => !LEFT_OUT.test(p));
+  for (const p of all) onRead?.(p);
   const indexName = pages.some((p) => key(p) === 'index') ? 'wiki-index.json' : 'index.json';
   for (const p of all) if (LEFT_OUT.test(p)) notices.push({ code: 'wiki_page_left_out', path: p, fix: `the sidebar and footer are the wiki's navigation; the sidebar is ${indexName}, its order each page's meta.order` });
   const byName = new Map();
@@ -175,7 +176,7 @@ export function runWiki(folder, output, opts, io) {
   const inside = path.relative(path.resolve(folder), path.resolve(output));
   if (!inside || (inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside))) throw new UsageError('-o cannot be inside the input folder');
   if (fs.existsSync(output) && !isFolder(output)) throw new UsageError('-o must name a folder when importing a wiki');
-  const got = importWiki(folder, output, { ids: opts.ids });
+  const got = importWiki(folder, output, { ids: opts.ids, onRead: io.onRead });
   if (got.error) {
     if (opts.json) io.stdout(jsonText({ ok: false, file: shown(folder), ...(got.output ? { output: got.output } : {}), error: got.error }));
     else io.stderr(`${got.output ?? shown(folder)}: ${got.error.message}\n`);

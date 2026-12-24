@@ -125,7 +125,7 @@ export function readKeepNote(json, limits) {
 }
 
 /** Attachment `a` of the note named `base` copied to <out>/<base>-files/: its block, or a notice with no block. */
-function attach(folder, out, base, a, maxAttachment) {
+function attach(folder, out, base, a, maxAttachment, onRead) {
   const name = a.file;
   if (!name || /[/\\]/.test(name) || name.startsWith('.')) return { notice: { code: 'keep_attachment_outside', file: name, fix: 'only a file beside the note, in the same folder, is copied' } };
   let from = path.join(folder, name);
@@ -133,6 +133,7 @@ function attach(folder, out, base, a, maxAttachment) {
   if (!fs.existsSync(from) && /\.jpeg$/i.test(name)) from = from.replace(/\.jpeg$/i, '.jpg');
   const stat = fs.lstatSync(from, { throwIfNoEntry: false });
   if (!stat?.isFile()) return { notice: { code: 'keep_attachment_missing', file: name, fix: 'the export holds no such file beside the note; export it again' } };
+  onRead?.(path.basename(from));
   if (stat.size > maxAttachment) return { notice: { code: 'keep_attachment_too_large', file: name, bytes: stat.size, fix: `attachments over ${maxAttachment} bytes are left out; save it from Keep by hand` } };
   const kept = `${base}-files/${path.basename(from).replace(/[^\p{L}\p{N}._-]+/gu, '-')}`;
   fs.mkdirSync(path.join(out, `${base}-files`), { recursive: true });
@@ -143,7 +144,7 @@ function attach(folder, out, base, a, maxAttachment) {
 }
 
 /** Import the Keep `folder` into `out`: { docs: [{ output, notices }], notices } or { error, output? }. */
-export function importKeep(folder, out, { ids = false, limits, maxAttachment = MAX_ATTACHMENT } = {}) {
+export function importKeep(folder, out, { ids = false, limits, maxAttachment = MAX_ATTACHMENT, onRead } = {}) {
   const taken = new Set();
   const next = new Map();
   const docs = [];
@@ -155,6 +156,9 @@ export function importKeep(folder, out, { ids = false, limits, maxAttachment = M
     return { error: { kind: 'read', message: readWords(error) } };
   }
   for (const name of names) {
+    onRead?.(name);
+    // Takeout writes each note twice, as .json and as a page.
+    onRead?.(name.replace(/\.json$/i, '.html'));
     const meter = meterFor(limits);
     let got;
     try {
@@ -172,7 +176,7 @@ export function importKeep(folder, out, { ids = false, limits, maxAttachment = M
     try {
       fs.mkdirSync(out, { recursive: true });
       for (const a of got.attachments) {
-        const { block, notice } = attach(folder, out, base, a, maxAttachment);
+        const { block, notice } = attach(folder, out, base, a, maxAttachment, onRead);
         if (block) got.blocks.push(block);
         else got.notices.push({ ...notice, path: '/blocks' });
       }
@@ -196,7 +200,7 @@ export function runKeep(folder, output, opts, io) {
   const inside = path.relative(path.resolve(folder), path.resolve(output));
   if (!inside || (inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside))) throw new UsageError('-o cannot be inside the input folder');
   if (fs.existsSync(output) && !isFolder(output)) throw new UsageError('-o must name a folder when importing a Google Keep export');
-  const got = importKeep(folder, output, { ids: opts.ids });
+  const got = importKeep(folder, output, { ids: opts.ids, onRead: io.onRead });
   if (got.error) {
     if (opts.json) io.stdout(jsonText({ ok: false, file: shown(folder), ...(got.output ? { output: got.output } : {}), error: got.error }));
     else io.stderr(`${got.output ?? shown(folder)}: ${got.error.message}\n`);

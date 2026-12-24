@@ -128,7 +128,7 @@ export function readZettelNote(text, limits) {
 }
 
 /** Import the Zettelkasten `folder` into `out`: { docs: [{ file, output, notices }], notices } or { error, output? }. */
-export function importZettel(folder, out, { ids = false, keepIds = false, keepWikilinks = false, limits } = {}) {
+export function importZettel(folder, out, { ids = false, keepIds = false, keepWikilinks = false, limits, onRead } = {}) {
   const notices = [];
   const meter = meterFor(limits);
   let all;
@@ -141,6 +141,7 @@ export function importZettel(folder, out, { ids = false, keepIds = false, keepWi
   const notes = [];
   let root;
   for (const file of all) {
+    onRead?.(file);
     try {
       // Through fileInside (import-file.js): the folder's own regular file, one name, no FIFO, within the budget.
       notes.push({ file, ...readZettelNote(textInside((root ??= fs.realpathSync(folder)), file, meter.limits.budget), limits) });
@@ -196,7 +197,7 @@ export function runZettel(folder, output, opts, io) {
   const inside = path.relative(path.resolve(folder), path.resolve(output));
   if (!inside || (inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside))) throw new UsageError('-o cannot be inside the input folder');
   if (fs.existsSync(output) && !isFolder(output)) throw new UsageError('-o must name a folder when importing a Zettelkasten folder');
-  const got = importZettel(folder, output, { ids: opts.ids, keepIds: opts.keepIds, keepWikilinks: opts.keepWikilinks });
+  const got = importZettel(folder, output, { ids: opts.ids, keepIds: opts.keepIds, keepWikilinks: opts.keepWikilinks, onRead: io.onRead });
   if (got.error) {
     if (opts.json) io.stdout(jsonText({ ok: false, file: shown(folder), ...(got.output ? { output: got.output } : {}), error: got.error }));
     else io.stderr(`${got.output ?? shown(folder)}: ${got.error.message}\n`);

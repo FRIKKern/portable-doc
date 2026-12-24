@@ -27,7 +27,7 @@ import { sizeOf } from './size.js';
 import { codeHref } from './code-link.js';
 import { opening, useEditorDoc } from './ways-in.js';
 import { ACCEPT, OPEN_LABEL } from './file-types.js';
-import { edit, folderZip, linkIn, readFolder, switchTo, undoIn } from './folder.js';
+import { edit, folderZip, linkIn, readFolder, readSaid, switchTo, undoIn } from './folder.js';
 import { folderIndex, searchFolder } from './folder-search.js';
 import { folderLinks, linkedHere } from './folder-links.js';
 import { moveAcross, undoMove } from './folder-move.js';
@@ -752,7 +752,7 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
   const openFolder = async (list) => {
     setStatus('Reading the folder…');
     const read = await readFolder(list);
-    if (!read.docs.length) return setStatus(read.message || 'The folder holds no doc the playground opens.');
+    if (!read.docs.length) return setStatus(readSaid(read));
     setImportNotes(null);
     setMarkdownMode(null);
     setPickedTag(null);
@@ -762,7 +762,7 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
     setExampleId('');
     setLink('');
     dropHash();
-    setStatus(`Opened ${read.docs.length} ${read.docs.length === 1 ? 'doc' : 'docs'} from the folder.${read.message ? ` ${read.message}` : ''}`);
+    setStatus(readSaid(read));
   };
   const pickFolder = (event) => {
     const list = [...(event.target.files ?? [])];

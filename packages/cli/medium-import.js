@@ -120,7 +120,7 @@ export function readMediumPost(html, limits) {
 }
 
 /** Import the Medium export `folder` into `out`: { docs: [{ output, notices }], notices } or { error, output? }. */
-export function importMedium(folder, out, { ids = false, drafts = false, limits } = {}) {
+export function importMedium(folder, out, { ids = false, drafts = false, limits, onRead } = {}) {
   const taken = new Set();
   const next = new Map();
   const docs = [];
@@ -133,6 +133,7 @@ export function importMedium(folder, out, { ids = false, drafts = false, limits 
     return { error: { kind: 'read', message: readWords(error) } };
   }
   for (const name of names) {
+    onRead?.(path.relative(folder, path.join(dir, name)));
     if (!drafts && /^draft_/i.test(name)) {
       notices.push({ code: 'medium_draft_skipped', path: name, fix: 'drafts are skipped; give --drafts to import them' });
       continue;
@@ -172,7 +173,7 @@ export function runMedium(folder, output, opts, io) {
   const inside = path.relative(path.resolve(folder), path.resolve(output));
   if (!inside || (inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside))) throw new UsageError('-o cannot be inside the input folder');
   if (fs.existsSync(output) && !isFolder(output)) throw new UsageError('-o must name a folder when importing a Medium export');
-  const got = importMedium(folder, output, { ids: opts.ids, drafts: opts.drafts });
+  const got = importMedium(folder, output, { ids: opts.ids, drafts: opts.drafts, onRead: io.onRead });
   if (got.error) {
     if (opts.json) io.stdout(jsonText({ ok: false, file: shown(folder), ...(got.output ? { output: got.output } : {}), error: got.error }));
     else io.stderr(`${got.output ?? shown(folder)}: ${got.error.message}\n`);
