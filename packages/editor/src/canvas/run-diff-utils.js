@@ -1,4 +1,5 @@
 import { listStart } from "../convert.js";
+import { asSaved } from "../markdown/reader-inline.js";
 import { codesClash } from "./code-forms.js";
 import { canonicalJSON } from "./projection-json.js";
 
@@ -10,9 +11,10 @@ export function hasOverlappingOps(ops, baseline, remote) {
   const index = blocks => {
     const result = new Map();
     const visit = block => {
-      result.set(block.id, block);
+      if (!block) return;
+      result.set(block.id, asSaved(block));
       if (block.type === "section" || block.type === "expandable") {
-        (block.children || block.blocks || []).forEach(visit);
+        [block.children, block.blocks].find(Array.isArray)?.forEach(visit);
       }
     };
     blocks.forEach(visit);
