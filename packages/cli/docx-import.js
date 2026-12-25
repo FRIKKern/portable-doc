@@ -4,6 +4,8 @@
 // and document.xml.rels (links, images), footnotes.xml and endnotes.xml (a [n] marker at each reference, the
 // notes in one footnote block at the end); zip.js unzips it, with its inflate caps, and xml-read.js parses it.
 // Consecutive code-styled or all-monospace paragraphs join into one code block.
+// A numbered list that goes on after other words goes on with its next number, counted as Word does. An equation alone
+// in its paragraph is an equation block, one among words is words (omml.js); lines with a checkbox are a checklist.
 // A link to a bookmark in a heading (a table of contents entry, a cross-reference) is a #link to that heading's anchor.
 
 import fs from 'node:fs';
@@ -14,7 +16,10 @@ import { anchors } from './anchors.js';
 import { eachBlock, isHeading } from './block-walk.js';
 import { writeDataImages } from './data-images.js';
 import { withIds } from './import-ids.js';
+import { boxBullet, boxed, makeChecklists, plainWords, QUOTE_STYLE } from './office-words.js';
+import { readMath } from './omml.js';
 import { UsageError, jsonText, readWords, sameFile, writeWords } from './shared.js';
+import { symbolSign } from './symbol-fonts.js';
 import { shown } from './words.js';
 import { elements, localName, parseXml } from './xml-read.js';
 import { unzip } from './zip.js';
@@ -124,6 +129,16 @@ function codeStyleOf(styles, id) {
   return null;
 }
 
+// Whether the style (or one it is based on) is a quote's: Quote, Intense Quote, Pandoc's Block Text.
+function quoteStyleOf(styles, id) {
+  for (let n = 0; id !== undefined && n < 10; n++) {
+    const s = styles.get(id);
+    if (QUOTE_STYLE.test((s?.name ?? '').trim()) || QUOTE_STYLE.test(id)) return true;
+    id = s?.based;
+  }
+  return false;
+}
+
 // Whether the style (or one it is based on) sets a monospace font.
 function monoStyleOf(styles, id) {
   for (let n = 0; id !== undefined && n < 10; n++) {
@@ -160,12 +175,13 @@ function isBlankMono(pieces, pPr, paraMono) {
   return pFont ? MONO.test(pFont) : paraMono;
 }
 
-// Each numId's levels, ilvl -> { ordered, start }: its abstractNum's, with the num's startOverride.
+// Each numId's levels, ilvl -> { ordered, start, box, restart }: its abstractNum's, with the num's startOverride. `box` a
+// bullet that is a checkbox; `restart` the level (counted from 1) that starts it again, 0 for none, undefined for any above it.
 function readNumbering(xml) {
   const nums = new Map();
   if (!xml) return nums;
   const root = parseXml(xml);
-  const abstract = new Map(kids(root, 'abstractNum').map((a) => [attr(a, 'abstractNumId'), kids(a, 'lvl').map((l) => [attr(l, 'ilvl'), { ordered: !/^(?:bullet|none)$/.test(attr(child(l, 'numFmt'), 'val') ?? 'decimal'), start: Number(attr(child(l, 'start'), 'val') ?? 1) }])]));
+  const abstract = new Map(kids(root, 'abstractNum').map((a) => [attr(a, 'abstractNumId'), kids(a, 'lvl').map((l) => [attr(l, 'ilvl'), { ordered: !/^(?:bullet|none)$/.test(attr(child(l, 'numFmt'), 'val') ?? 'decimal'), start: Number(attr(child(l, 'start'), 'val') ?? 1), box: attr(child(l, 'numFmt'), 'val') === 'bullet' ? boxBullet(attr(child(l, 'lvlText'), 'val')) : null, restart: child(l, 'lvlRestart') && Number(attr(child(l, 'lvlRestart'), 'val')) }])]));
   for (const n of kids(root, 'num')) {
     const levels = new Map(abstract.get(attr(child(n, 'abstractNumId'), 'val')) ?? []);
     for (const o of kids(n, 'lvlOverride')) {
@@ -177,6 +193,55 @@ function readNumbering(xml) {
   return nums;
 }
 
+// A paragraph's place in a list, { numId, level }, its own or its style's; undefined when it is in none.
+function numbered(pPr, styles) {
+  let numPr = child(pPr, 'numPr');
+  for (let id = attr(child(pPr, 'pStyle'), 'val'), n = 0; !numPr && id !== undefined && n < 10; n++, id = styles.get(id)?.based) numPr = styles.get(id)?.numPr;
+  const numId = attr(child(numPr, 'numId'), 'val');
+  return numId === undefined || numId === '0' ? undefined : { numId, level: Number(attr(child(numPr, 'ilvl'), 'val')) || 0 };
+}
+
+// The number Word shows at paragraph `pPr`, `at` its place in a list: the next one of its numId and level, whatever
+// stands between; a level starts again after one above it. Counted for empty paragraphs and headings too, as Word
+// does, but not for a paragraph whose deletion is tracked. undefined for a bullet, or a level the file does not define.
+function nextNumber(pPr, at, ctx) {
+  const levels = at && ctx.nums.get(at.numId);
+  const own = levels?.get(String(at.level));
+  const mark = child(pPr, 'rPr');
+  if (!own || at.level > 8 || child(mark, 'del') || child(mark, 'moveFrom')) return undefined;
+  if (!ctx.counts.has(at.numId)) ctx.counts.set(at.numId, new Map());
+  const counts = ctx.counts.get(at.numId);
+  for (const deep of [...counts.keys()]) if (deep > at.level && at.level < (levels.get(String(deep)).restart ?? deep)) counts.delete(deep);
+  counts.set(at.level, counts.has(at.level) ? counts.get(at.level) + 1 : Number.isInteger(own.start) ? own.start : 1);
+  return own.ordered ? counts.get(at.level) : undefined;
+}
+
+// Where a field's instruction `HYPERLINK "address" \l "bookmark"` points, as a link's href; null, with a notice, for
+// one no link is kept for; undefined when the field is another one.
+function fieldLink(instr, ctx) {
+  const m = /^\s*HYPERLINK\b/i.exec(instr);
+  if (!m) return undefined;
+  let to;
+  let anchor;
+  let flag = '';
+  for (const [, letter, quoted, bare] of instr.slice(m[0].length).matchAll(/\\([a-z])|"([^"]*)"|([^\s"\\]+)/gi)) {
+    if (letter) {
+      flag = letter.toLowerCase();
+      continue;
+    }
+    const said = quoted ?? bare;
+    if (flag === 'l') anchor = said;
+    else if (said && flag !== 'o' && flag !== 't') to ??= said;
+    flag = '';
+  }
+  if (to !== undefined && anchor !== undefined && !to.includes('#')) to += `#${anchor}`;
+  const href = to !== undefined ? safeHref(to) : anchor !== undefined && ctx.inHeadings?.has(anchor) ? BOOKMARK + anchor : null;
+  if (!href) ctx.drop(to === undefined && anchor !== undefined ? INSIDE : 'a link that is not http, https or mailto (its words kept)');
+  return href;
+}
+
+const RAISED = new Map([['superscript', 'sup'], ['subscript', 'sub']]);
+
 // A run's marks: its character style's, then its own; a monospace font or a code style is code.
 function runMarks(rPr, styles) {
   const styleId = attr(child(rPr, 'rStyle'), 'val');
@@ -187,6 +252,8 @@ function runMarks(rPr, styles) {
       const set = names.map((n) => child(p, n)).filter(Boolean);
       if (set.length) marks[mark] = set.some(on);
     }
+    const raised = attr(child(p, 'vertAlign'), 'val');
+    if (raised) marks.raised = RAISED.get(raised);
     const font = rFont(p);
     if (font) marks.mono = marks.code = MONO.test(font);
   }
@@ -206,6 +273,8 @@ function inlineOf(nodes, ctx, outer = {}, out = { pieces: [], pictures: [], boxe
     for (let i = children.length - 1; i >= 0; i--) stack.push([children[i], around]);
   };
   push(nodes, outer);
+  // The fields open here (w:fldChar), each { instr, href }: the words between its separate and its end are its link's.
+  const fields = [];
   while (stack.length) {
     const [n, around] = stack.pop();
     const name = localName(n.name);
@@ -214,12 +283,29 @@ function inlineOf(nodes, ctx, outer = {}, out = { pieces: [], pictures: [], boxe
       if (n.children.every((c) => localName(c.name) === 'rPr')) out.pieces.push({ ...own, text: '' });
       for (const c of n.children) {
         const k = localName(c.name);
-        const piece = k === 't' ? decode(c.text) : k === 'tab' ? '\t' : k === 'noBreakHyphen' ? '-' : k === 'cr' || (k === 'br' && !/^(?:page|column)$/.test(attr(c, 'type') ?? '')) ? '\n' : null;
-        if (piece !== null) out.pieces.push({ ...own, text: piece });
+        if (k === 'fldChar') {
+          const kind = attr(c, 'fldCharType');
+          const field = fields.at(-1);
+          if (kind === 'begin') fields.push({ instr: '', href: field?.href });
+          else if (kind === 'end') fields.pop();
+          else if (field) {
+            // Its instruction is read once, however many separators a broken file has.
+            field.href = fieldLink(field.instr, ctx) ?? field.href;
+            field.instr = '';
+          }
+          continue;
+        }
+        if (k === 'instrText') {
+          if (fields.length) fields.at(-1).instr += decode(c.text);
+          continue;
+        }
+        const piece = k === 't' ? decode(c.text) : k === 'tab' ? '\t' : k === 'noBreakHyphen' ? '-' : k === 'cr' || (k === 'br' && !/^(?:page|column)$/.test(attr(c, 'type') ?? '')) ? '\n' : k === 'sym' ? symbolSign(attr(c, 'font'), attr(c, 'char')) : null;
+        const href = own.href ?? fields.at(-1)?.href;
+        if (piece !== null) out.pieces.push({ ...own, ...(href ? { href } : {}), text: piece, raised: piece.trim() ? own.raised : undefined });
+        else if (k === 'sym') ctx.drop('a sign from a symbol font');
         else if (['drawing', 'pict', 'object', 'AlternateContent'].includes(k)) media(k === 'AlternateContent' ? c.children[0] ?? c : c, out);
         else if (k === 'footnoteReference' || k === 'endnoteReference') {
-          if (ctx.ref) out.pieces.push({ ...around, ref: ctx.ref(k === 'footnoteReference' ? 'footnote' : 'endnote', attr(c, 'id')) });
-          else ctx.drop('a note reference inside a footnote or endnote');
+          noteRef(c, around, out.pieces, ctx);
         } else if (k === 'commentReference') ctx.drop('a comment');
       }
     } else if (name === 'hyperlink') {
@@ -228,12 +314,83 @@ function inlineOf(nodes, ctx, outer = {}, out = { pieces: [], pictures: [], boxe
       const href = rel?.external ? safeHref(rel.target) : anchor !== undefined && ctx.inHeadings?.has(anchor) ? BOOKMARK + anchor : null;
       if (!href) ctx.drop(anchor !== undefined ? INSIDE : 'a link that is not http, https or mailto (its words kept)');
       push(n.children, href ? { ...around, href } : around);
+    } else if (name === 'fldSimple') {
+      const href = fieldLink(attr(n, 'instr') ?? '', ctx);
+      push(n.children, href ? { ...around, href } : around);
+    } else if (name === 'oMathPara') {
+      // Word sets it on a line of its own, so its words stand apart from those around it.
+      push(n.children, { ...around, apart: true });
+    } else if (name === 'oMath') mathWords(n, around, out.pieces, ctx);
+    else if (name === 'sdt' && !around.boxed && child(child(n, 'sdtPr'), 'checkbox')) {
+      // A checkbox control is its box, by its state when its own sign is another one.
+      const own = find(child(n, 'sdtContent') ?? n, 't').map((c) => decode(c.text)).join('').trim();
+      if (own.length > 2) push(n.children, { ...around, boxed: true });
+      else out.pieces.push({ ...around, text: boxBullet(own) ? own : on(child(child(child(n, 'sdtPr'), 'checkbox'), 'checked')) ? '☒' : '☐' });
     } else if (name === 'bookmarkStart') out.bookmarks.push(attr(n, 'name'));
     else if (name === 'AlternateContent') push(n.children.slice(0, 1), around);
     else if (!['pPr', 'rPr', 'del', 'moveFrom'].includes(name)) push(n.children, around);
   }
+  out.pieces = settled(out.pieces);
   return out;
 }
+
+// A footnote or endnote reference into `pieces`; one inside a note has no marker, and a notice.
+function noteRef(node, around, pieces, ctx) {
+  if (ctx.ref) pieces.push({ ...around, ref: ctx.ref(localName(node.name) === 'footnoteReference' ? 'footnote' : 'endnote', attr(node, 'id')) });
+  else ctx.drop('a note reference inside a footnote or endnote');
+}
+
+// An equation's words into `pieces`, { math } the equation itself, and the notes it refers to after it. A space keeps its
+// numbers from running into the text's (2 1/2, not 21/2), and stands where white space stood first or last in it; the one
+// after it is `owed` until the next words are read.
+function mathWords(math, around, pieces, ctx) {
+  const { text, lead, trail, lost, notes, comments } = readMath(math, 'words');
+  for (let i = 0; i < comments; i++) ctx.drop('a comment');
+  if (text) equationText(text, lead, math, lost, around, pieces);
+  else if (lost) ctx.drop(LOST);
+  for (const note of notes) noteRef(note, around, pieces, ctx);
+  if (trail) pieces.push({ ...around, text: ' ', owed: true });
+}
+
+function equationText(text, lead, math, lost, around, pieces) {
+  const before = pieces.findLast((x) => x.ref || x.text);
+  const apart = before && (before.ref || !/\s$/.test(before.text));
+  const near = apart && !before.ref && (around.apart || before.math || (/[\p{L}\p{N}]$/u.test(before.text) && /^\p{N}/u.test(text)));
+  if (near || (apart && lead)) pieces.push({ ...around, text: ' ' });
+  pieces.push({ ...around, text, math, lost });
+}
+
+// `pieces` with an owed space only where there are words on both sides of it and none of them has white space there.
+function settled(pieces) {
+  const out = [];
+  let owed = null;
+  let last = null;
+  for (const x of pieces) {
+    if (x.owed) {
+      owed ??= x;
+      continue;
+    }
+    if (x.ref || x.text) {
+      if (owed && last && (last.ref || !/\s$/.test(last.text)) && (x.ref || !/^\s/.test(x.text))) out.push(owed);
+      owed = null;
+      last = x;
+    }
+    out.push(x);
+  }
+  return out;
+}
+
+// The blocks of a paragraph that holds equations and nothing else, or null when it has other words, or an equation TeX has no reading for.
+function equations({ pieces, pictures, boxes }) {
+  if (pictures.length || boxes.length || !pieces.some((x) => x.math) || pieces.some((x) => x.ref || x.href || (!x.math && x.text.trim()))) return null;
+  const read = pieces.filter((x) => x.math).map((x) => readMath(x.math, 'tex'));
+  return read.some((x) => x.lost || !x.text) ? null : read.map((x) => ({ type: 'equation', tex: x.text, display: true }));
+}
+
+const LOST = 'part of an equation (its words kept)';
+const sayLost = (pieces, ctx) => {
+  for (const x of pieces) if (x.lost) ctx.drop(LOST);
+};
 
 // A drawing's picture (its r:embed, alt from the description, size from its extent) and its text boxes.
 // Only its nearest text boxes: one nested in them is theirs, read when they are, so each box is read once.
@@ -248,9 +405,9 @@ function media(node, out) {
   out.pictures.push({ id: attr(blip, 'embed') ?? attr(blip, 'id'), alt: (attr(docPr, 'descr') || attr(docPr, 'title') || '').trim(), size });
 }
 
-// Text pieces as inline nodes: neighbours with the same marks joined, marks as strong, em, strikethrough and code, links around them.
+// Text pieces as inline nodes: neighbours with the same marks joined, marks as strong, em, strikethrough and code, raised and lowered text marked sup and sub, links around them.
 function inline(pieces, refTargets) {
-  const same = (a, b) => ['bold', 'italic', 'strike', 'code', 'href'].every((k) => (a[k] || false) === (b[k] || false));
+  const same = (a, b) => ['bold', 'italic', 'strike', 'code', 'href', 'raised'].every((k) => (a[k] || false) === (b[k] || false));
   const joined = [];
   for (const p of pieces) {
     const part = p.ref ?? p.text;
@@ -264,6 +421,7 @@ function inline(pieces, refTargets) {
   for (const p of joined) {
     const value = p.hasRef ? '' : p.parts.join('');
     let node = p.code ? { type: 'code', value } : { type: 'text', value };
+    if (p.raised) node = { type: 'text', value, marks: p.code ? ['code', p.raised] : [p.raised] };
     if (p.hasRef && refTargets) refTargets.set(node, p.parts);
     for (const [mark, type] of [['strike', 'strikethrough'], ['italic', 'em'], ['bold', 'strong']]) if (p[mark]) node = { type, children: [node] };
     const last = out.at(-1);
@@ -280,6 +438,9 @@ function cellWords(node, ctx, content, depth = 0) {
   for (const p of nearest(node, 'p')) {
     const got = inlineOf(p.children, ctx);
     if (got.pictures.length) ctx.drop('an image in a table cell');
+    const pPr = child(p, 'pPr');
+    if (nextNumber(pPr, numbered(pPr, ctx.styles), ctx) !== undefined) ctx.drop('a list number in a table cell');
+    sayLost(got.pieces, ctx);
     const words = inline(got.pieces, ctx.refTargets);
     if (content.length && words.length) content.push({ type: 'text', value: '\n' });
     for (const w of words) content.push(w);
@@ -430,36 +591,44 @@ function table(tbl, ctx) {
   return spans.length ? { ...block, spans } : block;
 }
 
-// A list paragraph at `level` of list `numId`: an item of the open list there, else a new list (nested in the last item above it).
-function item(ctx, level, numId, content) {
+// A list paragraph at `level` of list `numId`, its number `n` when it has one: an item of the open list there when it
+// has the number after the last one, else a new list (nested in the last item above it). `check` is its checkbox, as boxed gives it.
+function item(ctx, { level, numId }, n, content, check) {
   const open = ctx.lists;
   while (open.length && open.at(-1).level > level) open.pop();
   let top = open.at(-1);
-  if (!top || top.level < level || top.numId !== numId) {
+  const own = ctx.nums.get(numId)?.get(String(level)) ?? { ordered: false, start: 1 };
+  if (!top || top.level < level || top.numId !== numId || (n !== undefined && n !== top.last + 1)) {
     const container = top && top.level < level ? (top.list.items.at(-1).children ??= []) : top ? top.container : ctx.blocks;
     if (top && top.level === level) open.pop();
-    const { ordered, start } = ctx.nums.get(numId)?.get(String(level)) ?? { ordered: false, start: 1 };
+    const { ordered } = own;
+    const start = n ?? own.start;
     const list = { type: 'list', ...(ordered ? { ordered: true } : {}), ...(ordered && Number.isInteger(start) && start !== 1 ? { start } : {}), items: [] };
     container.push(list);
     open.push((top = { level, numId, list, container }));
   }
-  top.list.items.push({ content });
+  top.last = n;
+  const made = { content };
+  top.list.items.push(made);
+  check ??= own.box && { checked: own.box.checked, content };
+  if (!check) return;
+  if (!ctx.checks.has(top.list)) ctx.checks.set(top.list, []);
+  ctx.checks.get(top.list).push({ item: made, ...check });
 }
 
 function paragraph(p, ctx) {
   const pPr = child(p, 'pPr');
   const style = attr(child(pPr, 'pStyle'), 'val');
   const heading = headingOf(ctx.styles, style, attr(child(pPr, 'outlineLvl'), 'val'));
-  let numPr = child(pPr, 'numPr');
-  for (let id = style, n = 0; !numPr && id !== undefined && n < 10; n++, id = ctx.styles.get(id)?.based) numPr = ctx.styles.get(id)?.numPr;
-  const numId = attr(child(numPr, 'numId'), 'val');
+  const at = numbered(pPr, ctx.styles);
+  const number = nextNumber(pPr, at, ctx);
   const got = inlineOf(p.children, ctx);
-  const parts = got.pieces.map((x) => x.ref ?? x.text).filter(Boolean);
+  const parts = got.pieces.map((x) => x.ref ?? plainWords(x)).filter(Boolean);
   const hasRef = got.pieces.some((x) => x.ref);
   const hasLink = got.pieces.some((x) => x.href);
-  const raw = got.pieces.map((x) => x.text ?? '').join('');
+  const raw = got.pieces.map((x) => (x.ref ? '' : plainWords(x))).join('');
   const words = raw.trim();
-  const isList = numId !== undefined && numId !== '0';
+  const isList = at !== undefined;
   const codeStyle = !heading && !isList ? codeStyleOf(ctx.styles, style) : null;
   const paraMono = !heading && !isList ? monoStyleOf(ctx.styles, style) : false;
   const add = (block) => {
@@ -468,6 +637,10 @@ function paragraph(p, ctx) {
     ctx.monoLead = [];
     if (block) ctx.blocks.push(block);
   };
+  const maths = !heading && !isList && !codeStyle ? equations(got) : null;
+  if (!maths) sayLost(got.pieces, ctx);
+  const check = !heading && !codeStyle && (isList || !allMono(got.pieces, paraMono)) ? boxed(got.pieces) : null;
+  if (check) check.content = inline(check.pieces, ctx.refTargets);
   const isEmptyStyledCode = !words && !hasRef && !hasLink && Boolean(codeStyle) && !got.pictures.length && !got.boxes.length;
   if (!words && !hasRef && !isEmptyStyledCode) {
     // An empty paragraph adds nothing and leaves an open list open; a blank monospace one extends an open
@@ -496,10 +669,13 @@ function paragraph(p, ctx) {
     const block = { type: 'heading', level: heading === 'title' ? 1 : heading, content: inline(got.pieces, ctx.refTargets) };
     for (const name of got.bookmarks) if (!ctx.bookmarks.has(name)) ctx.bookmarks.set(name, block);
     add(block);
-  } else if (isList) {
+  } else if (maths) {
+    for (const block of maths) add(block);
+  } else if (isList || check) {
     ctx.code = null;
     ctx.monoLead = [];
-    item(ctx, Number(attr(child(numPr, 'ilvl'), 'val')) || 0, numId, inline(got.pieces, ctx.refTargets));
+    // Lines that start with a checkbox, in no list of their own, are one.
+    item(ctx, at ?? { numId: 'checkbox', level: 0 }, number, inline(got.pieces, ctx.refTargets), check);
   } else if (!hasLink && (codeStyle || allMono(got.pieces, paraMono))) {
     ctx.lists = [];
     const lang = codeStyle?.lang;
@@ -525,7 +701,7 @@ function paragraph(p, ctx) {
       ctx.code = { block, parts: codeParts, gap: [], styled };
       if (hasRef) ctx.refTargets.set(block, codeParts);
     }
-  } else add({ type: 'paragraph', content: inline(got.pieces, ctx.refTargets) });
+  } else add({ type: quoteStyleOf(ctx.styles, style) ? 'blockquote' : 'paragraph', content: inline(got.pieces, ctx.refTargets) });
   for (const pic of got.pictures) {
     const rel = ctx.rels.get(pic.id);
     const data = rel && !rel.external ? ctx.files.get(rel.file) : undefined;
@@ -614,11 +790,12 @@ function readNotes(kind, ids, ctx, text) {
       const got = inlineOf(p.children, nctx);
       if (got.pictures.length) ctx.drop('an image in a footnote or endnote');
       if (got.boxes.length) ctx.drop('a text box in a footnote or endnote');
+      sayLost(got.pieces, ctx);
       const pieces = trimmed(got.pieces);
       if (!pieces.length) continue;
       if (content.length) content.push({ type: 'text', value: '\n' });
       for (const node of inline(pieces)) content.push(node);
-      words.push(pieces.map((x) => x.text).join('').replace(/\s+/g, ' '));
+      words.push(pieces.map(plainWords).join('').replace(/\s+/g, ' '));
     }
     return { text: words.join(' '), content };
   });
@@ -698,7 +875,7 @@ export function readDocx(bytes, { stem = 'doc' } = {}) {
     if (!refs[kind].has(id)) refs[kind].set(id, refs[kind].size);
     return { k: kind[0], i: refs[kind].get(id) };
   };
-  const ctx = { files, stem, blocks: [], lists: [], code: null, monoLead: [], refTargets: new Map(), images: new Map(), bookmarks: new Map(), title: undefined, boxDepth: 0, tableCells: 0, ref, drop: (what) => dropped.set(what, (dropped.get(what) ?? 0) + 1) };
+  const ctx = { files, stem, blocks: [], lists: [], counts: new Map(), checks: new Map(), code: null, monoLead: [], refTargets: new Map(), images: new Map(), bookmarks: new Map(), title: undefined, boxDepth: 0, tableCells: 0, ref, drop: (what) => dropped.set(what, (dropped.get(what) ?? 0) + 1) };
   let part = 'word/_rels/document.xml.rels';
   const notes = [];
   const numbers = { f: [], e: [] };
@@ -725,6 +902,7 @@ export function readDocx(bytes, { stem = 'doc' } = {}) {
     return { error: `${part}: ${error.message}` };
   }
   for (const [node, parts] of ctx.refTargets) node.value = resolveParts(parts, numbers);
+  makeChecklists(ctx.checks);
   if (notes.length) ctx.blocks.push({ type: 'footnote', notes });
   resolveBookmarks(ctx.blocks, ctx);
   if (ctx.title !== undefined) ctx.title = resolveParts(ctx.title, numbers).replace(/\s+/g, ' ').trim();
