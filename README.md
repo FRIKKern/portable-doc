@@ -45,15 +45,15 @@ The [specification](SPEC.md) defines the blocks. [Conformance reports](conforman
 ## News
 
 <!-- news:start -->
+**Thursday 24 December.** Open or import a folder, and Portable Doc says how many files it did not read and names the first three. When a file can’t be read, it says in plain words what is wrong and, where it is known, on which line. Imports from reStructuredText, JATS, TWiki, PmWiki, XWiki, Pandoc and Jira keep words they used to lose, and four export formats keep more of the characters you wrote. [The full day](docs/news/2026-12-24.md)
+- **Opening files:** Files in a folder that were not read are counted, with the first three by name, and a file that can’t be read is told of by line and column. ([#3755](https://github.com/FRIKKern/portable-doc/pull/3755), [#3758](https://github.com/FRIKKern/portable-doc/pull/3758), [#3763](https://github.com/FRIKKern/portable-doc/pull/3763))
+- **Imports and exports:** A reStructuredText note that begins with a list is read, seven formats keep cells, titles and links, and txt2tags, Neorg, BBCode and Markdown keep spaces, colons and bold words. ([#3754](https://github.com/FRIKKern/portable-doc/pull/3754), [#3753](https://github.com/FRIKKern/portable-doc/pull/3753), [#3768](https://github.com/FRIKKern/portable-doc/pull/3768))
+- **Barkpark sync and checks:** Three syncs brought the paper editor’s new paste notices and section saves, and a time limit is measured once more before a check fails. ([#3757](https://github.com/FRIKKern/portable-doc/pull/3757), [#3764](https://github.com/FRIKKern/portable-doc/pull/3764), [#3769](https://github.com/FRIKKern/portable-doc/pull/3769), [#3759](https://github.com/FRIKKern/portable-doc/pull/3759), [#3760](https://github.com/FRIKKern/portable-doc/pull/3760))
+
 **Wednesday 23 December.** Open a settings file, a key file or a piece of code, and Portable Doc tells you why it is not read as a document and what to do instead, in the playground. The playground’s box for pasted Markdown has a note that asks you to look the text over for passwords and keys before you share the page. [The full day](docs/news/2026-12-23.md)
 - **Opening files:** Settings files, key files and code are refused with a reason and a way on, and the other files in a folder are still read. ([#3751](https://github.com/FRIKKern/portable-doc/pull/3751))
 - **Playground:** A note above the paste field says that pasted text is shown as it is, and that sharing the page shares it too. ([#3748](https://github.com/FRIKKern/portable-doc/pull/3748))
 - **News:** Open the recap for 22 December from the project front page. ([#3750](https://github.com/FRIKKern/portable-doc/pull/3750))
-
-**Tuesday 22 December.** The docs site and the playground now follow main by themselves, and the front page says which commit it shows. A table with 40,000 short cells is written in less than half the time, and growth tests measure once more before they fail, with every limit unchanged. Three syncs from Barkpark brought switches for the paper editor’s typing rules and shortcuts, and a selection that stays when you select all. [The full day](docs/news/2026-12-22.md)
-- **Docs site and playground:** After a green check on main, the site builds and goes out by itself when something it is made from has changed, and it never goes back to an older version. ([#3746](https://github.com/FRIKKern/portable-doc/pull/3746))
-- **Speed and checks:** Tables with many short cells are written faster, and a growth test over its limit takes a new, larger measurement before it fails. ([#3732](https://github.com/FRIKKern/portable-doc/pull/3732), [#3741](https://github.com/FRIKKern/portable-doc/pull/3741))
-- **Barkpark sync:** Three syncs brought the paper editor’s switches for typing rules and shortcuts, its selection and redo fixes, and fresh reports. ([#3728](https://github.com/FRIKKern/portable-doc/pull/3728), [#3743](https://github.com/FRIKKern/portable-doc/pull/3743), [#3723](https://github.com/FRIKKern/portable-doc/pull/3723))
 <!-- news:end -->
 
 ## What happened
