@@ -19,7 +19,7 @@ and response headers as tables, and the request and response bodies when text, c
 named by type and size only). Cookie, Set-Cookie, Authorization and Proxy-Authorization values, and any header,
 query parameter, form field or JSON key whose name holds key, token, secret, password, session or auth, show
 as (hidden). So does a password, token or key told by another such name, an address, a command or its own shape,
-also in a body. Cookies lists and server addresses are left out. Read the doc before you share it. Nothing is
+also in a body, and so do one-time codes, PINs, login tickets and card numbers told by their name. Cookies lists and server addresses are left out. Read the doc before you share it. Nothing is
 replayed or fetched.`,
   sample: '{"log": {"version": "1.2", "creator": {"name": "WebInspector", "version": "537.36"}, "pages": [{"id": "page_1", "title": "Shop"}], "entries": [{"startedDateTime": "2026-01-02T10:00:00.000Z", "time": 42, "request": {"method": "GET", "url": "https://api.example.com/items?api_key=abc", "headers": [{"name": "Accept", "value": "application/json"}]}, "response": {"status": 200, "statusText": "OK", "headers": [{"name": "Content-Type", "value": "application/json"}], "content": {"size": 13, "mimeType": "application/json", "text": "{\\"items\\": []}"}}}]}}',
 };

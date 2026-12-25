@@ -206,7 +206,7 @@ function readHar(text, limits, { title } = {}) {
     table(['Name', 'Value'], rows.map((row) => row.map(cell)));
   }
   // A body: text shown (JSON secrets hidden, cut at BODY_CUT), anything else named by its type and size only.
-  function body(label, mime, given, size, base64) {
+  function body(label, mime, given, size, base64, answer = false) {
     const value = str(given);
     const bytes = num(size) ?? (base64 ? Math.floor((value.length * 3) / 4) : value.length);
     if (!value) {
@@ -225,7 +225,7 @@ function readHar(text, limits, { title } = {}) {
     const own = /json/i.test(mime) || JSON_START.test(kept) ? jsonPlaces(kept) : [];
     blocks.push(para(`${label} (${mime || 'text'}${cut ? `, the first 4 KB of ${sizeText(bytes)}` : ''}):`));
     const lang = LANG.find(([re]) => re.test(mime))?.[1];
-    blocks.push({ type: 'code', value: told(kept, own, shownPlaces(value, kept.length, { type: mime })), ...(lang ? { lang } : {}) });
+    blocks.push({ type: 'code', value: told(kept, own, shownPlaces(value, kept.length, { type: mime, answer })), ...(lang ? { lang } : {}) });
   }
 
   // Each request with its start time, status, size and time, charged one at a time; then in time order.
@@ -284,7 +284,7 @@ function readHar(text, limits, { title } = {}) {
     else if (post && /^multipart\//i.test(mime)) body('Request body', mime, str(post.text), str(post.text).length, true);
     else if (post) body('Request body', mime, post.text, null, false);
     pairs('Response headers', list(res.headers));
-    body('Response body', words(content.mimeType), content.text, content.size, content.encoding === 'base64');
+    body('Response body', words(content.mimeType), content.text, content.size, content.encoding === 'base64', true);
   }
 
   if (meter.over) {
