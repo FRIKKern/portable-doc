@@ -59,9 +59,10 @@ The [specification](SPEC.md) defines the blocks. [Conformance reports](conforman
 ## What happened
 
 <!-- timeline:start -->
-- **Today** · 28 changes · PmWiki import: @@code@@ reads each [= =] in it as its words, so code toPmWiki writes (a|b as @@a[=|=]b@@) reads back as written ([#3456](https://github.com/FRIKKern/portable-doc/pull/3456))
-- **Yesterday** · 39 changes · Red-main hardening: measure census v2 F shape 3 past the young-heap step, at 8000 to 32000 ([#3711](https://github.com/FRIKKern/portable-doc/pull/3711))
-- **Last week** · 465 changes, 3 milestones closed
+- **Today** · 12 changes · RESULT_ID: O1-PD-CRON-SPEED-01 A crontab of 100,000 jobs is read in about half the time, with the same words hidden ([#3766](https://github.com/FRIKKern/portable-doc/pull/3766))
+- **Yesterday** · 1 change · docs(news): the day 2026-12-22 ([#3750](https://github.com/FRIKKern/portable-doc/pull/3750))
+- **This week** · 48 changes, 1 milestone closed · Every import that hides something hides a key by its shape ([#3745](https://github.com/FRIKKern/portable-doc/pull/3745))
+- **Last week** · 504 changes, 3 milestones closed
 - **This month** · 1315 changes, 1 milestone closed
 - **Last month** · 477 changes, 101 milestones closed
 - **Earlier** · 3 changes, 5 milestones closed
