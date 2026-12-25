@@ -976,8 +976,12 @@ writes, the first row the head unless \`--no-head\`, a column of plain numbers
 typed \`num\`. Each cell is its cached value: shared and inline strings as text,
 a number as its format writes it when that is a plain number (\`0.00\`), a
 percent, a date (ISO) or a time, else as stored, booleans as \`TRUE\` and \`FALSE\`, and
-a formula as its cached value only, never evaluated. A merged range's value fills
-each of its cells, with one \`xlsx_merged_spread\` notice. \`--all-sheets\` writes
-one table per sheet under an h2 of its name. The zip is read with the same limits
-as an EPUB's, and its reading draws from the import's work budget
+a formula as its cached value only, never evaluated. A currency or common unit
+beside a plain number in its format (\`0.00" kg"\`, \`[$kr-414] 0\`) goes in the
+column's name, \`Weight (kg)\`, when all the column's cells share it (one
+\`xlsx_units_in_head\` notice), else beside each number; any other unit or word in a
+format is left out. A merged range's value fills each of its cells, with one
+\`xlsx_merged_spread\` notice. \`--all-sheets\` writes one table per sheet under an h2
+of its name. The zip is read with the same limits as an EPUB's, and its reading
+draws from the import's work budget
 (\`import_work_spent\` where a sheet passes it, the rest left out).`;
