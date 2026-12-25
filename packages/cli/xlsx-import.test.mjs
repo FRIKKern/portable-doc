@@ -6,6 +6,8 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { editTable } from './commands/table.js';
+import { tableToChart } from './table-chart.js';
 import { readXlsx } from './xlsx-import.js';
 import { ENTRY_CAP_MB, zip } from './zip.js';
 
@@ -207,4 +209,131 @@ test('a column of times is text, not num', () => {
   assert.deepEqual(readXlsx(book({ 'xl/workbook.xml': named('First'), 'xl/styles.xml': styled, 'xl/worksheets/sheet1.xml': rota })).doc.blocks, [
     { type: 'table', head: [text('Start'), text('Staff')], rows: [[text('13:30'), text('3')]], cols: [{ type: 'text' }, { type: 'num' }] },
   ]);
+});
+
+const xml = (s) => s.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+const A = (j) => String.fromCharCode(65 + j);
+// A one-sheet workbook of `rows`: a string is a text cell, [v, code] the number v under number format `code` (a number: Excel's own of that id), null no cell.
+function sheetOf(rows, opts = {}, tail = '') {
+  const codes = [];
+  const style = (code) => (codes.includes(code) ? codes.indexOf(code) : codes.push(code) - 1);
+  const cells = rows.map((r, i) => `<row r="${i + 1}">${r.map((c, j) => (c === null ? '' : typeof c === 'string' ? `<c r="${A(j)}${i + 1}" t="inlineStr"><is><t>${xml(c)}</t></is></c>` : `<c r="${A(j)}${i + 1}" s="${style(c[1])}">${c[2] ? `<f>${c[2]}</f>` : ''}<v>${c[0]}</v></c>`)).join('')}</row>`).join('');
+  const own = codes.flatMap((code, i) => (typeof code === 'string' ? [`<numFmt numFmtId="${200 + i}" formatCode="${xml(code)}"/>`] : []));
+  const got = readXlsx(book({
+    'xl/workbook.xml': named('First'),
+    'xl/styles.xml': `<?xml version="1.0"?><styleSheet ${NS}><numFmts>${own.join('')}</numFmts><cellXfs>${codes.map((code, i) => `<xf numFmtId="${typeof code === 'number' ? code : 200 + i}"/>`).join('')}</cellXfs></styleSheet>`,
+    'xl/worksheets/sheet1.xml': sheet(cells, tail),
+  }), opts);
+  const { head, rows: body, cols } = got.doc.blocks[0];
+  const words = (row) => row.map((c) => c[0]?.value ?? '');
+  return { ...(head ? { head: words(head) } : {}), rows: body.map(words), cols: cols?.map((c) => c.type), notices: got.notices, table: got.doc.blocks[0] };
+}
+// The words of number `v` under `code` where its unit stands beside it; no notice may come with them.
+const besideOf = (v, code) => {
+  const got = sheetOf([[[v, code]]], { head: false });
+  assert.deepEqual(got.notices, [], code);
+  return got.rows[0][0];
+};
+
+test('a unit every number of a column shares goes in the column\'s name, in one notice; the numbers stay as they were, num', () => {
+  const kg = '0.00" kg"';
+  const kr = '[$kr-414]\\ #,##0.00;[$kr-414]\\ -#,##0.00';
+  const got = sheetOf([['Item', 'Weight', 'Price', 'Count'], ['Kelp', [12.5, kg], [1234.5, kr], [3, 0]], ['Reef', null, [-2, kr], [4, 0]], ['Rock', [100, kg, 'B2*8'], [0, kr], [5, 0]]]);
+  assert.deepEqual(got.head, ['Item', 'Weight (kg)', 'Price (kr)', 'Count']);
+  assert.deepEqual(got.rows, [['Kelp', '12.50', '1234.50', '3'], ['Reef', '', '-2.00', '4'], ['Rock', '100.00', '0.00', '5']]);
+  assert.deepEqual(got.cols, ['text', 'num', 'num', 'num']);
+  assert.deepEqual(got.notices, [{ code: 'xlsx_units_in_head', path: '/blocks/0', count: 2, fix: '2 columns have their unit in the name in First: "Weight (kg)", "Price (kr)"' }]);
+});
+
+test('each listed unit is read: money before or after the number, the others only after it', () => {
+  for (const unit of ['$', '€', '£', '¥', 'kr', 'kr.', 'NOK', 'SEK', 'DKK', 'EUR', 'USD', 'GBP', 'CHF', 'JPY']) {
+    assert.equal(besideOf(5, `"${unit} "0`), `${unit} 5`);
+    assert.equal(besideOf(5, `0" ${unit}"`), `5 ${unit}`);
+    assert.equal(besideOf(-5, `[$${unit}-414]\\ 0`), `-${unit} 5`);
+    assert.deepEqual(sheetOf([['Price'], [[5, `0" ${unit}"`]]]).head, [`Price (${unit})`]);
+  }
+  for (const unit of ['mm', 'cm', 'km', 'ft', 'mg', 'g', 'kg', 'lb', 'ml', 'cl', 'dl', 'l', 'm2', 'm²', 'm3', 'm³', 'stk', 'pcs']) {
+    assert.equal(besideOf(5, `0" ${unit}"`), `5 ${unit}`);
+    assert.equal(besideOf(5, `"${unit} "0`), '5', `${unit} before the number may be a name`);
+    assert.deepEqual(sheetOf([['Size'], [[5, `0" ${unit}"`]]]).head, [`Size (${unit})`]);
+  }
+});
+
+test('a listed unit is read in ordinary number and accounting formats, with a minus, brackets, red or a dash for zero', () => {
+  const kr = '_-[$kr-414]\\ * #,##0.00_-;-[$kr-414]\\ * #,##0.00_-;_-[$kr-414]\\ * "-"??_-;_-@_-';
+  const euro = '_-* #,##0.00\\ [$€-407]_-;\\-* #,##0.00\\ [$€-407]_-;_-* "-"??\\ [$€-407]_-;_-@_-';
+  const dollar = '_("$"* #,##0_);_("$"* \\(#,##0\\);_("$"* "-"_);_(@_)';
+  for (const [v, code, want] of [
+    [12.5, kr, 'kr 12.50'], [-12.5, kr, '-kr 12.50'], [0, kr, 'kr 0.00'],
+    [12.5, euro, '12.50 €'], [-12.5, euro, '-12.50 €'], [0, euro, '0.00 €'],
+    [12, dollar, '$ 12'], [-12, dollar, '-$ 12'], [0, dollar, '$ 0'],
+    [-5, '"$"#,##0_);\\("$"#,##0\\)', '-$5'], [-5, '"$"#,##0_);[Red]\\("$"#,##0\\)', '-$5'], [-5, '#,##0\\ "kr";[Red]\\-#,##0\\ "kr"', '-5 kr'], [-5, '0" kg";(0)" kg"', '-5 kg'], [-5, '0" kg"', '-5 kg'],
+    [12.5, '$0.00', '$12.5'], [12.5, '\\$0.00', '$12.50'], [12.5, '0.00\\ \\k\\r', '12.50 kr'], [12.5, '0.0#" kg"', '12.5 kg'], [1234.5, '#,##0.00\\ [$€-2]', '1234.50 €'], [12.5, '[$€-x-euro2]\\ 0.00', '€ 12.50'], [12.5, '[$$-en-US]0.00', '$12.50'], [12, '[$USD]\\ 0', 'USD 12'], [12, '0"kg"', '12kg'],
+    [5, '0" kg";-0" kg";0" kg";@" s"', '5 kg'],
+  ]) assert.equal(besideOf(v, code), want, `${v} as ${code}`);
+});
+
+test('every other format comes in as before: the same text, type and column name, and no notice', () => {
+  for (const [why, ...cases] of [
+    ['elapsed seconds, stored in days', [0.000125, '[ss].00" s"', '0.000125'], [0.000125, '[s].000\\ "sec"', '0.000125']],
+    ['dates and times', [1.5, '[h]:mm', '36:00'], [1.5, '[h]" kg"', '36:00'], [0.5625, 'h" h "mm" min"', '13:30'], [46358, 'd". "mm" "yyyy', '2026-12-02'], [46358, 'mmmm', '46358'], [1.5, '[<1]mm:ss.0;[h]:mm', '1.5'], [46358, 14, '2026-12-02']],
+    ['units of time, and letters that may be one', [5, '0" s"', '5'], [5, '0" min"', '5'], [5, '0" h"', '5'], [5, '0" t"', '5'], [5, '0" m"', '5']],
+    ['numbers and codes with words', [5, '"INV"-0', '5'], [5, '"INV-"0', '5'], [5, '"No. "0', '5'], [5, '"kg "0', '5'], [5, '0"-pack"', '5'], [12, '0"000 kr"', '12'], [12, '0"000"', '12'], [5, '"1"0" kg"', '5'], [5, '0"0 kg"', '5']],
+    ['other words and signs', [5, '0"+ years"', '5'], [5, '0"+ kg"', '5'], [5, '0" in"', '5'], [5, '0" per kg"', '5'], [90, '0" kr/m2"', '90'], [12, '"kr "0" kg"', '12'], [12, '"kr "0" kr"', '12'], [5, '0" KG"', '5'], [5, '0" (kg)"', '5'], [5, '"("0" kg)"', '5'], [5, '-0" kg"', '5'], [5, '0"  kg"', '5'], [5, '0" k"_-"g"', '5'], [12.5, '0.00 kg', '12.5'], [12.5, 'General" kg"', '12.5'], [12.5, '[Red]0.00" kg"', '12.50'], [12.5, '0.00"%"', '12.50'], [5, '0"_x0003_"" kg"', '5']],
+    ['a price with ,-', [100, '"kr" #,##0",-"', '100'], [100, '#,##0",- kr"', '100']],
+    ['fractions', [0.5, '# ?/2', '0.5'], [0.25, '# ?/4', '0.25'], [0.375, '# ?/8', '0.375'], [0.375, '# ??/16" kg"', '0.375'], [0.5, '# ?/?', '0.5'], [0.3, '# ?/10', '0.3'], [0.3, '# ??/100', '0.3']],
+    ['percents and powers of ten', [0.25, '0.00%', '25.00%'], [0.25, '0%" kg"', '25%'], [1234.5, '0.00E+00', '1234.5'], [1234.5, '0.00E+00" kg"', '1234.5']],
+    ['scaled numbers', [12500000, '0.0,,"M"', '12500000'], [12500, '0.0," kg"', '12500'], [12500, '#,##0," kr"', '12500'], [12500000, '0,.0" kg"', '12500000'], [12500000, '[$kr-414] #,##0.0,,', '12500000']],
+    ['conditions', [1500, '[>=1000]0.0" t";0" kg"', '1500.0'], [12, '[<100]0" kg";0.0" kg"', '12'], [5551234, '[<=9999999]###-####;(###) ###-####', '5551234']],
+    ['parts that differ', [-5, '0" kg";0" g"', '-5'], [5, '0" kg";-0', '5'], [5, '$0;-0$', '5'], [5, '0" kg";', '5'], [5, '0" kg";-0" kg";"none"', '5'], [5, '0" kg";@', '5'], [1, '"Yes";"No"', '1']],
+    ['no unit', [12.5, '_-* #,##0.00_-;-* #,##0.00_-;_-* "-"??_-;_-@_-', '12.50'], [-12.5, '#,##0.00_);[Red](#,##0.00)', '-12.50'], [12.5, '[$-414]0.00', '12.50'], [12, '@', '12'], [12.5, 0, '12.5'], [12, 41, '12'], [12.5, 44, '12.5']],
+  ]) for (const [v, code, want] of cases) {
+    const got = sheetOf([['Weight'], [[v, code]]]);
+    const type = /^-?[\d.]+$/.test(want) ? ['num'] : undefined;
+    assert.deepEqual([got.head, got.rows, got.cols, got.notices], [['Weight'], [[want]], type, []], `${why}: ${v} as ${code}`);
+    assert.equal(besideOf(v, code), want, `${why}, no head: ${v} as ${code}`);
+    assert.deepEqual(sheetOf([['Weight'], [[v, code]], [[3, '0" kg"']]]).rows[0], [want], `${why}, mixed: ${v} as ${code}`);
+  }
+});
+
+test('a column name that has the unit as a word of its own is left alone; a letter in a word is not the unit', () => {
+  const column = (head, code) => sheetOf([[head], [[12.5, code]]]);
+  for (const [head, code] of [['Weight in kg', '0" kg"'], ['Weight KG', '0" kg"'], ['Weight (Kg)', '0" kg"'], ['重量（kg）', '0" kg"'], ['Price (kr)', '0" kr"'], ['Price (kr.)', '0" kr"'], ['Pris kr', '0" kr."'], ['kr', '"kr "0'], ['Price ($)', '$0'], ['Volume, l', '0" l"'], ['Volume [l]', '0" l"'], ['Volum i l', '0" l"'], ['Area (m²)', '0" m²"']]) {
+    const got = column(head, code);
+    assert.deepEqual([got.head[0], got.notices], [head, []], head);
+  }
+  for (const [head, code, want] of [['Program', '0" g"', 'Program (g)'], ['Kroner', '0" kr"', 'Kroner (kr)'], ['Plan g', '0" g"', 'Plan g (g)'], ['Price (kr/kg)', '0" kr"', 'Price (kr/kg) (kr)'], ['Weight ', '0" kg"', 'Weight (kg)'], ['Magnesium (Mg)', '0" mg"', 'Magnesium (Mg) (mg)']]) {
+    assert.equal(column(head, code).head[0], want, head);
+  }
+  assert.equal(sheetOf([['Item', null], ['Kelp', [1, '0" kg"']]]).head[1], '(kg)', 'a column with no name');
+});
+
+test('a column with anything but one unit has each unit beside its number and keeps its name; so has a table with no head', () => {
+  const kg = '0" kg"';
+  for (const [cells, want] of [
+    [[[12, kg], [300, '0" g"']], ['12 kg', '300 g']],
+    [[[12, kg], [3, '0']], ['12 kg', '3']],
+    [[[3, '0'], [12, kg]], ['3', '12 kg']],
+    [[[12, kg], [0.25, '0%']], ['12 kg', '25%']],
+    [[[12, kg], [46358, 14]], ['12 kg', '2026-12-02']],
+    [[[12, kg], '3'], ['12 kg', '3']],
+    [[[12, kg], 'not weighed', '3 t'], ['12 kg', 'not weighed', '3 t']],
+  ]) {
+    const got = sheetOf([['Weight'], ...cells.map((c) => [c])]);
+    assert.deepEqual([got.head, got.rows.map((r) => r[0]), got.cols, got.notices], [['Weight'], want, undefined, []], JSON.stringify(cells));
+  }
+  assert.deepEqual(sheetOf([[[12, kg]], [[3, kg]]], { head: false }).rows, [['12 kg'], ['3 kg']]);
+  assert.deepEqual(sheetOf([[[10, kg]], [[12, kg]]]).head, ['10 kg'], 'a head that is a number has its own unit');
+  assert.deepEqual(sheetOf([['Size', null], [[12, kg], [3, '0" cm"']]], {}, '<mergeCells><mergeCell ref="A1:B1"/></mergeCells>').head, ['Size (kg)', 'Size (cm)'], 'a merged head');
+});
+
+test('a table whose units went to its head sorts and charts as before', async () => {
+  const rows = (code) => [['Item', 'Weight'], ['a', [100, code]], ['b', [9.5, code]], ['c', [20, code]], ['d', [-3, code]]];
+  const kg = sheetOf(rows('0.0" kg"')).table;
+  const plain = sheetOf(rows('0.0')).table;
+  const sorted = async (table, column) => (await editTable(table, 'sort', column, { numeric: true })).table.rows.map((r) => r[1][0].value);
+  assert.deepEqual([kg.rows, kg.cols], [plain.rows, plain.cols]);
+  assert.deepEqual(await sorted(kg, 'Weight (kg)'), ['-3.0', '9.5', '20.0', '100.0']);
+  assert.deepEqual(await sorted(plain, 'Weight'), ['-3.0', '9.5', '20.0', '100.0']);
+  assert.deepEqual(tableToChart(kg).block.series, [{ label: 'Weight (kg)', points: tableToChart(plain).block.series[0].points }]);
 });

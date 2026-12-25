@@ -11,6 +11,7 @@ import { gridTable } from './csv-read.js';
 import { withIds } from './import-ids.js';
 import { UsageError, jsonText, readWords, sameFile, writeWords } from './shared.js';
 import { clip, shown } from './words.js';
+import { placeUnits, unitOf } from './xlsx-units.js';
 import { unzip } from './zip.js';
 
 export const isXlsx = (file) => typeof file === 'string' && /\.xlsx$/i.test(file);
@@ -20,7 +21,7 @@ const CELL = 64;
 const TAG_WORK = 16;
 const MAX_ROW = 1_048_576;
 const MAX_COL = 16_384;
-// How many sheets one notice names, each name clipped (Excel's own cap is 31 characters); the rest are counted.
+// How many sheets or columns one notice names, each name clipped (Excel's own cap for a sheet's is 31 characters); the rest are counted.
 const MAX_NAMED = 500;
 // The tags read, prefix dropped. [^<>]* never scans past the next <, so one pass over a part is linear.
 const TAG = /<(\/?)(?:[\w.-]+:)?(sheet|Relationship|workbookPr|numFmt|cellXfs|xf|si|row|c|v|t|is|rPh|mergeCell)\b([^<>]*?)(\/?)>/g;
@@ -126,7 +127,7 @@ function cellRef(ref) {
   return m && col <= MAX_COL && Number(m[2]) >= 1 && Number(m[2]) <= MAX_ROW ? { row: Number(m[2]), col } : null;
 }
 
-/** A sheet part's filled cells [{ row, col, text }] and its merged ranges [[top, left, bottom, right]]; cached values only, a formula's <f> never read. */
+/** A sheet part's filled cells [{ row, col, text, unit }] (unit as unitOf gives it, for a number) and its merged ranges [[top, left, bottom, right]]; cached values only, a formula's <f> never read. */
 function readSheet(xml, ctx, meter) {
   const cells = [];
   const merges = [];
@@ -149,7 +150,7 @@ function readSheet(xml, ctx, meter) {
       cell = t.self ? null : { ...at, type: a.t ?? 'n', style: Number(a.s ?? 0), v: undefined, inline: '' };
     } else if (t.name === 'c' && cell) {
       const text = cellText(cell, ctx);
-      if (text !== '') cells.push({ row: cell.row, col: cell.col, text });
+      if (text !== '') cells.push({ row: cell.row, col: cell.col, text, unit: isNumber(cell) ? ctx.units[cell.style] : null });
       cell = null;
     } else if (t.name === 'mergeCell' && !t.close) {
       const [from, to] = (attrsOf(t.a).ref ?? '').split(':').map(cellRef);
@@ -169,6 +170,9 @@ function cellText(c, ctx) {
   return c.v;
 }
 
+const isNumber = (c) => c.type === 'n' && c.v.trim() !== '' && Number.isFinite(Number(c.v));
+const EMPTY = { text: '', unit: null };
+
 /** `cells` as a grid of their used range, its rows charged to `meter` first (rows past it cut), each merged range spread from its first cell: { grid, spread, cut }. */
 function sheetGrid({ cells, merges }, meter) {
   if (!cells.length) return { grid: [], spread: 0, cut: false };
@@ -176,24 +180,28 @@ function sheetGrid({ cells, merges }, meter) {
   const width = right - left + 1;
   const rows = Math.min(bottom - top + 1, Math.max(0, Math.floor((meter.limits.budget - meter.spent) / (width * CELL))));
   meter.spend(rows * width * CELL);
-  const grid = Array.from({ length: rows }, () => Array(width).fill(''));
-  for (const c of cells) if (c.row - top < rows) grid[c.row - top][c.col - left] = c.text;
+  const grid = Array.from({ length: rows }, () => Array(width).fill(EMPTY));
+  for (const c of cells) if (c.row - top < rows) grid[c.row - top][c.col - left] = c;
   let spread = 0;
   for (const [t, l, b, r] of merges) {
     const [y0, x0, y1, x1] = [Math.max(t - top, 0), Math.max(l - left, 0), Math.min(b - top, rows - 1), Math.min(r - left, width - 1)];
     const value = grid[t - top]?.[l - left];
-    if (!value || y1 < y0 || x1 < x0 || !meter.spend((y1 - y0 + 1) * (x1 - x0 + 1))) continue;
+    if (!value?.text || y1 < y0 || x1 < x0 || !meter.spend((y1 - y0 + 1) * (x1 - x0 + 1))) continue;
     spread++;
     for (const line of grid.slice(y0, y1 + 1)) line.fill(value, x0, x1 + 1);
   }
   return { grid, spread, cut: rows < bottom - top + 1 };
 }
 
-// The notice that sheets `names` did not come in, each named (up to MAX_NAMED), and `why` or the way to get them.
-function leftOut(names, why) {
+// `names` as a notice lists them: each clipped and in quotes, up to MAX_NAMED, the rest counted.
+function listed(names) {
   const named = names.slice(0, MAX_NAMED).map((name) => `"${clip(shown(name))}"`);
-  if (names.length > MAX_NAMED) named.push(`and ${names.length - MAX_NAMED} more`);
-  return { code: 'xlsx_sheets_left_out', path: '/blocks', count: names.length, fix: `${names.length} sheet${names.length === 1 ? '' : 's'} left out: ${named.join(', ')}; ${why}` };
+  return [...named, ...(names.length > MAX_NAMED ? [`and ${names.length - MAX_NAMED} more`] : [])].join(', ');
+}
+
+// The notice that sheets `names` did not come in, each named, and `why` or the way to get them.
+function leftOut(names, why) {
+  return { code: 'xlsx_sheets_left_out', path: '/blocks', count: names.length, fix: `${names.length} sheet${names.length === 1 ? '' : 's'} left out: ${listed(names)}; ${why}` };
 }
 
 /**
@@ -216,7 +224,7 @@ export function readXlsx(bytes, { stem = 'book', sheet, all = false, head = true
   const rels = new Map();
   const sheets = [];
   const unread = []; // The names of sheets with no cells to read: a chart or dialog sheet, or one the workbook gives no part.
-  const ctx = { strings: [], formats: [], date1904: false };
+  const ctx = { strings: [], formats: [], units: [], date1904: false };
   const codes = { ...BUILT_IN };
   let xfs = false;
   for (const t of tags(part('xl/_rels/workbook.xml.rels'), meter)) if (t.name === 'Relationship') rels.set(attrsOf(t.a).Id, attrsOf(t.a));
@@ -233,7 +241,11 @@ export function readXlsx(bytes, { stem = 'book', sheet, all = false, head = true
   for (const t of tags(part('xl/styles.xml'), meter)) {
     if (t.name === 'cellXfs') xfs = !t.close && !t.self;
     else if (t.name === 'numFmt' && !t.close) codes[attrsOf(t.a).numFmtId] = attrsOf(t.a).formatCode;
-    else if (t.name === 'xf' && xfs && !t.close) ctx.formats.push(formatKind(codes[attrsOf(t.a).numFmtId ?? '0']));
+    else if (t.name === 'xf' && xfs && !t.close) {
+      const code = codes[attrsOf(t.a).numFmtId ?? '0'];
+      ctx.formats.push(formatKind(code));
+      ctx.units.push(unitOf(code));
+    }
   }
   const sst = part('xl/sharedStrings.xml');
   let string = '';
@@ -251,10 +263,12 @@ export function readXlsx(bytes, { stem = 'book', sheet, all = false, head = true
     const { grid, spread, cut } = sheetGrid(readSheet(part(s.file), ctx, meter), meter);
     if (all) blocks.push({ type: 'heading', level: 2, content: [{ type: 'text', value: s.name }] });
     const at = `/blocks/${blocks.length}`;
-    blocks.push(gridTable(grid, head));
+    const { texts, named } = placeUnits(grid, head);
+    blocks.push(gridTable(texts, head));
     taken++;
     if (s.noCells) unread.push(s.name);
     if (spread) notices.push({ code: 'xlsx_merged_spread', path: at, count: spread, fix: `${spread} merged range${spread === 1 ? '' : 's'} in ${s.name}: each cell of a range holds its first cell's value` });
+    if (named.length) notices.push({ code: 'xlsx_units_in_head', path: at, count: named.length, fix: `${named.length} column${named.length === 1 ? ' has its' : 's have their'} unit in the name in ${clip(shown(s.name))}: ${listed(named)}` });
     if (cut || meter.over) notices.push({ code: meter.limits.notice, rule: 'budget', path: at, fix: `${s.name} passed the import's work budget: the rest of the workbook was left out; split it` });
     if (cut || meter.over) break;
   }
