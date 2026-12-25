@@ -2114,7 +2114,7 @@ error listing the sheets), titled `book: <sheet>`, in the shape a CSV import
 writes, the first row the head unless `--no-head`, a column of plain numbers
 typed `num`. Each cell is its cached value: shared and inline strings as text,
 a number as its format writes it when that is a plain number (`0.00`), a
-percent or a date (ISO), else as stored, booleans as `TRUE` and `FALSE`, and
+percent, a date (ISO) or a time, else as stored, booleans as `TRUE` and `FALSE`, and
 a formula as its cached value only, never evaluated. A merged range's value fills
 each of its cells, with one `xlsx_merged_spread` notice. `--all-sheets` writes
 one table per sheet under an h2 of its name. The zip is read with the same limits

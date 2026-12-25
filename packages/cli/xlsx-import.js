@@ -70,8 +70,9 @@ function formatKind(code) {
   return timeKind(code);
 }
 
-/** Time format `code` as { kind: 'time', hours, seconds, total, places }: whether it writes hours and seconds, whether its first unit counts on past a day or an hour ([h], [mm]), and the places of its seconds; null for no time. */
+/** Time format `code` as { kind: 'time', hours, seconds, total, places }: whether it writes hours and seconds, whether its first unit counts on past a day or an hour ([h], [mm]), and the places of its seconds; null for no time, and for a format that picks its section by a condition ([<1]), which this does not follow. */
 function timeKind(code) {
+  if (/\[\s*[<>=]/.test(code.replace(/"[^"]*"|\\./g, ''))) return null;
   const bare = code.split(';')[0].replace(/"[^"]*"|\\.|\[(?!(?:h+|m+)\])[^[\]]*\]|_.|\*./gi, '').replace(/am\/pm|a\/p/i, '');
   const places = Math.min(3, /s\.(0+)/i.exec(bare)?.[1].length ?? 0);
   const m = TIME.exec(bare.replace(/(s)\.0+/i, '$1').replace(/[\s\-/.,:]/g, ''));
@@ -185,7 +186,8 @@ function leftOut(names, why) {
  * Workbook `bytes` as { doc, notices } or { error }, or { sheets } (their names) when `sheet` names none:
  * the first sheet, the one named `sheet`, or with `all` every sheet under an h2 of its name, each one table
  * whose first row is its head (none with `head` false). Unless `sheet` chose one, every sheet that did not come in
- * is named in an xlsx_sheets_left_out notice. The doc's title is `stem`, and the sheet's name with one.
+ * is named in an xlsx_sheets_left_out notice; a chart sheet, which has no cells, is named even when chosen.
+ * The doc's title is `stem`, and the sheet's name with one.
  */
 export function readXlsx(bytes, { stem = 'book', sheet, all = false, head = true, limits } = {}) {
   let files;
@@ -199,7 +201,7 @@ export function readXlsx(bytes, { stem = 'book', sheet, all = false, head = true
   const part = (name) => files.get(name)?.toString('utf8') ?? '';
   const rels = new Map();
   const sheets = [];
-  const unread = []; // The names of sheets with no cells to read: a chart sheet, or one the workbook gives no part.
+  const unread = []; // The names of sheets with no cells to read: a chart or dialog sheet, or one the workbook gives no part.
   const ctx = { strings: [], formats: [], date1904: false };
   const codes = { ...BUILT_IN };
   let xfs = false;
@@ -208,7 +210,7 @@ export function readXlsx(bytes, { stem = 'book', sheet, all = false, head = true
     const a = attrsOf(t.a);
     const { Target: target, Type: type = '' } = rels.get(a.id) ?? {};
     if (t.name === 'workbookPr') ctx.date1904 = a.date1904 === '1' || a.date1904 === 'true';
-    else if (t.name === 'sheet' && !t.close && target) sheets.push({ name: a.name ?? '', file: path.posix.normalize(target.startsWith('/') ? target.slice(1) : `xl/${target}`), chart: type.endsWith('/chartsheet') });
+    else if (t.name === 'sheet' && !t.close && target) sheets.push({ name: a.name ?? '', file: path.posix.normalize(target.startsWith('/') ? target.slice(1) : `xl/${target}`), noCells: /\/(?:chart|dialog)sheet$/.test(type) });
     else if (t.name === 'sheet' && !t.close && sheet === undefined) unread.push(a.name ?? '');
   }
   if (sheet !== undefined && !sheets.some((s) => s.name === sheet)) return { sheets: sheets.map((s) => s.name) };
@@ -237,12 +239,14 @@ export function readXlsx(bytes, { stem = 'book', sheet, all = false, head = true
     const at = `/blocks/${blocks.length}`;
     blocks.push(gridTable(grid, head));
     taken++;
-    if (s.chart) unread.push(s.name);
+    if (s.noCells) unread.push(s.name);
     if (spread) notices.push({ code: 'xlsx_merged_spread', path: at, count: spread, fix: `${spread} merged range${spread === 1 ? '' : 's'} in ${s.name}: each cell of a range holds its first cell's value` });
     if (cut || meter.over) notices.push({ code: meter.limits.notice, rule: 'budget', path: at, fix: `${s.name} passed the import's work budget: the rest of the workbook was left out; split it` });
     if (cut || meter.over) break;
   }
-  if (sheet === undefined && sheets.length > taken) notices.push(leftOut(sheets.slice(taken).map((s) => s.name), `portable-doc import --sheet <name> brings one in${all ? '' : ', --all-sheets every one'}`));
+  const readable = []; // The names of the other sheets that did not come in: --sheet can.
+  if (sheet === undefined) for (const s of sheets.slice(taken)) (s.noCells || !files.has(s.file) ? unread : readable).push(s.name);
+  if (readable.length) notices.push(leftOut(readable, `portable-doc import --sheet <name> brings one in${all ? '' : ', --all-sheets every one'}`));
   if (unread.length) notices.push(leftOut(unread, 'no cells to read there'));
   const doc = importMeta({ title: all ? stem : `${stem}: ${chosen[0].name}`, blocks });
   return { doc, notices };

@@ -116,6 +116,10 @@ test('a sheet with no part, a chart sheet and the sheets after the work budget r
   assert.deepEqual(sheetsLeft(readXlsx(book(three))).map((n) => n.count), [1, 1]);
   const chart = { 'xl/_rels/workbook.xml.rels': rels.replace('Id="rId2"', 'Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chartsheet"'), 'xl/worksheets/sheet2.xml': `<chartsheet ${NS}/>` };
   assert.deepEqual(sheetsLeft(readXlsx(book(chart), { all: true })).map((n) => n.fix), ['1 sheet left out: "Second"; no cells to read there']);
+  const noCells = ['1 sheet left out: "Second"; no cells to read there'];
+  assert.deepEqual(sheetsLeft(readXlsx(book(chart))).map((n) => n.fix), noCells, 'a chart sheet that did not come in');
+  assert.deepEqual(sheetsLeft(readXlsx(book(chart), { sheet: 'Second' })).map((n) => n.fix), noCells, 'a chart sheet --sheet chose');
+  assert.deepEqual(sheetsLeft(readXlsx(book({ 'xl/_rels/workbook.xml.rels': rels.replace('worksheets/sheet2.xml', 'worksheets/gone.xml') }))).map((n) => n.fix), noCells, 'a sheet whose file is not there');
   const spent = readXlsx(book({ 'xl/worksheets/sheet1.xml': sheet(`<row>${'<c/>'.repeat(1000)}</row>`.repeat(1000)) }), { all: true });
   assert.deepEqual(sheetsLeft(spent).map((n) => n.fix), ['1 sheet left out: "Second"; portable-doc import --sheet <name> brings one in']);
 });
@@ -164,6 +168,13 @@ test('a time just short of the next hour is never 24:00 or 23:60; what is no tim
   assert.equal(written(46358, 164, 'mmmm'), '46358');
   assert.equal(written(0.5625, 0), '0.5625');
   assert.equal(written(0.5625, 10), '56.25%');
+});
+
+test('a time format that picks its section by a condition keeps the raw number, so no day or hour is lost', () => {
+  for (const [v, code] of [[1.5, '[<1]h:mm;[h]:mm'], [8, '[<1]h:mm;[h]:mm'], [0.5625, '[<0.0416666]mm:ss;h:mm:ss'], [1.5, '[<1]mm:ss;[h]:mm'], [1.5, 'h:mm;[>=2][h]:mm'], [1.5, '[Red][=1.5]h:mm;h:mm']]) {
+    assert.equal(written(v, 164, code.replaceAll('<', '&lt;')), `${v}`, code);
+  }
+  assert.equal(written(0.5625, 164, 'h:mm"[&lt;1]"'), '13:30', 'a condition in quotes is only words');
 });
 
 test('a column of times is text, not num', () => {
