@@ -111,6 +111,25 @@ test('the .odt importer reads it back: title, meta, headings, the nested list, t
   assert.deepEqual(blocks.at(-1), { type: 'footnote', notes: [{ text: 'High water at noon.' }] });
 });
 
+// The words a reader sees in each paragraph: text:s is its spaces, a tag nothing.
+const seen = (xml) => [...xml.matchAll(/<text:p [^>]*>(.*?)<\/text:p>/g)].map((m) => m[1].replace(/<text:s text:c="(\d+)"\/>/g, (_, n) => ' '.repeat(Number(n))).replace(/<[^>]*>/g, ''));
+
+test('a piece of text that is only a space stays: bold, a space, italic are two words, as are a bold word and a link', () => {
+  const t = (value, ...marks) => ({ type: 'text', value, ...(marks.length ? { marks } : {}) });
+  const link = { type: 'link', href: 'https://example.com', children: [t('link')] };
+  const blocks = [
+    { type: 'paragraph', content: [t('bold', 'strong'), t(' '), t('italic', 'em')] },
+    { type: 'paragraph', content: [{ type: 'strong', children: [t('bold')] }, t(' '), link, t(' end')] },
+    { type: 'paragraph', content: [{ type: 'text', text: 'old' }, { type: 'text', text: ' ' }, { type: 'text', text: 'name' }] },
+    { type: 'paragraph', content: [t('a'), { type: 'code', value: ' ' }, t('b')] },
+    { type: 'list', items: [{ content: [t('bold', 'strong'), t(' '), t('italic', 'em')] }] },
+    { type: 'table', rows: [[[t('bold', 'strong'), t('  '), t('italic', 'em')]]] },
+  ];
+  const { data } = toOdt({ blocks }, { files: false });
+  assert.deepEqual(seen(parts(data).get('content.xml')), ['bold italic', 'bold link end', 'old name', 'a b', 'bold italic', 'bold  italic']);
+  assert.equal(readOdt(data).doc.blocks[0].content[1].value, ' ', 'and the .odt importer reads the space back');
+});
+
 test('render --format odt -o writes the file and names the images left out on stderr', () => {
   const file = path.join(folder, 'guide.json');
   fs.writeFileSync(file, JSON.stringify(DOC));
