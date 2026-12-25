@@ -135,9 +135,9 @@ test('sheet names in the notice are safe to print and cut short, and past 500 on
 });
 
 // The text of number `v` under number format `id`, or under format code `code`.
-function written(v, id, code = '') {
+function written(v, id, code = '', date1904 = false) {
   const one = {
-    'xl/workbook.xml': named('First'),
+    'xl/workbook.xml': date1904 ? named('First').replace('<sheets>', '<workbookPr date1904="1"/><sheets>') : named('First'),
     'xl/styles.xml': `<?xml version="1.0"?><styleSheet ${NS}><numFmts count="1"><numFmt numFmtId="164" formatCode="${code.replaceAll('"', '&quot;')}"/></numFmts><cellXfs count="1"><xf numFmtId="${id}"/></cellXfs></styleSheet>`,
     'xl/worksheets/sheet1.xml': sheet(`<row><c s="0"><v>${v}</v></c></row>`),
   };
@@ -168,6 +168,30 @@ test('a time just short of the next hour is never 24:00 or 23:60; what is no tim
   assert.equal(written(46358, 164, 'mmmm'), '46358');
   assert.equal(written(0.5625, 0), '0.5625');
   assert.equal(written(0.5625, 10), '56.25%');
+});
+
+test('a date with a time is written with every part its format shows, on a 24-hour clock', () => {
+  const day = 46381; // 2026-12-25
+  const at = (h, m, s) => day + (h * 3600 + m * 60 + s) / 86400;
+  for (const [v, code, want] of [
+    [at(13, 30, 15), 'yyyy-mm-dd hh:mm:ss', '2026-12-25 13:30:15'], [at(13, 30, 0), 'yyyy-mm-dd hh:mm:ss', '2026-12-25 13:30:00'],
+    [at(13, 30, 15.25), 'yyyy-mm-dd hh:mm:ss.0', '2026-12-25 13:30:15.2'], [at(13, 30, 15.25), 'yyyy-mm-dd hh:mm:ss.000', '2026-12-25 13:30:15.250'],
+    [at(13, 30, 15), 'd/m/yyyy h:mm AM/PM', '2026-12-25 13:30'], [at(1, 30, 15), 'd/m/yyyy h:mm AM/PM', '2026-12-25 01:30'],
+    [at(13, 30, 15), '[$-409]m/d/yy h:mm:ss\\ AM/PM;@', '2026-12-25 13:30:15'], [at(13, 30, 15), 'h:mm a/p d/m/yyyy', '2026-12-25 13:30'],
+    [at(0, 5, 0), 'd/m/yyyy h:mm AM/PM', '2026-12-25 00:05'], [at(12, 5, 0), 'd/m/yyyy h:mm AM/PM', '2026-12-25 12:05'],
+    [at(13, 30, 15), 'yyyy-mm-dd mm:ss', '2026-12-25 13:30:15'], [at(13, 30, 15), 'yyyy-mm-dd [h]:mm', '2026-12-25 13:30'],
+    [at(13, 30, 15), 'yyyy-mm-dd h:mm', '2026-12-25 13:30'], [at(13, 30, 15), 'yyyy-mm-dd', '2026-12-25'],
+  ]) assert.equal(written(v, 164, code), want, code);
+  assert.equal(written(at(13, 30, 15), 22), '2026-12-25 13:30');
+  for (const code of ['ddd AM/PM', 'd/m/yyyy AM/PM', 'yyyy-mm-dd a/p']) assert.deepEqual([1, 13].map((h) => written(at(h, 30, 0), 164, code)), ['2026-12-25 01:30', '2026-12-25 13:30'], code);
+  // What is smaller than the last unit written is cut: no next second, minute or day.
+  for (const [code, want] of [['hh:mm:ss.000', '23:59:59.999'], ['hh:mm:ss.0', '23:59:59.9'], ['hh:mm:ss', '23:59:59'], ['h:mm AM/PM', '23:59']]) {
+    assert.equal(written(at(23, 59, 59.999), 164, `yyyy-mm-dd ${code}`), `2026-12-25 ${want}`, code);
+  }
+  assert.equal(written(at(13, 30, 15) - 1462, 164, 'd/m/yyyy h:mm:ss AM/PM', true), '2026-12-25 13:30:15', 'a 1904 workbook');
+  assert.equal(written(at(13, 30, 15), 164, '[&gt;1]yyyy-mm-dd h:mm:ss;h:mm'), '2026-12-25 13:30', 'a condition: as before');
+  assert.equal(written(at(13, 30, 0), 164, '[&gt;1]d/m/yyyy h:mm AM/PM;h:mm'), `${at(13, 30, 0)}`, 'a condition: as before');
+  assert.equal(written(60.5, 164, 'yyyy-mm-dd h:mm:ss AM/PM'), '60.5', 'out of range');
 });
 
 test('a time format that picks its section by a condition keeps the raw number, so no day or hour is lost', () => {

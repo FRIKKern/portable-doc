@@ -60,21 +60,33 @@ const BUILT_IN = { 1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00', 9: '0%', 10: '0
 // A time format with its separators taken out: hours (in all when in brackets), minutes, seconds; or minutes and seconds.
 const TIME = /^(?:(\[h+\]|hh?)(?:mm?)?(ss?)?|(\[m+\]|mm?)(ss?))$/i;
 
-/** How number format `code` writes a value, { kind, places } with kind fixed, percent, date, datetime or time (timeKind); null for the raw number. */
+// Whether number format `code` picks its section by a condition ([<1]); one in quotes is only words.
+const conditional = (code) => /\[\s*[<>=]/.test(code.replace(/"[^"]*"|\\./g, ''));
+const AM_PM = /am\/pm|a\/p/i;
+// The places of a format's seconds, at most the three Excel has.
+const secondPlaces = (bare) => Math.min(3, /s\.(0+)/i.exec(bare)?.[1].length ?? 0);
+
+/** How number format `code` writes a value, { kind, places } with kind fixed, percent, date, datetime (whose hours and minutes are always written, its seconds when `seconds`) or time (timeKind); null for the raw number. */
 function formatKind(code) {
   if (typeof code !== 'string' || code.length > 255) return null; // Excel's own cap
-  const bare = code.split(';')[0].replace(/"[^"]*"|\\.|\[[^[\]]*\]|_.|\*./g, '').trim();
+  const bare = code.split(';')[0].replace(/"[^"]*"|\\.|\[(?!(?:h+|m+|s+)\])[^[\]]*\]|_.|\*./gi, '').trim();
   const fixed = /^(?:#,##)?0+(?:\.(0+))?(%?)$/.exec(bare);
   if (fixed) return { kind: fixed[2] ? 'percent' : 'fixed', places: Math.min(20, fixed[1]?.length ?? 0) };
-  if (/[dy]/i.test(bare) && /^[dmyhs\s\-/.,:]+$/i.test(bare)) return { kind: /h/i.test(bare) ? 'datetime' : 'date' };
+  // A condition is not followed: such a format is read without AM/PM, [h], seconds or their places.
+  const picks = conditional(code);
+  const date = picks ? bare.replace(/\[[^\]]*\]/g, '') : bare.replace(AM_PM, '').replace(/(s)\.0+/i, '$1');
+  if (/[dy]/i.test(date) && /^[dmyhs[\]\s\-/.,:]+$/i.test(date)) {
+    if (!(picks ? /h/i : /[hs[]|am\/pm|a\/p/i).test(picks ? date : bare)) return { kind: 'date' };
+    return { kind: 'datetime', seconds: !picks && /s/i.test(date), places: picks ? 0 : secondPlaces(bare) };
+  }
   return timeKind(code);
 }
 
 /** Time format `code` as { kind: 'time', hours, seconds, total, places }: whether it writes hours and seconds, whether its first unit counts on past a day or an hour ([h], [mm]), and the places of its seconds; null for no time, and for a format that picks its section by a condition ([<1]), which this does not follow. */
 function timeKind(code) {
-  if (/\[\s*[<>=]/.test(code.replace(/"[^"]*"|\\./g, ''))) return null;
-  const bare = code.split(';')[0].replace(/"[^"]*"|\\.|\[(?!(?:h+|m+)\])[^[\]]*\]|_.|\*./gi, '').replace(/am\/pm|a\/p/i, '');
-  const places = Math.min(3, /s\.(0+)/i.exec(bare)?.[1].length ?? 0);
+  if (conditional(code)) return null;
+  const bare = code.split(';')[0].replace(/"[^"]*"|\\.|\[(?!(?:h+|m+)\])[^[\]]*\]|_.|\*./gi, '').replace(AM_PM, '');
+  const places = secondPlaces(bare);
   const m = TIME.exec(bare.replace(/(s)\.0+/i, '$1').replace(/[\s\-/.,:]/g, ''));
   return m && { kind: 'time', hours: m[1] !== undefined, seconds: (m[2] ?? m[4]) !== undefined, total: (m[1] ?? m[3]).startsWith('['), places };
 }
@@ -102,7 +114,9 @@ function numberText(v, format, date1904) {
   // Serials before 1 March 1900 carry Excel's leap-day slip; past 9999 is no ISO year.
   if (n < (date1904 ? 0 : 61) || n > 2_958_465) return `${n}`;
   const iso = new Date(Math.round((n - 25_569 + (date1904 ? 1462 : 0)) * 86_400_000)).toISOString();
-  return format.kind === 'date' ? iso.slice(0, 10) : `${iso.slice(0, 10)} ${iso.slice(11, 16)}`;
+  if (format.kind === 'date') return iso.slice(0, 10);
+  const end = !format.seconds ? 16 : format.places ? 20 + format.places : 19; // of 2026-12-25T13:30:15.250Z
+  return `${iso.slice(0, 10)} ${iso.slice(11, end)}`;
 }
 
 // A cell reference such as B12 as { row, col }, or null.
