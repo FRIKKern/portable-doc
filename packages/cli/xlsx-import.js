@@ -10,7 +10,7 @@ import { importMeta, meterFor } from '@portable-doc/text';
 import { gridTable } from './csv-read.js';
 import { withIds } from './import-ids.js';
 import { UsageError, jsonText, readWords, sameFile, writeWords } from './shared.js';
-import { shown } from './words.js';
+import { clip, shown } from './words.js';
 import { unzip } from './zip.js';
 
 export const isXlsx = (file) => typeof file === 'string' && /\.xlsx$/i.test(file);
@@ -20,6 +20,8 @@ const CELL = 64;
 const TAG_WORK = 16;
 const MAX_ROW = 1_048_576;
 const MAX_COL = 16_384;
+// How many sheets one notice names, each name clipped (Excel's own cap is 31 characters); the rest are counted.
+const MAX_NAMED = 500;
 // The tags read, prefix dropped. [^<>]* never scans past the next <, so one pass over a part is linear.
 const TAG = /<(\/?)(?:[\w.-]+:)?(sheet|Relationship|workbookPr|numFmt|cellXfs|xf|si|row|c|v|t|is|rPh|mergeCell)\b([^<>]*?)(\/?)>/g;
 const ATTR = /(?<![\w:.-])([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
@@ -54,25 +56,49 @@ function texts(text, take) {
   };
 }
 
-const BUILT_IN = { 1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00', 9: '0%', 10: '0.00%', 14: 'yyyy-mm-dd', 15: 'd-mmm-yy', 16: 'd-mmm', 17: 'mmm-yy', 22: 'yyyy-mm-dd h:mm' };
+const BUILT_IN = { 1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00', 9: '0%', 10: '0.00%', 14: 'yyyy-mm-dd', 15: 'd-mmm-yy', 16: 'd-mmm', 17: 'mmm-yy', 18: 'h:mm AM/PM', 19: 'h:mm:ss AM/PM', 20: 'h:mm', 21: 'h:mm:ss', 22: 'yyyy-mm-dd h:mm', 45: 'mm:ss', 46: '[h]:mm:ss', 47: 'mm:ss.0' };
+// A time format with its separators taken out: hours (in all when in brackets), minutes, seconds; or minutes and seconds.
+const TIME = /^(?:(\[h+\]|hh?)(?:mm?)?(ss?)?|(\[m+\]|mm?)(ss?))$/i;
 
-/** How number format `code` writes a value, { kind, places } with kind fixed, percent, date or datetime; null for the raw number. */
+/** How number format `code` writes a value, { kind, places } with kind fixed, percent, date, datetime or time (timeKind); null for the raw number. */
 function formatKind(code) {
   if (typeof code !== 'string' || code.length > 255) return null; // Excel's own cap
   const bare = code.split(';')[0].replace(/"[^"]*"|\\.|\[[^[\]]*\]|_.|\*./g, '').trim();
   const fixed = /^(?:#,##)?0+(?:\.(0+))?(%?)$/.exec(bare);
   if (fixed) return { kind: fixed[2] ? 'percent' : 'fixed', places: Math.min(20, fixed[1]?.length ?? 0) };
   if (/[dy]/i.test(bare) && /^[dmyhs\s\-/.,:]+$/i.test(bare)) return { kind: /h/i.test(bare) ? 'datetime' : 'date' };
-  return null;
+  return timeKind(code);
 }
 
-/** A cached number `v` as its format writes it: fixed places, a percent, an ISO date (and time); else, or for a date out of range, the raw number. */
+/** Time format `code` as { kind: 'time', hours, seconds, total, places }: whether it writes hours and seconds, whether its first unit counts on past a day or an hour ([h], [mm]), and the places of its seconds; null for no time, and for a format that picks its section by a condition ([<1]), which this does not follow. */
+function timeKind(code) {
+  if (/\[\s*[<>=]/.test(code.replace(/"[^"]*"|\\./g, ''))) return null;
+  const bare = code.split(';')[0].replace(/"[^"]*"|\\.|\[(?!(?:h+|m+)\])[^[\]]*\]|_.|\*./gi, '').replace(/am\/pm|a\/p/i, '');
+  const places = Math.min(3, /s\.(0+)/i.exec(bare)?.[1].length ?? 0);
+  const m = TIME.exec(bare.replace(/(s)\.0+/i, '$1').replace(/[\s\-/.,:]/g, ''));
+  return m && { kind: 'time', hours: m[1] !== undefined, seconds: (m[2] ?? m[4]) !== undefined, total: (m[1] ?? m[3]).startsWith('['), places };
+}
+
+/** Days `n` as time format `f` writes them: 13:30 or 13:30:15 on a 24-hour clock, 36:00 in all, 05:30 for minutes and seconds. What is smaller than the last unit written is cut, not rounded up, so nothing reaches 24:00 or 23:60. */
+function timeText(n, f) {
+  const two = (x) => String(x).padStart(2, '0');
+  const ms = Math.round(n * 86_400_000);
+  const s = Math.floor(ms / 1000);
+  const minutes = Math.floor(s / 60);
+  const first = f.hours ? Math.floor(minutes / 60) : minutes;
+  const lead = f.total ? `${first}` : two(first % (f.hours ? 24 : 60));
+  const fraction = f.places ? `.${String(ms % 1000).padStart(3, '0').slice(0, f.places)}` : '';
+  return `${lead}${f.hours ? `:${two(minutes % 60)}` : ''}${f.seconds ? `:${two(s % 60)}${fraction}` : ''}`;
+}
+
+/** A cached number `v` as its format writes it: fixed places, a percent, an ISO date (and time), a time; else, or for a date or time out of range, the raw number. */
 function numberText(v, format, date1904) {
   const n = Number(v);
   if (v.trim() === '' || !Number.isFinite(n)) return v.trim();
   if (!format) return `${n}`;
   if (format.kind === 'fixed') return n.toFixed(format.places);
   if (format.kind === 'percent') return `${(n * 100).toFixed(format.places)}%`;
+  if (format.kind === 'time') return n < 0 || n > 2_958_465 ? `${n}` : timeText(n, format);
   // Serials before 1 March 1900 carry Excel's leap-day slip; past 9999 is no ISO year.
   if (n < (date1904 ? 0 : 61) || n > 2_958_465) return `${n}`;
   const iso = new Date(Math.round((n - 25_569 + (date1904 ? 1462 : 0)) * 86_400_000)).toISOString();
@@ -149,10 +175,19 @@ function sheetGrid({ cells, merges }, meter) {
   return { grid, spread, cut: rows < bottom - top + 1 };
 }
 
+// The notice that sheets `names` did not come in, each named (up to MAX_NAMED), and `why` or the way to get them.
+function leftOut(names, why) {
+  const named = names.slice(0, MAX_NAMED).map((name) => `"${clip(shown(name))}"`);
+  if (names.length > MAX_NAMED) named.push(`and ${names.length - MAX_NAMED} more`);
+  return { code: 'xlsx_sheets_left_out', path: '/blocks', count: names.length, fix: `${names.length} sheet${names.length === 1 ? '' : 's'} left out: ${named.join(', ')}; ${why}` };
+}
+
 /**
  * Workbook `bytes` as { doc, notices } or { error }, or { sheets } (their names) when `sheet` names none:
  * the first sheet, the one named `sheet`, or with `all` every sheet under an h2 of its name, each one table
- * whose first row is its head (none with `head` false). The doc's title is `stem`, and the sheet's name with one.
+ * whose first row is its head (none with `head` false). Unless `sheet` chose one, every sheet that did not come in
+ * is named in an xlsx_sheets_left_out notice; a chart sheet, which has no cells, is named even when chosen.
+ * The doc's title is `stem`, and the sheet's name with one.
  */
 export function readXlsx(bytes, { stem = 'book', sheet, all = false, head = true, limits } = {}) {
   let files;
@@ -166,15 +201,17 @@ export function readXlsx(bytes, { stem = 'book', sheet, all = false, head = true
   const part = (name) => files.get(name)?.toString('utf8') ?? '';
   const rels = new Map();
   const sheets = [];
+  const unread = []; // The names of sheets with no cells to read: a chart or dialog sheet, or one the workbook gives no part.
   const ctx = { strings: [], formats: [], date1904: false };
   const codes = { ...BUILT_IN };
   let xfs = false;
-  for (const t of tags(part('xl/_rels/workbook.xml.rels'), meter)) if (t.name === 'Relationship') rels.set(attrsOf(t.a).Id, attrsOf(t.a).Target ?? '');
+  for (const t of tags(part('xl/_rels/workbook.xml.rels'), meter)) if (t.name === 'Relationship') rels.set(attrsOf(t.a).Id, attrsOf(t.a));
   for (const t of tags(part('xl/workbook.xml'), meter)) {
     const a = attrsOf(t.a);
-    const target = rels.get(a.id);
+    const { Target: target, Type: type = '' } = rels.get(a.id) ?? {};
     if (t.name === 'workbookPr') ctx.date1904 = a.date1904 === '1' || a.date1904 === 'true';
-    else if (t.name === 'sheet' && !t.close && target) sheets.push({ name: a.name ?? '', file: path.posix.normalize(target.startsWith('/') ? target.slice(1) : `xl/${target}`) });
+    else if (t.name === 'sheet' && !t.close && target) sheets.push({ name: a.name ?? '', file: path.posix.normalize(target.startsWith('/') ? target.slice(1) : `xl/${target}`), noCells: /\/(?:chart|dialog)sheet$/.test(type) });
+    else if (t.name === 'sheet' && !t.close && sheet === undefined) unread.push(a.name ?? '');
   }
   if (sheet !== undefined && !sheets.some((s) => s.name === sheet)) return { sheets: sheets.map((s) => s.name) };
   const chosen = all ? sheets : sheets.filter((s) => (sheet === undefined ? s === sheets[0] : s.name === sheet));
@@ -194,16 +231,23 @@ export function readXlsx(bytes, { stem = 'book', sheet, all = false, head = true
   }
   const blocks = [];
   const notices = [];
+  let taken = 0;
   for (const s of chosen) {
     if (!files.has(s.file)) return { error: 'a sheet the workbook lists is not in the file' };
     const { grid, spread, cut } = sheetGrid(readSheet(part(s.file), ctx, meter), meter);
     if (all) blocks.push({ type: 'heading', level: 2, content: [{ type: 'text', value: s.name }] });
     const at = `/blocks/${blocks.length}`;
     blocks.push(gridTable(grid, head));
+    taken++;
+    if (s.noCells) unread.push(s.name);
     if (spread) notices.push({ code: 'xlsx_merged_spread', path: at, count: spread, fix: `${spread} merged range${spread === 1 ? '' : 's'} in ${s.name}: each cell of a range holds its first cell's value` });
     if (cut || meter.over) notices.push({ code: meter.limits.notice, rule: 'budget', path: at, fix: `${s.name} passed the import's work budget: the rest of the workbook was left out; split it` });
     if (cut || meter.over) break;
   }
+  const readable = []; // The names of the other sheets that did not come in: --sheet can.
+  if (sheet === undefined) for (const s of sheets.slice(taken)) (s.noCells || !files.has(s.file) ? unread : readable).push(s.name);
+  if (readable.length) notices.push(leftOut(readable, `portable-doc import --sheet <name> brings one in${all ? '' : ', --all-sheets every one'}`));
+  if (unread.length) notices.push(leftOut(unread, 'no cells to read there'));
   const doc = importMeta({ title: all ? stem : `${stem}: ${chosen[0].name}`, blocks });
   return { doc, notices };
 }
