@@ -93,7 +93,8 @@ export function toOdt(doc, { base = '.', files = true } = {}) {
     switch (str(n.type)) {
       case 'text': {
         const own = { ...m };
-        let text = pick(n.value, n.text);
+        // A piece that is only a space is the space between two words, so it is read as it is, never passed over.
+        let text = str(n.value) || str(n.text);
         for (const mark of asList(n.marks)) {
           const name = markName(mark);
           if (name === 'bold' || name === 'strong') own.bold = true;
@@ -109,7 +110,10 @@ export function toOdt(doc, { base = '.', files = true } = {}) {
       case 'strong': case 'bold': return kids({ bold: true });
       case 'em': case 'italic': return kids({ italic: true });
       case 'strike': case 's': case 'strikethrough': return kids({ strike: true });
-      case 'code': return pick(n.value, n.text) || typeof n.children === 'string' ? run(pick(n.value, n.text, n.children), { ...m, code: true }) : kids({ code: true });
+      case 'code': {
+        const text = str(n.value) || str(n.text) || str(n.children);
+        return text ? run(text, { ...m, code: true }) : kids({ code: true });
+      }
       case 'link': return kids(m.href ? {} : { href: safeHref(n.href) });
       case 'tag': return run(`#${str(n.name)}`, m);
       case 'hardBreak': case 'break': return '<text:line-break/>';
