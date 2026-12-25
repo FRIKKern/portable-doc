@@ -4,7 +4,8 @@
 // gives the blocks; meta.xml the title, creator and dates. A separate reader from the .docx one: OpenDocument is not
 // WordprocessingML. zip.js unzips it with its caps; every byte of its XML is tokenized here, each token drawn from the
 // import's work meter (meterFor), and reading stops when the meter is spent. A DOCTYPE is refused, so no entity is
-// ever expanded and nothing outside the file is read; an address is only kept, never fetched.
+// ever expanded and nothing outside the file is read; an address is only kept, never fetched. A numbered list that
+// goes on from an earlier one (text:continue-numbering, text:continue-list) goes on with its next number.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,6 +13,7 @@ import { importMeta, meterFor } from '@portable-doc/text';
 import { MAX_DEPTH } from '@portable-doc/validate';
 import { writeDataImages } from './data-images.js';
 import { withIds } from './import-ids.js';
+import { boxBullet, boxed, makeChecklists, plainWords, QUOTE_STYLE } from './office-words.js';
 import { UsageError, jsonText, readWords, sameFile, writeWords } from './shared.js';
 import { shown } from './words.js';
 import { unzip } from './zip.js';
@@ -23,6 +25,8 @@ const TAG_WORK = 16;
 const CELL_WORK = 64;
 const IMAGE = /^Pictures\/[^/]+\.(?:png|jpe?g|gif|webp)$/i;
 const MONO = /consolas|courier|menlo|monaco|lucida console|mono|source code|fira code|cascadia/i;
+// Paragraph styles that hold code: LibreOffice's Preformatted Text, and the Code our own export writes.
+const CODE_STYLE = /^(?:(?:html[ _]?)?preformatted(?:[ _]text)?|(?:source[ _])?code|verbatim)$/i;
 const PX = { in: 96, cm: 96 / 2.54, mm: 96 / 25.4, pt: 96 / 72, pc: 16, px: 1 };
 const ENTITY = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 const point = (n) => (Number.isInteger(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '\ufffd');
@@ -59,11 +63,12 @@ function* tokens(xml, meter) {
   }
 }
 
-// Text pieces as inline nodes: neighbours with the same marks joined; code innermost, then strike, underline, italic, bold; links around them.
+// Text pieces as inline nodes: neighbours with the same marks joined; raised and lowered text marked sup and sub, or code, innermost, then strike, underline, italic, bold; links around them.
 function inline(pieces) {
-  const keys = ['bold', 'italic', 'underline', 'strike', 'code', 'href'];
+  const keys = ['bold', 'italic', 'underline', 'strike', 'code', 'href', 'raised'];
   const joined = [];
-  for (const p of pieces) {
+  for (const piece of pieces) {
+    const p = piece.raised && !piece.text.trim() ? { ...piece, raised: undefined } : piece;
     if (joined.length && keys.every((k) => (joined.at(-1)[k] || false) === (p[k] || false))) joined.at(-1).text += p.text;
     else if (p.text) joined.push({ ...p });
   }
@@ -71,7 +76,7 @@ function inline(pieces) {
   if (joined.length) joined.at(-1).text = joined.at(-1).text.trimEnd();
   const out = [];
   for (const p of joined.filter((x) => x.text)) {
-    let node = p.code ? { type: 'code', value: p.text } : { type: 'text', value: p.text };
+    let node = p.raised ? { type: 'text', value: p.text, marks: p.code ? ['code', p.raised] : [p.raised] } : p.code ? { type: 'code', value: p.text } : { type: 'text', value: p.text };
     for (const [mark, type] of [['strike', 'strikethrough'], ['underline', 'underline'], ['italic', 'em'], ['bold', 'strong']]) if (p[mark]) node = { type, children: [node] };
     if (p.href && out.at(-1)?.type === 'link' && out.at(-1).href === p.href) out.at(-1).children.push(node);
     else out.push(p.href ? { type: 'link', href: p.href, children: [node] } : node);
@@ -79,18 +84,24 @@ function inline(pieces) {
   return out;
 }
 
-// A style's marks and whether it is (or comes from) Title, following its parents.
+// A style's marks, and whether it is (or comes from) Title, a quote's or a code style, following its parents.
 function styleOf(ctx, name) {
   const marks = {};
   let title = false;
+  let quote = false;
+  let code = null;
   const chain = [];
-  for (let s = ctx.styles.get(name); s && chain.length < 10; s = ctx.styles.get(s.parent)) chain.unshift(s);
+  // A style the file names and does not define still says what it is by its name.
+  for (let id = name; id !== undefined && chain.length < 10; id = chain[0].parent) chain.unshift(ctx.styles.get(id) ?? { name: id, marks: {} });
   for (const s of chain) {
     Object.assign(marks, s.marks);
-    title ||= /^title$/i.test(s.display ?? s.name);
+    const said = (s.display ?? s.name ?? '').replaceAll('_20_', ' ');
+    title ||= /^title$/i.test(said);
+    quote ||= QUOTE_STYLE.test(said);
+    if (CODE_STYLE.test(said)) code = said.toLowerCase();
     if (/^(?:source[ _]text|code|verbatim|teletype)/i.test(s.display ?? s.name)) marks.code = true;
   }
-  return { marks, title };
+  return { marks, title, quote, code };
 }
 
 // What a style:text-properties sets: only the marks it names.
@@ -100,6 +111,9 @@ function textMarks(a, fonts) {
   if (a['font-style']) marks.italic = /^(?:italic|oblique)$/.test(a['font-style']);
   if (a['text-underline-style']) marks.underline = a['text-underline-style'] !== 'none';
   if (a['text-line-through-style']) marks.strike = a['text-line-through-style'] !== 'none';
+  // "super 58%", "sub 58%", or how far it is moved: "33% 58%", "-33% 58%"; "0% 100%" is neither.
+  const moved = /^\s*(?:(super)|(sub)|(-?)([\d.]+)%)/.exec(a['text-position'] ?? '');
+  if (moved) marks.raised = moved[1] ? 'sup' : moved[2] ? 'sub' : !Number(moved[4]) ? undefined : moved[3] ? 'sub' : 'sup';
   const font = a['font-name'] ?? a['font-family'];
   if (font) marks.code = fonts.get(font) ?? MONO.test(font);
   return marks;
@@ -158,7 +172,7 @@ function open(name, a, f, ctx) {
   if (name === 'style:style') return keep('style', ctx.styles.set(a.name, { name: a.name, display: a['display-name'], parent: a['parent-style-name'], marks: {} }).get(a.name));
   if (name === 'style:text-properties') return void (ctx.style && Object.assign(ctx.style.marks, textMarks(a, ctx.fonts)));
   if (name === 'text:list-style') return keep('listStyle', ctx.listStyles.set(a.name, new Map()).get(a.name));
-  if (name === 'text:list-level-style-number' || name === 'text:list-level-style-bullet') return void ctx.listStyle?.set(a.level, { ordered: name.endsWith('number'), start: Number(a['start-value'] ?? 1) });
+  if (name === 'text:list-level-style-number' || name === 'text:list-level-style-bullet') return void ctx.listStyle?.set(a.level, { ordered: name.endsWith('number'), start: Number(a['start-value'] ?? 1), box: boxBullet(a['bullet-char']) });
   if (name === 'office:text') return keep('body', true);
   if (!ctx.body) return;
   const place = (block) => (ctx.item ? (ctx.item.children ??= []) : ctx.blocks).push(block);
@@ -168,6 +182,7 @@ function open(name, a, f, ctx) {
   if (name === 'text:p' || name === 'text:h') {
     const para = { pieces: [], style: a['style-name'] };
     keep('para', para);
+    countItem(ctx);
     after(() => {
       finish(name === 'text:h' ? Math.min(Math.max(Number(a['outline-level']) || 1, 1), 6) : 0, para, ctx, place);
       flush();
@@ -177,9 +192,9 @@ function open(name, a, f, ctx) {
     const href = safeHref(a.href);
     if (!href) ctx.drop('a link that is not http, https or mailto (its words kept)');
     if (href) f.around = { ...f.around, href };
-  } else if (name === 'text:s') ctx.para?.pieces.push({ ...f.around, text: ' '.repeat(Math.min(Number(a.c) || 1, 64)) });
-  else if (name === 'text:tab') ctx.para?.pieces.push({ ...f.around, text: '\t' });
-  else if (name === 'text:line-break') ctx.para?.pieces.push({ ...f.around, text: '\n' });
+  } else if (name === 'text:s') ctx.para?.pieces.push({ ...f.around, kept: true, text: ' '.repeat(Math.min(Number(a.c) || 1, 64)) });
+  else if (name === 'text:tab') ctx.para?.pieces.push({ ...f.around, kept: true, text: '\t' });
+  else if (name === 'text:line-break') ctx.para?.pieces.push({ ...f.around, kept: true, text: '\n' });
   else if (name === 'text:note') {
     const note = { text: '' };
     ctx.notes.push(note);
@@ -187,18 +202,30 @@ function open(name, a, f, ctx) {
     keep('note', note);
     keep('para', null);
   } else if (name === 'text:list') {
-    if (ctx.cell || ctx.note) return;
+    if (ctx.note) return;
     // Lists nest one less deep than blocks may, so an item's table or image still fits; deeper ones keep their items in the list above.
-    if (ctx.lists.length >= MAX_DEPTH - 1) return void ctx.drop(`a list nested more than ${MAX_DEPTH - 1} deep (its items kept in the list above)`);
+    if (ctx.lists.length >= MAX_DEPTH - 1) return void (ctx.cell || ctx.drop(`a list nested more than ${MAX_DEPTH - 1} deep (its items kept in the list above)`));
     const style = a['style-name'] ?? ctx.lists.at(-1)?.style;
-    const { ordered, start } = ctx.listStyles.get(style)?.get(String(Math.min(ctx.lists.length + 1, 10))) ?? {};
-    const list = { type: 'list', ...(ordered ? { ordered: true } : {}), ...(ordered && Number.isInteger(start) && start !== 1 ? { start } : {}), items: [] };
-    place(list);
-    keep('lists', [...ctx.lists, { list, style }]);
+    const { ordered, start, box } = ctx.listStyles.get(style)?.get(String(Math.min(ctx.lists.length + 1, 10))) ?? {};
+    const list = { type: 'list', ...(ordered ? { ordered: true } : {}), items: [] };
+    // A cell keeps the words of its lists; they are counted, for a list after the table that goes on from one of them.
+    if (!ctx.cell) place(list);
+    const level = ctx.lists.length;
+    const goesOn = a['continue-numbering'] === 'true';
+    let numbers = ctx.lists.at(-1)?.numbers;
+    if (level) {
+      if (goesOn) numbers.now[level] = numbers.last[level];
+    } else {
+      numbers = ctx.listIds.get(a['continue-list']) ?? (goesOn && ctx.lastList && ctx.lastList.style === style ? ctx.lastList.numbers : { now: [], last: [] });
+      ctx.lastList = { style, numbers };
+    }
+    if (a.id) ctx.listIds.set(a.id, numbers);
+    keep('lists', [...ctx.lists, { list, style, numbers, start: Number.isInteger(start) ? start : 1, box }]);
     keep('item', null);
     after(flush);
-  } else if (name === 'text:list-item' && ctx.lists.length && !ctx.cell && !ctx.note) {
+  } else if (name === 'text:list-item' && ctx.lists.length && !ctx.note) {
     const item = { content: [] };
+    if (/^\d{1,9}$/.test(a['start-value'] ?? '')) ctx.starts.set(item, Number(a['start-value']));
     ctx.lists.at(-1).list.items.push(item);
     keep('item', item);
   } else if (name === 'table:table' && !ctx.cell) {
@@ -224,6 +251,8 @@ function open(name, a, f, ctx) {
     const more = Math.min(Number(a['number-columns-repeated']) || 1, 64) - 1;
     if (cells && more > 0 && ctx.meter.spend(more * CELL_WORK)) for (let n = 0; n < more; n++) cells.push([]);
     keep('cell', content);
+    keep('lists', []);
+    keep('item', null);
   } else if (name === 'draw:frame') {
     const frame = { alt: '', image: undefined, width: px(a.width), height: px(a.height) };
     keep('frame', frame);
@@ -237,32 +266,110 @@ function open(name, a, f, ctx) {
   } else if (!QUIET.has(name) && !name.startsWith('table:') && !name.startsWith('text:list')) ctx.drop(`a ${name} element (its words kept)`);
 }
 
+// Count the open item at its first paragraph, an empty one too, as LibreOffice numbers them: its own start-value, else
+// the number after the last one at its level, else its list's start. The levels under it start again.
+function countItem(ctx) {
+  const { item } = ctx;
+  const open = ctx.lists.at(-1);
+  if (!item || !open || ctx.note || ctx.numbers.has(item)) return;
+  const { now, last } = open.numbers;
+  const level = ctx.lists.length - 1;
+  const n = ctx.starts.get(item) ?? (now[level] === undefined ? open.start : now[level] + 1);
+  now.length = level;
+  now[level] = last[level] = n;
+  ctx.numbers.set(item, n);
+  if (ctx.cell && open.list.ordered) ctx.drop('a list number in a table cell');
+}
+
+// A line of a list that starts with a checkbox, or whose bullet is one: kept with and without the box until all the list's items are known.
+function noteCheck(list, item, check, ctx) {
+  if (!ctx.checks.has(list)) ctx.checks.set(list, []);
+  ctx.checks.get(list).push({ item, ...check });
+}
+
+// A paragraph of a code style as a code block. Preformatted Text has a paragraph for each line, so its lines
+// next to each other are one block, the empty ones between them too; a Code paragraph is a whole block.
+function code(style, para, words, ctx) {
+  const first = para.pieces.find((p) => p.text);
+  const raw = para.pieces.map((p) => (p === first && !p.kept ? plainWords(p).trimStart() : plainWords(p))).join('');
+  const open = ctx.code && ctx.blocks.at(-1) === ctx.code.block && !ctx.pending.length ? ctx.code : null;
+  if (!words) return void open?.gap.push(raw);
+  if (open && style !== 'code') {
+    open.block.value += `${open.gap.map((line) => `\n${line}`).join('')}\n${raw}`;
+    open.gap = [];
+    return;
+  }
+  const block = { type: 'code', value: raw };
+  ctx.blocks.push(block);
+  ctx.code = style === 'code' ? null : { block, gap: [] };
+}
+
 // A closed paragraph (level 0) or heading: a note's words, a cell's line, an item's content, the title, or a block.
 function finish(level, para, ctx, place) {
-  const content = inline(para.pieces);
-  const words = para.pieces.map((p) => p.text).join('').replace(/\s+/g, ' ').trim();
+  const words = para.pieces.map(plainWords).join('').replace(/\s+/g, ' ').trim();
+  const own = !level && !ctx.note && !ctx.cell && !ctx.item;
+  const style = own ? styleOf(ctx, para.style) : {};
+  if (own && style.code && !para.pieces.some((p) => p.href)) return code(style.code, para, words, ctx);
+  if (!ctx.note && !ctx.cell) ctx.code = null;
   if (!words) return;
+  const content = inline(para.pieces);
+  const check = level || ctx.note || ctx.cell || ctx.item?.content.length ? null : boxed(para.pieces);
   if (ctx.note) ctx.note.text += (ctx.note.text ? ' ' : '') + words;
   else if (ctx.cell || ctx.item) {
     // A cell's or an item's later paragraphs go on a line of their own.
     const into = ctx.cell ?? ctx.item.content;
+    const open = ctx.lists.at(-1);
+    if (check) check.content = inline(check.pieces);
+    const box = check ?? (!ctx.cell && !into.length && open.box ? { checked: open.box.checked, content } : null);
+    if (box) noteCheck(open.list, ctx.item, { checked: box.checked, whole: content.length, bare: box.content }, ctx);
     for (const node of into.length ? [{ type: 'text', value: '\n' }].concat(content) : content) into.push(node);
   }
-  else if (!level && ctx.title === undefined && styleOf(ctx, para.style).title) ctx.title = words;
-  else place(level ? { type: 'heading', level, content } : { type: 'paragraph', content });
+  else if (!level && ctx.title === undefined && style.title) ctx.title = words;
+  else if (check) {
+    // Lines that start with a checkbox, in no list of their own, are one.
+    const last = ctx.blocks.at(-1);
+    const list = last && last === ctx.boxes && !ctx.pending.length ? last : (ctx.boxes = { type: 'list', items: [] });
+    if (list !== last) ctx.blocks.push(list);
+    const item = { content };
+    list.items.push(item);
+    noteCheck(list, item, { checked: check.checked, whole: content.length, bare: inline(check.pieces) }, ctx);
+  }
+  else place(level ? { type: 'heading', level, content } : { type: style.quote ? 'blockquote' : 'paragraph', content });
 }
 
-// The blocks with lists of no items and items of no words taken out, as empty or cut list markup leaves them. Lists nest less than MAX_DEPTH deep.
-function prune(blocks) {
-  return blocks.filter((b) => {
-    if (b.type !== 'list') return true;
-    b.items = b.items.filter((item) => {
-      if (item.children) item.children = prune(item.children);
+// The blocks with lists of no items and items of no words taken out, as empty or cut list markup leaves them. A numbered
+// list is cut where its numbers jump, and an item of a numbered list that is only the list in it (how a sub-list goes on
+// after other words) has no number: its list goes into the item before it, or stands alone. Lists nest less than MAX_DEPTH deep.
+function prune(blocks, numbers) {
+  const out = [];
+  for (const b of blocks) {
+    if (b.type !== 'list') {
+      out.push(b);
+      continue;
+    }
+    const { items } = b;
+    let list = null;
+    let last;
+    for (const item of items) {
+      if (item.children) item.children = prune(item.children, numbers);
       if (!item.children?.length) delete item.children;
-      return item.content.length || item.children;
-    });
-    return b.items.length;
-  });
+      if (!item.content.length && !item.children) continue;
+      const n = numbers.get(item);
+      if (b.ordered && n === undefined && !item.content.length) {
+        const into = list ? (list.items.at(-1).children ??= []) : out;
+        for (const child of item.children) into.push(child);
+        continue;
+      }
+      if (!list || (b.ordered && n !== undefined && n !== last + 1)) {
+        list = b.ordered ? { type: 'list', ordered: true, ...(n !== undefined && n !== 1 ? { start: n } : {}) } : b;
+        list.items = [];
+        out.push(list);
+      }
+      list.items.push(item);
+      last = n ?? last + 1;
+    }
+  }
+  return out;
 }
 
 // A frame's picture from the zip's Pictures/ as an image block, after the block it sits in; else a notice.
@@ -312,7 +419,7 @@ export function readOdt(bytes, { stem = 'doc', limits } = {}) {
   if (text('content.xml') === undefined) return { error: 'not an OpenDocument file: it has no content.xml' };
   const dropped = new Map();
   const meter = meterFor(limits);
-  const ctx = { files, stem, meter, blocks: [], pending: [], notes: [], lists: [], styles: new Map(), fonts: new Map(), listStyles: new Map(), images: new Map(), title: undefined, drop: (what) => dropped.set(what, (dropped.get(what) ?? 0) + 1) };
+  const ctx = { files, stem, meter, blocks: [], pending: [], notes: [], lists: [], listIds: new Map(), numbers: new Map(), starts: new Map(), checks: new Map(), styles: new Map(), fonts: new Map(), listStyles: new Map(), images: new Map(), title: undefined, drop: (what) => dropped.set(what, (dropped.get(what) ?? 0) + 1) };
   let part;
   let meta;
   try {
@@ -322,7 +429,9 @@ export function readOdt(bytes, { stem = 'doc', limits } = {}) {
   } catch (error) {
     return { error: `${part}: ${error.message}` };
   }
-  const blocks = prune(ctx.blocks.concat(ctx.pending));
+  for (const got of ctx.checks.values()) for (const check of got) check.content = [].concat(check.bare, check.item.content.slice(check.whole));
+  const blocks = prune(ctx.blocks.concat(ctx.pending), ctx.numbers);
+  makeChecklists(ctx.checks);
   if (ctx.notes.length) blocks.push({ type: 'footnote', notes: ctx.notes });
   const notices = [...dropped].map(([what, count]) => ({ code: 'odt_left_out', path: '/blocks', count, fix: `${count} × ${what} left out` }));
   if (meter.over) notices.push({ code: meter.limits.notice, rule: 'budget', path: `/blocks/${blocks.length}`, fix: "the file passed the import's work budget: the rest of it was left out; split it" });

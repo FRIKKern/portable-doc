@@ -80,13 +80,15 @@ An EPUB book (.epub) imports too, -o required: its spine's chapters in order, ea
 its meta lang, author and date; its images written beside the doc as <doc>-images/<file>, and a link to another
 chapter becomes its #anchor. A DRM-protected book (META-INF/encryption.xml) is refused, exit 2.
 A Word file (.docx) imports too, -o required: Title and heading styles (or outline levels) as the title and headings,
-numbered and bulleted paragraphs as nested lists (start kept), tables (a header row as the head), links, bold, italic,
-strike and monospace runs as marks, and embedded png, jpeg, gif or webp images written beside the doc as
+numbered and bulleted paragraphs as nested lists (a list that goes on after other words keeps its next number), lines
+with a checkbox as checklists, quote styles as quotes, tables (a header row as the head), links, bold, italic, strike,
+raised, lowered and monospace runs as marks, an equation as an equation block, or as words among words, and embedded png, jpeg, gif or webp images written beside the doc as
 <doc>-images/<file>, alt from the picture's description; other content keeps its words, and what is left out
 is one docx_left_out notice per kind, with its count.
 An OpenDocument text file (.odt, from LibreOffice or Google Docs) imports too, -o required: its Title paragraph and
-text:h headings by outline level, lists nested and numbered by their list style, tables (header rows as the head), links,
-bold, italic, underline, strike and monospace spans as marks, notes as [n] markers and one footnote block, and images
+text:h headings by outline level, lists nested and numbered by their list style (one that goes on from an earlier list
+keeps its next number), checkbox lines as checklists, Quotations as quotes, Preformatted Text as code, tables (header rows as
+the head), links, bold, italic, underline, strike, raised, lowered and monospace spans as marks, notes as [n] markers and one footnote block, and images
 from Pictures/ written beside the doc as <doc>-images/<file>, alt from the description; meta.xml gives title, author
 and dates. A DOCTYPE is refused; what is left out is one odt_left_out notice per kind, with its count.
 A PowerPoint deck (.pptx) imports too, -o required: slides in the deck's order, each title an h2 (a title slide first,
@@ -948,14 +950,24 @@ A Word file imports too, \`import report.docx -o report.json\`: its Title
 style is the doc's \`title\`, \`Heading 1\` to \`Heading 6\` (by name, else
 outline level) its headings, numbered and bulleted paragraphs nested lists with
 their start number, tables lists of rows (a row marked to repeat as a header
-row is the head), hyperlinks links, and bold, italic, strikethrough and
-monospace-font runs marks. Footnotes and endnotes are [n] markers where their
-references stood, the notes, footnotes first, in one footnote block at the end
-with their marks and links. Embedded png, jpeg, gif and webp images are written
+row is the head), hyperlinks and \`HYPERLINK\` fields links, and bold, italic,
+strikethrough, raised (\`sup\`), lowered (\`sub\`) and monospace-font runs marks. A
+numbered list that goes on after a paragraph or a table goes on with its next
+number; a new list, or one set to start again, starts again. The Quote and
+Intense Quote styles are quotes, and lines that start with a checkbox (Word's
+control, or ☐, ☑ or ☒) a checklist. An equation alone in its paragraph is an
+\`equation\` block in TeX; among other words, in a list, a heading or a table cell,
+or with a footnote or endnote reference in it, it is words, such as 1/2 and c².
+A tab or a line break in an equation is a space. Footnotes and endnotes are [n]
+markers where their references stood (after the equation, for one inside it), the
+notes, footnotes first, in one footnote block at the end with their marks and
+links. Embedded png, jpeg, gif and webp images are written
 beside the doc as \`report-images/<file>\`, each an image block with its size
 and its description as alt. Other content keeps its words; what is left out (a
-link within the document, a comment, a linked image) is one \`docx_left_out\`
-notice per kind with its count. The zip is read with the same limits as an EPUB's.
+link within the document, a comment, a linked image, a list number in a table
+cell, a part of an equation it cannot read, a sign from a symbol font it cannot
+name) is one \`docx_left_out\` notice per kind with its count. The zip is read
+with the same limits as an EPUB's.
 
 An Excel workbook imports as one table, \`import book.xlsx -o book.json\`: its
 first sheet, or the one \`--sheet <name>\` names (an unknown name is a usage
