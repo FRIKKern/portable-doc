@@ -82,6 +82,17 @@ test('without --group-col the questions are level-2 headings; named columns are 
   assert.match(missing.stderr, /no column named "question"; the columns: "Q", "A"/);
 });
 
+test('a CSV split at semicolons, as Excel saves it where the comma is the decimal sign, is read by its columns', async () => {
+  fs.writeFileSync('norsk.csv', '\uFEFFSpørsmål;Svar\r\nHva koster en plass?;12,50 kroner, per døgn.\r\nHvor er dere?;"Ved kaia; bak skuret."\r\n');
+  const r = await call(['--from', 'norsk.csv', '--question-col', 'spørsmål', '--answer-col', 'svar']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stderr, '');
+  const doc = JSON.parse(r.stdout);
+  assert.deepEqual(doc.blocks.filter((b) => b.type === 'heading').map(words), ['Frequently asked questions', 'Hva koster en plass?', 'Hvor er dere?']);
+  assert.ok(has(doc.blocks, '12,50 kroner, per døgn.'));
+  assert.ok(has(doc.blocks, 'Ved kaia; bak skuret.'));
+});
+
 test('a ../outside.csv path is refused and nothing is read or written', async () => {
   fs.writeFileSync(path.join(root, 'outside.csv'), CSV);
   const r = await call(['--from', '../outside.csv', '-o', 'out.json']);

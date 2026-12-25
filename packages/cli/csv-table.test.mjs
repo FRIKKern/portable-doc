@@ -88,3 +88,48 @@ test('past the row limit the import stops there with one notice', () => {
   assert.equal(doc.blocks[0].rows.length, MAX_ROWS - 1);
   assert.deepEqual(notices.map((n) => [n.code, n.line]), [['csv_rows_left_out', MAX_ROWS + 1]]);
 });
+
+// The rows of a CSV's table as plain strings, the head first, and the notices' codes.
+const grid = (csvText, file = 'x.csv') => {
+  const { doc, notices } = readCsv(csvText, file);
+  const words = (cells) => cells.map((c) => c.map((n) => n.value).join(''));
+  return { rows: [doc.blocks[0].head, ...doc.blocks[0].rows].map(words), cols: doc.blocks[0].cols, codes: notices.map((n) => n.code) };
+};
+
+test('a CSV split at semicolons, as Excel saves it where the comma is the decimal sign, keeps its cells', () => {
+  assert.deepEqual(grid('\uFEFFNavn;Beløp\r\nKari;12,50\r\nOla;7\r\n'), { rows: [['Navn', 'Beløp'], ['Kari', '12,50'], ['Ola', '7']], cols: undefined, codes: [] });
+  assert.deepEqual(grid('Navn;By\nKari;Bergen\n').rows, [['Navn', 'By'], ['Kari', 'Bergen']]);
+  // A quoted cell holds both signs, in a row and in the head.
+  assert.deepEqual(grid('Navn;"Sted, land"\n"a;b, c";Oslo\n').rows, [['Navn', 'Sted, land'], ['a;b, c', 'Oslo']]);
+});
+
+test('Excel leaves out empty cells at the end of rows further down: the file is still split at semicolons', () => {
+  const full = Array.from({ length: 15 }, (_, i) => `n${i};\n`).join('');
+  const { rows, codes } = grid(`Navn;Merknad\n${full}Kari\n`);
+  assert.deepEqual([rows[0], rows.at(-1)], [['Navn', 'Merknad'], ['Kari', '']]);
+  assert.deepEqual(codes, ['csv_rows_padded']);
+});
+
+test('a first line sep=; names the semicolon and is left out; the lines after it keep their numbers', () => {
+  assert.deepEqual(grid('\uFEFFsep=;\r\nNavn;Beløp\r\nKari;12,50\r\n').rows, [['Navn', 'Beløp'], ['Kari', '12,50']]);
+  // Named, the semicolon holds where the rows alone would not tell.
+  const { doc, notices } = readCsv('sep=;\nNavn, etternavn;By\nKari\n', 'x.csv');
+  assert.deepEqual(doc.blocks[0].head, [text('Navn, etternavn'), text('By')]);
+  assert.deepEqual(notices.map((n) => [n.code, n.line]), [['csv_rows_padded', 3]]);
+});
+
+test('semicolons in the words of a comma file, a one-column file or a .tsv split nothing', () => {
+  for (const [csvText, rows] of [
+    ['Name,Note\nKari,a; b\nOla,c; d\n', [['Name', 'Note'], ['Kari', 'a; b'], ['Ola', 'c; d']]],
+    ['Name; role,Note\nKari; cook,x\n', [['Name; role', 'Note'], ['Kari; cook', 'x']]],
+    ['Name,"a;b"\nKari,"c;d"\n', [['Name', 'a;b'], ['Kari', 'c;d']]],
+    ['Note\nfirst; then\nlast\n', [['Note'], ['first; then'], ['last']]],
+    ['Note; more\nfirst\nlast; end\n', [['Note; more'], ['first'], ['last; end']]],
+    ['"Note; more"\n"a; b"\n', [['Note; more'], ['a; b']]],
+    ['Note; more\n', [['Note; more']]],
+  ]) assert.deepEqual(grid(csvText).rows, rows, csvText);
+  assert.deepEqual(grid('Name;x\tNote\nKari;y\tz\n', 'x.tsv').rows, [['Name;x', 'Note'], ['Kari;y', 'z']]);
+  assert.deepEqual(grid('sep=;\nA;B\n', 'x.tsv').rows, [['sep=;'], ['A;B']]);
+  // Other callers hand parseCsv comma text, so its own sign stays the comma.
+  assert.deepEqual(parseCsv('a;b\nc;d\n').records.map((r) => r.fields), [['a;b'], ['c;d']]);
+});
