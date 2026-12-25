@@ -12,11 +12,11 @@ export const MAX_CELLS = 100_000;
 export const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 
 /**
- * RFC 4180 `text` as { records: [{ line, fields }], cut }, split at `sep`: a field in double quotes may
+ * RFC 4180 `text` as { records: [{ line, fields }], cut }, split at each sign in `sep`: a field in double quotes may
  * hold the separator, a line break and "" for one quote; a record ends at CRLF, LF or CR; a leading BOM
- * and blank lines are skipped. Past MAX_ROWS records or MAX_CELLS fields it stops; `cut` is the line it stopped at.
+ * and blank lines are skipped. Past `most` records or MAX_CELLS fields it stops; `cut` is the line it stopped at.
  */
-export function parseCsv(text, sep = ',') {
+export function parseCsv(text, sep = ',', most = MAX_ROWS) {
   const s = text.replace(/^\uFEFF/, '');
   const records = [];
   let fields = [];
@@ -31,7 +31,7 @@ export function parseCsv(text, sep = ',') {
     fields.push(field);
     const blank = fields.length === 1 && fields[0] === '' && !wasQuoted;
     if (!blank) {
-      if (records.length + 1 > MAX_ROWS || cells + fields.length > MAX_CELLS) return false;
+      if (records.length + 1 > most || cells + fields.length > MAX_CELLS) return false;
       cells += fields.length;
       records.push({ line: start, fields });
     }
@@ -51,7 +51,7 @@ export function parseCsv(text, sep = ',') {
       else field += lineEnd ? '\n' : ch;
       if (lineEnd) line++;
     } else if (ch === '"' && field === '' && !wasQuoted) quoted = wasQuoted = true;
-    else if (ch === sep) (fields.push(field), (field = ''), (wasQuoted = false));
+    else if (sep.includes(ch)) (fields.push(field), (field = ''), (wasQuoted = false));
     else if (lineEnd) {
       if (!end()) return { records, cut: start };
       start = ++line;
@@ -61,16 +61,40 @@ export function parseCsv(text, sep = ',') {
   return { records };
 }
 
+// How many records are looked at to tell the separator: the head and the ten after it. Not all of them,
+// for Excel leaves out the empty cells at the end of a row further down.
+const LOOK = 11;
+
+// True when `text` is cells split at semicolons: its first record has a semicolon and no comma outside
+// quotes, and the next records (one at least) split into as many cells as it.
+function semicolons(text) {
+  const [head, ...next] = parseCsv(text, ';', LOOK).records;
+  if (!head || head.fields.length < 2 || !next.length || next.some((r) => r.fields.length !== head.fields.length)) return false;
+  // Split at commas too, the head is the same only when it has none outside quotes.
+  const both = parseCsv(text, ';,', 1).records[0]?.fields ?? [];
+  return both.length === head.fields.length && both.every((f, i) => f === head.fields[i]);
+}
+
+/**
+ * A .csv file's `text` as parseCsv gives it, split at commas, or at the semicolons Excel writes where the
+ * comma is the decimal sign. A first line that is only `sep=;` names the semicolon and is left out.
+ */
+export function csvRecords(text) {
+  const named = /^\uFEFF?sep=;(?=[\r\n]|$)/i.exec(text);
+  // Its line end stays, a blank line, so the lines after it keep their numbers.
+  return named ? parseCsv(text.slice(named[0].length), ';') : parseCsv(text, semicolons(text) ? ';' : ',');
+}
+
 const cell = (value) => (value === '' ? [] : [{ type: 'text', value }]);
 
 /**
- * A CSV (or, with `tsv`, TSV) `text` as { doc, notices }: `title` the doc's title when not empty, one
+ * A CSV (read by csvRecords) or, with `tsv`, TSV `text` as { doc, notices }: `title` the doc's title when not empty, one
  * table block whose head is the first row and rows the rest, as written. A column whose every non-empty
  * cell is a plain number is typed num in `cols`. Short rows are padded with empty cells (one notice);
  * rows past MAX_ROWS or MAX_CELLS are left out (one notice).
  */
 export function csvDoc(text, title = '', tsv = false) {
-  const { records, cut } = parseCsv(text, tsv ? '\t' : ',');
+  const { records, cut } = tsv ? parseCsv(text, '\t') : csvRecords(text);
   const notices = [];
   const width = records.reduce((n, r) => Math.max(n, r.fields.length), 0);
   const short = records.filter((r) => r.fields.length < width);

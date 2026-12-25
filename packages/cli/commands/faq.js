@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { meterFor, readMarkdown } from '@portable-doc/text';
 import { validate } from '@portable-doc/validate';
-import { parseCsv } from '../csv-read.js';
+import { csvRecords } from '../csv-read.js';
 import { MAX_STDIN_BYTES, UsageError, errorLine, jsonText, moreLine, parseArgs, readUtf8, readWords, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 
@@ -50,7 +50,7 @@ function inside(file) {
  * skipped rows. `cols`: { question, answer, group? } column names. Answers are read on one work meter.
  */
 export function faqDoc(text, name, cols) {
-  const { records, cut } = parseCsv(text);
+  const { records, cut } = csvRecords(text);
   if (cut !== undefined || records.length - 1 > MAX_FAQ_ROWS) return { failure: `${name}: over ${MAX_FAQ_ROWS.toLocaleString('en')} rows; faq reads at most that many, so split the file` };
   const [head, ...rows] = records;
   const names = (head?.fields ?? []).map(keyOf);
