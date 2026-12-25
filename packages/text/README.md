@@ -329,6 +329,7 @@ writer of this package as a module (typed by `writers.d.ts`). The table is writt
 | `kanban` | an Obsidian Kanban board of the doc's task lists: a lane for each heading with tasks, a card for each task | `.md` | `writers/kanban.js` | no | yes |
 | `anki` | Anki flashcards to import as a deck: definition list items, headings that end in "?" and paragraphs with highlights as cloze cards | `.txt` | `writers/anki.js` | no | yes |
 | `canvas` | an Obsidian JSON Canvas board: a card for each section on a grid, edges in reading order and to the sections it links to | `.canvas` | `writers/canvas.js` | no | no |
+| `xwiki` | XWiki 2.1 syntax, the text of a page in an XWiki space | `.xwiki` | `writers/xwiki.js` | no | yes |
 | `texinfo` | a Texinfo manual with a node and a menu for each heading, to build with makeinfo into Info, HTML or PDF | `.texi` | `writers/texinfo.js` | no | yes |
 | `thread` | a numbered social post thread for Mastodon or Bluesky, each post under --limit characters, cut at sentence ends with links kept whole | `.txt` | `writers/thread.js` | no | yes |
 | `muse` | Emacs Muse text, as Amusewiki publishes books and libraries from, with #title directives | `.muse` | `writers/muse.js` | no | yes |
