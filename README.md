@@ -59,9 +59,9 @@ The [specification](SPEC.md) defines the blocks. [Conformance reports](conforman
 ## What happened
 
 <!-- timeline:start -->
-- **Today** · 12 changes · RESULT_ID: O1-PD-CRON-SPEED-01 A crontab of 100,000 jobs is read in about half the time, with the same words hidden ([#3766](https://github.com/FRIKKern/portable-doc/pull/3766))
-- **Yesterday** · 1 change · docs(news): the day 2026-12-22 ([#3750](https://github.com/FRIKKern/portable-doc/pull/3750))
-- **This week** · 48 changes, 1 milestone closed · Every import that hides something hides a key by its shape ([#3745](https://github.com/FRIKKern/portable-doc/pull/3745))
+- **Today** · 3 changes · The .http and HAR imports hide one-time codes, PINs, tickets and card numbers ([#3775](https://github.com/FRIKKern/portable-doc/pull/3775))
+- **Yesterday** · 14 changes · RESULT_ID: O1-PD-IMPORT-GROUPS-01 The rule for names in the imports stands in one place ([#3770](https://github.com/FRIKKern/portable-doc/pull/3770))
+- **This week** · 49 changes, 1 milestone closed · docs(news): the day 2026-12-22 ([#3750](https://github.com/FRIKKern/portable-doc/pull/3750))
 - **Last week** · 504 changes, 3 milestones closed
 - **This month** · 1315 changes, 1 milestone closed
 - **Last month** · 477 changes, 101 milestones closed
