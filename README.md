@@ -45,15 +45,15 @@ The [specification](SPEC.md) defines the blocks. [Conformance reports](conforman
 ## News
 
 <!-- news:start -->
+**Friday 25 December.** Word, LibreOffice and Excel files now come in closer to what you see when you open them. A numbered list goes on with the right number, equations and raised text are kept, a time reads 13:30 and not 0.5625, and a number keeps a common currency or unit. A CSV split at semicolons, as Excel saves it in Norwegian, comes in with its columns. [The full day](docs/news/2026-12-25.md)
+- **Word and LibreOffice:** Numbers, equations, raised text, quotes, checklists and links are read, and an .odt you export keeps the space after a bold word. ([#3778](https://github.com/FRIKKern/portable-doc/pull/3778), [#3773](https://github.com/FRIKKern/portable-doc/pull/3773))
+- **Excel and CSV:** The sheets left out are named, times, dates and seconds come in as shown, common currencies and units stay, and a CSV can be split at semicolons. ([#3779](https://github.com/FRIKKern/portable-doc/pull/3779), [#3780](https://github.com/FRIKKern/portable-doc/pull/3780), [#3781](https://github.com/FRIKKern/portable-doc/pull/3781), [#3777](https://github.com/FRIKKern/portable-doc/pull/3777))
+- **Barkpark sync and news:** The paper editor’s undo that leaves other people’s words alone came in, and Thursday’s recap reached the README. ([#3771](https://github.com/FRIKKern/portable-doc/pull/3771), [#3772](https://github.com/FRIKKern/portable-doc/pull/3772), [#3767](https://github.com/FRIKKern/portable-doc/pull/3767))
+
 **Thursday 24 December.** Open or import a folder, and Portable Doc says how many files it did not read and names the first three. When a file can’t be read, it says in plain words what is wrong and, where it is known, on which line. Imports from reStructuredText, JATS, TWiki, PmWiki, XWiki, Pandoc and Jira keep words they used to lose, and four export formats keep more of the characters you wrote. [The full day](docs/news/2026-12-24.md)
 - **Opening files:** Files in a folder that were not read are counted, with the first three by name, and a file that can’t be read is told of by line and column. ([#3755](https://github.com/FRIKKern/portable-doc/pull/3755), [#3758](https://github.com/FRIKKern/portable-doc/pull/3758), [#3763](https://github.com/FRIKKern/portable-doc/pull/3763))
 - **Imports and exports:** A reStructuredText note that begins with a list is read, seven formats keep cells, titles and links, and txt2tags, Neorg, BBCode and Markdown keep spaces, colons and bold words. ([#3754](https://github.com/FRIKKern/portable-doc/pull/3754), [#3753](https://github.com/FRIKKern/portable-doc/pull/3753), [#3768](https://github.com/FRIKKern/portable-doc/pull/3768))
 - **Barkpark sync and checks:** Three syncs brought the paper editor’s new paste notices and section saves, and a time limit is measured once more before a check fails. ([#3757](https://github.com/FRIKKern/portable-doc/pull/3757), [#3764](https://github.com/FRIKKern/portable-doc/pull/3764), [#3769](https://github.com/FRIKKern/portable-doc/pull/3769), [#3759](https://github.com/FRIKKern/portable-doc/pull/3759), [#3760](https://github.com/FRIKKern/portable-doc/pull/3760))
-
-**Wednesday 23 December.** Open a settings file, a key file or a piece of code, and Portable Doc tells you why it is not read as a document and what to do instead, in the playground. The playground’s box for pasted Markdown has a note that asks you to look the text over for passwords and keys before you share the page. [The full day](docs/news/2026-12-23.md)
-- **Opening files:** Settings files, key files and code are refused with a reason and a way on, and the other files in a folder are still read. ([#3751](https://github.com/FRIKKern/portable-doc/pull/3751))
-- **Playground:** A note above the paste field says that pasted text is shown as it is, and that sharing the page shares it too. ([#3748](https://github.com/FRIKKern/portable-doc/pull/3748))
-- **News:** Open the recap for 22 December from the project front page. ([#3750](https://github.com/FRIKKern/portable-doc/pull/3750))
 <!-- news:end -->
 
 ## What happened
