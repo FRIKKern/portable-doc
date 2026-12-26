@@ -1,6 +1,6 @@
 {
   "repo": "FRIKKern/barkpark",
-  "commit": "ba57ca0b8a09d610c1df984334fab88582ba4ae5",
+  "commit": "3a487e67ca211229261cb371ff715703d4b8ab80",
   "path": "api/priv/portable_doc",
   "license": "Apache-2.0",
   "files": {
@@ -195,7 +195,7 @@
       "contract.d.ts": "310f48cb151083fa42e1e2c59ede5dcb0faa70f68eeb01cd0bd67b3b0830b9a9",
       "host-profile/check.mjs": "693d41f613be311dbd5adff29fb27c88e2bd00e5e1efd787e70069f010bced59",
       "host-profile/reader.json": "ad8110858deacc1acff561fb4f996749c1e0eac13ae98b6e162c1bfcc385b06e",
-      "host-profile/studio.json": "f96824d4345b1977850c053c546094f565bcf6b9e9aacd2194a52b694ecfcb40",
+      "host-profile/studio.json": "0d137990df3883e1e63870f7153801a75be179fab9c8846e3936fae5348e797c",
       "host-profile/surface.json": "f189569fd38b9bbe4c963fd89ea19e948ad789e8ad1f9e4103dd1061c6db04a4",
       "host-profile/web.json": "c91746bfb2551b20ab483c16fe3b855fbce03a1e9c32156526f34b125c294f46",
       "hosts/.gitignore": "defc758c6720f3e63dbe47182a9c485a47eeed2999b3903f8dbfbdca4c906499",
