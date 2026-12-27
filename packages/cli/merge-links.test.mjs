@@ -1,7 +1,7 @@
 // merge points links between its inputs inside the merged doc: b.json#setup becomes #setup,
 // and a relative image or file link still names the file it named when the merged doc is in another folder.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -202,6 +202,51 @@ test('merge -o /dev/stdout is the screen, not a folder: addresses stay as writte
       fs.closeSync(fd);
       assert.equal(r.status, 0, r.stderr);
       assert.deepEqual(addressesOf(JSON.parse(fs.readFileSync(to, 'utf8'))), ['./img/near.png']);
+    }
+  }));
+
+test('merge of /dev/stdin or /dev/fd/N and a plain file: the stream has no folder, so its addresses stay as written, and the file\'s are rewritten', { skip: process.platform === 'win32' }, () =>
+  inTmp(async (dir) => {
+    const [first, second] = chapters(dir, [image('./img/near.png'), linked('./about.json'), linked('../far.txt')]);
+    fs.writeFileSync(second, JSON.stringify({ blocks: [heading('Two', 'two'), image('./img/near.png')] }));
+    const bin = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
+    const out = path.join(dir, 'guide.json');
+    const written = ['./img/near.png', './about.json', '../far.txt'];
+    const names = ['/dev/stdin', '/dev/fd/0', '/dev/fd/3', ...(process.platform === 'linux' ? ['/proc/self/fd/3'] : [])];
+    const runs = names.map((name) => [name, () => {
+      // A plain file on 0 and 3, so only the name tells it is a stream.
+      const fd = fs.openSync(first, 'r');
+      const other = fs.openSync(first, 'r');
+      try {
+        return spawnSync(process.execPath, [bin, 'merge', name, second, '-o', out], { stdio: [fd, 'pipe', 'pipe', other], encoding: 'utf8' });
+      } finally {
+        for (const f of [fd, other]) fs.closeSync(f);
+      }
+    }]);
+    const shell = (script) => () => spawnSync('bash', ['-c', script, 'bash', process.execPath, bin, first, second, out], { encoding: 'utf8' });
+    runs.push(['a pipe on /dev/stdin', shell('cat "$3" | "$1" "$2" merge /dev/stdin "$4" -o "$5"')]);
+    runs.push(['<(...)', shell('"$1" "$2" merge <(cat "$3") "$4" -o "$5"')]);
+    for (const [name, go] of runs) {
+      const r = go();
+      assert.equal(r.status, 0, `${name}: ${r.stderr}`);
+      assert.deepEqual(addressesOf(JSON.parse(fs.readFileSync(out, 'utf8'))), [...written, './chapters/img/near.png'], name);
+      assert.equal(r.stderr, `${second}: /blocks/1: link ./img/near.png -> ./chapters/img/near.png\n`, name);
+    }
+  }));
+
+test('merge of a named pipe reads its addresses from the folder the pipe is in', { skip: process.platform === 'win32' }, () =>
+  inTmp(async (dir) => {
+    const [first, second] = chapters(dir, [image('./img/near.png')]);
+    const pipe = path.join(path.dirname(first), 'pipe.json');
+    assert.equal(spawnSync('mkfifo', [pipe]).status, 0);
+    const writer = spawn('sh', ['-c', 'exec cat "$1" > "$2"', 'sh', first, pipe], { stdio: 'ignore' });
+    try {
+      const out = path.join(dir, 'guide.json');
+      const r = await call(['merge', pipe, second, '-o', out]);
+      assert.equal(r.status, 0, r.stderr);
+      assert.deepEqual(addressesOf(JSON.parse(fs.readFileSync(out, 'utf8'))), ['./chapters/img/near.png']);
+    } finally {
+      writer.kill();
     }
   }));
 

@@ -1,10 +1,12 @@
 // split points a #link at the part that now holds its heading: #configure becomes ./02-configure.json#configure,
 // and a relative image or file link still names the file it named before the parts went to another folder.
 import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { main } from './index.js';
 
 async function call(args, input = '') {
@@ -171,6 +173,49 @@ test('split leaves relative addresses as written with --keep-links, into the doc
       const r = await call(['split', ...args, '-o', out], input);
       assert.equal(r.status, 0, r.stderr);
       assert.deepEqual(addressesOf(path.join(out, '01-install.json')), [...written, './02-configure.json#configure']);
+    }
+  }));
+
+test('split of /dev/stdin and /dev/fd/N leaves relative addresses as written, as from stdin: a stream has no folder', { skip: process.platform === 'win32' }, () =>
+  inTmp(async (dir) => {
+    const { file } = harbour(dir);
+    const bin = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
+    const out = path.join(dir, 'parts');
+    const names = ['/dev/stdin', '/dev/fd/0', '/dev/fd/3', ...(process.platform === 'linux' ? ['/proc/self/fd/3'] : [])];
+    const runs = names.map((name) => [name, () => {
+      // A plain file on 0 and 3, so only the name tells it is a stream.
+      const fd = fs.openSync(file, 'r');
+      const other = fs.openSync(file, 'r');
+      try {
+        return spawnSync(process.execPath, [bin, 'split', name, '-o', out, '--force'], { stdio: [fd, 'pipe', 'pipe', other], encoding: 'utf8' });
+      } finally {
+        for (const f of [fd, other]) fs.closeSync(f);
+      }
+    }]);
+    const shell = (script) => () => spawnSync('bash', ['-c', script, 'bash', process.execPath, bin, file, out], { encoding: 'utf8' });
+    runs.push(['a pipe on /dev/stdin', shell('cat "$3" | "$1" "$2" split /dev/stdin -o "$4" --force')]);
+    runs.push(['<(...)', shell('"$1" "$2" split <(cat "$3") -o "$4" --force')]);
+    for (const [name, go] of runs) {
+      const r = go();
+      assert.equal(r.status, 0, `${name}: ${r.stderr}`);
+      assert.deepEqual(addressesOf(path.join(out, '00-intro.json')), ['./img/kart.png'], name);
+      assert.deepEqual(addressesOf(path.join(out, '01-install.json')), ['img/old%20map.png', './img/kart.png?v=2#north', '../notes.txt', './02-configure.json#configure'], name);
+    }
+  }));
+
+test('split of a named pipe reads its addresses from the folder the pipe is in', { skip: process.platform === 'win32' }, () =>
+  inTmp(async (dir) => {
+    const { file } = harbour(dir);
+    const pipe = path.join(path.dirname(file), 'pipe.json');
+    assert.equal(spawnSync('mkfifo', [pipe]).status, 0);
+    const writer = spawn('sh', ['-c', 'exec cat "$1" > "$2"', 'sh', file, pipe], { stdio: 'ignore' });
+    try {
+      const out = path.join(dir, 'parts');
+      const r = await call(['split', pipe, '-o', out]);
+      assert.equal(r.status, 0, r.stderr);
+      assert.deepEqual(addressesOf(path.join(out, '00-intro.json')), ['../docs/img/kart.png']);
+    } finally {
+      writer.kill();
     }
   }));
 
