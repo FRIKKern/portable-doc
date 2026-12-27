@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // render --format html --standalone --search: the page holds its search index and the reader inline, the reader
 // ranks the page's sections as portable-doc search ranks the doc, no doc text breaks out of a script, the box is
-// hidden with scripts off and in print, and an index over 2 MB is refused.
+// hidden with scripts off and in print, and an index over 2 MB is refused. A hit inside a closed tab or <details> opens
+// every one around it, and around the matched text, before the page scrolls.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -12,6 +13,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { MAX_SEARCH_BYTES, SEARCH_SCRIPT, searchParts } from './render-search.js';
+import { wireTabSync } from './render-tabs.js';
 import { searchFile } from './search-reader.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -98,6 +100,97 @@ test('with scripts off and in print the box is hidden; --search needs --standalo
   assert.ok(r.stdout.includes(parts.top) && r.stdout.includes(parts.style), 'the box and its print rule are on a --print page');
   assert.equal(run(['render', '--format', 'html', '--search'], JSON.stringify(DOC)).status, 2);
   assert.equal(run(['render', '--format', 'markdown', '--standalone', '--search'], JSON.stringify(DOC)).status, 2);
+});
+
+// A page as the renderer writes it, its tabs wired: headings in tabs, tabs in a tab, a <details>, and tabs with no heading.
+const para = (text) => ({ type: 'paragraph', text });
+const head = (text, level = 2) => ({ type: 'heading', level, text });
+const tabsHtml = (...tabs) =>
+  `<div class="bp-tabs"><div class="bp-tabs__strip" role="tablist">${tabs.map(([l]) => `<button type="button" class="bp-tabs__tab" role="tab">${l}</button>`).join('')}</div>` +
+  `<div class="bp-tabs__panels">${tabs.map(([, html]) => `<div class="bp-tabs__panel">${html}</div>`).join('')}</div></div>`;
+const tabsBlock = (...tabs) => ({ type: 'tabs', tabs: tabs.map(([label, ...blocks]) => ({ label, blocks })) });
+const HIDDEN = {
+  title: 'Port',
+  blocks: [
+    para('Read this first.'),
+    tabsBlock(['North', para('The kelp store.')], ['South', para('The squid store.')]),
+    head('Install'),
+    para('Pick a system.'),
+    tabsBlock(['macOS', para('Fetch the bundle.')], ['Linux', para('Fetch the bundle.'), para('Then run mussel twice.')]),
+    head('Berths'),
+    tabsBlock(['Day', head('Day berths', 3), para('Call the pilot.')], ['Night', head('Night berths', 3), tabsBlock(['Day', head('Lamp', 4), para('White lamp.')], ['Night', head('Flare', 4), para('Red flare.')])], ['Ice', para('Ask for the icebreaker.')]),
+    head('Notes'),
+    { type: 'expandable', summary: 'Old notes', blocks: [para('The barnacle scraper is gone.')] },
+  ],
+};
+const HIDDEN_HTML =
+  '<p>Read this first.</p>' + tabsHtml(['North', '<p>The kelp store.</p>'], ['South', '<p>The squid store.</p>']) +
+  '<h2 id="install">Install</h2><p>Pick a system.</p>' + tabsHtml(['macOS', '<p>Fetch the bundle.</p>'], ['Linux', '<p>Fetch the bundle.</p><p>Then run <code>mussel</code> twice.</p>']) +
+  '<h2 id="berths">Berths</h2>' +
+  tabsHtml(['Day', '<h3 id="day-berths">Day berths</h3><p>Call the pilot.</p>'], ['Night', `<h3 id="night-berths">Night berths</h3>${tabsHtml(['Day', '<h4 id="lamp">Lamp</h4><p>White lamp.</p>'], ['Night', '<h4 id="flare">Flare</h4><p>Red flare.</p>'])}`], ['Ice', '<p>Ask for the icebreaker.</p>']) +
+  '<h2 id="notes">Notes</h2><details class="bp-expandable"><summary>Old notes</summary><div class="bp-expandable__body"><p>The barnacle scraper is gone.</p></div></details>';
+const hiddenPage = async () => {
+  const { JSDOM } = await import('jsdom');
+  const parts = searchParts(HIDDEN);
+  const { window } = new JSDOM(`<!doctype html><body>${parts.top}<main>${HIDDEN_HTML}</main>${parts.end}</body>`, { url: 'https://docs.example/port.html', runScripts: 'outside-only' });
+  const { document } = window;
+  const scrolled = [];
+  const inView = (el) => !el.closest('[hidden]') && [...document.querySelectorAll('details:not([open])')].every((d) => !d.contains(el) || d === el.parentElement);
+  window.Element.prototype.scrollIntoView = function scrollIntoView() {
+    if (this.closest('main')) scrolled.push([this.id || this.textContent, inView(this)]);
+  };
+  window.eval(parts.script);
+  const kept = new Map();
+  wireTabSync(document, () => ({ getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) }));
+  const input = document.getElementById('pd-search-q');
+  /** Search `words` and press Enter: where the page scrolled, the matched words then in view, and the open tab of each block. */
+  const enter = (words) => {
+    scrolled.length = 0;
+    input.value = words;
+    input.dispatchEvent(new window.Event('input', { bubbles: true }));
+    input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    return {
+      scrolled: scrolled.map((s) => [...s]),
+      marks: [...document.querySelectorAll('main mark.pd-hit')].filter((m) => inView(m) && !m.closest('[role="tablist"]')).map((m) => m.textContent),
+      open: [...document.querySelectorAll('[role="tablist"] [aria-selected="true"]')].map((t) => t.textContent),
+    };
+  };
+  return { window, document, enter, kept };
+};
+
+test('a hit on a heading inside tabs opens the tab and the tabs around it before the page scrolls; nothing is kept', async () => {
+  const { window, enter, kept } = await hiddenPage();
+  const r = enter('flare');
+  assert.deepEqual(r.scrolled, [['flare', true]], 'the heading was in view when the page scrolled to it');
+  assert.deepEqual(r.marks, ['Flare', 'flare']);
+  assert.deepEqual(r.open, ['North', 'macOS', 'Night', 'Night'], 'only the tabs around the hit');
+  const lamp = enter('lamp');
+  assert.deepEqual([lamp.scrolled, lamp.open], [[['lamp', true]], ['North', 'macOS', 'Night', 'Day']], 'the inner tab, with the outer\'s labels, does not pull the outer along');
+  assert.equal(kept.size, 0, 'a hit is not the reader\'s choice of tab');
+  window.close();
+});
+
+test('a hit whose heading shows but whose text is in a closed tab or <details> opens that, the text the snippet is from', async () => {
+  const { window, document, enter } = await hiddenPage();
+  const linux = enter('mussel');
+  assert.deepEqual(linux, { scrolled: [['install', true]], marks: ['mussel'], open: ['North', 'Linux', 'Day', 'Day'] });
+  assert.deepEqual(enter('bundle').open[1], 'Linux', 'the open tab holds the word as well: it stays');
+  assert.deepEqual(enter('macos bundle').open[1], 'macOS', 'the tab\'s own name counts');
+  assert.deepEqual(enter('linux').open[1], 'Linux', 'a word only in the tab\'s name opens that tab');
+  const lead = enter('squid');
+  assert.deepEqual([lead.marks, lead.open[0]], [['squid'], 'South'], 'text before the first heading too');
+  assert.equal(document.querySelector('details').open, false);
+  const old = enter('barnacle');
+  assert.deepEqual([old.scrolled, old.marks, document.querySelector('details').open], [[['notes', true]], ['barnacle'], true]);
+  window.close();
+});
+
+test('a section that starts in one tab and holds the words in another scrolls to the words', async () => {
+  const { window, enter } = await hiddenPage();
+  // "Ice" has no heading of its own, so its text is under the last heading before it, inside the Night tab.
+  const r = enter('icebreaker');
+  assert.deepEqual([r.scrolled, r.marks, r.open[2]], [[['Ask for the icebreaker.', true]], ['icebreaker'], 'Ice']);
+  window.close();
 });
 
 test('an index over 2 MB is refused, naming its size', () => {
