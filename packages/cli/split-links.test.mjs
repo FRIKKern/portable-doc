@@ -1,4 +1,5 @@
-// split points a #link at the part that now holds its heading: #configure becomes ./02-configure.json#configure.
+// split points a #link at the part that now holds its heading: #configure becomes ./02-configure.json#configure,
+// and a relative image or file link still names the file it named before the parts went to another folder.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -82,4 +83,101 @@ test('split --dry-run counts the links it would move and writes nothing', () =>
     assert.equal(r.status, 0, r.stderr);
     assert.equal(r.stderr, '2 links would move\n');
     assert.equal(fs.existsSync(out), false);
+  }));
+
+const image = (src) => ({ type: 'image', src, alt: 'Harbour map' });
+const addressesOf = (file) => JSON.parse(fs.readFileSync(file, 'utf8')).blocks.flatMap((b) => (b.type === 'image' ? [b.src] : b.type === 'paragraph' ? [b.content[0].marks[0].href] : []));
+// Addresses that name no file beside the doc, so no folder change touches them.
+const FIXED = ['https://example.com/a?b=1#c', 'mailto:harbour@example.com', '/srv/map.png', '#', '?page=2'];
+
+/** docs/guide.json with images and file links beside and above it: { file, before }, before its bytes. */
+function harbour(dir) {
+  const docs = path.join(dir, 'docs');
+  fs.mkdirSync(path.join(docs, 'img'), { recursive: true });
+  for (const name of ['kart.png', 'old map.png']) fs.writeFileSync(path.join(docs, 'img', name), name);
+  fs.writeFileSync(path.join(dir, 'notes.txt'), 'notes');
+  fs.writeFileSync(path.join(docs, 'more.json'), JSON.stringify({ blocks: [heading('Tides')] }));
+  const file = path.join(docs, 'guide.json');
+  const blocks = [
+    image('./img/kart.png'),
+    heading('Install'),
+    image('img/old%20map.png'),
+    linked('./img/kart.png?v=2#north'),
+    linked('../notes.txt'),
+    linked('#configure'),
+    heading('Configure'),
+    linked('./more.json#tides'),
+    linked('./guide.json#install'),
+    linked('..'),
+    ...FIXED.map(linked),
+  ];
+  fs.writeFileSync(file, JSON.stringify({ title: 'Guide', blocks }));
+  return { file, before: fs.readFileSync(file, 'utf8') };
+}
+
+test('split into another folder keeps each relative image and file link on its file, and links --check finds 0 missing', () =>
+  inTmp(async (dir) => {
+    const { file, before } = harbour(dir);
+    const out = path.join(dir, 'parts');
+    const r = await call(['split', file, '-o', out, '--index']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(addressesOf(path.join(out, '00-intro.json')), ['../docs/img/kart.png']);
+    assert.deepEqual(addressesOf(path.join(out, '01-install.json')), ['../docs/img/old%20map.png', '../docs/img/kart.png?v=2#north', '../notes.txt', './02-configure.json#configure']);
+    assert.deepEqual(addressesOf(path.join(out, '02-configure.json')), ['../docs/more.json#tides', '../docs/guide.json#install', '..', ...FIXED]);
+    assert.ok(r.stderr.includes(`${path.join(out, '00-intro.json')}: /blocks/0: link ./img/kart.png -> ../docs/img/kart.png\n`), r.stderr);
+    assert.equal(fs.readFileSync(file, 'utf8'), before);
+    const c = await call(['links', '--check', out]);
+    assert.equal(c.status, 0, c.stdout + c.stderr);
+    assert.match(c.stdout, / 0 missing;/);
+  }));
+
+test('split into a folder under the doc\'s own: .. and ../ name the folders they named, and a file in the new folder is ./ away', () =>
+  inTmp(async (dir) => {
+    const file = path.join(dir, 'guide.json');
+    const out = path.join(dir, 'parts');
+    fs.mkdirSync(out);
+    fs.writeFileSync(path.join(out, 'kart.png'), 'kart');
+    fs.writeFileSync(file, JSON.stringify({ blocks: [heading('Install'), image('./parts/kart.png'), linked('.'), linked('parts'), linked('./parts/')] }));
+    const r = await call(['split', file, '-o', out]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(addressesOf(path.join(out, '01-install.json')), ['./kart.png', '..', '.', './']);
+    const c = await call(['links', '--check', out]);
+    assert.equal(c.status, 0, c.stdout + c.stderr);
+  }));
+
+test('a link that names a part of the split: the file beside the doc wins when there is one, else it stays on the part', () =>
+  inTmp(async (dir) => {
+    const file = path.join(dir, 'guide.json');
+    const out = path.join(dir, 'parts');
+    fs.writeFileSync(path.join(dir, '01-install.json'), JSON.stringify({ blocks: [heading('An older page')] }));
+    fs.writeFileSync(file, JSON.stringify({ blocks: [heading('Install'), linked('./01-install.json'), linked('./02-configure.json#configure'), heading('Configure')] }));
+    const r = await call(['split', file, '-o', out]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(addressesOf(path.join(out, '01-install.json')), ['../01-install.json', './02-configure.json#configure']);
+    const c = await call(['links', '--check', out]);
+    assert.equal(c.status, 0, c.stdout + c.stderr);
+  }));
+
+test('split leaves relative addresses as written with --keep-links, into the doc\'s own folder, and from stdin', () =>
+  inTmp(async (dir) => {
+    const { file, before } = harbour(dir);
+    const written = ['img/old%20map.png', './img/kart.png?v=2#north', '../notes.txt'];
+    const kept = await call(['split', file, '-o', path.join(dir, 'kept'), '--keep-links']);
+    assert.equal(kept.status, 0, kept.stderr);
+    assert.equal(kept.stderr, '');
+    assert.deepEqual(addressesOf(path.join(dir, 'kept', '01-install.json')), [...written, '#configure']);
+    assert.deepEqual(addressesOf(path.join(dir, 'kept', '02-configure.json')), ['./more.json#tides', './guide.json#install', '..', ...FIXED]);
+    for (const [args, input, out] of [[[file], '', path.dirname(file)], [[], before, path.join(dir, 'piped')]]) {
+      const r = await call(['split', ...args, '-o', out], input);
+      assert.equal(r.status, 0, r.stderr);
+      assert.deepEqual(addressesOf(path.join(out, '01-install.json')), [...written, './02-configure.json#configure']);
+    }
+  }));
+
+test('split --dry-run counts the relative addresses it would move too', () =>
+  inTmp(async (dir) => {
+    const { file } = harbour(dir);
+    const r = await call(['split', file, '-o', path.join(dir, 'parts'), '--dry-run']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stderr, '6 links would move\n');
   }));

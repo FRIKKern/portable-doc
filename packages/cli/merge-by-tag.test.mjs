@@ -121,3 +121,53 @@ test('merge --all-tags writes one topic doc per tag to the -o folder, each valid
     const ops = JSON.parse(fs.readFileSync(path.join(topics, 'ops.json'), 'utf8'));
     assert.equal(ops.blocks[1].content[0].marks[0].href, '../2-refunds.json');
   }));
+
+/** a/x.json and b/y.json under one folder, both tagged ops/harbour, the second ops too, each with its own img/kart.png. */
+function twoMaps(dir) {
+  const docs = path.join(dir, 'docs');
+  for (const [name, file, tags] of [['a', 'x.json', ['ops/harbour']], ['b', 'y.json', ['ops/harbour', 'ops']]]) {
+    fs.mkdirSync(path.join(docs, name, 'img'), { recursive: true });
+    fs.writeFileSync(path.join(docs, name, 'img', 'kart.png'), `the map of ${name}`);
+    const see = { type: 'paragraph', content: [{ type: 'text', value: 'The map', marks: [{ type: 'link', href: 'img/kart.png?v=2' }] }] };
+    fs.writeFileSync(path.join(docs, name, file), JSON.stringify({ title: `Map ${name}`, meta: { tags }, blocks: [{ type: 'image', src: './img/kart.png', alt: 'Harbour map' }, see] }));
+  }
+  return docs;
+}
+const srcs = (doc) => doc.blocks.filter((b) => b.type === 'image').map((b) => b.src);
+const mapHrefs = (doc) => doc.blocks.flatMap((b) => (b.type === 'paragraph' && b.content[0].marks ? [b.content[0].marks[0].href] : []));
+
+test('merge --by-tag and --all-tags into another folder: each part\'s image and file link names its own file, and links --check finds 0 missing', () =>
+  inTmp(async (dir) => {
+    const docs = twoMaps(dir);
+    const one = path.join(dir, 'pages', 'harbour.json');
+    const topics = path.join(dir, 'topics');
+    const by = await call(['merge', docs, '--by-tag', 'ops/harbour', '-o', one]);
+    assert.equal(by.status, 0, by.stderr);
+    const all = await call(['merge', docs, '--all-tags', '-o', topics]);
+    assert.equal(all.status, 0, all.stderr);
+    const [page, nested, ops] = [one, path.join(topics, 'ops', 'harbour.json'), path.join(topics, 'ops.json')].map((f) => JSON.parse(fs.readFileSync(f, 'utf8')));
+    assert.deepEqual(srcs(page), ['../docs/a/img/kart.png', '../docs/b/img/kart.png']);
+    assert.deepEqual(mapHrefs(page), ['../docs/a/img/kart.png?v=2', '../docs/b/img/kart.png?v=2']);
+    // One doc in two topics: its address is counted from each topic's own folder.
+    assert.deepEqual(srcs(nested), ['../../docs/a/img/kart.png', '../../docs/b/img/kart.png']);
+    assert.deepEqual(srcs(ops), ['../docs/b/img/kart.png']);
+    for (const where of [one, topics]) {
+      const c = await call(['links', '--check', where]);
+      assert.equal(c.status, 0, c.stdout + c.stderr);
+      assert.match(c.stdout, / 0 missing;/);
+    }
+  }));
+
+test('merge --by-tag leaves the parts\' relative addresses as written with --keep-links and on stdout', () =>
+  inTmp(async (dir) => {
+    const docs = twoMaps(dir);
+    const one = path.join(dir, 'harbour.json');
+    const kept = await call(['merge', docs, '--by-tag', 'ops/harbour', '--keep-links', '-o', one]);
+    assert.equal(kept.status, 0, kept.stderr);
+    const printed = await call(['merge', docs, '--by-tag', 'ops/harbour']);
+    assert.equal(printed.status, 0, printed.stderr);
+    for (const doc of [JSON.parse(fs.readFileSync(one, 'utf8')), JSON.parse(printed.stdout)]) {
+      assert.deepEqual(srcs(doc), ['./img/kart.png', './img/kart.png']);
+      assert.deepEqual(mapHrefs(doc), ['img/kart.png?v=2', 'img/kart.png?v=2']);
+    }
+  }));
