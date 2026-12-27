@@ -10,6 +10,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { foldSections, wireFolds } from './render-collapsible.js';
 import { TABS_SCRIPT, TABS_STYLE, tabBlocks, wireTabSync } from './render-tabs.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -219,6 +220,29 @@ test('a click on a #link opens the tab before the browser scrolls, and a new #an
   assert.deepEqual(scrolled, [['pier-rules', true]]);
   win.dispatchEvent(new win.Event('hashchange'));
   assert.equal(scrolled.length, 1, 'nothing left to open: no second scroll');
+});
+
+test('two tabs of one name, a code tab and a folded section: the one asked for opens, and no other block follows', async () => {
+  const twins = await deepPage('#second', nest(['Kai', 'Kai'], ['<p>One.</p>', '<h3 id="second">Two</h3>']));
+  assert.deepEqual(twins.scrolled, [['second', true]]);
+
+  const { document } = await deepPage('', `${TABS(PMS)}${CODE(PMS)}`);
+  const [prose, code] = blocksOf(document);
+  code.querySelectorAll('pre')[2].dispatchEvent(new document.defaultView.Event('pd-reveal', { bubbles: true }));
+  assert.deepEqual([shown(prose), shown(code)], ['npm', 'yarn']);
+
+  // --collapsible: its own script runs first, then the tabs script, and the last scroll finds the heading in view.
+  const { JSDOM } = await import('jsdom');
+  const folded = foldSections(`<div class="bp-paper-surface"><h2 id="pay">Pay</h2>${nest(['Card', 'Cash'], ['<p>Tap.</p>', '<h3 id="change">Change</h3>'])}</div>`, 2).html;
+  const win = new JSDOM(`<!doctype html><body>${folded}</body>`, { url: 'https://docs.example/a.html#change' }).window;
+  const inView = [];
+  win.Element.prototype.scrollIntoView = function scrollIntoView() {
+    inView.push(!this.closest('[hidden]') && !this.closest('details:not([open])'));
+  };
+  wireFolds(win.document, win);
+  wireTabSync(win.document, memory);
+  assert.equal(inView.at(-1), true);
+  assert.equal(win.document.querySelector('details.pd-fold').open, true);
 });
 
 test('render --standalone adds the script to a page with tabs, which syncs and remembers in the page; no tabs, no script', async () => {

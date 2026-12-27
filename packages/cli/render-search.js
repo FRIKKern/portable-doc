@@ -12,6 +12,7 @@ export const MAX_SEARCH_BYTES = 2 * 1024 * 1024;
 const READER = fs.readFileSync(new URL('./search-reader.js', import.meta.url), 'utf8').replace(/^export /gm, '');
 
 // The box: typing shows up to ten ranked sections; arrows move, Enter or a click scrolls there and marks the words briefly.
+// What is closed around the hit opens first: <details> here, tabs by the pd-reveal event render-tabs.js listens for.
 const BOX = `
 const index = JSON.parse(document.getElementById('pd-search-index').textContent);
 const box = document.getElementById('pd-search');
@@ -39,6 +40,32 @@ const unmark = () => {
   for (const m of main.querySelectorAll('mark.pd-hit')) m.replaceWith(m.textContent);
   main.normalize();
 };
+const reveal = (el) => {
+  for (let p = el; p; p = p.parentElement) if (p.tagName === 'DETAILS') p.open = true;
+  el.dispatchEvent(new Event('pd-reveal', { bubbles: true }));
+};
+// Where the row's snippet is from: the text with most of the words, the name of its tab counted, the first of equals
+// but for one in the same tabs that is open already. A tab's name alone counts least, and stands for its panel.
+const hitOf = (found) => {
+  let top = [];
+  let most = 0;
+  for (const [el, words] of found) {
+    const panel = el.closest('[role="tabpanel"]');
+    const name = panel && document.getElementById(panel.getAttribute('aria-labelledby'));
+    if (name) for (const w of wordsOf(name.textContent)) if (wanted.includes(w.word)) words.add(w.word);
+    const score = el.closest('[role="tablist"]') ? 0.5 : words.size;
+    if (score > most) top = [];
+    most = Math.max(most, score);
+    if (score === most) top.push(el);
+  }
+  const first = top[0];
+  if (!first) return null;
+  if (most < 1) return document.getElementById(first.getAttribute('aria-controls')) || first;
+  let tabs = null;
+  for (let p = first; p; p = p.parentElement) if (p.matches('.bp-tabs, .bp-code-tabs')) tabs = p;
+  return (tabs && top.find((el) => tabs.contains(el) && !el.closest('[hidden]'))) || first;
+};
+// Marks the words from the start to the next section, and gives the element holding the hit, null when only the heading does.
 const mark = (start) => {
   clearTimeout(timer);
   unmark();
@@ -49,9 +76,15 @@ const mark = (start) => {
     if (n.nodeType === Node.TEXT_NODE) texts.push(n);
     else if (n !== start && /^H[1-6]$/.test(n.tagName) && anchors.has(n.id)) break;
   }
+  const found = new Map();
   for (const node of texts) {
     const hits = wordsOf(node.data).filter((w) => wanted.includes(w.word));
     if (!hits.length) continue;
+    if (!start || !start.contains(node)) {
+      const el = node.parentElement.closest('button, p, li, pre, td, th, dt, dd, figcaption, summary, div');
+      if (!found.has(el)) found.set(el, new Set());
+      for (const w of hits) found.get(el).add(w.word);
+    }
     const parts = document.createDocumentFragment();
     let from = 0;
     for (const w of hits) {
@@ -65,11 +98,16 @@ const mark = (start) => {
     node.replaceWith(parts);
   }
   timer = setTimeout(unmark, 2500);
+  return hitOf(found);
 };
 const go = (i) => {
   const start = rows[i].anchor === null ? null : document.getElementById(rows[i].anchor);
-  (start || main).scrollIntoView({ block: 'start' });
-  mark(start);
+  const hit = mark(start);
+  if (start) reveal(start);
+  if (hit) reveal(hit);
+  // The section's heading, unless opening the hit closed the tab the heading is in.
+  const to = start && hit && start.closest('[hidden]') ? hit : start || main;
+  to.scrollIntoView({ block: 'start' });
 };
 const show = () => {
   wanted = queryWords(input.value);
