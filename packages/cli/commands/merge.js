@@ -8,7 +8,7 @@ import { isHeading, levelOf } from '../block-walk.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { lossyAt } from '../json.js';
 import { droppedKeys } from '../merge-dropped.js';
-import { relinkInputs, targetsOf } from '../merge-links.js';
+import { placed, relinkInputs, targetsOf } from '../merge-links.js';
 import { UsageError, isRenderable, jsonText, number, parseArgs, parseDoc, read, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { slug } from './ids.js';
@@ -160,11 +160,9 @@ async function readDocs(files, io) {
   return docs;
 }
 
-// The names of this run's own open files, which a shell may lead to a plain file (> guide.json).
-const STREAM = /^\/(?:dev\/(?:stdout|stderr|fd\/\d+)|proc\/self\/fd\/\d+)$/;
 /** The file whose folder the addresses in `output` are read from: `output`, or null for the screen, a pipe or a device. */
 function placeOf(output) {
-  if (output === null || STREAM.test(path.resolve(output))) return null;
+  if (output === null || placed(output) === null) return null;
   try {
     const at = fs.statSync(output, { throwIfNoEntry: false });
     return at && !at.isFile() ? null : output;

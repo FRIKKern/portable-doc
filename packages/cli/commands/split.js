@@ -7,6 +7,7 @@ import { toPlainText } from '@portable-doc/text';
 import { isFolder } from '../check.js';
 import { WORDS_A_MINUTE, stats } from '../doc-stats.js';
 import { lossyAt } from '../json.js';
+import { placed } from '../merge-links.js';
 import { parts } from '../section-stats.js';
 import { UsageError, isRenderable, jsonText, number, parseArgs, parseDoc, read, sameFile, writeWords } from '../shared.js';
 import { indexDoc } from '../split-index.js';
@@ -96,7 +97,7 @@ export async function run(args, io) {
   for (const o of sized?.over ?? []) io.stderr(`${input.name}: ${shown(o.heading === null ? 'the intro' : `"${o.heading}"`)} has ${o.words} words, over the ${budget}-word budget, and no subheading to cut at; kept whole as one part\n`);
   const out = partFiles({ title, ...rest, blocks }, level, folder, sized?.parts);
   const front = path.join(folder, 'index.json');
-  const moved = opts.keepLinks ? [] : relinkParts(blocks, out, files[0] === undefined || files[0] === '-' ? null : files[0], opts.index ? [front] : []);
+  const moved = opts.keepLinks ? [] : relinkParts(blocks, out, placed(files[0] ?? '-'), opts.index ? [front] : []);
   if (opts.index) out.push({ file: front, doc: indexDoc(typeof title === 'string' ? title.trim() : '', out) });
   if (files[0] !== undefined && files[0] !== '-' && out.some((o) => sameFile(files[0], o.file))) throw new UsageError('a part would overwrite the input file');
   if (opts.dryRun) {

@@ -15,9 +15,17 @@ export { hash, headingAnchors };
 
 const hasId = (b) => typeof b.id === 'string' && b.id.trim() !== '';
 
+// The names of this run's own open files, which a shell may lead to a plain file (< guide.json) or a pipe (<(...)).
+const STREAM = /^\/(?:dev\/(?:stdin|stdout|stderr|fd\/\d+)|proc\/self\/fd\/\d+)$/;
+/**
+ * The one rule for which input or output is a stream: `file`, or null for - and an open file of this run by name,
+ * which are in no folder a relative address could be read from. A named pipe is in the folder that holds it.
+ */
+export const placed = (file) => (file === '-' || STREAM.test(path.resolve(file)) ? null : file);
+
 /**
  * Each input as merge reads it, before any id is renamed: { name, file, list, base, places }, file
- * resolved (null for stdin), places each #name the input's own links can reach mapped to its block.
+ * resolved (null for a stream: placed), places each #name the input's own links can reach mapped to its block.
  */
 export function targetsOf(docs) {
   return docs.map(({ name, file, doc }) => {
@@ -25,7 +33,7 @@ export function targetsOf(docs) {
     const places = new Map();
     for (const [anchor, b] of headingAnchors(list)) if (!places.has(anchor)) places.set(anchor, b);
     eachBlock(list, (b) => void (hasId(b) && !places.has(b.id) && places.set(b.id, b)));
-    return { name, file: file === '-' ? null : path.resolve(file), list, base: Array.isArray(doc) ? '' : '/blocks', places };
+    return { name, file: placed(file) === null ? null : path.resolve(file), list, base: Array.isArray(doc) ? '' : '/blocks', places };
   });
 }
 
