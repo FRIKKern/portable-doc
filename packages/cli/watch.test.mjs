@@ -29,31 +29,38 @@ async function from(dir, fn) {
   }
 }
 
-/** watch over a temp folder holding `docs`, with a fake watcher and a fake clock: no timers, no real file events. The folder is a git root and the working folder, so with `opts` {} its own portable-doc.json is read. */
-async function harness(docs, opts = { noConfig: true }) {
+/** watch over a temp folder holding `docs`, with a fake watcher and a fake clock: no timers, no real file events. The folder is a git root and the working folder, so with `opts` {} its own portable-doc.json is read. With `sub`, that folder under it is the one watched. */
+async function harness(docs, opts = { noConfig: true }, sub = '') {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'watch-command-')));
   fs.mkdirSync(path.join(dir, '.git'));
   put(dir, docs);
   const out = [];
   const timers = new Map();
   let next = 1;
-  let listener;
-  let closed = false;
+  const folder = path.join(dir, sub);
+  const listeners = new Map(); // folder -> what watch gave fs.watch for it; the watched one's also hears the folders under it
+  let closed = 0;
   let watching;
   const ready = new Promise((resolve) => (watching = resolve));
-  const watch = (folder, options, fn) => {
-    assert.equal(folder, dir);
-    assert.deepEqual(options, { recursive: true });
-    listener = fn;
-    watching();
-    return { close: () => void (closed = true), on() {} };
+  const watch = (at, options, fn) => {
+    if (at === folder) assert.deepEqual(options, { recursive: true });
+    else assert.ok(!options.recursive, `only the folder is watched whole, not ${at}`);
+    listeners.set(at, fn);
+    if (at === folder) watching();
+    return { close: () => void closed++, on() {} };
+  };
+  /** The change event a write to `name`, from `dir`, causes in each folder that hears it. */
+  const send = (kind, name) => {
+    const rel = name === null ? null : path.relative(folder, path.join(dir, name));
+    if (rel === null || !rel.startsWith('..')) listeners.get(folder)(kind, rel);
+    else listeners.get(path.dirname(path.join(dir, name)))?.(kind, path.basename(name));
   };
   const clock = { setTimeout: (fn) => (timers.set(next, fn), next++), clearTimeout: (id) => void timers.delete(id) };
   let stop;
   const stopped = new Promise((resolve) => (stop = resolve));
   const io = { stdout: (t) => void out.push(t), stderr() {} };
   const done = await from(dir, async () => {
-    const running = watchFolder(dir, opts, io, { watch, clock, stopped });
+    const running = watchFolder(folder, opts, io, { watch, clock, stopped });
     await Promise.race([ready, running]); // a usage error rejects before it watches
     return { running };
   });
@@ -63,9 +70,9 @@ async function harness(docs, opts = { noConfig: true }) {
     /** Write a doc and send its change event, as an editor's save does. */
     save(name, doc) {
       put(dir, { [name]: doc });
-      listener('change', name);
+      send('change', name);
     },
-    event: (name) => listener('rename', name),
+    event: (name) => send('rename', name),
     pending: () => timers.size,
     /** Let the 150 ms pass: run each waiting timer and its recheck. */
     async tick() {
@@ -77,7 +84,7 @@ async function harness(docs, opts = { noConfig: true }) {
       stop();
       const code = await done.running;
       fs.rmSync(dir, { recursive: true });
-      return { code, closed };
+      return { code, closed: closed === listeners.size };
     },
   };
 }
@@ -140,12 +147,12 @@ test('watch takes one folder and not stdin', async () => {
 
 // watch reads portable-doc.json as check does: for the same settings, the same problems.
 
-/** What check --json prints for the docs under `dir`, run from there with `args`. */
-async function checkRows(dir, args = []) {
+/** What check --json prints for the docs under `dir` (its folder `sub`), run from `dir` with `args`. */
+async function checkRows(dir, args = [], sub = '') {
   let stdout = '';
   let stderr = '';
   const io = { stdout: (t) => void (stdout += t), stderr: (t) => void (stderr += t), stdinIsTTY: true, stdoutIsTTY: false };
-  const status = await from(dir, () => main(['check', dir, '--json', ...args], io));
+  const status = await from(dir, () => main(['check', path.join(dir, sub), '--json', ...args], io));
   assert.ok(status === 0 || status === 1, stderr);
   return JSON.parse(stdout);
 }
@@ -249,4 +256,108 @@ test('watch --skip takes the checks check --skip takes', async () => {
   assert.deepEqual(sorted(watched(w.out)), sorted(await checkRows(w.dir, ['--skip', 'vars'])));
   assert.deepEqual(watched(w.out).map((r) => r.rule), ['doc-words']);
   assert.equal((await w.end()).code, 0);
+});
+
+// The references doc is a doc people write in, not a setting: watch follows it while it runs.
+
+const sources = (...ids) => ({ blocks: ids.map((id) => ({ ...words(`${id} on tides.`), id })) });
+/** The problems of every doc as watch --json last gave them. */
+function standing(out) {
+  const docs = new Map();
+  for (const l of out.map((t) => JSON.parse(t))) {
+    if (l.event === 'removed') docs.delete(l.file);
+    else docs.set(l.file, l.problems);
+  }
+  return [...docs.values()].flat();
+}
+/** Let watch catch up, then hold what it says of every doc against check. */
+async function agrees(w, rules, message, sub) {
+  await w.tick();
+  const expected = await checkRows(w.dir, [], sub);
+  assert.deepEqual(expected.map((r) => r.rule), rules, `${message}: check finds what the docs were made to show`);
+  assert.deepEqual(sorted(standing(w.out)), sorted(expected), message);
+}
+
+// Where the references doc lies: a doc in the watched folder, one there no check reads, and one outside it.
+for (const refs of ['docs/refs.json', 'docs/.sources/refs.json', 'sources/refs.json']) {
+  test(`watch follows a source added to and taken out of ${refs}`, async () => {
+    const w = await harness({ 'portable-doc.json': { references: refs }, [refs]: sources('smith'), 'docs/a.json': cited('jones'), 'docs/b.json': cited('smith'), 'docs/c.json': clean }, { json: true }, 'docs');
+    await agrees(w, ['missing'], 'at the start', 'docs');
+
+    w.save(refs, sources('smith', 'jones'));
+    await agrees(w, [], 'a source added: the doc already shown with a problem is clean', 'docs');
+    w.save('docs/d.json', cited('jones'));
+    await agrees(w, [], 'a doc saved after cites the new source', 'docs');
+
+    w.out.length = 0;
+    w.save(refs, sources('jones'));
+    await w.tick();
+    assert.deepEqual(w.out.map((t) => JSON.parse(t)).map((l) => [l.event, path.basename(l.file), l.problems.map((p) => p.message)]), [['changed', 'b.json', ['[@smith] is not in the references']]], 'a source taken out: only the doc citing it is named');
+    assert.deepEqual(await w.end(), { code: 0, closed: true });
+  });
+}
+
+test('watch keeps the last sources while the references doc is half written or gone, then takes the new ones', async () => {
+  const w = await harness({ 'portable-doc.json': { references: 'sources/refs.json' }, 'sources/refs.json': sources('smith'), 'docs/a.json': cited('jones'), 'docs/b.json': cited('smith') }, {}, 'docs');
+  const a = path.join(w.dir, 'docs', 'a.json');
+  const missing = `${a}: links missing at /blocks/0: [@jones] is not in the references\n`;
+  assert.deepEqual(w.out, [`${missing}total: 1 problem in 1 of 2 docs\n`]);
+  w.out.length = 0;
+
+  for (const half of ['', '{"blocks":[{"type":"paragraph","id":"jo']) {
+    w.save('sources/refs.json', Buffer.from(half));
+    w.save('docs/b.json', cited('smith'));
+    await w.tick();
+    assert.deepEqual(w.out, [], 'half written: nothing changes');
+  }
+  fs.rmSync(path.join(w.dir, 'sources', 'refs.json'));
+  w.event('sources/refs.json');
+  w.save('docs/b.json', cited('smith'));
+  await w.tick();
+  assert.deepEqual(w.out, [], 'gone for a moment: nothing changes');
+
+  w.save('sources/refs.json', sources('smith', 'jones'));
+  await w.tick();
+  assert.deepEqual(w.out, [`${a}: clean now\ntotal: 0 problems in 0 of 2 docs\n`], 'whole again: the new source counts, though no doc was saved');
+  assert.equal((await w.end()).code, 0);
+});
+
+test("watch follows the references doc a subfolder's own portable-doc.json names", async () => {
+  const w = await harness({ 'portable-doc.json': { references: 'refs.json' }, 'refs.json': sources('smith'), 'a.json': cited('jones'), 'api/portable-doc.json': { references: 'refs.json' }, 'api/refs.json': sources('smith'), 'api/b.json': cited('jones') }, { json: true });
+  await agrees(w, ['missing', 'missing'], 'at the start');
+  w.save('api/refs.json', sources('jones'));
+  await agrees(w, ['missing'], "only the subfolder's doc has the new source");
+  assert.equal((await w.end()).code, 0);
+});
+
+test('watch --fix checks the docs citing a changed source again without rewriting them', async () => {
+  const w = await harness({ 'portable-doc.json': { references: 'refs.json' }, 'refs.json': sources('smith'), 'a.json': cited('jones') }, { fix: true });
+  const a = path.join(w.dir, 'a.json');
+  const bytes = fs.readFileSync(a, 'utf8');
+  w.out.length = 0;
+  w.save('refs.json', sources('jones'));
+  await w.tick();
+  assert.ok(w.out.includes(`${a}: clean now\ntotal: 0 problems in 0 of 2 docs\n`), w.out.join(''));
+  assert.equal(fs.readFileSync(a, 'utf8'), bytes, 'only a saved doc is tidied');
+  assert.equal((await w.end()).code, 0);
+});
+
+test('watch shows the problems of a doc in a new folder whose portable-doc.json is half written, and reads it again at the next save', async () => {
+  for (const next of ['new/a.json', 'new/portable-doc.json', 'b.json']) {
+    const w = await harness({ 'portable-doc.json': { lint: { maxWords: 200 } }, 'b.json': clean }, {});
+    w.out.length = 0;
+    const a = path.join(w.dir, 'new', 'a.json');
+    w.save('new/portable-doc.json', Buffer.from('{"lint":{"ign'));
+    w.save('new/a.json', noAlt);
+    await w.tick();
+    assert.deepEqual(w.out, [`${a}: lint image-alt at /blocks/0: the image has no alt text; say what it shows in alt\ntotal: 1 problem in 1 of 2 docs\n`], 'its problems show');
+    w.out.length = 0;
+
+    const own = { lint: { ignore: ['image-alt'] } };
+    if (next !== 'new/portable-doc.json') put(w.dir, { 'new/portable-doc.json': own });
+    w.save(next, { 'new/a.json': noAlt, 'new/portable-doc.json': own, 'b.json': clean }[next]);
+    await w.tick();
+    assert.deepEqual(w.out, [`${a}: clean now\ntotal: 0 problems in 0 of 2 docs\n`], `read again when ${next} is saved`);
+    assert.equal((await w.end()).code, 0);
+  }
 });
