@@ -93,17 +93,16 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
   const loaded = new Map(); // file -> its last load, for --report
 
   const names = new Map(); // file -> the name its rows give it
-  const cites = new Map(); // file -> { options, keys } it was checked with: each [@key] in it, held against options.citeKeys
+  const checked = new Map(); // file -> what it was last checked with, { options, citeKeys } (options' then), and keys: each [@key] in it held against them; none when it could not be read
   /** One doc's problems with `own` options, as the rows check --json prints; a file it cannot read or parse is one read row. */
   async function rowsOf(file, own = options) {
     const input = await load(file, io);
     if (report) loaded.set(file, input);
     names.set(file, input.name);
-    cites.delete(file);
+    checked.delete(file);
     const f = input.failure;
     if (f) return [{ file: input.name, check: 'read', rule: f.kind, path: '', message: f.message, ...(f.line ? { line: f.line, column: f.column } : {}) }];
-    const keys = own.citeKeys ? new Set(citations(input.doc).map((c) => c.key)) : null;
-    if (keys?.size) cites.set(file, { options: own, keys });
+    checked.set(file, { options: own, citeKeys: own.citeKeys, keys: new Set(own.citeKeys ? citations(input.doc).map((c) => c.key) : []) });
     return checks.flatMap((check) => RUN[check](file, input.doc, own).map((p) => rowOf(input.name, check, p, own)));
   }
   /** A row as the line check prints for it; an unreadable file as its name and why. */
@@ -117,7 +116,7 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
   /**
    * --fix: rewrite one saved doc tidied, only when its bytes change, and name what changed.
    * Returns what it fixed (upgrade 1, lint 2, toc, layout; none: []), or false when the save is
-   * the one --fix itself wrote, so it needs no check again.
+   * the one --fix itself wrote, so it needs no check again unless its sources or settings changed.
    */
   async function tidy(file) {
     let bytes;
@@ -262,8 +261,9 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
       kept.delete(o);
       stamps.set(o, stamp);
       const changed = [...new Set([...keys, ...o.citeKeys])].filter((k) => keys.has(k) !== o.citeKeys.has(k));
+      if (!changed.length) continue;
       o.citeKeys = keys;
-      if (changed.length) moved.set(o, changed);
+      moved.set(o, changed);
     }
     return moved;
   }
@@ -283,7 +283,7 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
     if (gone) {
       seen.delete(file);
       loaded.delete(file);
-      cites.delete(file);
+      checked.delete(file);
       unsettled.delete(file);
       const name = names.get(file) ?? shown(file);
       names.delete(file);
@@ -291,8 +291,14 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
       if (before?.length) io.stdout(`${shown(file)}: gone\n${total()}`);
       return null;
     }
-    const fixed = fix ? await tidy(file) : [];
-    if (!fixed) return null;
+    let fixed = fix ? await tidy(file) : [];
+    if (!fixed) {
+      // --fix's own write: skipped, unless this round read new sources or settings for the doc, as no later one will.
+      const last = checked.get(file);
+      const held = own?.options ?? options;
+      if (last?.options === held && last.citeKeys === held.citeKeys) return null;
+      fixed = [];
+    }
     const now = await rowsOf(file, own?.options);
     seen.set(file, now);
     const same = before !== undefined && JSON.stringify(now) === JSON.stringify(before);
@@ -308,7 +314,7 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
    */
   async function afterSave(file) {
     const moved = newKeys();
-    const also = [...seen.keys()].filter((f) => f !== file && (unsettled.has(f) || moved.get(cites.get(f)?.options)?.some((k) => cites.get(f).keys.has(k))));
+    const also = [...seen.keys()].filter((f) => f !== file && (unsettled.has(f) || moved.get(checked.get(f)?.options)?.some((k) => checked.get(f).keys.has(k))));
     const changes = [];
     for (const f of file === null ? also : [file, ...also]) {
       try {
