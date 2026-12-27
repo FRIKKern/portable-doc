@@ -361,3 +361,80 @@ test('watch shows the problems of a doc in a new folder whose portable-doc.json 
     assert.equal((await w.end()).code, 0);
   }
 });
+
+// --fix skips the save its own write causes, but not when the sources or the settings changed in the same moment.
+
+/** After the race: the change events that --fix's writes to `names` cause print nothing, write nothing and leave nothing waiting. */
+async function settles(w, names) {
+  await w.tick();
+  const bytes = () => names.map((name) => fs.readFileSync(path.join(w.dir, name), 'utf8'));
+  const before = bytes();
+  w.out.length = 0;
+  for (let i = 0; i < 2; i++) {
+    for (const name of names) w.event(name);
+    await w.tick();
+  }
+  assert.deepEqual(w.out, [], 'its own writes print nothing more');
+  assert.deepEqual(bytes(), before, 'nor are the docs written again');
+  assert.equal(w.pending(), 0);
+}
+
+for (const [refs, sub] of [['docs/refs.json', 'docs'], ['sources/refs.json', 'docs']]) {
+  for (const [what, from, to, start, end] of [
+    ['added to', ['smith'], ['smith', 'jones'], ['missing'], []],
+    ['taken out of', ['smith', 'jones'], ['smith'], [], ['missing']],
+  ]) {
+    test(`watch --fix follows a source ${what} ${refs} just as its own write to a doc comes back`, async () => {
+      const w = await harness({ 'portable-doc.json': { references: refs }, [refs]: sources(...from), 'docs/a.json': clean, 'docs/b.json': cited('smith') }, { fix: true, json: true }, sub);
+      w.save('docs/a.json', cited('jones'));
+      await agrees(w, start, 'a.json saved and tidied', sub);
+      assert.deepEqual(w.out.map((t) => JSON.parse(t)).at(-1).fixed, ['layout']);
+      w.out.splice(0, w.out.length, ...w.out.slice(-1));
+
+      w.event('docs/a.json'); // --fix's own write, heard before the sources
+      w.save(refs, sources(...to));
+      await w.tick();
+      const ours = w.out.slice(1).map((t) => JSON.parse(t)).filter((l) => path.basename(l.file) === 'a.json');
+      assert.deepEqual(ours.map((l) => [l.event, l.problems.map((p) => p.rule), l.fixed]), [['changed', end, []]], 'a.json is named once, and not as fixed again');
+      assert.deepEqual((await checkRows(w.dir, [], sub)).map((r) => r.rule), end, 'as check has it');
+      await settles(w, ['docs/a.json']);
+      assert.equal((await w.end()).code, 0);
+    });
+  }
+}
+
+// The new folder's settings, whole at last: they take a problem away, bring one, or leave the doc out.
+for (const [what, own, doc, before, after] of [
+  ['take a problem away', { lint: { ignore: ['image-alt'] } }, noAlt, 1, (a) => `${a}: clean now\ntotal: 0 problems in 0 of 2 docs\n`],
+  ['bring a problem', { budget: { docWords: 3 } }, clean, 0, (a) => `${a}: budget doc-words at (root): the doc has 4 words, over the budget of 3 (docWords)\ntotal: 1 problem in 1 of 2 docs\n`],
+  ['leave the doc out', { exclude: ['a.json'] }, noAlt, 1, (a) => `${a}: gone\ntotal: 0 problems in 0 of 1 doc\n`],
+]) {
+  test(`watch --fix reads a new folder's half-written portable-doc.json again just as its own write to a doc there comes back: settings that ${what}`, async () => {
+    const w = await harness({ 'portable-doc.json': { budget: { docWords: 200 } }, 'b.json': clean }, { fix: true });
+    const a = path.join(w.dir, 'new', 'a.json');
+    w.save('new/portable-doc.json', Buffer.from('{"lint":{"ign'));
+    w.save('new/a.json', doc);
+    await w.tick();
+    assert.equal(w.out[1], `${a}: fixed layout\n`);
+    assert.equal(w.out.length, 2 + before, w.out.join(''));
+    w.out.length = 0;
+
+    w.event('new/a.json'); // --fix's own write, heard before the settings
+    w.save('new/portable-doc.json', own);
+    await w.tick();
+    assert.deepEqual(w.out, [after(a)], 'told once');
+    await settles(w, ['new/a.json']);
+    assert.equal((await w.end()).code, 0);
+  });
+}
+
+test('watch --fix names a tidied doc and its problem once, and skips its own write when neither sources nor settings changed', async () => {
+  const w = await harness({ 'portable-doc.json': { references: 'refs.json' }, 'refs.json': sources('smith'), 'a.json': clean }, { fix: true });
+  const a = path.join(w.dir, 'a.json');
+  w.out.length = 0;
+  w.save('a.json', cited('jones'));
+  await w.tick();
+  assert.deepEqual(w.out, [`${a}: fixed layout\n`, `${a}: links missing at /blocks/0: [@jones] is not in the references\ntotal: 1 problem in 1 of 2 docs\n`]);
+  await settles(w, ['a.json']);
+  assert.equal((await w.end()).code, 0);
+});
