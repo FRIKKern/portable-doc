@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // import <folder> -o <folder> --watch: after the first import, each saved note is imported again to its
 // doc (a byte-identical one left untouched), a renamed note moves its doc and the links to it, a deleted
-// one leaves its doc orphaned or, with --prune, removes it; Ctrl-C exits 0.
+// one leaves its doc orphaned or, with --prune, removes it, an added one gets the links already written to
+// it; Ctrl-C exits 0.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -22,7 +23,11 @@ async function harness(files, opts = {}) {
   const notes = path.join(dir, 'notes');
   const docs = path.join(dir, 'docs');
   fs.mkdirSync(notes);
-  for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(notes, name), text);
+  const write = (name, text) => {
+    fs.mkdirSync(path.dirname(path.join(notes, name)), { recursive: true });
+    fs.writeFileSync(path.join(notes, name), text);
+  };
+  for (const [name, text] of Object.entries(files)) write(name, text);
   const out = [];
   const err = [];
   const timers = new Map();
@@ -55,6 +60,13 @@ async function harness(files, opts = {}) {
     age: (name) => fs.utimesSync(doc(name), OLD, OLD),
     untouched: (name) => fs.statSync(doc(name)).mtimeMs === OLD * 1000,
     event: (name, kind = 'change') => listener(kind, name),
+    /** Write each note, its event with it, and let the batch run; what was printed for it. */
+    async save(files) {
+      out.length = 0;
+      for (const [name, text] of Object.entries(files)) write(name, text), listener('rename', name);
+      await this.tick();
+      return [...out];
+    },
     /** Let the 150 ms pass: run each waiting timer and its batch. */
     async tick() {
       const due = [...timers.values()];
@@ -136,6 +148,129 @@ test('a note added while watching is imported to its doc', async () => {
   await h.tick();
   assert.deepEqual(h.out, [`${h.note('new.md')} -> ${h.doc('new.json')}: 0 notices, written\n`]);
   assert.equal(h.read('new.json').blocks[0].type, 'heading');
+  assert.equal(await h.end(), 0);
+});
+
+test('a note added while watching gets the links already written to it, #anchor and ?query kept; only the docs that link to it are written', async () => {
+  const h = await harness({
+    'a.md': '# A\n\nSee [Plan](./plan.md), [start](./plan.md#start), [old](./plan.md?v=1#start), [other](./other.md) and [site](https://example.com/plan.md).\n',
+    'b.md': '# B\n\nSee [other](./other.md).\n',
+  });
+  assert.equal(linkTo(h.read('a.json')), './plan.md ./plan.md#start ./plan.md?v=1#start ./other.md https://example.com/plan.md');
+  h.age('b.json');
+  assert.deepEqual(await h.save({ 'plan.md': '# Plan\n\n## Start\n' }), [
+    `${h.note('plan.md')} -> ${h.doc('plan.json')}: 0 notices, written\n`,
+    `${h.doc('a.json')}: 3 links rewritten\n`,
+  ]);
+  assert.equal(linkTo(h.read('a.json')), './plan.json ./plan.json#start ./plan.json?v=1#start ./other.md https://example.com/plan.md');
+  assert.ok(h.untouched('b.json'), 'a doc with no link to the new note is not written');
+
+  // The doc is now what importing its note again gives, and a later save of the new note writes no other doc.
+  h.age('a.json');
+  h.event('a.md');
+  await h.tick();
+  assert.equal(h.out.at(-1), `${h.note('a.md')} -> ${h.doc('a.json')}: 3 notices, unchanged\n`);
+  assert.deepEqual(await h.save({ 'plan.md': '# Plan\n\nMore.\n' }), [`${h.note('plan.md')} -> ${h.doc('plan.json')}: 0 notices, written\n`]);
+  assert.ok(h.untouched('a.json'));
+  assert.equal(await h.end(), 0);
+});
+
+test('several notes added at once, in subfolders and with a space in the name, get their links in one write per doc', async () => {
+  const h = await harness({ 'a.md': '# A\n\n[X](./sub/x.md) and [Y](./sub/my%20y.md).\n', 'deep/b.md': '# B\n\n[X](../sub/x.md#top).\n' });
+  const said = await h.save({ 'sub/x.md': '# X\n\n[Y](./my%20y.md) and [A](../a.md).\n', 'sub/my y.md': '# Y\n\n[X](./x.md).\n' });
+  assert.deepEqual(said, [
+    `${h.note('sub/my y.md')} -> ${h.doc('sub/my y.json')}: 1 notice, written\n`,
+    `${h.note('sub/x.md')} -> ${h.doc('sub/x.json')}: 2 notices, written\n`,
+    `${h.doc('a.json')}: 2 links rewritten\n`,
+    `${h.doc('deep/b.json')}: 1 link rewritten\n`,
+  ]);
+  assert.equal(decodeURI(linkTo(h.read('a.json'))), './sub/x.json ./sub/my y.json');
+  assert.equal(linkTo(h.read('deep/b.json')), '../sub/x.json#top');
+  assert.equal(decodeURI(linkTo(h.read('sub/x.json'))), './my y.json ../a.json');
+  assert.equal(linkTo(h.read('sub/my y.json')), './x.json');
+  h.event('a.md');
+  await h.tick();
+  assert.match(h.out.at(-1), /2 notices, unchanged\n$/);
+  assert.equal(await h.end(), 0);
+});
+
+test('two notes that link to each other, added one after the other, end up linked both ways', async () => {
+  const h = await harness({ 'a.md': '# A\n' });
+  await h.save({ 'p.md': '# P\n\n[Q](./q.md).\n' });
+  assert.equal(linkTo(h.read('p.json')), './q.md');
+  await h.save({ 'q.md': '# Q\n\n[P](./p.md).\n' });
+  assert.equal(linkTo(h.read('p.json')), './q.json');
+  assert.equal(linkTo(h.read('q.json')), './p.json');
+  assert.equal(await h.end(), 0);
+});
+
+test('a note deleted and put back gets the links written to it while it was gone', async () => {
+  const plan = '# Plan\n';
+  const h = await harness({ 'a.md': '# A\n\n[Plan](./plan.md).\n', 'plan.md': plan });
+  fs.rmSync(h.note('plan.md'));
+  h.event('plan.md', 'rename');
+  await h.tick();
+  await h.save({ 'a.md': '# A\n\nStill [Plan](./plan.md).\n' });
+  assert.equal(linkTo(h.read('a.json')), './plan.md');
+  // Its orphaned doc is still there, byte for byte: the links count all the same.
+  assert.deepEqual(await h.save({ 'plan.md': plan }), [`${h.note('plan.md')} -> ${h.doc('plan.json')}: 0 notices, unchanged\n`, `${h.doc('a.json')}: 1 link rewritten\n`]);
+  assert.equal(linkTo(h.read('a.json')), './plan.json');
+  assert.equal(await h.end(), 0);
+});
+
+test('a doc edited by hand keeps the edit and only its address changes; one that is not JSON just then is left as it is', async () => {
+  const h = await harness({ 'a.md': '# A\n\n[Plan](./plan.md).\n', 'b.md': '# B\n\n[Plan](./plan.md).\n' });
+  const mine = h.read('a.json');
+  mine.title = 'Mine';
+  mine.blocks.push({ type: 'paragraph', content: 'By hand.' });
+  for (const set of addresses(mine.blocks)[0].sets) set('./plan.md#mine');
+  fs.writeFileSync(h.doc('a.json'), JSON.stringify(mine));
+  fs.writeFileSync(h.doc('b.json'), '{ "blocks": [');
+  const said = await h.save({ 'plan.md': '# Plan\n' });
+  assert.equal(said.at(-1), `${h.doc('a.json')}: 1 link rewritten\n`);
+  for (const set of addresses(mine.blocks)[0].sets) set('./plan.json#mine');
+  assert.deepEqual(h.read('a.json'), mine);
+  assert.equal(fs.readFileSync(h.doc('b.json'), 'utf8'), '{ "blocks": [');
+  assert.equal(await h.end(), 0);
+});
+
+test('with --keep-links a note added while watching changes no other doc', async () => {
+  const h = await harness({ 'a.md': '# A\n\n[Plan](./plan.md).\n' }, { keepLinks: true });
+  h.age('a.json');
+  assert.deepEqual(await h.save({ 'plan.md': '# Plan\n' }), [`${h.note('plan.md')} -> ${h.doc('plan.json')}: 0 notices, written\n`]);
+  assert.ok(h.untouched('a.json'));
+  assert.equal(linkTo(h.read('a.json')), './plan.md');
+  assert.equal(await h.end(), 0);
+});
+
+test('the links wait for a new note whose doc cannot be written yet', async () => {
+  const h = await harness({ 'a.md': '# A\n\n[Plan](./plan.md).\n' });
+  fs.mkdirSync(h.doc('plan.json')); // a folder where the doc goes
+  assert.deepEqual(await h.save({ 'plan.md': '# Plan\n' }), []);
+  assert.equal(linkTo(h.read('a.json')), './plan.md');
+  fs.rmdirSync(h.doc('plan.json'));
+  await h.save({ 'plan.md': '# Plan\n' });
+  assert.equal(linkTo(h.read('a.json')), './plan.json');
+  assert.equal(await h.end(), 0);
+});
+
+test('a note renamed to a name other docs already link to gets those links too', async () => {
+  const h = await harness({ 'a.md': '# A\n\n[B](./b.md) and [C](./c.md).\n', 'b.md': '# B\n' });
+  assert.equal(linkTo(h.read('a.json')), './b.json ./c.md');
+  fs.renameSync(h.note('b.md'), h.note('c.md'));
+  h.event('b.md', 'rename');
+  h.event('c.md', 'rename');
+  await h.tick();
+  assert.equal(linkTo(h.read('a.json')), './c.json ./c.json');
+  assert.equal(await h.end(), 0);
+});
+
+test('in a Notion export the link names the doc the note gets there', async () => {
+  const id = '0123456789abcdef0123456789abcdef';
+  const h = await harness({ [`Guide ${id}/Child ${id}.md`]: '# Child\n\n[Plan](../plan.md#x).\n' }, { notion: true });
+  assert.equal(linkTo(h.read('guide/child.json')), '../plan.md#x');
+  await h.save({ 'plan.md': '# Plan\n' });
+  assert.equal(linkTo(h.read('guide/child.json')), '../plan.json#x');
   assert.equal(await h.end(), 0);
 });
 
