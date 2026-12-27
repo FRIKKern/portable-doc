@@ -25,8 +25,9 @@ NN-<slug of the heading>.json; blocks before the first heading go to 00-intro.js
 the doc's other keys, and its title is the doc's title and the heading's text. One line per file.
 A #link whose heading or block went to another part becomes ./NN-<slug>.json#<its anchor there>, and
 one whose anchor changes in its own part follows it. A relative image or file link (./img/a.png) is
-rewritten to name the same file from the folder; a doc read from stdin keeps its own. One line each on
-stderr: <part>: <path>: link <old> -> <new>.
+rewritten to name the same file from the folder. Left as written: one from stdin, one holding a {{name}}
+from vars, one that names no file beside the doc but does in the folder; meta.image and meta.cover too.
+One line each on stderr: <part>: <path>: link <old> -> <new>.
   -o, --output <folder>   the folder to write into, created if missing
   --level <n>             the heading level to cut at, 1 to 6 (default 2)
   --max-words <n>         group consecutive sections into parts of at most n words, counted as
@@ -94,8 +95,9 @@ export async function run(args, io) {
   const sized = budget === null ? null : sizedParts(blocks, level, budget);
   for (const o of sized?.over ?? []) io.stderr(`${input.name}: ${shown(o.heading === null ? 'the intro' : `"${o.heading}"`)} has ${o.words} words, over the ${budget}-word budget, and no subheading to cut at; kept whole as one part\n`);
   const out = partFiles({ title, ...rest, blocks }, level, folder, sized?.parts);
-  const moved = opts.keepLinks ? [] : relinkParts(blocks, out, files[0] === undefined || files[0] === '-' ? null : files[0]);
-  if (opts.index) out.push({ file: path.join(folder, 'index.json'), doc: indexDoc(typeof title === 'string' ? title.trim() : '', out) });
+  const front = path.join(folder, 'index.json');
+  const moved = opts.keepLinks ? [] : relinkParts(blocks, out, files[0] === undefined || files[0] === '-' ? null : files[0], opts.index ? [front] : []);
+  if (opts.index) out.push({ file: front, doc: indexDoc(typeof title === 'string' ? title.trim() : '', out) });
   if (files[0] !== undefined && files[0] !== '-' && out.some((o) => sameFile(files[0], o.file))) throw new UsageError('a part would overwrite the input file');
   if (opts.dryRun) {
     if (moved.length) io.stderr(`${moved.length} link${moved.length === 1 ? '' : 's'} would move\n`);
@@ -166,7 +168,13 @@ A \`#link\` whose heading or block went to another part becomes
 \`./03-configure.json#configure\`, its anchor in that part, and one whose
 anchor changes in its own part (\`#setup-2\` to \`#setup\`) follows it, so
 \`links --check\` on the folder finds every one; links to names the doc does
-not have are left. Each is one line on stderr, as \`merge\` names its links
+not have are left. A relative image or file link in the doc's blocks is
+rewritten to name the same file from the new folder: \`./img/a.png\` in
+\`docs/guide.json\` becomes \`../docs/img/a.png\` in \`parts/\`. One that holds a
+\`{{name}}\` from \`vars\`, or that names no file beside the doc but does in the
+new folder, stays as written, and so do all in a doc read from stdin.
+\`meta.image\` and \`meta.cover\` are not rewritten.
+Each is one line on stderr, as \`merge\` names its links
 (\`<part>: <path>: link #configure -> ./03-configure.json#configure\`);
 \`--keep-links\` leaves every address as it was.
 With \`--dry-run\`, nothing is written and no folder is made: one line per

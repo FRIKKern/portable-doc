@@ -5126,7 +5126,13 @@ A `#link` whose heading or block went to another part becomes
 `./03-configure.json#configure`, its anchor in that part, and one whose
 anchor changes in its own part (`#setup-2` to `#setup`) follows it, so
 `links --check` on the folder finds every one; links to names the doc does
-not have are left. Each is one line on stderr, as `merge` names its links
+not have are left. A relative image or file link in the doc's blocks is
+rewritten to name the same file from the new folder: `./img/a.png` in
+`docs/guide.json` becomes `../docs/img/a.png` in `parts/`. One that holds a
+`{{name}}` from `vars`, or that names no file beside the doc but does in the
+new folder, stays as written, and so do all in a doc read from stdin.
+`meta.image` and `meta.cover` are not rewritten.
+Each is one line on stderr, as `merge` names its links
 (`<part>: <path>: link #configure -> ./03-configure.json#configure`);
 `--keep-links` leaves every address as it was.
 With `--dry-run`, nothing is written and no folder is made: one line per
@@ -5217,7 +5223,14 @@ A link from one input to another (`./02-setup.json#setup`), or to its own
 `#name`, becomes the `#anchor` that place has in the merged doc: `#setup`,
 or `#setup-2` when merge renamed it, so the parts `split` wrote link each
 other again once joined. A bare file link goes to that input's `--headings`
-heading, else its first block. Each is one line on stderr (`link <old> ->
+heading, else its first block. Any other relative image or file link in the
+blocks is rewritten to name the same file from the `-o` file's folder, so
+`./img/a.png` in `a/x.json` and in `b/y.json` become `./a/img/a.png` and
+`./b/img/a.png`; topic pages do the same. One that holds a `{{name}}` from
+`vars`, or that names no file beside its input but does in the `-o` folder,
+stays as written, and so do all on stdout or from stdin. `meta.image` and
+`meta.cover` are not rewritten.
+Each is one line on stderr (`link <old> ->
 <new>`); `--keep-links` leaves every address as it was.
 
 `--title-page T` starts the merged doc with an h1 of T and a list naming
