@@ -274,6 +274,129 @@ test('in a Notion export the link names the doc the note gets there', async () =
   assert.equal(await h.end(), 0);
 });
 
+/** `text`, a doc as import wrote it, with one more top field, `field` as raw JSON text. */
+const withField = (text, field) => text.replace(/^\{/, `{\n  ${field},`);
+
+/** a.md linking to b.md (there) and plan.md (not there), and what each of the two watch passes that rewrite a.json does. */
+const LINKED = { 'a.md': '# A\n\n[B](./b.md) and [Plan](./plan.md).\n', 'b.md': '# B\n' };
+const PASSES = {
+  'a note added': { step: (h) => h.save({ 'plan.md': '# Plan\n' }), links: './b.json ./plan.json' },
+  'a note renamed': {
+    async step(h) {
+      h.out.length = 0;
+      fs.renameSync(h.note('b.md'), h.note('c.md'));
+      h.event('b.md', 'rename');
+      h.event('c.md', 'rename');
+      await h.tick();
+      return [...h.out];
+    },
+    links: './c.json ./plan.md',
+  },
+};
+
+for (const [pass, { step, links }] of Object.entries(PASSES)) {
+  test(`${pass}: a doc holding a value a rewrite would change keeps every byte, and one line says why its link stays`, async () => {
+    for (const [field, why] of [
+      ['"sak": 1234567890123456789', 'the number 1234567890123456789 cannot be kept exactly; it would become 1234567890123456800'],
+      ['"sak": 0.1234567890123456789', 'the number 0.1234567890123456789 cannot be kept exactly'],
+      ['"sak": 1e400', 'the number 1e400 cannot be kept exactly; it would become null'],
+      ['"sak": 1e-400', 'the number 1e-400 cannot be kept exactly; it would become 0'],
+      ['"sak": { "x": 1, "x": 2 }', 'the key "x" appears twice in one object, so only its last value would be kept'],
+    ]) {
+      const h = await harness(LINKED);
+      const mine = withField(fs.readFileSync(h.doc('a.json'), 'utf8'), field);
+      fs.writeFileSync(h.doc('a.json'), mine);
+      h.err.length = 0;
+      const said = await step(h);
+      assert.equal(fs.readFileSync(h.doc('a.json'), 'utf8'), mine, field);
+      assert.equal(h.err.length, 1, h.err.join(''));
+      assert.ok(h.err[0].startsWith(`${h.doc('a.json')}: 1 link not rewritten: left as it is, as a rewrite would change a value at line 2, column `), h.err[0]);
+      assert.ok(h.err[0].includes(why), h.err[0]);
+      assert.ok(!said.some((line) => line.startsWith(h.doc('a.json'))), said.join(''));
+      assert.equal(await h.end(), 0);
+    }
+  });
+
+  test(`${pass}: a doc that is not UTF-8 or not JSON just then keeps every byte, and one line says so`, async () => {
+    for (const [bytes, why] of [
+      [(text) => Buffer.from(withField(text, '"sak": "bl\u00e5"'), 'latin1'), 'is not UTF-8 (byte 0xE5 at line 2, column 13); save it as UTF-8'],
+      [(text) => Buffer.from(text.trimEnd().slice(0, -1)), 'is not valid JSON'],
+    ]) {
+      const h = await harness(LINKED);
+      const mine = bytes(fs.readFileSync(h.doc('a.json'), 'utf8'));
+      fs.writeFileSync(h.doc('a.json'), mine);
+      h.err.length = 0;
+      await step(h);
+      assert.deepEqual(fs.readFileSync(h.doc('a.json')), mine);
+      assert.deepEqual(h.err, [`${h.doc('a.json')}: its links are not rewritten: left as it is, as it ${why}\n`]);
+      assert.equal(await h.end(), 0);
+    }
+  });
+
+  test(`${pass}: a doc whose values all survive is rewritten, laid out as import lays it out`, async () => {
+    for (const field of ['"sak": 1.0', '"sak": 1e2', '"sak": -0', '"sak": 12']) {
+      const h = await harness(LINKED);
+      const mine = withField(fs.readFileSync(h.doc('a.json'), 'utf8'), field);
+      // A byte order mark, CRLF line ends and tabs, as an editor may leave them.
+      fs.writeFileSync(h.doc('a.json'), `\uFEFF${mine.replace(/^ +/gm, '\t').replace(/\n/g, '\r\n')}`);
+      h.err.length = 0;
+      await step(h);
+      const now = fs.readFileSync(h.doc('a.json'), 'utf8');
+      assert.equal(now, `${JSON.stringify(JSON.parse(now), null, 2)}\n`);
+      assert.ok(JSON.parse(now).sak === JSON.parse(mine).sak, field); // === holds 0 and -0 the same
+      assert.equal(linkTo(JSON.parse(now)), links);
+      assert.deepEqual(h.err, []);
+      assert.equal(await h.end(), 0);
+    }
+  });
+
+  test(`${pass}: a save of the doc while its links are being rewritten is kept, and gets its links too`, async (t) => {
+    // The user's save lands right after the first read of the doc, then after the first two reads that start over, then after every read.
+    for (const when of [(n) => n === 1, (n) => n === 1 || n === 3, () => true]) {
+      const h = await harness(LINKED);
+      const file = h.doc('a.json');
+      const doc = h.read('a.json');
+      const readFileSync = fs.readFileSync;
+      let reads = 0;
+      let saved;
+      const mock = t.mock.method(fs, 'readFileSync', (...args) => {
+        const got = readFileSync(...args);
+        if (args[0] === file && when(++reads)) fs.writeFileSync(file, (saved = JSON.stringify({ ...doc, title: `Mine ${reads}` })));
+        return got;
+      });
+      h.err.length = 0;
+      await step(h);
+      mock.mock.restore();
+      assert.ok(saved, 'the user saved while it ran');
+      const now = h.read('a.json');
+      assert.equal(now.title, JSON.parse(saved).title);
+      if (when(99)) {
+        assert.equal(fs.readFileSync(file, 'utf8'), saved);
+        assert.deepEqual(h.err, [`${file}: 1 link not rewritten: left as it is, as it keeps changing\n`]);
+      } else {
+        assert.equal(linkTo(now), links);
+        assert.deepEqual(h.err, []);
+      }
+      assert.equal(await h.end(), 0);
+    }
+  });
+
+  test(`${pass}: a doc removed while its links are being rewritten is not made again`, async (t) => {
+    const h = await harness(LINKED);
+    const file = h.doc('a.json');
+    const readFileSync = fs.readFileSync;
+    const mock = t.mock.method(fs, 'readFileSync', (...args) => {
+      const got = readFileSync(...args);
+      if (args[0] === file) fs.rmSync(file);
+      return got;
+    });
+    await step(h);
+    mock.mock.restore();
+    assert.equal(fs.existsSync(file), false);
+    assert.equal(await h.end(), 0);
+  });
+}
+
 async function call(args) {
   const r = { stdout: '', stderr: '' };
   const io = { stdout: (t) => void (r.stdout += t), stderr: (t) => void (r.stderr += t), readStdin: async () => '', stdinIsTTY: false };
