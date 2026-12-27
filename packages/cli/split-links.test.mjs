@@ -181,3 +181,85 @@ test('split --dry-run counts the relative addresses it would move too', () =>
     assert.equal(r.status, 0, r.stderr);
     assert.equal(r.stderr, '6 links would move\n');
   }));
+
+test('split leaves an address holding a {{name}} from vars as written: what it names is known only when it is filled', () =>
+  inTmp(async (dir) => {
+    const { file } = harbour(dir);
+    const vars = ['{{download}}', '{{site}}/start', './{{folder}}/a.png', 'img/{{name-2}}.png', '\\{{site}}/b.png'];
+    fs.writeFileSync(file, JSON.stringify({ blocks: [heading('Install'), ...vars.map(linked), image('./{{folder}}/kart.png'), image('./img/kart.png'), linked('./img/{kart}.png')] }));
+    const out = path.join(dir, 'parts');
+    const r = await call(['split', file, '-o', out]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(addressesOf(path.join(out, '01-install.json')), [...vars, './{{folder}}/kart.png', '../docs/img/kart.png', '../docs/img/%7Bkart%7D.png']);
+  }));
+
+test('split --index keeps a link to the ./index.json it writes, and one to an index.json beside the doc follows that file', () =>
+  inTmp(async (dir) => {
+    const { file } = harbour(dir);
+    fs.writeFileSync(file, JSON.stringify({ title: 'Guide', blocks: [heading('Install'), linked('./index.json')] }));
+    const out = path.join(path.dirname(file), 'parts');
+    const first = await call(['split', file, '-o', out, '--index']);
+    assert.equal(first.status, 0, first.stderr);
+    assert.deepEqual(addressesOf(path.join(out, '01-install.json')), ['./index.json']);
+    const c = await call(['links', '--check', out]);
+    assert.equal(c.status, 0, c.stdout + c.stderr);
+    assert.match(c.stdout, / 0 missing;/);
+    const plain = path.join(path.dirname(file), 'plain');
+    assert.equal((await call(['split', file, '-o', plain])).status, 0);
+    assert.deepEqual(addressesOf(path.join(plain, '01-install.json')), ['../index.json']);
+    fs.writeFileSync(path.join(path.dirname(file), 'index.json'), JSON.stringify({ blocks: [heading('Front')] }));
+    const beside = await call(['split', file, '-o', out, '--index', '--force']);
+    assert.equal(beside.status, 0, beside.stderr);
+    assert.deepEqual(addressesOf(path.join(out, '01-install.json')), ['../index.json']);
+  }));
+
+test('split through a linked folder: the doc\'s own folder by its other name leaves addresses as written, and a new folder there is reached from the doc', () =>
+  inTmp(async (dir) => {
+    const real = path.join(dir, 'real');
+    const way = path.join(dir, 'way');
+    fs.mkdirSync(real);
+    fs.symlinkSync(real, way, 'junction');
+    const { file } = harbour(real);
+    const same = await call(['split', file, '-o', path.join(way, 'docs')]);
+    assert.equal(same.status, 0, same.stderr);
+    assert.deepEqual(addressesOf(path.join(real, 'docs', '00-intro.json')), ['./img/kart.png']);
+    assert.deepEqual(addressesOf(path.join(real, 'docs', '02-configure.json')), ['./more.json#tides', './guide.json#install', '..', ...FIXED]);
+    const out = path.join(way, 'new', 'parts');
+    const r = await call(['split', file, '-o', out]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(addressesOf(path.join(out, '00-intro.json')), ['../../docs/img/kart.png']);
+    assert.deepEqual(addressesOf(path.join(out, '01-install.json')), ['../../docs/img/old%20map.png', '../../docs/img/kart.png?v=2#north', '../../notes.txt', './02-configure.json#configure']);
+    const c = await call(['links', '--check', out]);
+    assert.equal(c.status, 0, c.stdout + c.stderr);
+  }));
+
+test('split where the images are a linked folder: the address keeps the way the doc names them, and one outside the shared folder is still found', () =>
+  inTmp(async (dir) => {
+    const { file } = harbour(path.join(dir, 'real'));
+    const project = path.join(dir, 'project');
+    fs.mkdirSync(project);
+    fs.symlinkSync(path.dirname(file), path.join(project, 'docs'), 'junction');
+    fs.writeFileSync(path.join(project, 'aside.txt'), 'aside');
+    fs.writeFileSync(file, JSON.stringify({ blocks: [heading('Install'), image('./img/kart.png'), linked('../aside.txt')] }));
+    const given = path.join(project, 'docs', 'guide.json');
+    for (const [out, expected] of [
+      [path.join(project, 'parts'), ['../docs/img/kart.png', '../aside.txt']],
+      [path.join(dir, 'real', 'docs', 'parts'), ['../img/kart.png', '../../../project/aside.txt']],
+    ]) {
+      const r = await call(['split', given, '-o', out]);
+      assert.equal(r.status, 0, r.stderr);
+      assert.deepEqual(addressesOf(path.join(out, '01-install.json')), expected);
+      const c = await call(['links', '--check', out]);
+      assert.equal(c.status, 0, c.stdout + c.stderr);
+    }
+  }));
+
+test('split leaves an address with half a character, which no URL can hold, as written', () =>
+  inTmp(async (dir) => {
+    const { file } = harbour(dir);
+    fs.writeFileSync(file, JSON.stringify({ blocks: [heading('Install'), image('./img/\ud83d.png'), image('./img/kart.png')] }));
+    const out = path.join(dir, 'parts');
+    const r = await call(['split', file, '-o', out]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(addressesOf(path.join(out, '01-install.json')), ['./img/\ud83d.png', '../docs/img/kart.png']);
+  }));

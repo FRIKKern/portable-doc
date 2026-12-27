@@ -171,3 +171,18 @@ test('merge --by-tag leaves the parts\' relative addresses as written with --kee
       assert.deepEqual(mapHrefs(doc), ['img/kart.png?v=2', 'img/kart.png?v=2']);
     }
   }));
+
+test('merge --by-tag and --all-tags leave a {{name}} address, and a link to a topic page of the same run, as written', () =>
+  inTmp(async (dir) => {
+    const docs = twoMaps(dir);
+    const link = (href) => ({ type: 'paragraph', content: [{ type: 'text', value: 'See', marks: [{ type: 'link', href }] }] });
+    fs.writeFileSync(path.join(docs, 'c.json'), JSON.stringify({ title: 'C', meta: { tags: ['alpha', 'zeta'] }, blocks: ['{{download}}', './{{folder}}/a.png', './zeta.json', './alpha.json'].map(link) }));
+    const one = path.join(dir, 'pages', 'alpha.json');
+    const topics = path.join(dir, 'topics');
+    const by = await call(['merge', docs, '--by-tag', 'alpha', '-o', one]);
+    assert.equal(by.status, 0, by.stderr);
+    assert.deepEqual(mapHrefs(JSON.parse(fs.readFileSync(one, 'utf8'))), ['{{download}}', './{{folder}}/a.png', '../docs/zeta.json', './alpha.json']);
+    const all = await call(['merge', docs, '--all-tags', '-o', topics]);
+    assert.equal(all.status, 0, all.stderr);
+    for (const name of ['alpha.json', 'zeta.json']) assert.deepEqual(mapHrefs(JSON.parse(fs.readFileSync(path.join(topics, name), 'utf8'))), ['{{download}}', './{{folder}}/a.png', './zeta.json', './alpha.json']);
+  }));

@@ -1,10 +1,12 @@
 // merge points links between its inputs inside the merged doc: b.json#setup becomes #setup,
 // and a relative image or file link still names the file it named when the merged doc is in another folder.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { main } from './index.js';
 
 async function call(args, input = '') {
@@ -142,4 +144,72 @@ test('merge leaves relative addresses as written with --keep-links and on stdout
     const beside = await call(['merge', ...files, '-o', out]);
     assert.equal(beside.status, 0, beside.stderr);
     assert.deepEqual(addressesOf(JSON.parse(fs.readFileSync(out, 'utf8'))), ['./img/kart.png', './extra.json#tides', ...FIXED, '../b/img/kart.png', '../b/img/kart.png?v=2#north', './x.json#nowhere', '#use']);
+  }));
+
+/** chapters/01.json holding `blocks` and chapters/02.json, with one image beside them and one in the folder above: the two files. */
+function chapters(dir, blocks) {
+  const folder = path.join(dir, 'chapters');
+  for (const [at, name] of [[folder, 'near.png'], [dir, 'far.png'], [folder, 'both.png'], [dir, 'both.png']]) {
+    fs.mkdirSync(path.join(at, 'img'), { recursive: true });
+    fs.writeFileSync(path.join(at, 'img', name), name);
+  }
+  fs.writeFileSync(path.join(folder, '01.json'), JSON.stringify({ blocks }));
+  fs.writeFileSync(path.join(folder, '02.json'), JSON.stringify({ blocks: [heading('Two', 'two')] }));
+  return ['01.json', '02.json'].map((name) => path.join(folder, name));
+}
+
+test('merge leaves an address holding a {{name}} from vars as written', () =>
+  inTmp(async (dir) => {
+    const vars = ['{{download}}', '{{site}}/start', './{{folder}}/a.png', 'img/{{name-2}}.png'];
+    const files = chapters(dir, [...vars.map(linked), image('./{{folder}}/kart.png'), image('./img/near.png')]);
+    const out = path.join(dir, 'guide.json');
+    const r = await call(['merge', ...files, '-o', out]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(addressesOf(JSON.parse(fs.readFileSync(out, 'utf8'))), [...vars, './{{folder}}/kart.png', './chapters/img/near.png']);
+  }));
+
+test('merge leaves an address written ahead for the -o folder, when no such file is beside the input', () =>
+  inTmp(async (dir) => {
+    const files = chapters(dir, [image('img/far.png'), image('img/near.png'), image('img/both.png'), image('img/none.png'), linked('./guide.json')]);
+    const out = path.join(dir, 'guide.json');
+    // Twice: the doc the first run wrote changes nothing for the second.
+    for (const run of [1, 2]) {
+      const r = await call(['merge', ...files, '-o', out]);
+      assert.equal(r.status, 0, r.stderr);
+      assert.deepEqual(addressesOf(JSON.parse(fs.readFileSync(out, 'utf8'))), ['img/far.png', 'chapters/img/near.png', 'chapters/img/both.png', 'chapters/img/none.png', './guide.json'], `run ${run}`);
+    }
+  }));
+
+test('merge into an input\'s own folder by the name of a linked folder leaves its addresses as written', () =>
+  inTmp(async (dir) => {
+    const files = chapters(dir, [image('./img/near.png'), linked('../img/far.png')]);
+    const way = path.join(dir, 'way');
+    fs.symlinkSync(path.join(dir, 'chapters'), way, 'junction');
+    const r = await call(['merge', ...files, '-o', path.join(way, 'guide.json')]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(addressesOf(JSON.parse(fs.readFileSync(path.join(way, 'guide.json'), 'utf8'))), ['./img/near.png', '../img/far.png']);
+  }));
+
+test('merge -o /dev/stdout is the screen, not a folder: addresses stay as written', { skip: process.platform === 'win32' }, () =>
+  inTmp(async (dir) => {
+    const files = chapters(dir, [image('./img/near.png')]);
+    const bin = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
+    // stdout is a file here, so the device leads to a plain file and only its name tells it is the screen.
+    for (const name of ['/dev/stdout', '/dev/fd/1']) {
+      const to = path.join(dir, 'printed.json');
+      const fd = fs.openSync(to, 'w');
+      const r = spawnSync(process.execPath, [bin, 'merge', ...files, '-o', name], { stdio: ['ignore', fd, 'pipe'], encoding: 'utf8' });
+      fs.closeSync(fd);
+      assert.equal(r.status, 0, r.stderr);
+      assert.deepEqual(addressesOf(JSON.parse(fs.readFileSync(to, 'utf8'))), ['./img/near.png']);
+    }
+  }));
+
+test('merge leaves an address with half a character, which no URL can hold, as written', () =>
+  inTmp(async (dir) => {
+    const files = chapters(dir, [image('./img/\ud83d.png'), image('./img/near.png')]);
+    const out = path.join(dir, 'guide.json');
+    const r = await call(['merge', ...files, '-o', out]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(addressesOf(JSON.parse(fs.readFileSync(out, 'utf8'))), ['./img/\ud83d.png', './chapters/img/near.png']);
   }));
