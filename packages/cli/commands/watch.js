@@ -6,15 +6,12 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isFolder, jsonFiles } from '../check.js';
-import { CONFIG_FILE, CONFIG_FLAGS, CONFIG_HELP, configOf, excluder, withLint } from '../config.js';
-import { offRules } from '../config-parse.js';
+import { CONFIG_FILE, CONFIG_FLAGS, CONFIG_HELP, configOf, excluder } from '../config.js';
 import { lossyAt } from '../json.js';
 import { fixDoc } from '../lint-fix.js';
 import { UsageError, isRenderable, jsonSafe, jsonText, load, parseArgs, parseDoc, read, readWords, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
-import { CHECKS, RUN, line, skipped } from './check.js';
-import { ignored, maxSentenceWords, maxWords, only } from './lint.js';
-import { limitsOf } from '../lint-table-image.js';
+import { CHECK_NAMES, RUN, line, lintOptionsOf, ownConfigs, rowOf, runOptionsOf, skipped, unsetIn } from './check.js';
 import { MAX_DOCS, baselineFor, reportData, reportPage } from './report.js';
 import { findToc, writeToc } from './toc.js';
 import { upgraded } from './upgrade.js';
@@ -69,12 +66,14 @@ export function isDoc(rel) {
  * `watch` is fs.watch, `clock` holds setTimeout and clearTimeout: both replaceable in tests.
  */
 export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = globalThis, stopped }) {
-  const skip = skipped(opts.skip);
+  const skip = skipped(opts.skip, CHECK_NAMES);
   if (skip.has('lint') && (opts.ignore !== undefined || opts.maxWords !== undefined)) throw new UsageError('--ignore and --max-words set lint, so they cannot go with --skip lint');
   const config = configOf(opts);
-  const o = withLint(opts, config);
-  const lintOptions = { ignore: offRules(o.only !== undefined ? only(o.only) : ignored(o.ignore), o.severity), maxWords: maxWords(o.maxWords), maxSentenceWords: maxSentenceWords(o.maxSentenceWords), terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, headingMaxWords: o.headingMaxWords, ...limitsOf(o) };
-  const checks = CHECKS.filter((c) => !skip.has(c));
+  const lintOptions = lintOptionsOf(opts, config); // --fix's and --report's, the run's for every doc as check's and report's are
+  const options = runOptionsOf(lintOptions, config, skip);
+  const { ownOf } = ownConfigs(opts, config, (c) => runOptionsOf(lintOptionsOf(opts, c), c, skip));
+  const unset = unsetIn(options);
+  const checks = CHECK_NAMES.filter((c) => RUN[c] && !skip.has(c) && !unset[c]);
   const excluded = excluder(config);
   if (opts.reportRefresh && opts.report === undefined) throw new UsageError('--report-refresh needs --report <file>');
   if (opts.report === '' || opts.report === '-') throw new UsageError('--report takes a file to write the page to');
@@ -99,7 +98,8 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
     names.set(file, input.name);
     const f = input.failure;
     if (f) return [{ file: input.name, check: 'read', rule: f.kind, path: '', message: f.message, ...(f.line ? { line: f.line, column: f.column } : {}) }];
-    return checks.flatMap((check) => RUN[check](file, input.doc, lintOptions).map((p) => ({ file: input.name, check, rule: p.rule, path: p.path, message: p.message, ...(check === 'lint' && o.severity?.[p.rule] ? { severity: o.severity[p.rule] } : {}) })));
+    const own = ownOf(file)?.options ?? options;
+    return checks.flatMap((check) => RUN[check](file, input.doc, own).map((p) => rowOf(input.name, check, p, own)));
   }
   /** A row as the line check prints for it; an unreadable file as its name and why. */
   const textOf = (row) => (row.check === 'read' ? `${row.file}: ${row.message}\n` : line(row));
@@ -160,10 +160,11 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
 
   let files = [];
   try {
-    files = jsonFiles(folder, config).filter((f) => !isBaseline(f));
+    files = jsonFiles(folder, config);
   } catch (error) {
     if (!(error instanceof UsageError)) throw error; // none there yet: watch for the first
   }
+  files = files.filter((f) => !isBaseline(f) && !ownOf(f)?.excluded(f)); // a folder's portable-doc.json it cannot read is a usage error, as for check
   if (report) {
     if (files.some((f) => sameFile(f, report))) throw new UsageError('--report would overwrite a doc');
     if (files.length > MAX_DOCS) throw new UsageError(`${files.length} docs is more than one report reads (${MAX_DOCS}); give a smaller folder`);
@@ -210,8 +211,9 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
     const before = seen.get(file);
     let gone = !fs.existsSync(file) || isFolder(file);
     try {
-      gone ||= excluded(file);
-    } catch {
+      gone ||= excluded(file) || Boolean(ownOf(file)?.excluded(file));
+    } catch (error) {
+      if (error instanceof UsageError) throw error; // its folder's portable-doc.json cannot be read
       gone = true; // its folder went away
     }
     if (gone) {

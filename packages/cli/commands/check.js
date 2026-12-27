@@ -178,9 +178,9 @@ Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSO
 --staged, --since, --new-since, --affected or --locked-changed outside a git checkout, or an unknown ref.`;
 
 export const flags = { ...PICK_FLAGS, '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--only': 'onlyChecks=', '--rule': 'rule=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--fail-on': 'failOn=', '--max-warnings': 'maxWarnings=', ...CONFIG_FLAGS, '--staged': 'staged', '--since': 'since=', '--new-since': 'newSince=', '--affected': 'affected=', '--locked-changed': 'lockedChanged=', '--verbose': 'verbose', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline', '--dry-run': 'dryRun', '--diff': 'diff=', '--cache': 'cache', '--cache-file': 'cacheFile=', '--stdin-filename': 'stdinFilename=', '--annotation-limit': 'annotationLimit=', '--profile': 'profile', '--docs-url': 'docsUrl=', '--blob-url': 'blobUrl=', '--summary': 'summary', '--summary-only': 'summaryOnly' };
-/** The checks, in the order they run (MCP check, watch and report run these). */
+/** The checks, in the order they run (MCP check and report run these). */
 export const CHECKS = ['validate', 'lint', 'links', 'budget'];
-/** check's own: those, structure (each doc against the sections its kind in portable-doc.json lists), image-size, vars (each {{name}} against its vars), approval (approvals.required docs approved, and not changed since) and stubs (a note, no problems). */
+/** check's and watch's own: those, structure (each doc against the sections its kind in portable-doc.json lists), image-size, vars (each {{name}} against its vars), approval (approvals.required docs approved, and not changed since) and stubs (a note, no problems). */
 export const CHECK_NAMES = [...CHECKS, 'structure', 'image-size', 'vars', 'approval', 'stubs'];
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -232,6 +232,43 @@ export function citeKeysOf(config) {
 export function lintOptionsOf(opts, config) {
   const o = withLint(opts, config);
   return { ignore: offRules(o.only !== undefined ? only(o.only) : ignored(o.ignore), o.severity), severity: o.severity, maxWords: maxWords(o.maxWords), maxSentenceWords: maxSentenceWords(o.maxSentenceWords), terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, dictionaryKey: o.dictionaryKey, tags: o.tags, domains: o.domains, headingMaxWords: o.headingMaxWords, allowHosts: o.allowHosts, dateFormat: o.dateFormat, ...limitsOf(o) };
+}
+
+/**
+ * RUN's options for a run: `lint` (lintOptionsOf's) and what portable-doc.json (`config`, null for none) sets for the other
+ * checks. check and watch both take them here, so watch finds what check finds. `skip` holds the checks left out.
+ */
+export const runOptionsOf = (lint, config, skip) => ({ ...lint, budget: config?.budget ? { budget: config.budget, dir: config.dir } : null, kinds: kindsOf(config), vars: config?.vars ?? null, approvals: approvalsOf(config), citeKeys: skip.has('links') ? null : citeKeysOf(config) });
+
+/** The checks after the first three that `options` (runOptionsOf's, the run's) sets nothing for, so they do not run: each to the portable-doc.json key that would, else false. */
+export const unsetIn = (options) => ({ budget: !options.budget && 'budget', structure: !options.kinds && 'kinds', vars: !options.vars && 'vars', approval: !options.approvals && 'approvals' });
+
+/**
+ * A doc in a folder whose own portable-doc.json layers over the run's (`config`) is checked with that one, read once a folder;
+ * --config, --no-config and stdin give every doc the run's, and so does a folder with no file at all.
+ * ownOf(file) is that folder's { config, options, excluded }, options as `optionsOf` gives them for its config, or null for the run's;
+ * byFile holds those read so far, by the nearest file, which fixes the files layered under it.
+ */
+export function ownConfigs(opts, config, optionsOf) {
+  const folders = new Map();
+  const byFile = new Map();
+  const ownOf = (file) => {
+    if (file === '-' || opts.noConfig || opts.configFile !== undefined) return null;
+    const dir = path.dirname(path.resolve(file));
+    if (!folders.has(dir)) {
+      const c = configOf(opts, dir);
+      if (c && c.file !== (config?.file ?? null) && !byFile.has(c.file)) byFile.set(c.file, { config: c, options: optionsOf(c), excluded: excluder(c) });
+      folders.set(dir, c ? byFile.get(c.file) ?? null : null);
+    }
+    return folders.get(dir);
+  };
+  return { ownOf, byFile };
+}
+
+/** One of a check's problems in the doc shown as `file`, as the row --json prints: a lint row keeps the severity lint.severity gives its rule, else the rule's own (banned-words is an error). */
+export function rowOf(file, check, p, options) {
+  const severity = check === 'lint' ? options.severity?.[p.rule] ?? p.severity : undefined;
+  return { file, check, rule: p.rule, path: p.path, message: p.message, ...(severity ? { severity } : {}) };
 }
 
 /** The check names in --skip's value; an unknown one is a usage error that lists the checks. */
@@ -379,22 +416,9 @@ export async function run(args, given) {
   const lintOptions = lintOptionsOf(opts, config);
   // With --rule, lint leaves out each rule it does not name (--fix still fixes as before). Not with --cache: the
   // cache keeps every rule's problems for the next run, and the rows are narrowed below anyway.
-  const optionsOf = (c, lint = lintOptionsOf(opts, c)) => ({ ...lint, ignore: wanted && !opts.cache ? new Set([...lint.ignore, ...RULES.filter((r) => !wanted.has(r))]) : lint.ignore, budget: c?.budget ? { budget: c.budget, dir: c.dir } : null, kinds: kindsOf(c), vars: c?.vars ?? null, approvals: approvalsOf(c), citeKeys: skip.has('links') ? null : citeKeysOf(c) });
+  const optionsOf = (c, lint = lintOptionsOf(opts, c)) => ({ ...runOptionsOf(lint, c, skip), ignore: wanted && !opts.cache ? new Set([...lint.ignore, ...RULES.filter((r) => !wanted.has(r))]) : lint.ignore });
   const options = optionsOf(config, lintOptions);
-  // A doc in a folder whose own portable-doc.json layers over the run's is checked with that one, read once a folder;
-  // --config, --no-config and stdin give every doc the run's, and so does a folder with no file at all.
-  const folders = new Map(); // a folder to its own { config, options, excluded }, null for the run's
-  const byFile = new Map(); // the same by the nearest file, which fixes the files layered under it
-  const ownOf = (file) => {
-    if (file === '-' || opts.noConfig || opts.configFile !== undefined) return null;
-    const dir = path.dirname(path.resolve(file));
-    if (!folders.has(dir)) {
-      const c = configOf(opts, dir);
-      if (c && c.file !== (config?.file ?? null) && !byFile.has(c.file)) byFile.set(c.file, { config: c, options: optionsOf(c), excluded: excluder(c) });
-      folders.set(dir, c ? byFile.get(c.file) ?? null : null);
-    }
-    return folders.get(dir);
-  };
+  const { ownOf, byFile } = ownConfigs(opts, config, optionsOf);
   if (opts.baseline !== undefined && opts.writeBaseline !== undefined) throw new UsageError('--baseline and --write-baseline cannot be used together');
   if (opts.pruneBaseline && opts.writeBaseline !== undefined) throw new UsageError('--prune-baseline and --write-baseline cannot be used together');
   // --new-since holds the problems against the docs at a ref instead of a baseline.
@@ -420,7 +444,7 @@ export async function run(args, given) {
   if (opts.staged && opts.fix) throw new UsageError('--fix rewrites the working tree, so it cannot go with --staged');
   if (!changed && named === undefined && ((!affected && !files.length) || files.includes('-'))) throw new UsageError('give a file or folder; check does not read stdin');
   // budget, structure, vars and approval run only when portable-doc.json sets a budget, kinds, vars and approvals.required.
-  const unset = { budget: !options.budget && 'budget', structure: !options.kinds && 'kinds', vars: !options.vars && 'vars', approval: !options.approvals && 'approvals' };
+  const unset = unsetIn(options);
   const ran = CHECK_NAMES.filter((c) => !skip.has(c) && !unset[c]);
   // --rule runs only the checks that report a rule it names; each must run.
   const away = wanted && unreached(wanted, ran);
@@ -516,14 +540,13 @@ export async function run(args, given) {
     return each.length === 1 ? each[0] : JSON.stringify(each);
   };
   const cache = cacheFile === undefined ? null : openCache(cacheFile, settingsAll(), docs, checks.includes('links'), io);
-  // A lint row keeps the severity lint.severity gives its rule, else the rule's own (banned-words is an error).
   const rowsOf = (d, check) => {
     const fresh = (found) => RUN[check](d.file, d.doc, d.options, found);
     // lint's section rules run on the sections the cache has no problems for (counted apart from RUN's runs).
     const part = check === 'lint' ? (blocks) => lintDoc(d.file, d.doc, d.options, undefined, blocks) : undefined;
     // image-size reads the image files, whose bytes the cache does not key on.
     const work = () => (cache && check !== 'image-size' ? cache.problems(d, check, fresh, part) : fresh());
-    return (profile ? profile.time(check, d.name, work) : work()).map((p) => ({ file: d.name, check, rule: p.rule, path: p.path, message: p.message, ...(check === 'lint' && (d.options.severity?.[p.rule] ?? p.severity) ? { severity: d.options.severity?.[p.rule] ?? p.severity } : {}) }));
+    return (profile ? profile.time(check, d.name, work) : work()).map((p) => rowOf(d.name, check, p, d.options));
   };
   // --format ndjson writes each doc's problems once all its checks ran; the rest gather them all first.
   const stream = ndjson ? streamOf({ io, sources, wanted, fails, baselineFile, before: newSince ? printsAt(base, docs, checks, { ...options, mark: undefined }, wanted, sources) : null }) : null;
