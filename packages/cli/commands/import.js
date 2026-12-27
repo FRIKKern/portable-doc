@@ -264,7 +264,10 @@ ${wrappedIds(FOLDER_IDS)}
   --watch               with a folder: after importing, watch it and re-import each note as it is saved (a burst
                         within 150 ms once), one line each, file -> doc: n notices, written or unchanged; a doc
                         whose output is byte-identical is not written. A renamed note moves its doc and the links
-                        to it in the other docs; a deleted note leaves its doc, named orphaned. Ctrl-C stops, exit 0
+                        to it in the other docs; a new note gets the links the other docs already hold to it, one line
+                        each, doc: n links rewritten (not with --keep-links); a doc where a rewrite would change a
+                        value is left as it is, named on stderr. A deleted note leaves its doc, named orphaned.
+                        Ctrl-C stops, exit 0
   --prune               with --watch: a deleted note's doc is removed too
   --report              after importing, write each Markdown note's doc back as readable Markdown (front matter kept)
                         and print, by source line, each part it changes or drops, under the notice that explains
@@ -896,7 +899,18 @@ line each, \`notes/a.md -> docs/a.json: 2 notices, written\`, or \`unchanged\`
 when the doc would be byte-identical: then it is not written, so its mtime and
 git stay quiet. A renamed note moves its doc and rewrites the links to it in
 the other docs; a deleted note leaves its doc, named orphaned, and \`--prune\`
-removes it. Ctrl-C stops it with exit 0. \`--watch\` with stdout, a single file,
+removes it. A new note gets the links other notes already had to it: in each
+doc that holds one, \`./plan.md#start\` becomes \`./plan.json#start\`, one line a
+doc, \`docs/a.json: 1 link rewritten\`; \`--keep-links\` leaves them. For a renamed
+or a new note only the addresses in the other docs change, so an edit made to
+one by hand stays, though the file is laid out anew (\`1.0\` as \`1\`, \`-0\` as \`0\`,
+no byte order mark). A doc is left as it is, with a line on stderr saying why,
+when a rewrite would change a value in it (a number too long to keep exactly, a
+key twice in one object), when it is not valid JSON or UTF-8 just then, or when
+it keeps changing. In a Notion export, a link written without \`./\` to a page
+that was not there becomes a link only when its own note is saved again. Saving
+a note writes its own doc anew, over edits made to that doc by hand.
+Ctrl-C stops it with exit 0. \`--watch\` with stdout, a single file,
 \`--check\`, \`--report\` or \`--json\` is a usage error.
 
 \`import notes.md --report\` says what a note would not survive: it imports as
