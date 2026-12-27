@@ -1,6 +1,6 @@
 {
   "repo": "FRIKKern/barkpark",
-  "commit": "c94a3d8adde082a983b4105d26308d80ec7ef41f",
+  "commit": "883c375f2bd8b2e9614f8a11589d50d0dd44fca0",
   "path": "api/priv/portable_doc",
   "license": "Apache-2.0",
   "files": {
@@ -189,7 +189,7 @@
     "files": {
       ".gitignore": "31cee89aa49f4b27098c5bb7e6817132413059c8baaba198c3c69fce5c45ff93",
       "EMBED-CONTRACT.md": "5a65dbeefe0246993b945ca034a176e18ecf1dda5a646c7eaa0c0d381489da9c",
-      "LICENSE": "cb2e26cecee438bcdee6b09e1e9b2df2187750996ddd69d85e12eb652e198ca2",
+      "LICENSE": "0ab30f73fad824cfd6b7402cf49f6b18409b5420edd5e34b328f0e0ff780f683",
       "README.md": "9ef00c36fd017ce1df6f0cbf95acf86ae582b21fc1be26dc015b42a52e7dabde",
       "THIRD-PARTY-NOTICES.txt": "4a5b8db1b79be6d9c707a2b90d8a74f7956190a30ae7382e3d3c590bfb109ea3",
       "contract.d.ts": "310f48cb151083fa42e1e2c59ede5dcb0faa70f68eeb01cd0bd67b3b0830b9a9",
