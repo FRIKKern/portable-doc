@@ -10,10 +10,30 @@ const words = (value) => ({ type: 'paragraph', content: [{ type: 'text', value }
 const clean = { blocks: [words('Boats leave at noon.')] };
 const noAlt = { blocks: [{ type: 'image', src: 'https://example.com/harbour.png' }] };
 
-/** watch over a temp folder holding `docs`, with a fake watcher and a fake clock: no timers, no real file events. */
-async function harness(docs) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'watch-command-'));
-  for (const [name, doc] of Object.entries(docs)) fs.writeFileSync(path.join(dir, name), JSON.stringify(doc));
+/** Write `docs` (name to JSON value, or bytes) under `dir`. */
+function put(dir, docs) {
+  for (const [name, doc] of Object.entries(docs)) {
+    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    fs.writeFileSync(path.join(dir, name), Buffer.isBuffer(doc) ? doc : JSON.stringify(doc));
+  }
+}
+
+/** Run `fn` with `dir` as the working folder, where the portable-doc.json search starts. */
+async function from(dir, fn) {
+  const back = process.cwd();
+  process.chdir(dir);
+  try {
+    return await fn();
+  } finally {
+    process.chdir(back);
+  }
+}
+
+/** watch over a temp folder holding `docs`, with a fake watcher and a fake clock: no timers, no real file events. The folder is a git root and the working folder, so with `opts` {} its own portable-doc.json is read. */
+async function harness(docs, opts = { noConfig: true }) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'watch-command-')));
+  fs.mkdirSync(path.join(dir, '.git'));
+  put(dir, docs);
   const out = [];
   const timers = new Map();
   let next = 1;
@@ -32,14 +52,17 @@ async function harness(docs) {
   let stop;
   const stopped = new Promise((resolve) => (stop = resolve));
   const io = { stdout: (t) => void out.push(t), stderr() {} };
-  const done = watchFolder(dir, { noConfig: true }, io, { watch, clock, stopped });
-  await ready;
+  const done = await from(dir, async () => {
+    const running = watchFolder(dir, opts, io, { watch, clock, stopped });
+    await Promise.race([ready, running]); // a usage error rejects before it watches
+    return { running };
+  });
   return {
     dir,
     out,
     /** Write a doc and send its change event, as an editor's save does. */
     save(name, doc) {
-      fs.writeFileSync(path.join(dir, name), JSON.stringify(doc));
+      put(dir, { [name]: doc });
       listener('change', name);
     },
     event: (name) => listener('rename', name),
@@ -52,7 +75,7 @@ async function harness(docs) {
     },
     async end() {
       stop();
-      const code = await done;
+      const code = await done.running;
       fs.rmSync(dir, { recursive: true });
       return { code, closed };
     },
@@ -113,4 +136,117 @@ test('watch takes one folder and not stdin', async () => {
   fs.writeFileSync(file, JSON.stringify(clean));
   assert.equal(await main(['watch', file], io), 2);
   fs.rmSync(path.dirname(file), { recursive: true });
+});
+
+// watch reads portable-doc.json as check does: for the same settings, the same problems.
+
+/** What check --json prints for the docs under `dir`, run from there with `args`. */
+async function checkRows(dir, args = []) {
+  let stdout = '';
+  let stderr = '';
+  const io = { stdout: (t) => void (stdout += t), stderr: (t) => void (stderr += t), stdinIsTTY: true, stdoutIsTTY: false };
+  const status = await from(dir, () => main(['check', dir, '--json', ...args], io));
+  assert.ok(status === 0 || status === 1, stderr);
+  return JSON.parse(stdout);
+}
+const sorted = (rows) => rows.map((r) => JSON.stringify(r)).sort();
+/** The problem rows watch --json printed. */
+const watched = (out) => out.map((t) => JSON.parse(t)).flatMap((l) => l.problems);
+
+const tagged = (tag) => ({ meta: { tags: [tag] }, blocks: [words('Boats leave at noon.')] });
+const linked = (href) => ({ blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'Read the ' }, { type: 'link', href, children: [{ type: 'text', value: 'harbour guide' }] }, { type: 'text', value: '.' }] }] });
+const cited = (key) => ({ blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'Tides turn at one ' }, { type: 'code', value: `[@${key}]` }, { type: 'text', value: '.' }] }] });
+/** The first bytes of a PNG: its signature and an IHDR chunk with the width and height. */
+function png(width, height) {
+  const b = Buffer.alloc(33);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
+  b.writeUInt32BE(13, 8);
+  b.write('IHDR', 12, 'ascii');
+  b.writeUInt32BE(width, 16);
+  b.writeUInt32BE(height, 20);
+  return b;
+}
+
+test('watch names a tag outside lint.tags as one problem, and says clean now only once it is mended', async () => {
+  const w = await harness({ 'portable-doc.json': { lint: { tags: ['ops'] } }, 'guide.json': tagged('ops') }, {});
+  assert.deepEqual(w.out, ['total: 0 problems in 0 of 1 doc\n']);
+  w.out.length = 0;
+  const guide = path.join(w.dir, 'guide.json');
+
+  w.save('guide.json', tagged('billing'));
+  await w.tick();
+  assert.equal(w.out.length, 1, 'the save prints');
+  const [problem, total, ...rest] = w.out[0].split('\n');
+  assert.ok(problem.startsWith(`${guide}: lint tag-unknown at /meta/tags/0: the tag billing is not in lint.tags`), problem);
+  assert.equal(total, 'total: 1 problem in 1 of 1 doc');
+  assert.deepEqual(rest, ['']);
+  w.out.length = 0;
+
+  w.save('guide.json', tagged('ops'));
+  await w.tick();
+  assert.deepEqual(w.out, [`${guide}: clean now\ntotal: 0 problems in 0 of 1 doc\n`]);
+  assert.equal((await w.end()).code, 0);
+});
+
+test('watch names a doc that grew over the budget', async () => {
+  const w = await harness({ 'portable-doc.json': { budget: { docWords: 3 } }, 'guide.json': { blocks: [words('Boats leave.')] } }, {});
+  assert.deepEqual(w.out, ['total: 0 problems in 0 of 1 doc\n']);
+  w.out.length = 0;
+  w.save('guide.json', clean);
+  await w.tick();
+  assert.deepEqual(w.out, [`${path.join(w.dir, 'guide.json')}: budget doc-words at (root): the doc has 4 words, over the budget of 3 (docWords)\ntotal: 1 problem in 1 of 1 doc\n`]);
+  assert.equal((await w.end()).code, 0);
+});
+
+test('watch without such settings, or with --no-config, finds what it found before', async () => {
+  const docs = { 'tagged.json': tagged('billing'), 'guide.json': noAlt };
+  for (const [config, opts] of [[{}, {}], [{ lint: { tags: ['ops'] }, budget: { docWords: 3 } }, { noConfig: true }]]) {
+    const w = await harness({ ...docs, 'portable-doc.json': config }, opts);
+    assert.deepEqual(w.out, [`${path.join(w.dir, 'guide.json')}: lint image-alt at /blocks/0: the image has no alt text; say what it shows in alt\ntotal: 1 problem in 1 of 2 docs\n`]);
+    assert.equal((await w.end()).code, 0);
+  }
+});
+
+// Each setting, docs that show it, and the rules check then finds.
+const SETTINGS = [
+  ['lint.tags', { lint: { tags: ['ops'] } }, { 'a.json': tagged('billing') }, ['tag-unknown']],
+  ['lint.domains', { lint: { domains: ['example.com'] } }, { 'a.json': linked('https://example.org/guide') }, ['link-domain']],
+  ['lint.allowHosts', { lint: { allowHosts: ['build.internal'] } }, { 'a.json': linked('https://build.internal/') }, []],
+  ['lint.dateFormat', { lint: { dateFormat: 'iso' } }, { 'a.json': { blocks: [words('The ferry sails on 25/12/2026 at noon.')] } }, ['date-format']],
+  ['lint.bannedWords, an error', { lint: { bannedWords: [{ word: 'Project Falcon' }] } }, { 'a.json': { blocks: [words('Project Falcon sails at noon.')] } }, ['banned-words']],
+  ['budget', { budget: { docWords: 3 } }, { 'a.json': clean }, ['doc-words']],
+  ['references', { references: 'refs.json' }, { 'refs.json': { blocks: [{ ...words('Smith on tides.'), id: 'smith' }] }, 'a.json': cited('jones'), 'b.json': cited('smith') }, ['missing']],
+  ['kinds', { kinds: { rfc: { match: 'rfcs/**', sections: [{ heading: 'Problem' }] } } }, { 'rfcs/a.json': clean }, ['missing-section']],
+  ['vars', { vars: { product: 'Acme' } }, { 'a.json': { blocks: [words('Boats leave {{harbour}} at noon.')] } }, ['unknown-var']],
+  ['approvals', { approvals: { required: ['legal/**'] } }, { 'legal/a.json': clean }, ['unapproved']],
+  ['a local image off its size', {}, { 'harbour.png': png(400, 300), 'a.json': { blocks: [{ type: 'image', src: './harbour.png', alt: 'The harbour at dawn', width: 400, height: 400 }] } }, ['image-ratio']],
+  ["a subfolder's own portable-doc.json", { budget: { docWords: 100 } }, { 'a.json': clean, 'api/portable-doc.json': { budget: { docWords: 3 }, exclude: ['old/**'] }, 'api/b.json': clean, 'api/old/c.json': clean }, ['doc-words']],
+];
+
+for (const [name, config, docs, rules] of SETTINGS) {
+  test(`watch finds the problems check finds: ${name}`, async () => {
+    const w = await harness({ 'portable-doc.json': config, ...docs }, { json: true });
+    const expected = await checkRows(w.dir);
+    assert.deepEqual(expected.map((r) => r.rule), rules, 'check finds what the doc was made to show');
+    assert.deepEqual(sorted(watched(w.out)), sorted(expected));
+    assert.equal((await w.end()).code, 0);
+  });
+}
+
+test("watch leaves a saved doc out when its subfolder's own portable-doc.json excludes it", async () => {
+  const w = await harness({ 'a.json': clean, 'api/portable-doc.json': { exclude: ['old/**'] }, 'api/old/c.json': clean }, {});
+  assert.deepEqual(w.out, ['total: 0 problems in 0 of 1 doc\n']);
+  w.out.length = 0;
+  w.save(path.join('api', 'old', 'c.json'), noAlt);
+  await w.tick();
+  assert.deepEqual(w.out, []);
+  assert.equal((await w.end()).code, 0);
+});
+
+test('watch --skip takes the checks check --skip takes', async () => {
+  const docs = { 'portable-doc.json': { budget: { docWords: 3 }, vars: { product: 'Acme' } }, 'a.json': { blocks: [words('Boats leave {{harbour}} at noon.')] } };
+  const w = await harness(docs, { json: true, skip: 'vars' });
+  assert.deepEqual(sorted(watched(w.out)), sorted(await checkRows(w.dir, ['--skip', 'vars'])));
+  assert.deepEqual(watched(w.out).map((r) => r.rule), ['doc-words']);
+  assert.equal((await w.end()).code, 0);
 });
