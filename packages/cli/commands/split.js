@@ -24,8 +24,9 @@ Cuts the doc's top-level blocks at each heading of the level and writes one doc 
 NN-<slug of the heading>.json; blocks before the first heading go to 00-intro.json. Each part keeps
 the doc's other keys, and its title is the doc's title and the heading's text. One line per file.
 A #link whose heading or block went to another part becomes ./NN-<slug>.json#<its anchor there>, and
-one whose anchor changes in its own part follows it; one line each on stderr: <part>: <path>: link
-<old> -> <new>.
+one whose anchor changes in its own part follows it. A relative image or file link (./img/a.png) is
+rewritten to name the same file from the folder; a doc read from stdin keeps its own. One line each on
+stderr: <part>: <path>: link <old> -> <new>.
   -o, --output <folder>   the folder to write into, created if missing
   --level <n>             the heading level to cut at, 1 to 6 (default 2)
   --max-words <n>         group consecutive sections into parts of at most n words, counted as
@@ -93,7 +94,7 @@ export async function run(args, io) {
   const sized = budget === null ? null : sizedParts(blocks, level, budget);
   for (const o of sized?.over ?? []) io.stderr(`${input.name}: ${shown(o.heading === null ? 'the intro' : `"${o.heading}"`)} has ${o.words} words, over the ${budget}-word budget, and no subheading to cut at; kept whole as one part\n`);
   const out = partFiles({ title, ...rest, blocks }, level, folder, sized?.parts);
-  const moved = opts.keepLinks ? [] : relinkParts(blocks, out);
+  const moved = opts.keepLinks ? [] : relinkParts(blocks, out, files[0] === undefined || files[0] === '-' ? null : files[0]);
   if (opts.index) out.push({ file: path.join(folder, 'index.json'), doc: indexDoc(typeof title === 'string' ? title.trim() : '', out) });
   if (files[0] !== undefined && files[0] !== '-' && out.some((o) => sameFile(files[0], o.file))) throw new UsageError('a part would overwrite the input file');
   if (opts.dryRun) {

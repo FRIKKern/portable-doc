@@ -34,7 +34,9 @@ A folder gives every .json under it, sorted by name, leaving out the
 index.json split --index writes (one line on stderr). A block id (nested ones too) already used by an earlier block gets -2, -3,
 and so on; each rename is one line on stderr: <file>: <path>: id <old> -> <new>. A link from one input
 to another (b.json, b.json#setup) or to its own #name becomes that place's #anchor in the merged doc
-(a bare file: its --headings heading, else its first block); one line each: <file>: <path>: link <old> -> <new>.
+(a bare file: its --headings heading, else its first block); any other relative image or file link is
+rewritten to name the same file from the -o file's folder, and left as written on stdout or from stdin.
+One line each: <file>: <path>: link <old> -> <new>.
   -o, --output <file>   write the doc to this file, not stdout; never one of the inputs
   --title <t>           the merged doc's title, in place of the first doc's
   --headings            put a heading above each input's blocks: its title, else its file name
@@ -157,8 +159,8 @@ async function readDocs(files, io) {
   return docs;
 }
 
-/** `docs` joined in order, each block id free, each link between them relinked: { blocks, parts, renames, held, relinks, used }. */
-function join(docs, opts, level) {
+/** `docs` joined in order, each block id free, each link between them relinked, each other relative address written for `output` (null: stdout): { blocks, parts, renames, held, relinks, used }. */
+function join(docs, opts, level, output) {
   const used = new Set();
   const renames = [];
   const held = [];
@@ -177,7 +179,7 @@ function join(docs, opts, level) {
     parts.push({ name: partName(file, doc, first, i), first });
     for (const b of list) blocks.push(b);
   }
-  const relinks = inputs ? relinkInputs(blocks, inputs) : [];
+  const relinks = inputs ? relinkInputs(blocks, inputs, output) : [];
   return { blocks, parts, renames, held, relinks, used };
 }
 
@@ -185,7 +187,7 @@ function join(docs, opts, level) {
 export function topicDoc(docs, tag, opts, { level, depth, output }) {
   const parts = topicParts(docs, tag, { withSections: opts.sections, byDate: opts.byDate });
   if (!parts.length) return null;
-  const joined = join(parts, { ...opts, headings: true }, level);
+  const joined = join(parts, { ...opts, headings: true }, level, output);
   // Each part's heading links back to the doc it came from.
   for (const [i, p] of joined.parts.entries()) if (p.first) p.first.content[0].marks = [{ type: 'link', href: backHref(output, parts[i].file) }];
   const blocks = joined.blocks;
@@ -254,7 +256,7 @@ export async function run(args, io) {
   const docs = await readDocs(files, io);
   if (typeof docs === 'number') return docs;
   if (topics) return writeTopics(docs, opts, { level, depth, output }, io);
-  const { blocks, parts, renames, held, relinks, used } = join(docs, opts, level);
+  const { blocks, parts, renames, held, relinks, used } = join(docs, opts, level, output);
   // The title page and toc come after relinking, so their #anchors are left as written.
   if (opts.titlePage !== undefined) {
     const [h1, list] = titlePage(opts.titlePage.trim(), parts, blocks, used);
