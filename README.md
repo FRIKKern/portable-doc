@@ -56,9 +56,9 @@ The [specification](SPEC.md) defines the blocks. [Conformance reports](conforman
 ## What happened
 
 <!-- timeline:start -->
-- **Today** · 12 changes · RESULT_ID: O1-PD-CRON-SPEED-01 A crontab of 100,000 jobs is read in about half the time, with the same words hidden ([#3766](https://github.com/FRIKKern/portable-doc/pull/3766))
-- **Yesterday** · 1 change · docs(news): the day 2026-12-22 ([#3750](https://github.com/FRIKKern/portable-doc/pull/3750))
-- **This week** · 48 changes, 1 milestone closed · Every import that hides something hides a key by its shape ([#3745](https://github.com/FRIKKern/portable-doc/pull/3745))
+- **Today** · 1 change · docs(news): the day 2026-12-26 ([#3786](https://github.com/FRIKKern/portable-doc/pull/3786))
+- **Yesterday** · 1 change · docs(news): the day 2026-12-25 ([#3782](https://github.com/FRIKKern/portable-doc/pull/3782))
+- **This week** · 71 changes, 1 milestone closed · An .xlsx import keeps a listed currency or unit a cell shows ([#3781](https://github.com/FRIKKern/portable-doc/pull/3781))
 - **Last week** · 504 changes, 3 milestones closed
 - **This month** · 1315 changes, 1 milestone closed
 - **Last month** · 477 changes, 101 milestones closed
