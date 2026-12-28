@@ -65,9 +65,8 @@ function encode(nodes, legacy = false) {
   const walk = (list, depth) => {
     for (const n of list) {
       const code = n.type === 'code' || (Array.isArray(n.marks) && n.marks.some((m) => (m?.type ?? m) === 'code'));
-      const leaf = leafKey(n);
-      const opaque = !legacy && (code || (leaf && machine(n[leaf])));
-      const key = opaque ? null : leaf;
+      const opaque = !legacy && code;
+      const key = opaque ? null : leafKey(n);
       if (key && Object.keys(n).length === 2) {
         tokens.push({ text: n[key] });
         continue;
@@ -93,12 +92,13 @@ function encode(nodes, legacy = false) {
 /** Each text a reader sees in `doc`: [{ pointer, note, tokens, nodesById }], in reading order. */
 export function extract(doc) {
   const units = [];
-  // Reserve the old XLIFF numbers in reading order, even for a skipped date or address.
+  // The texts export always gave keep their XLIFF numbers, and are given whatever they hold: a date or
+  // number among them may be translated in an older file. Only the newer fields leave those out.
   let number = 0;
   const plain = (value, pointer, note, existing = false) => {
     if (!value.trim()) return;
     const id = existing ? ++number : undefined;
-    if (!machine(value)) units.push({ pointer, note, tokens: [{ text: value }], nodesById: new Map(), plain: true, id });
+    if (existing || !machine(value)) units.push({ pointer, note, tokens: [{ text: value }], nodesById: new Map(), plain: true, id });
   };
   const walk = (node, at, type, field, rowKeys) => {
     const column = type === 'table' && field === 'columns';
@@ -304,7 +304,7 @@ export function applyStrings(doc, file, lang) {
     try {
       const source = file.tokens(entry.source);
       let encoding = u;
-      // An older file may wrap inline code or a date instead of using a placeholder.
+      // An older file may wrap inline code instead of using a placeholder.
       if (!sameTokens(source, u.tokens)) {
         encoding = u.nodes && encode(u.nodes, true);
         if (!encoding || !sameTokens(source, encoding.tokens)) { stale.push(u.pointer); continue; }

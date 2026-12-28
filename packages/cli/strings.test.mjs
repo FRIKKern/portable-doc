@@ -187,7 +187,7 @@ test('strings distinguishes reader labels and cells from keys, addresses, dates 
   const out = await call(['strings', 'export', at('fields.json'), '--to', 'nb']);
   assert.equal(out.status, 0, out.stderr);
   assert.deepEqual([...out.stdout.matchAll(/<source>(.*?)<\/source>/g)].map((m) => m[1]), [
-    'Read', 'Ranger', 'Editor', 'Tip', 'First', 'Hint', 'Next', 'Trail', 'Camp', 'Place', 'Hill', 'Name', 'Lake', 'Path', 'Plan', 'Stop', 'End', 'Sailor',
+    'Read', 'Ranger', 'Editor', 'Tip', 'First', 'Hint', 'Next', 'Trail', 'Camp', 'Place', 'Hill', 'Name', 'Lake', 'Path', 'Plan', 'Stop', '2025-01-01', 'End', 'Sailor',
   ]);
   assert.ok(out.stdout.includes('name="/blocks/7/rows/0/a~1b~0"'));
   assert.ok(out.stdout.includes('id="u4" name="/blocks/13/text"'));
@@ -214,4 +214,29 @@ test('old PO placeholders still import when code is protected and a typed column
   const result = JSON.parse(back.stdout);
   assert.deepEqual(result.blocks[0].content, [{ type: 'text', value: 'Bruk ' }, code]);
   assert.equal(result.blocks[1].columns[0].text, 'By');
+});
+
+test('a number in a sentence and a date heading are still exported, and an older file still translates them', async () => {
+  const two = { type: 'text', value: '2', marks: ['strong'] };
+  const blocks = [
+    { type: 'paragraph', content: [{ type: 'text', value: 'Bring ' }, two, { type: 'text', value: ' lamps' }] },
+    { type: 'heading', text: '2025-01-01' },
+    { type: 'byline', items: ['2025-01-01'] },
+  ];
+  fs.writeFileSync(at('numbers.json'), JSON.stringify({ blocks }));
+  const out = await call(['strings', 'export', at('numbers.json'), '--to', 'nb', '--format', 'po']);
+  assert.equal(out.status, 0, out.stderr);
+  assert.ok(out.stdout.includes('msgid "Bring <1>2</1> lamps"'));
+  assert.ok(out.stdout.includes('msgctxt "/blocks/1/text"\nmsgid "2025-01-01"'));
+  assert.ok(!out.stdout.includes('/blocks/2/'));
+  fs.writeFileSync(at('numbers.po'), [
+    'msgctxt "/blocks/0/content"\nmsgid "Bring <1>2</1> lamps"\nmsgstr "Ta med <1>2</1> lamper"',
+    'msgctxt "/blocks/1/text"\nmsgid "2025-01-01"\nmsgstr "1. januar 2025"',
+  ].join('\n\n'));
+  const back = await call(['strings', 'import', at('numbers.json'), at('numbers.po'), '--to', 'nb']);
+  assert.equal(back.status, 0, back.stderr);
+  assert.equal(back.stderr, '');
+  const result = JSON.parse(back.stdout);
+  assert.deepEqual(result.blocks[0].content, [{ type: 'text', value: 'Ta med ' }, two, { type: 'text', value: ' lamper' }]);
+  assert.equal(result.blocks[1].text, '1. januar 2025');
 });
