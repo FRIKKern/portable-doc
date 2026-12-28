@@ -12,6 +12,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { runFolder } from './commands/import.js';
 import { main } from './index.js';
+import { lossyAt } from './json.js';
 import { addresses } from './link-list.js';
 
 const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
@@ -277,6 +278,9 @@ test('in a Notion export the link names the doc the note gets there', async () =
 /** `text`, a doc as import wrote it, with one more top field, `field` as raw JSON text. */
 const withField = (text, field) => text.replace(/^\{/, `{\n  ${field},`);
 
+// A full-width a: another file than a on every disk, though import takes the two names for one (entryWriter).
+const TWIN = '\uff41';
+
 /** a.md linking to b.md (there) and plan.md (not there), and what each of the two watch passes that rewrite a.json does. */
 const LINKED = { 'a.md': '# A\n\n[B](./b.md) and [Plan](./plan.md).\n', 'b.md': '# B\n' };
 const PASSES = {
@@ -395,7 +399,111 @@ for (const [pass, { step, links }] of Object.entries(PASSES)) {
     assert.equal(fs.existsSync(file), false);
     assert.equal(await h.end(), 0);
   });
+
+  test(`${pass}: a doc whose note has changed its ending gets its links, and no line names two files`, async () => {
+    for (const apart of [false, true]) {
+      const h = await harness(LINKED);
+      h.err.length = 0;
+      fs.renameSync(h.note('a.md'), h.note('a.markdown'));
+      h.event('a.md', 'rename');
+      if (apart) await h.tick(); // the old name gone in one batch, the new one there in the next
+      h.event('a.markdown', 'rename');
+      await h.tick();
+      await step(h);
+      assert.equal(linkTo(h.read('a.json')), links);
+      assert.deepEqual(h.err, []);
+      // Back under its first name, it is still the doc's own note.
+      fs.renameSync(h.note('a.markdown'), h.note('a.md'));
+      h.event('a.markdown', 'rename');
+      h.event('a.md', 'rename');
+      await h.tick();
+      await h.save({ 'a.md': '# A\n\nBack.\n' });
+      assert.match(JSON.stringify(h.read('a.json')), /Back\./);
+      assert.deepEqual(h.err, []);
+      assert.equal(await h.end(), 0);
+    }
+  });
+
+  test(`${pass}: one note under two names, as a change of case leaves it on some disks, gets its links with no line of two files`, async () => {
+    const h = await harness({ [TWIN + '.md']: LINKED['a.md'], 'b.md': LINKED['b.md'] });
+    // Hard links stand in for the two names, so this runs on every disk.
+    fs.linkSync(h.note(`${TWIN}.md`), h.note('a.md'));
+    h.event('a.md', 'rename');
+    await h.tick();
+    fs.linkSync(h.doc(`${TWIN}.json`), h.doc('a.json'));
+    h.err.length = 0;
+    await step(h);
+    assert.equal(linkTo(h.read('a.json')), links);
+    assert.equal(linkTo(h.read(`${TWIN}.json`)), links);
+    assert.deepEqual(h.err, []);
+    assert.equal(await h.end(), 0);
+  });
+
+  test(`${pass}: two notes whose docs share a name are still kept apart, and neither writes over the other's`, async () => {
+    const h = await harness({ ...LINKED, [`${TWIN}.md`]: '# Other\n\n[B](./b.md) and [Plan](./plan.md).\n' });
+    assert.ok(h.err.some((line) => line.startsWith(`${h.doc(`${TWIN}.json`)}: `) && line.includes('two files in the archive share this name')), h.err.join(''));
+    assert.equal(fs.existsSync(h.doc(`${TWIN}.json`)), false);
+    // A doc is there all the same, put there by hand: it is not the refused note's to rewrite.
+    const mine = JSON.stringify({ title: 'Mine', ...h.read('a.json') });
+    fs.writeFileSync(h.doc(`${TWIN}.json`), mine);
+    // A second note for a.json, the first one still there, is left out.
+    const before = fs.readFileSync(h.doc('a.json'), 'utf8');
+    h.err.length = 0;
+    await h.save({ 'a.markdown': '# Another\n' });
+    assert.deepEqual(h.err, [`${h.note('a.markdown')} and ${h.note('a.md')} would both write ${h.doc('a.json')}; left out\n`]);
+    assert.equal(fs.readFileSync(h.doc('a.json'), 'utf8'), before);
+    h.err.length = 0;
+    await step(h);
+    assert.equal(linkTo(h.read('a.json')), links);
+    assert.equal(fs.readFileSync(h.doc(`${TWIN}.json`), 'utf8'), mine);
+    assert.equal(h.err.length, 1, h.err.join(''));
+    assert.ok(h.err[0].startsWith(`${h.doc(`${TWIN}.json`)}: `) && h.err[0].includes('two files in the archive share this name'), h.err[0]);
+    assert.equal(await h.end(), 0);
+  });
+
+  test(`${pass}: a doc with a very long text gets its links, and is still left as it is when a rewrite would change a value after it`, async () => {
+    // Over 20 MB each, made here: plain characters, as in a pasted image, and escapes all through.
+    for (const long of ['x'.repeat(20_000_000), '\\"x'.repeat(7_000_000)]) {
+      for (const [after, why] of [
+        [''],
+        [',\n  "nr": 1234567890123456789', 'line 3, column 9: the number 1234567890123456789 cannot be kept exactly'],
+        [',\n  "nr": 1,\n  "nr": 2', 'line 4, column 3: the key "nr" appears twice in one object'],
+      ]) {
+        const h = await harness(LINKED);
+        const file = h.doc('a.json');
+        const mine = withField(fs.readFileSync(file, 'utf8'), `"sak": "${long}"${after}`);
+        fs.writeFileSync(file, mine);
+        h.err.length = 0;
+        await step(h);
+        const now = fs.readFileSync(file, 'utf8');
+        // assert.ok, so a failure does not print the text.
+        if (why) {
+          assert.ok(now === mine, 'every byte kept');
+          assert.equal(h.err.length, 1, h.err.join(''));
+          assert.ok(h.err[0].startsWith(`${file}: 1 link not rewritten: left as it is, as a rewrite would change a value at ${why}`), h.err[0]);
+        } else {
+          assert.equal(linkTo(JSON.parse(now)), links);
+          assert.ok(JSON.parse(now).sak === JSON.parse(mine).sak, 'the long text kept');
+          assert.deepEqual(h.err, []);
+        }
+        assert.equal(await h.end(), 0);
+      }
+    }
+  });
 }
+
+test('lossyAt reads a string to its own closing quote, whatever it holds', () => {
+  for (const text of ['""', '"\\\\"', String.raw`{"a\\":1,"a\"":2}`, String.raw`{"s":"{\"x\":1,\"x\":2,\"n\":1234567890123456789}"}`, String.raw`["\\\"",{"x":1},{"x":2}]`]) assert.equal(lossyAt(text), null, text);
+  for (const [text, column, what] of [
+    [String.raw`{"\u0061":1,"a":2}`, 13, 'the key "a" appears twice'],
+    [String.raw`{"s":"\\","n":1234567890123456789}`, 15, 'the number 1234567890123456789 cannot be kept exactly'],
+    [String.raw`{"s":"\"","s":1}`, 11, 'the key "s" appears twice'],
+  ]) {
+    const lossy = lossyAt(text);
+    assert.deepEqual([lossy?.line, lossy?.column], [1, column], text);
+    assert.ok(lossy.message.startsWith(what), lossy.message);
+  }
+});
 
 async function call(args) {
   const r = { stdout: '', stderr: '' };
