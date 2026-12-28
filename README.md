@@ -45,21 +45,20 @@ The [specification](SPEC.md) defines the blocks. [Conformance reports](conforman
 ## News
 
 <!-- news:start -->
+**Sunday 27 December.** The paper editor, which is copied here from Barkpark, came in three times on Sunday. Table buttons act where you stand, a block you turn or move keeps your cursor in place, and a picture lands beside its list item or the page says why not. An app that shows the editor can be asked for the same upload twice. Nothing changed in the format, the imports or the exports. [The full day](docs/news/2026-12-27.md)
+- **The paper editor:** Tables, blocks and pictures behave as in Barkpark’s main, and the editor’s contract goes from 1.27.0 to 1.29.0. ([#3785](https://github.com/FRIKKern/portable-doc/pull/3785), [#3787](https://github.com/FRIKKern/portable-doc/pull/3787), [#3789](https://github.com/FRIKKern/portable-doc/pull/3789))
+- **News:** Open the recap for 26 December from the project front page. ([#3786](https://github.com/FRIKKern/portable-doc/pull/3786))
+
 **Saturday 26 December.** A quiet Saturday with two merges. A sync from Barkpark added one name to the list of editor calls that its Studio uses, and Friday’s recap reached the README. Nothing changed in the format, the imports or the exports. [The full day](docs/news/2026-12-26.md)
 - **Barkpark sync and news:** The list of editor calls is up to date with Barkpark, and the recap for 25 December can be opened from the project front page. ([#3783](https://github.com/FRIKKern/portable-doc/pull/3783), [#3782](https://github.com/FRIKKern/portable-doc/pull/3782))
-
-**Friday 25 December.** Word, LibreOffice and Excel files now come in closer to what you see when you open them. A numbered list goes on with the right number, equations and raised text are kept, a time reads 13:30 and not 0.5625, and a number keeps a common currency or unit. A CSV split at semicolons, as Excel saves it in Norwegian, comes in with its columns. [The full day](docs/news/2026-12-25.md)
-- **Word and LibreOffice:** Numbers, equations, raised text, quotes, checklists and links are read, and an .odt you export keeps the space after a bold word. ([#3778](https://github.com/FRIKKern/portable-doc/pull/3778), [#3773](https://github.com/FRIKKern/portable-doc/pull/3773))
-- **Excel and CSV:** The sheets left out are named, times, dates and seconds come in as shown, common currencies and units stay, and a CSV can be split at semicolons. ([#3779](https://github.com/FRIKKern/portable-doc/pull/3779), [#3780](https://github.com/FRIKKern/portable-doc/pull/3780), [#3781](https://github.com/FRIKKern/portable-doc/pull/3781), [#3777](https://github.com/FRIKKern/portable-doc/pull/3777))
-- **Barkpark sync and news:** The paper editor’s undo that leaves other people’s words alone came in, and Thursday’s recap reached the README. ([#3771](https://github.com/FRIKKern/portable-doc/pull/3771), [#3772](https://github.com/FRIKKern/portable-doc/pull/3772), [#3767](https://github.com/FRIKKern/portable-doc/pull/3767))
 <!-- news:end -->
 
 ## What happened
 
 <!-- timeline:start -->
-- **Today** · 12 changes · RESULT_ID: O1-PD-CRON-SPEED-01 A crontab of 100,000 jobs is read in about half the time, with the same words hidden ([#3766](https://github.com/FRIKKern/portable-doc/pull/3766))
-- **Yesterday** · 1 change · docs(news): the day 2026-12-22 ([#3750](https://github.com/FRIKKern/portable-doc/pull/3750))
-- **This week** · 48 changes, 1 milestone closed · Every import that hides something hides a key by its shape ([#3745](https://github.com/FRIKKern/portable-doc/pull/3745))
+- **Today** · 1 change · docs(news): the day 2026-12-26 ([#3786](https://github.com/FRIKKern/portable-doc/pull/3786))
+- **Yesterday** · 1 change · docs(news): the day 2026-12-25 ([#3782](https://github.com/FRIKKern/portable-doc/pull/3782))
+- **This week** · 71 changes, 1 milestone closed · An .xlsx import keeps a listed currency or unit a cell shows ([#3781](https://github.com/FRIKKern/portable-doc/pull/3781))
 - **Last week** · 504 changes, 3 milestones closed
 - **This month** · 1315 changes, 1 milestone closed
 - **Last month** · 477 changes, 101 milestones closed
