@@ -264,7 +264,10 @@ ${wrappedIds(FOLDER_IDS)}
   --watch               with a folder: after importing, watch it and re-import each note as it is saved (a burst
                         within 150 ms once), one line each, file -> doc: n notices, written or unchanged; a doc
                         whose output is byte-identical is not written. A renamed note moves its doc and the links
-                        to it in the other docs; a deleted note leaves its doc, named orphaned. Ctrl-C stops, exit 0
+                        to it in the other docs; a new note gets the links the other docs already hold to it, one line
+                        each, doc: n links rewritten (not with --keep-links); a doc where a rewrite would change a
+                        value is left as it is, named on stderr. A deleted note leaves its doc, named orphaned.
+                        Ctrl-C stops, exit 0
   --prune               with --watch: a deleted note's doc is removed too
   --report              after importing, write each Markdown note's doc back as readable Markdown (front matter kept)
                         and print, by source line, each part it changes or drops, under the notice that explains
@@ -521,15 +524,18 @@ export async function runFolder(folder, outFolder, opts, io, hooks = {}) {
     return { ...out, pictures: outImages(out.doc, out.notices, target(note), opts) };
   };
   // A note's doc and its images written beside it, each through one entryWriter (inside-folder.js): only inside -o,
-  // never through a symlink out of it, never one file over another's; a failure as { kind, message }.
+  // never through a symlink out of it, never one file over another's; a failure as { kind, message }. With `relinked`
+  // the doc is what its file holds, new addresses in it (watch): then the name may still be the one the note had before
+  // (x.md, now x.markdown), or its other name for the same file (a change of case), but never another note's.
   const put = entryWriter(outFolder);
   const rel = (file) => path.relative(outFolder, file).split(path.sep).join('/');
-  const save = (note, { doc, images, pictures }) => {
+  const save = (note, { doc, images, pictures }, relinked = false) => {
     const owner = `note:${note}`;
+    const yields = (had) => relinked && had.startsWith('note:') && (!notes.includes(had.slice(5)) || sameFile(had.slice(5), note));
     try {
       // A note's own name may start with a dot (.draft.md); hidden folders are never listed as notes.
       const own = { hidden: true };
-      put(rel(target(note)), jsonText(doc), owner, own);
+      put(rel(target(note)), jsonText(doc), owner, { ...own, yields });
       for (const { name, data } of images ?? []) put(rel(path.join(path.dirname(target(note)), name)), data, owner, own);
       // Named by their bytes, so two notes may write the same one: the same bytes pass.
       for (const { name, data } of pictures ?? []) put(rel(path.join(path.dirname(target(note)), name)), data, 'data-image', own);
@@ -896,7 +902,18 @@ line each, \`notes/a.md -> docs/a.json: 2 notices, written\`, or \`unchanged\`
 when the doc would be byte-identical: then it is not written, so its mtime and
 git stay quiet. A renamed note moves its doc and rewrites the links to it in
 the other docs; a deleted note leaves its doc, named orphaned, and \`--prune\`
-removes it. Ctrl-C stops it with exit 0. \`--watch\` with stdout, a single file,
+removes it. A new note gets the links other notes already had to it: in each
+doc that holds one, \`./plan.md#start\` becomes \`./plan.json#start\`, one line a
+doc, \`docs/a.json: 1 link rewritten\`; \`--keep-links\` leaves them. For a renamed
+or a new note only the addresses in the other docs change, so an edit made to
+one by hand stays, though the file is laid out anew (\`1.0\` as \`1\`, \`-0\` as \`0\`,
+no byte order mark). A doc is left as it is, with a line on stderr saying why,
+when a rewrite would change a value in it (a number too long to keep exactly, a
+key twice in one object), when it is not valid JSON or UTF-8 just then, or when
+it keeps changing. In a Notion export, a link written without \`./\` to a page
+that was not there becomes a link only when its own note is saved again. Saving
+a note writes its own doc anew, over edits made to that doc by hand.
+Ctrl-C stops it with exit 0. \`--watch\` with stdout, a single file,
 \`--check\`, \`--report\` or \`--json\` is a usage error.
 
 \`import notes.md --report\` says what a note would not survive: it imports as
