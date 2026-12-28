@@ -16,10 +16,13 @@ export const usage = `Usage: portable-doc strings export <doc> --to <lang> [--fo
        portable-doc strings import <doc> <translation> [--to <lang>] [-o <file>]
 
 export writes one unit per text a reader sees (title, headings, paragraphs, list items, table
-cells, alt, caption), keyed by its JSON pointer, with the block type as a note. Marks, links and
+cells, tab labels, expandable summaries, quote sources, button and note labels, bylines, alt,
+caption), keyed by its JSON pointer, with the block type as a note. Marks, links and
 inline nodes are placeholders: <pc>/<ph> in XLIFF 2.0, <1>…</1> and <2/> in PO and CSV; keep them
 in the translation and they come back. Code, terminal, diff, equation and filetree blocks are left
-out. CSV is a spreadsheet: columns id, type, source, target and note, UTF-8 with a BOM.
+out, and so is a label, quote source, byline item, plain list item or plain table cell that is only
+an address, a number or an ISO date. CSV is a spreadsheet: columns id, type, source, target and
+note, UTF-8 with a BOM.
 import reads an XLIFF, PO or CSV file (by its content; a CSV by its header row, separated by
 commas, semicolons or tabs) and puts each translation at its pointer, sets
 meta.lang, and keeps ids and structure. A unit with no translation, or with bad placeholders, keeps
@@ -390,8 +393,11 @@ untranslated: /blocks/3/caption, source words kept
 Translation tools such as Weblate, Crowdin, Poedit and Lokalise read XLIFF 2.0
 and gettext PO, not PortableDoc JSON. \`strings export\` writes one unit per
 text a reader sees (the title, headings, paragraphs, list items, table cells,
-alt and caption), keyed by its JSON pointer, with the block type as a note;
-code, terminal, diff, equation and filetree blocks are left out. \`--format po\` writes PO,
+tab labels, expandable summaries, quote sources, button and note labels,
+bylines, alt and caption), keyed by its JSON pointer, with the block type as a
+note; code, terminal, diff, equation and filetree blocks are left out, and so is
+a label, quote source, byline item, plain list item or plain table cell that is
+only an address, a number or an ISO date. \`--format po\` writes PO,
 the pointer as each entry's \`msgctxt\`. \`--format csv\` writes a spreadsheet
 for teams without a translation tool: columns \`id\` (the pointer), \`type\`,
 \`source\`, an empty \`target\` and \`note\` (what each placeholder stands for),
