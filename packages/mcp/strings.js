@@ -102,13 +102,11 @@ function importWords(args) {
     file = readXliff(text);
   } else if (/^msgid\s+"/m.test(text)) file = readPo(text);
   else throw bad('file is not XLIFF 2.0 or PO; give the text strings export wrote, translated');
-  const units = extract(args.doc);
-  const known = new Set(units.map((u) => u.pointer));
+  const known = new Set(extract(args.doc, true).map((u) => u.pointer));
   if (![...file.entries.keys()].some((p) => known.has(p))) throw bad('file has no unit that names a text of this doc; it was exported from another doc, so export this one again');
   const lang = Object.hasOwn(args, 'lang') ? langOf(args.lang, 'lang') : file.lang;
   if (lang === undefined || !LANG.test(lang)) throw bad('file names no target language; give lang');
   const result = applyStrings(args.doc, file, lang);
-  const left = result.untranslated.length + result.bad.length + result.stale.filter((p) => known.has(p)).length;
   const checked = validate(result.doc);
   if (!checked.ok) {
     const more = checked.more ? { more: checked.more } : {};
@@ -118,7 +116,7 @@ function importWords(args) {
     ok: true,
     value: {
       doc: result.doc,
-      applied: units.length - left,
+      applied: result.applied,
       untranslated: result.untranslated.map((path) => ({ id: blockId(args.doc, path), path })),
       stale: result.stale.map((id) => ({ id })),
       bad: result.bad.map(([id, reason]) => ({ id, reason })),

@@ -3000,7 +3000,9 @@ tab labels, expandable summaries, quote sources, button and note labels,
 bylines, alt and caption), keyed by its JSON pointer, with the block type as a
 note; code, terminal, diff, equation and filetree blocks are left out, and so is
 a label, quote source, byline item, plain list item or plain table cell that is
-only an address, a number or an ISO date. `--format po` writes PO,
+only an address, a number or an ISO date. Code inside a sentence is not
+translated either: it is a placeholder, and the note shows the code it stands
+for. `--format po` writes PO,
 the pointer as each entry's `msgctxt`. `--format csv` writes a spreadsheet
 for teams without a translation tool: columns `id` (the pointer), `type`,
 `source`, an empty `target` and `note` (what each placeholder stands for),

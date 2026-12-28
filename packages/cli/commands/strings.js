@@ -21,8 +21,9 @@ caption), keyed by its JSON pointer, with the block type as a note. Marks, links
 inline nodes are placeholders: <pc>/<ph> in XLIFF 2.0, <1>…</1> and <2/> in PO and CSV; keep them
 in the translation and they come back. Code, terminal, diff, equation and filetree blocks are left
 out, and so is a label, quote source, byline item, plain list item or plain table cell that is only
-an address, a number or an ISO date. CSV is a spreadsheet: columns id, type, source, target and
-note, UTF-8 with a BOM.
+an address, a number or an ISO date. Code inside a sentence is not translated either: it is a
+placeholder, and the note shows the code it stands for. CSV is a spreadsheet: columns id, type,
+source, target and note, UTF-8 with a BOM.
 import reads an XLIFF, PO or CSV file (by its content; a CSV by its header row, separated by
 commas, semicolons or tabs) and puts each translation at its pointer, sets
 meta.lang, and keeps ids and structure. A unit with no translation, or with bad placeholders, keeps
@@ -44,7 +45,8 @@ const LABELS = new Set([
   'expandable.summary', 'tabs.label', 'note.label', 'note.lead', 'notes.label', 'notes.lead', 'table.label',
 ]);
 const STRING_ITEMS = new Set(['list', 'bulletList', 'bullet_list', 'bulleted-list', 'bulleted_list', 'numbered_list', 'ordered-list', 'byline']);
-const CELLS = new Set(['columns', 'head', 'header', 'rows', 'cells']);
+const HEADS = new Set(['columns', 'head', 'header']);
+const CELLS = new Set([...HEADS, 'rows', 'cells']);
 const METADATA = new Set(['meta', 'binding', 'layout', 'marks', 'attrs']);
 // A byline, citation or cell can itself be an address, ISO date or number.
 const machine = (s) => /^(?:(?:[a-z][\w+.-]*:\/\/|mailto:|tel:|www\.)\S+|[^\s@]+@[^\s@]+|\d{4}-\d\d-\d\d(?:T\S+)?|[+-]?\d+(?:\.\d+)?)$/i.test(s.trim());
@@ -56,19 +58,37 @@ const step = (key) => String(key).replace(/~/g, '~0').replace(/\//g, '~1');
 const unstep = (s) => s.replace(/~1/g, '/').replace(/~0/g, '~');
 const leafKey = (n) => (n.type !== 'text' ? null : typeof n.value === 'string' ? 'value' : typeof n.text === 'string' ? 'text' : null);
 const isRun = (v) => Array.isArray(v) && v.length > 0 && v.every((n) => isMap(n) && typeof n.type === 'string') && v.some((n) => leafKey(n) || WRAPS.has(n.type));
+const isCode = (n) => n.type === 'code' || (Array.isArray(n.marks) && n.marks.some((m) => (m?.type ?? m) === 'code'));
+/** The words of an inline code node, on one line for a note. */
+const codeWords = (n, depth = 0) => {
+  if (typeof n === 'string') return n.replace(/\s+/g, ' ');
+  if (depth > 50) return '';
+  if (Array.isArray(n)) return n.map((c) => codeWords(c, depth + 1)).join('');
+  return isMap(n) ? codeWords([n.value, n.text].find((s) => typeof s === 'string') ?? n.children, depth + 1) : '';
+};
+/** A list item stored as the JSON text of an inline array, as the nodes every reader shows it as, or null for plain words. */
+function storedNodes(item) {
+  const text = item.trim();
+  if (!text.startsWith('[')) return null;
+  try {
+    const nodes = JSON.parse(text);
+    return Array.isArray(nodes) && isMap(nodes[0]) ? nodes : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * An inline run as tokens ({ text } | { open } | { close } | { ph }, ids from 1) and the node each
  * id stands for: a text leaf with more than its words (marks, an id), a node with children, or
- * any other inline node, kept whole.
+ * any other inline node, kept whole. Code is kept whole too; `legacy` wraps it, as older exports did.
  */
 function encode(nodes, legacy = false) {
   const tokens = [];
   const nodesById = new Map();
   const walk = (list, depth) => {
     for (const n of list) {
-      const code = n.type === 'code' || (Array.isArray(n.marks) && n.marks.some((m) => (m?.type ?? m) === 'code'));
-      const opaque = !legacy && code;
+      const opaque = !legacy && isCode(n);
       const key = opaque ? null : leafKey(n);
       if (key && Object.keys(n).length === 2) {
         tokens.push({ text: n[key] });
@@ -92,8 +112,11 @@ function encode(nodes, legacy = false) {
   return { tokens, nodesById };
 }
 
-/** Each text a reader sees in `doc`: [{ pointer, note, tokens, nodesById }], in reading order. */
-export function extract(doc) {
+/**
+ * Each text a reader sees in `doc`: [{ pointer, note, tokens, nodesById }], in reading order. With
+ * `older`, also the texts that are all code, as older exports gave them, so their translations import.
+ */
+export function extract(doc, older = false) {
   const units = [];
   // The texts export always gave keep their XLIFF numbers, and are given whatever they hold: a date or
   // number among them may be translated in an older file. Only the newer fields leave those out.
@@ -106,12 +129,19 @@ export function extract(doc) {
   const walk = (node, at, type, field, rowKeys) => {
     const column = type === 'table' && field === 'columns';
     if (isRun(node)) {
-      const { tokens, nodesById } = encode(node);
-      const words = (t) => t.text?.trim();
-      if (tokens.some(words)) units.push({ pointer: at, note: type, tokens, nodesById, id: ++number, nodes: node });
-      else if (encode(node, true).tokens.some(words)) number++;
+      // A run that is a table's head itself: each node is one column.
+      const head = type === 'table' && HEADS.has(field) && at.endsWith(`/${field}`);
+      const unit = { pointer: at, note: type, ...encode(node), nodes: node, head };
+      if (hasWords(unit.tokens)) units.push({ ...unit, id: ++number });
+      else {
+        const legacy = encode(node, true);
+        if (hasWords(legacy.tokens)) {
+          number++;
+          if (older) units.push({ ...unit, ...legacy, id: number, older });
+        }
+      }
       // Typed columns with a text leaf already share a run. Its placeholders hide sibling labels.
-      if (column) node.forEach((c, i) => {
+      if (head && column) node.forEach((c, i) => {
         if (c.text == null && typeof c.label === 'string') plain(c.label, `${at}/${i}/label`, type);
       });
       return;
@@ -120,8 +150,13 @@ export function extract(doc) {
       const strings = (field === 'items' && STRING_ITEMS.has(type)) || (type === 'table' && CELLS.has(field));
       return node.forEach((v, i) => {
         const p = `${at}/${i}`;
-        if (strings && typeof v === 'string') plain(v, p, type);
-        else walk(v, p, type, field, isMap(v) ? rowKeys : undefined);
+        if (strings && typeof v === 'string') {
+          const nodes = field === 'items' && type !== 'byline' ? storedNodes(v) : null;
+          if (!nodes) return plain(v, p, type);
+          if (!isRun(nodes)) return;
+          const unit = { pointer: p, note: type, ...encode(nodes), nodes, stored: true };
+          if (hasWords(unit.tokens) && !machine(unit.tokens.map((t) => t.text ?? '').join(''))) units.push(unit);
+        } else walk(v, p, type, field, isMap(v) ? rowKeys : undefined);
       });
     }
     if (!isMap(node) || (!rowKeys && NOT_WORDS.has(node.type))) return;
@@ -146,6 +181,8 @@ export function extract(doc) {
   for (const unit of units) unit.id ??= ++number;
   return units;
 }
+
+const hasWords = (tokens) => tokens.some((t) => t.text?.trim());
 
 /** Tokens back as nodes, or throws a plain reason when the placeholders do not match the source's. */
 function build(tokens, nodesById, plain) {
@@ -178,6 +215,26 @@ const asNodes = (kids) => kids.reduce((out, k) => (typeof k !== 'string' ? [...o
 const sameTokens = (a, b) => JSON.stringify(merged(a)) === JSON.stringify(merged(b));
 // Adjacent words joined, and a close without its id (XLIFF's </pc>), so a file's source and the doc's compare.
 const merged = (tokens) => tokens.reduce((out, t) => (t.text === undefined ? [...out, t.close !== undefined ? { close: 0 } : t] : t.text === '' ? out : out.at(-1)?.text !== undefined ? [...out.slice(0, -1), { text: out.at(-1).text + t.text }] : [...out, t]), []);
+/** What stands at the top level of `tokens`, in order: each placeholder's id, and 'text' for words between them. */
+function places(tokens) {
+  let depth = 0;
+  return merged(tokens).flatMap((t) => {
+    if (t.close !== undefined) return depth--, [];
+    const here = depth === 0 ? [t.open ?? t.ph ?? 'text'] : [];
+    if (t.open !== undefined) depth++;
+    return here;
+  });
+}
+/** Throws when a table head's translation loses, adds or moves a column: its labels and rows go by place. */
+function keepsColumns(source, target, before, after) {
+  const [want, got] = [places(source), places(target)];
+  const lost = want.find((id) => id !== 'text' && !got.includes(id));
+  if (lost) throw new Error(`placeholder ${lost} is missing`);
+  if (after.length !== before.length || want.join() !== got.join()) throw new Error('the placeholders do not keep the table columns in place');
+}
+
+// What each code placeholder of a unit stands for, for the note a translator reads.
+const codeNotes = (u, tag) => [...u.nodesById].filter(([, n]) => n.kind === 'ph' && isCode(n.node)).map(([id, n]) => `${tag(id)} ${shape(n)}`);
 
 // XLIFF 2.0.
 const xml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -185,7 +242,7 @@ const unxml = (s) => s.replace(/&(lt|gt|amp|quot|apos|#[0-9]+|#x[0-9A-Fa-f]+);/g
 const xliffText = (tokens) => tokens.map((t) => (t.text !== undefined ? xml(t.text) : t.ph ? `<ph id="${t.ph}"/>` : t.open ? `<pc id="${t.open}">` : '</pc>')).join('');
 
 export function toXliff(units, from, to, original) {
-  const body = units.map((u, i) => `    <unit id="u${u.id ?? i + 1}" name="${xml(u.pointer)}">\n      <notes><note category="type">${xml(u.note)}</note></notes>\n      <segment>\n        <source>${xliffText(u.tokens)}</source>\n      </segment>\n    </unit>\n`);
+  const body = units.map((u, i) => `    <unit id="u${u.id ?? i + 1}" name="${xml(u.pointer)}">\n      <notes><note category="type">${xml(u.note)}</note>${codeNotes(u, (id) => `<ph id="${id}"/>`).map((n) => `<note category="code">${xml(n)}</note>`).join('')}</notes>\n      <segment>\n        <source>${xliffText(u.tokens)}</source>\n      </segment>\n    </unit>\n`);
   return `<?xml version="1.0" encoding="UTF-8"?>\n<xliff xmlns="urn:oasis:names:tc:xliff:document:2.0" version="2.0" srcLang="${xml(from)}" trgLang="${xml(to)}">\n  <file id="f1" original="${xml(original)}">\n${body.join('')}  </file>\n</xliff>\n`;
 }
 
@@ -220,7 +277,7 @@ const poUnquote = (s) => s.slice(1, -1).replace(/\\(.)/g, (_, c) => ({ n: '\n', 
 
 export function toPo(units, from, to) {
   const head = `msgid ""\nmsgstr ""\n"Language: ${to}\\n"\n"MIME-Version: 1.0\\n"\n"Content-Type: text/plain; charset=UTF-8\\n"\n"Content-Transfer-Encoding: 8bit\\n"\n"X-Source-Language: ${from}\\n"\n`;
-  return [head, ...units.map((u) => `#. ${u.note.replace(/\n/g, ' ')}\nmsgctxt ${poQuote(u.pointer)}\nmsgid ${poQuote(poText(u.tokens))}\nmsgstr ""\n`)].join('\n');
+  return [head, ...units.map((u) => `#. ${[u.note.replace(/\n/g, ' '), ...codeNotes(u, (id) => `<${id}/>`)].join('\n#. ')}\nmsgctxt ${poQuote(u.pointer)}\nmsgid ${poQuote(poText(u.tokens))}\nmsgstr ""\n`)].join('\n');
 }
 function poTokens(s) {
   const tokens = [];
@@ -252,7 +309,7 @@ export function readPo(text) {
 // formula gets a leading ' (csv.js), and so does one starting with ', so import takes exactly one off.
 const sheetCell = (s) => (s.startsWith("'") ? `'${s}` : s);
 const unsheet = (s) => (/^'['=+\-@\t\r]/.test(s) ? s.slice(1) : s);
-const shape = ({ kind, node }) => (kind !== 'leaf' ? node.type : (Array.isArray(node.marks) ? node.marks.map((m) => (isMap(m) ? m.type : m)).filter((t) => typeof t === 'string').join('+') : '') || 'text');
+const shape = ({ kind, node }) => (kind === 'ph' && isCode(node) ? `code \`${codeWords(node)}\`` : kind !== 'leaf' ? node.type : (Array.isArray(node.marks) ? node.marks.map((m) => (isMap(m) ? m.type : m)).filter((t) => typeof t === 'string').join('+') : '') || 'text');
 
 function toCsv(units, from, to) {
   const note = (u) => [...u.nodesById].map(([id, n]) => `${n.kind === 'ph' ? `<${id}/>` : `<${id}>`} ${shape(n)}`).join(', ');
@@ -292,17 +349,21 @@ function readCsv(text, name) {
   return { lang: /\(\s*([^()\s]+)\s*\)/.exec(head[target])?.[1], entries, tokens: poTokens };
 }
 
-/** `doc` with each translation in `file` (read) put at its pointer: { doc, untranslated, stale, bad: [[pointer, why]] }. */
+/** `doc` with each translation in `file` (read) put at its pointer: { doc, applied (how many), untranslated, stale, bad: [[pointer, why]] }. */
 export function applyStrings(doc, file, lang) {
   const out = structuredClone(doc);
   const untranslated = [];
   const stale = [];
   const bad = [];
-  const units = extract(doc);
+  let applied = 0;
+  const units = extract(doc, true);
   const known = new Set(units.map((u) => u.pointer));
   for (const u of units) {
     const entry = file.entries.get(u.pointer);
-    if (!entry) { untranslated.push(u.pointer); continue; }
+    if (!entry) {
+      if (!u.older) untranslated.push(u.pointer);
+      continue;
+    }
     let value;
     try {
       const source = file.tokens(entry.source);
@@ -313,7 +374,11 @@ export function applyStrings(doc, file, lang) {
         if (!encoding || !sameTokens(source, encoding.tokens)) { stale.push(u.pointer); continue; }
       }
       if (entry.target.trim() === '') { untranslated.push(u.pointer); continue; }
-      value = build(file.tokens(entry.target), encoding.nodesById, u.plain);
+      const target = file.tokens(entry.target);
+      value = build(target, encoding.nodesById, u.plain);
+      if (u.head) keepsColumns(encoding.tokens, target, u.nodes, value);
+      // An empty array would be shown as the text [].
+      if (u.stored) value = value.length ? JSON.stringify(value) : '';
     } catch (error) {
       bad.push([u.pointer, error.message]);
       continue;
@@ -321,10 +386,11 @@ export function applyStrings(doc, file, lang) {
     const steps = u.pointer.split('/').slice(1).map(unstep);
     const parent = steps.slice(0, -1).reduce((n, k) => n[k], out);
     parent[steps.at(-1)] = value;
+    applied++;
   }
   for (const pointer of file.entries.keys()) if (!known.has(pointer)) stale.push(pointer);
   if (isMap(out)) out.meta = { ...(isMap(out.meta) ? out.meta : {}), lang };
-  return { doc: out, untranslated, stale, bad };
+  return { doc: out, applied, untranslated, stale, bad };
 }
 
 function write(text, out, io, input) {
@@ -397,7 +463,9 @@ tab labels, expandable summaries, quote sources, button and note labels,
 bylines, alt and caption), keyed by its JSON pointer, with the block type as a
 note; code, terminal, diff, equation and filetree blocks are left out, and so is
 a label, quote source, byline item, plain list item or plain table cell that is
-only an address, a number or an ISO date. \`--format po\` writes PO,
+only an address, a number or an ISO date. Code inside a sentence is not
+translated either: it is a placeholder, and the note shows the code it stands
+for. \`--format po\` writes PO,
 the pointer as each entry's \`msgctxt\`. \`--format csv\` writes a spreadsheet
 for teams without a translation tool: columns \`id\` (the pointer), \`type\`,
 \`source\`, an empty \`target\` and \`note\` (what each placeholder stands for),
