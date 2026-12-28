@@ -111,3 +111,27 @@ test('strings import of a tab-separated CSV keeps the source for a broken placeh
   assert.deepEqual(result.blocks[2].content, words('=SUMMER(A1:A2)'));
   assert.equal(result.meta.lang, 'nb');
 });
+
+test('strings import of an older CSV still translates a text that is all code, and an empty target is untranslated', async () => {
+  const code = (value) => [{ type: 'text', value, marks: ['code'] }];
+  const blocks = [{ type: 'paragraph', content: code('Save') }, { type: 'paragraph', content: code('Open') }];
+  fs.writeFileSync(at('allcode.json'), JSON.stringify({ blocks }));
+  fs.writeFileSync(at('allcode.csv'), [
+    'id,type,source (en),target (nb),note',
+    '/blocks/0/content,paragraph,<1>Save</1>,<1>Lagre</1>,<1> code',
+    '/blocks/1/content,paragraph,<1>Open</1>,,<1> code',
+    '',
+  ].join('\r\n'));
+  const back = await call(['strings', 'import', at('allcode.json'), at('allcode.csv')]);
+  assert.equal(back.status, 0, back.stderr);
+  assert.equal(back.stderr, 'untranslated: /blocks/1/content, source words kept\n');
+  assert.deepEqual(JSON.parse(back.stdout).blocks, [{ type: 'paragraph', content: code('Lagre') }, blocks[1]]);
+});
+
+test('the CSV note shows the code each placeholder stands for', async () => {
+  const content = [{ type: 'text', value: 'Use ' }, { type: 'text', value: 'go()', marks: ['code'] }, { type: 'text', value: ' or ' }, { type: 'code', value: 'run' }];
+  fs.writeFileSync(at('note.json'), JSON.stringify({ blocks: [{ type: 'paragraph', content }] }));
+  const out = await call(['strings', 'export', at('note.json'), '--to', 'nb', '--format', 'csv']);
+  assert.equal(out.status, 0, out.stderr);
+  assert.ok(out.stdout.includes('/blocks/0/content,paragraph,Use <1/> or <2/>,,"<1/> code `go()`, <2/> code `run`"\r\n'), out.stdout);
+});

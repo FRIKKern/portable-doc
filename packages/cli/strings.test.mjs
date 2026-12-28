@@ -240,3 +240,79 @@ test('a number in a sentence and a date heading are still exported, and an older
   assert.deepEqual(result.blocks[0].content, [{ type: 'text', value: 'Ta med ' }, two, { type: 'text', value: ' lamper' }]);
   assert.equal(result.blocks[1].text, '1. januar 2025');
 });
+
+const bold = (value) => ({ type: 'text', value, marks: ['strong'] });
+const code = (value) => ({ type: 'text', value, marks: ['code'] });
+
+test('a list item stored as JSON text gives its words, not its JSON, and goes back as JSON text', async () => {
+  const stored = (words, strong) => JSON.stringify([{ type: 'text', value: words }, bold(strong)]);
+  const only = JSON.stringify([{ type: 'code', value: 'go()' }]);
+  const make = (words, strong, plain, lamp) => [{ type: 'bullet_list', items: [stored(words, strong), only, plain, lamp] }];
+  fs.writeFileSync(at('stored.json'), JSON.stringify({ blocks: make('Read ', 'the map', '[draft', 'Lamp') }));
+  const out = await call(['strings', 'export', at('stored.json'), '--to', 'nb']);
+  assert.equal(out.status, 0, out.stderr);
+  assert.deepEqual([...out.stdout.matchAll(/name="([^"]+)"[\s\S]*?<source>(.*?)<\/source>/g)].map((m) => [m[1], m[2]]), [
+    ['/blocks/0/items/0', 'Read <pc id="1">the map</pc>'],
+    ['/blocks/0/items/2', '[draft'],
+    ['/blocks/0/items/3', 'Lamp'],
+  ]);
+  const nbWords = ['Les <pc id="1">kartet</pc>', '[utkast', 'Lampe'];
+  fs.writeFileSync(at('stored.xlf'), out.stdout.replace(/<\/source>/g, (s) => `${s}<target>${nbWords.shift()}</target>`));
+  const back = await call(['strings', 'import', at('stored.json'), at('stored.xlf')]);
+  assert.equal(back.status, 0, back.stderr);
+  assert.equal(back.stderr, '');
+  assert.deepEqual(JSON.parse(back.stdout).blocks, make('Les ', 'kartet', '[utkast', 'Lampe'));
+});
+
+test('an older XLIFF still translates a text that is all code; an empty target is untranslated, only a changed source is stale', async () => {
+  const blocks = [
+    { type: 'paragraph', content: [code('Save')] },
+    { type: 'table', rows: [[[code('Open')]]] },
+    { type: 'paragraph', content: [code('Close')] },
+    { type: 'paragraph', content: [code('Print')] },
+  ];
+  fs.writeFileSync(at('allcode.json'), JSON.stringify({ blocks }));
+  const unit = (pointer, source, target) => `<unit id="u1" name="${pointer}"><segment><source><pc id="1">${source}</pc></source>${target}</segment></unit>`;
+  fs.writeFileSync(at('allcode.xlf'), '<xliff version="2.0" srcLang="en" trgLang="nb"><file id="f1">' +
+    unit('/blocks/0/content', 'Save', '<target><pc id="1">Lagre</pc></target>') +
+    unit('/blocks/1/rows/0/0', 'Open', '<target></target>') +
+    unit('/blocks/2/content', 'Quit', '<target><pc id="1">Avslutt</pc></target>') + '</file></xliff>');
+  const back = await call(['strings', 'import', at('allcode.json'), at('allcode.xlf')]);
+  assert.equal(back.status, 0, back.stderr);
+  assert.equal(back.stderr, 'untranslated: /blocks/1/rows/0/0, source words kept\nstale: /blocks/2/content, its source changed since export; export again\n');
+  assert.deepEqual(JSON.parse(back.stdout).blocks, [{ type: 'paragraph', content: [code('Lagre')] }, ...blocks.slice(1)]);
+  const out = await call(['strings', 'export', at('allcode.json'), '--to', 'nb']);
+  assert.equal(out.status, 0, out.stderr);
+  assert.doesNotMatch(out.stdout, /<unit /);
+});
+
+test('a table head whose placeholders do not keep the columns is listed as bad, and each label stays on its column', async () => {
+  const columns = [{ type: 'text', key: 'a', text: 'City' }, { type: 'text', key: 'b', label: 'Road' }];
+  fs.writeFileSync(at('columns.json'), JSON.stringify({ blocks: [{ type: 'table', columns }] }));
+  const translate = async (target) => {
+    fs.writeFileSync(at('columns.po'), [
+      `msgctxt "/blocks/0/columns"\nmsgid "<1>City</1><2/>"\nmsgstr "${target}"`,
+      'msgctxt "/blocks/0/columns/1/label"\nmsgid "Road"\nmsgstr "Vei"',
+    ].join('\n\n'));
+    const back = await call(['strings', 'import', at('columns.json'), at('columns.po'), '--to', 'nb']);
+    assert.equal(back.status, 0, back.stderr);
+    return { stderr: back.stderr, columns: JSON.parse(back.stdout).blocks[0].columns };
+  };
+  const road = { ...columns[1], label: 'Vei' };
+  for (const target of ['<1>By</1>', '<1>By</1> og <2/>', '<2/><1>By</1>', '<1>By</1><2/><2/>']) {
+    const got = await translate(target);
+    assert.match(got.stderr, /^bad: \/blocks\/0\/columns: [^\n]+; source words kept\n$/, target);
+    assert.deepEqual(got.columns, [columns[0], road], target);
+  }
+  assert.deepEqual(await translate('<1>By</1><2/>'), { stderr: '', columns: [{ ...columns[0], text: 'By' }, road] });
+});
+
+test('the note of a sentence with code in it shows the code its placeholder stands for, in XLIFF and PO', async () => {
+  fs.writeFileSync(at('note.json'), JSON.stringify({ blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'Use ' }, code('a < b')] }] }));
+  const xlf = await call(['strings', 'export', at('note.json'), '--to', 'nb']);
+  assert.equal(xlf.status, 0, xlf.stderr);
+  assert.ok(xlf.stdout.includes('<note category="type">paragraph</note><note category="code">&lt;ph id=&quot;1&quot;/&gt; code `a &lt; b`</note></notes>'), xlf.stdout);
+  const po = await call(['strings', 'export', at('note.json'), '--to', 'nb', '--format', 'po']);
+  assert.equal(po.status, 0, po.stderr);
+  assert.ok(po.stdout.includes('#. paragraph\n#. <1/> code `a < b`\nmsgctxt'), po.stdout);
+});

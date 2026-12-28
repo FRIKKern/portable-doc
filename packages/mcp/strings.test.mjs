@@ -140,3 +140,19 @@ test('the XLIFF 2.0 check reads many <xliff tags in linear time', async () => {
     assert.equal(await underBudget(250, () => importError(file)), OTHER_DOC);
   }
 });
+
+test('an older file whose texts are all code still imports: applied, untranslated when empty, and never another doc', async () => {
+  const code = (value) => [{ type: 'text', value, marks: ['code'] }];
+  const all = { blocks: [{ id: 'save', type: 'paragraph', content: code('Save') }, { id: 'open', type: 'paragraph', content: code('Open') }] };
+  const file = [
+    'msgid ""\nmsgstr "Language: nb\\n"',
+    'msgctxt "/blocks/0/content"\nmsgid "<1>Save</1>"\nmsgstr "<1>Lagre</1>"',
+    'msgctxt "/blocks/1/content"\nmsgid "<1>Open</1>"\nmsgstr ""',
+  ].join('\n\n');
+  const got = await strings({ action: 'import', doc: all, file });
+  assert.deepEqual(got.doc.blocks, [{ ...all.blocks[0], content: code('Lagre') }, all.blocks[1]]);
+  assert.equal(got.applied, 1);
+  assert.deepEqual(got.untranslated, [{ id: 'open', path: '/blocks/1/content' }]);
+  assert.deepEqual(got.stale, []);
+  assert.deepEqual(got.bad, []);
+});
