@@ -307,6 +307,21 @@ test('a table head whose placeholders do not keep the columns is listed as bad, 
   assert.deepEqual(await translate('<1>By</1><2/>'), { stderr: '', columns: [{ ...columns[0], text: 'By' }, road] });
 });
 
+test('a row cell whose column key is header is a cell, not a table head: its translation may move the placeholder', async () => {
+  const accept = (value) => ({ type: 'strong', children: [{ type: 'text', value }] });
+  const table = (label, header) => ({ type: 'table', columns: [{ key: 'header', label }], rows: [{ header }] });
+  const cell = [{ type: 'text', value: 'The ' }, accept('Accept'), { type: 'text', value: ' field' }];
+  fs.writeFileSync(at('headerkey.json'), JSON.stringify({ blocks: [table('Header', cell)] }));
+  fs.writeFileSync(at('headerkey.po'), [
+    'msgctxt "/blocks/0/columns/0/label"\nmsgid "Header"\nmsgstr "Felt"',
+    'msgctxt "/blocks/0/rows/0/header"\nmsgid "The <1>Accept</1> field"\nmsgstr "<1>Accept</1>-feltet"',
+  ].join('\n\n'));
+  const back = await call(['strings', 'import', at('headerkey.json'), at('headerkey.po'), '--to', 'nb']);
+  assert.equal(back.status, 0, back.stderr);
+  assert.equal(back.stderr, '');
+  assert.deepEqual(JSON.parse(back.stdout).blocks, [table('Felt', [accept('Accept'), { type: 'text', value: '-feltet' }])]);
+});
+
 test('the note of a sentence with code in it shows the code its placeholder stands for, in XLIFF and PO', async () => {
   fs.writeFileSync(at('note.json'), JSON.stringify({ blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'Use ' }, code('a < b')] }] }));
   const xlf = await call(['strings', 'export', at('note.json'), '--to', 'nb']);
