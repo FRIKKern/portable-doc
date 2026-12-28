@@ -146,21 +146,30 @@ function exact(numberText) {
   return `${m[1]}${digits}e${exp}`;
 }
 
+/** The offset after the string that starts at `start`; the text's end when it is not closed. */
+function stringEnd(text, start) {
+  let i = start + 1;
+  while (i < text.length && text[i] !== '"') i += text[i] === '\\' ? 2 : 1;
+  return i + 1;
+}
+
 /** For valid JSON text: why JSON.parse would not keep it as written (a key repeated in one object, or a number
  * whose value is rounded), with the line and column, or null when every key and number survives. */
 export function lossyAt(text) {
-  const token = /"(?:[^"\\]|\\.)*"|-?\d[\d.eE+-]*|[{}[\]:]/g;
+  // A string is read by stringEnd: a pattern for all of it overflows the regex stack when it is very long.
+  const token = /["{}[\]:]|-?\d[\d.eE+-]*/g;
   const objects = [];
   let key = null;
-  for (const m of text.matchAll(token)) {
+  for (let m; (m = token.exec(text)); ) {
     const t = m[0];
     if (t === '{') objects.push(new Set());
     else if (t === '[') objects.push(null);
     else if (t === '}' || t === ']') objects.pop();
     else if (t === ':') {
-      if (objects.at(-1).has(key.name)) return { ...lineColumn(text, key.index), message: `the key ${JSON.stringify(key.name)} appears twice in one object, so only its last value would be kept` };
-      objects.at(-1).add(key.name);
-    } else if (t[0] === '"') key = { name: JSON.parse(t), index: m.index };
+      const name = JSON.parse(text.slice(key.index, key.end));
+      if (objects.at(-1).has(name)) return { ...lineColumn(text, key.index), message: `the key ${JSON.stringify(name)} appears twice in one object, so only its last value would be kept` };
+      objects.at(-1).add(name);
+    } else if (t === '"') key = { index: m.index, end: (token.lastIndex = stringEnd(text, m.index)) };
     else {
       const n = Number(t);
       if (!Number.isFinite(n) || exact(t) !== exact(String(n))) return { ...lineColumn(text, m.index), message: `the number ${t} cannot be kept exactly; it would become ${JSON.stringify(n)}` };

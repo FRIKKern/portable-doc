@@ -456,22 +456,24 @@ const fileKey = (rel) => rel.normalize('NFKC').toUpperCase().toLowerCase();
  * entryName and written with writeInside (never through a symlink out of `folder`). A name written by one owner (a
  * note, an entry; one owner by default) is refused (EDUPLICATE) to any other owner when the bytes differ, and so is a
  * name one disk would hold as the same file (case, ſ and s, NFC and NFD), so one entry never overwrites another; the
- * same owner may write its name again (watch). { hidden: true } as entryName takes it. Throws EOUTSIDE for a name that is not safe. A refusal stops the
- * import: files written before it stay, none is overwritten.
+ * same owner may write its name again (watch). When `yields(had)` is true of the owner the name has, another may write
+ * it too, and the name stays with the first. { hidden: true } as entryName takes it. Throws EOUTSIDE for a name that is
+ * not safe. A refusal stops the import: files written before it stay, none is overwritten.
  */
 export function entryWriter(folder) {
   const written = new Map();
-  return (name, data, owner = '', { hidden = false } = {}) => {
+  return (name, data, owner = '', { hidden = false, yields = () => false } = {}) => {
     const rel = entryName(name, { hidden });
     if (rel === null) throw refused('EOUTSIDE', 'an unsafe name in the archive (the files before it were written)', String(name));
     const key = fileKey(rel);
     const bytes = Buffer.isBuffer(data) ? data : Buffer.from(data);
     const had = written.get(key);
-    if (had && had.owner !== owner) {
+    const lent = had !== undefined && had.owner !== owner && yields(had.owner);
+    if (had && had.owner !== owner && !lent) {
       if (had.bytes.equals(bytes)) return;
       throw refused('EDUPLICATE', 'two files in the archive share this name (the files before it were written)', rel);
     }
     writeInside(folder, rel, bytes);
-    written.set(key, { owner, bytes });
+    written.set(key, { owner: lent ? had.owner : owner, bytes });
   };
 }

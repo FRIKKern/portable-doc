@@ -524,15 +524,18 @@ export async function runFolder(folder, outFolder, opts, io, hooks = {}) {
     return { ...out, pictures: outImages(out.doc, out.notices, target(note), opts) };
   };
   // A note's doc and its images written beside it, each through one entryWriter (inside-folder.js): only inside -o,
-  // never through a symlink out of it, never one file over another's; a failure as { kind, message }.
+  // never through a symlink out of it, never one file over another's; a failure as { kind, message }. With `relinked`
+  // the doc is what its file holds, new addresses in it (watch): then the name may still be the one the note had before
+  // (x.md, now x.markdown), or its other name for the same file (a change of case), but never another note's.
   const put = entryWriter(outFolder);
   const rel = (file) => path.relative(outFolder, file).split(path.sep).join('/');
-  const save = (note, { doc, images, pictures }) => {
+  const save = (note, { doc, images, pictures }, relinked = false) => {
     const owner = `note:${note}`;
+    const yields = (had) => relinked && had.startsWith('note:') && (!notes.includes(had.slice(5)) || sameFile(had.slice(5), note));
     try {
       // A note's own name may start with a dot (.draft.md); hidden folders are never listed as notes.
       const own = { hidden: true };
-      put(rel(target(note)), jsonText(doc), owner, own);
+      put(rel(target(note)), jsonText(doc), owner, { ...own, yields });
       for (const { name, data } of images ?? []) put(rel(path.join(path.dirname(target(note)), name)), data, owner, own);
       // Named by their bytes, so two notes may write the same one: the same bytes pass.
       for (const { name, data } of pictures ?? []) put(rel(path.join(path.dirname(target(note)), name)), data, 'data-image', own);

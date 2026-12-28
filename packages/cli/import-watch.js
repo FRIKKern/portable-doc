@@ -88,12 +88,7 @@ function editLinks({ file, places, names, write, say }) {
     const found = places(doc);
     if (!found.length) return 0;
     count = found.length;
-    let lossy;
-    try {
-      lossy = lossyAt(text.replace(/^\uFEFF/, ''));
-    } catch {
-      return left(plural(count, 'link'), 'it holds a text too long to check'); // a string of some 10 MB overflows the check
-    }
+    const lossy = lossyAt(text.replace(/^\uFEFF/, ''));
     if (lossy) return left(plural(count, 'link'), `a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${shown(lossy.message)}`);
     for (const { sets, to } of found) for (const set of sets) set(to);
     if (strictText(file) !== text) continue;
@@ -106,9 +101,9 @@ function editLinks({ file, places, names, write, say }) {
 /**
  * Watch `folder` until `stopped` resolves, keeping each note's doc under the -o folder in step: `notes` (the
  * import's list, changed in place), `target(note)` its doc, `importNote(text, note)` as the folder import
- * converts it, { doc, notices, images, pictures, failure }, `save(note, out)` writing its doc and images
- * (a failure as { message }). `watch` is fs.watch and `clock` holds setTimeout and clearTimeout: both
- * replaceable in tests. Resolves to the exit code.
+ * converts it, { doc, notices, images, pictures, failure }, `save(note, out, relinked)` writing its doc and images
+ * (a failure as { message }), `relinked` when the doc is what its file holds with new addresses. `watch` is fs.watch
+ * and `clock` holds setTimeout and clearTimeout: both replaceable in tests. Resolves to the exit code.
  */
 export async function watchNotes({ folder, notes, endings, target, importNote, save, prune, io, watch = fs.watch, clock = globalThis, stopped }) {
   const texts = new Map(notes.map((n) => [n, textOf(n)]));
@@ -135,7 +130,7 @@ export async function watchNotes({ folder, notes, endings, target, importNote, s
   /** editLinks on `note`'s doc. */
   const relink = (note, places, names) => {
     const file = target(note);
-    return editLinks({ file, places: (doc) => places(doc, file), names, write: (doc) => save(note, { doc }), say: (why) => io.stderr(`${shown(file)}: ${why}\n`) });
+    return editLinks({ file, places: (doc) => places(doc, file), names, write: (doc) => save(note, { doc }, true), say: (why) => io.stderr(`${shown(file)}: ${why}\n`) });
   };
 
   /**
