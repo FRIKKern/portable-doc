@@ -2,13 +2,15 @@
 // render --format html --standalone: tabs and code-tabs blocks with the same labels, or the same syncKey, switch
 // together when the reader picks a tab; the choice is kept in the reader's browser under the group's key and restored
 // on the next visit, a throwing storage is ignored, the strip keeps its roles, aria-selected and arrow keys, and the
-// page's markup is unchanged, so with scripts off every panel shows in order.
+// page's markup is unchanged, so with scripts off every panel shows in order. Print shows every panel with its tab's
+// name, and an #anchor or a #link into a closed tab opens it, the tabs and <details> around it too, before the scroll.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { foldSections, wireFolds } from './render-collapsible.js';
 import { TABS_SCRIPT, TABS_STYLE, tabBlocks, wireTabSync } from './render-tabs.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -127,6 +129,120 @@ test('the script holds no doc text and cannot close its element; tabBlocks count
   assert.doesNotMatch(TABS_SCRIPT, /<\/script|<!--|yarn|npm/i);
   assert.doesNotThrow(() => new Function(TABS_SCRIPT), 'the script parses as a classic script');
   assert.match(TABS_STYLE, /\.bp-tabs__panel\[hidden\], \.bp-code-tabs__panel\[hidden\] \{ display: none; \}/);
+});
+
+test('print shows every panel under its tab\'s name, over the surface\'s own rule, and leaves the chosen tab alone', async () => {
+  const print = TABS_STYLE.match(/@media print \{\n([\s\S]*?)\n\}/)?.[1] ?? '';
+  assert.match(print, /\.bp-tabs__panel\[hidden\], \.bp-code-tabs__panel\[hidden\] \{ display: block !important; \}/, 'closed panels print; !important beats .bp-paper-surface\'s longer selector');
+  assert.match(print, /\.bp-tabs__panel\[data-pd-tab\]::before, \.bp-code-tabs__panel\[data-pd-tab\]::before \{ content: attr\(data-pd-tab\);/, 'each under its name');
+  assert.ok(!TABS_STYLE.replace(print, '').includes('data-pd-tab'), 'the name is print only');
+
+  const document = await fakePage(`${TABS([' Tide\n table ', 'Rope &amp; sail'])}${CODE(PMS)}`);
+  wireTabSync(document, memory);
+  const [prose, code] = blocksOf(document);
+  const names = (block) => [...block.querySelectorAll('[role="tabpanel"]')].map((p) => p.getAttribute('data-pd-tab'));
+  assert.deepEqual([names(prose), names(code)], [['Tide table', 'Rope & sail'], PMS]);
+  tabsOf(code)[1].click();
+  const win = document.defaultView;
+  for (const type of ['beforeprint', 'afterprint']) {
+    win.dispatchEvent(new win.Event(type));
+    assert.equal(shown(code), 'pnpm', type);
+  }
+});
+
+// Tabs whose panels hold headings: a <details> and another tabs block inside the second tab, its labels the outer's own.
+const strip = (labels) => `<div class="bp-tabs__strip" role="tablist">${labels.map((l, i) => `<button type="button" class="bp-tabs__tab${i ? '' : ' bp-tabs__tab--active'}" role="tab" aria-selected="${i === 0}">${l}</button>`).join('')}</div>`;
+const nest = (labels, panels) => `<div class="bp-tabs">${strip(labels)}<div class="bp-tabs__panels">${panels.map((p) => `<div class="bp-tabs__panel">${p}</div>`).join('')}</div></div>`;
+const DEEP = nest(['Quay', 'Pier'], [
+  '<h3 id="quay-rules">Quay rules</h3><a id="over" href="#n%C3%B8dhavn">over</a>',
+  `<h3 id="pier-rules">Pier rules</h3><details id="fold"><summary>More</summary>${nest(['Quay', 'Pier'], ['<h4 id="nødhavn">Nødhavn</h4>', '<h4 id="low-tide">Low tide</h4>'])}</details>`,
+]);
+const deepPage = async (hash = '', body = `<a id="top" href="#low-tide">low</a>${DEEP}${TABS(['Pier', 'Quay'])}`) => {
+  const { JSDOM } = await import('jsdom');
+  const win = new JSDOM(`<!doctype html><body>${body}</body>`, { url: `https://docs.example/a.html${hash}` }).window;
+  const scrolled = [];
+  // Whether the element was in view when the page scrolled to it: nothing closed around it.
+  win.Element.prototype.scrollIntoView = function scrollIntoView() {
+    scrolled.push([this.id, !this.closest('[hidden]') && !this.closest('details:not([open])')]);
+  };
+  const store = memory();
+  wireTabSync(win.document, () => store);
+  const open = () => blocksOf(win.document).map((b) => [...b.children[0].children].find((t) => t.getAttribute('aria-selected') === 'true').textContent);
+  return { win, document: win.document, store, open, scrolled };
+};
+
+test('an #anchor in the address opens the tab, the tabs inside it and the <details> around it, then scrolls', async () => {
+  const deep = await deepPage('#n%C3%B8dhavn');
+  assert.deepEqual(deep.open(), ['Pier', 'Quay', 'Pier'], 'both blocks around the heading; the inner one, with the same labels, does not pull the outer back');
+  assert.equal(deep.document.getElementById('fold').open, true);
+  assert.deepEqual(deep.scrolled, [['nødhavn', true]], 'scrolled once, with the heading in view');
+  assert.equal(deep.store.items.size, 0, 'a link is not the reader\'s choice: nothing is kept');
+
+  const seen = await deepPage('#quay-rules');
+  assert.deepEqual([seen.open(), seen.scrolled], [['Quay', 'Quay', 'Pier'], []], 'already open: the browser\'s own scroll stands');
+  for (const hash of ['', '#', '#no-such', '#%E0%A4%A']) {
+    const none = await deepPage(hash);
+    assert.deepEqual([none.open(), none.scrolled], [['Quay', 'Quay', 'Pier'], []], `"${hash}" opens nothing`);
+  }
+});
+
+test('an #anchor opens its tab over the kept choice, and the kept choice stays', async () => {
+  const { JSDOM } = await import('jsdom');
+  const win = new JSDOM(`<!doctype html><body>${DEEP}</body>`, { url: 'https://docs.example/a.html#quay-rules' }).window;
+  const store = memory();
+  store.items.set('pd-tabs:labels:pier\nquay', 'pier');
+  wireTabSync(win.document, () => store);
+  assert.equal(win.document.getElementById('quay-rules').closest('[hidden]'), null);
+  assert.deepEqual([...store.items], [['pd-tabs:labels:pier\nquay', 'pier']]);
+});
+
+test('a click on a #link opens the tab before the browser scrolls, and a new #anchor does too', async () => {
+  const { win, document, open, scrolled } = await deepPage();
+  const click = (id, init = {}, before = () => {}) => {
+    const e = new win.MouseEvent('click', { bubbles: true, cancelable: true, ...init });
+    before(e);
+    document.getElementById(id).dispatchEvent(e);
+    return e;
+  };
+  click('over', { ctrlKey: true });
+  click('over', { metaKey: true });
+  click('over', {}, (e) => e.preventDefault());
+  assert.deepEqual(open(), ['Quay', 'Quay', 'Pier'], 'a link opened elsewhere, or one another script handled, changes nothing here');
+  assert.equal(click('top').defaultPrevented, false, 'the browser still follows the link');
+  assert.deepEqual([open(), document.getElementById('fold').open], [['Pier', 'Pier', 'Pier'], true]);
+
+  tabsOf(blocksOf(document)[0])[0].click();
+  assert.equal(open()[0], 'Quay', 'the strip works as before');
+  scrolled.length = 0;
+  win.history.replaceState(null, '', '#pier-rules');
+  win.dispatchEvent(new win.Event('hashchange'));
+  assert.equal(open()[0], 'Pier');
+  assert.deepEqual(scrolled, [['pier-rules', true]]);
+  win.dispatchEvent(new win.Event('hashchange'));
+  assert.equal(scrolled.length, 1, 'nothing left to open: no second scroll');
+});
+
+test('two tabs of one name, a code tab and a folded section: the one asked for opens, and no other block follows', async () => {
+  const twins = await deepPage('#second', nest(['Kai', 'Kai'], ['<p>One.</p>', '<h3 id="second">Two</h3>']));
+  assert.deepEqual(twins.scrolled, [['second', true]]);
+
+  const { document } = await deepPage('', `${TABS(PMS)}${CODE(PMS)}`);
+  const [prose, code] = blocksOf(document);
+  code.querySelectorAll('pre')[2].dispatchEvent(new document.defaultView.Event('pd-reveal', { bubbles: true }));
+  assert.deepEqual([shown(prose), shown(code)], ['npm', 'yarn']);
+
+  // --collapsible: its own script runs first, then the tabs script, and the last scroll finds the heading in view.
+  const { JSDOM } = await import('jsdom');
+  const folded = foldSections(`<div class="bp-paper-surface"><h2 id="pay">Pay</h2>${nest(['Card', 'Cash'], ['<p>Tap.</p>', '<h3 id="change">Change</h3>'])}</div>`, 2).html;
+  const win = new JSDOM(`<!doctype html><body>${folded}</body>`, { url: 'https://docs.example/a.html#change' }).window;
+  const inView = [];
+  win.Element.prototype.scrollIntoView = function scrollIntoView() {
+    inView.push(!this.closest('[hidden]') && !this.closest('details:not([open])'));
+  };
+  wireFolds(win.document, win);
+  wireTabSync(win.document, memory);
+  assert.equal(inView.at(-1), true);
+  assert.equal(win.document.querySelector('details.pd-fold').open, true);
 });
 
 test('render --standalone adds the script to a page with tabs, which syncs and remembers in the page; no tabs, no script', async () => {

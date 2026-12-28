@@ -4,7 +4,9 @@
 // "yarn" in one shows yarn in every one of them. The choice is kept in the reader's own browser storage under the
 // group's key and restored on the next visit; nothing is sent. The page's markup is unchanged: one fixed script,
 // holding no doc text, hides the other panels and wires the strip (roles, aria-selected, arrow keys), so with scripts
-// off every panel shows in order, and where storage is blocked the choice lasts for the visit.
+// off every panel shows in order, and where storage is blocked the choice lasts for the visit. Print shows every panel
+// under its tab's name. An #anchor, a clicked #link or a search hit (render-search.js) in a closed tab opens the tabs and
+// <details> around it, there only: it is no choice of the reader's, so the group stays and nothing is kept.
 
 /** How many tabs and code-tabs blocks the rendered body has; the script and its style go in only when there is one. */
 export const tabBlocks = (html) => html.split('<div class="bp-tabs">').length - 1 + html.split(/<div class="bp-code-tabs"[ >]/).length - 1;
@@ -13,6 +15,7 @@ export const tabBlocks = (html) => html.split('<div class="bp-tabs">').length - 
  * Runs in the page (and in tests on a fake page): wires every tabs and code-tabs block in `doc`. `store` returns the
  * browser's storage and may throw where storage is blocked. A group's choice is kept under `pd-tabs:<group>`, the
  * group being `key:<syncKey>` or `labels:` and the block's sorted labels joined by a newline, as the chosen label.
+ * A `pd-reveal` event on an element opens the tabs around it.
  */
 export function wireTabSync(doc, store) {
   let storage = null;
@@ -60,6 +63,7 @@ export function wireTabSync(doc, store) {
         t.setAttribute('aria-controls', panels[i].id);
         panels[i].setAttribute('role', 'tabpanel');
         panels[i].setAttribute('aria-labelledby', t.id);
+        panels[i].setAttribute('data-pd-tab', t.textContent.trim().replace(/\s+/g, ' '));
         panels[i].tabIndex = 0;
         t.addEventListener('click', () => choose(block, i));
       });
@@ -102,6 +106,47 @@ export function wireTabSync(doc, store) {
     const marked = b.tabs.findIndex((t) => t.classList.contains(b.active));
     show(b, stored >= 0 ? stored : Math.max(marked, 0));
   });
+
+  // Opens each closed tab and <details> around `el`; true when there was one.
+  const reveal = (el) => {
+    let opened = false;
+    blocks.forEach((b) => {
+      const at = b.panels.findIndex((p) => p.contains(el));
+      if (at < 0 || !b.panels[at].hidden) return;
+      show(b, at);
+      opened = true;
+    });
+    for (let p = el; p; p = p.parentElement) {
+      if (p.tagName !== 'DETAILS' || p.open) continue;
+      p.open = true;
+      opened = true;
+    }
+    return opened;
+  };
+  const named = (hash) => {
+    let id = hash.slice(1);
+    try {
+      id = decodeURIComponent(id);
+    } catch {
+      // Not an escaped address: the id as written.
+    }
+    return id ? doc.getElementById(id) : null;
+  };
+  // Scrolls only when something opened: else the browser's own scroll, or the place Back returns to, stands.
+  const go = () => {
+    const el = named(win.location.hash);
+    if (el && reveal(el) && el.scrollIntoView) el.scrollIntoView();
+  };
+  const win = doc.defaultView;
+  win.addEventListener('hashchange', go);
+  doc.addEventListener('pd-reveal', (e) => reveal(e.target));
+  // Before the browser follows the link; not for one opened in another window, or that a popover answered.
+  doc.addEventListener('click', (e) => {
+    const a = e.target && e.target.closest ? e.target.closest('a[href^="#"]') : null;
+    const el = a && !e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.shiftKey ? named(a.getAttribute('href')) : null;
+    if (el) reveal(el);
+  });
+  go();
 }
 
 export const TABS_SCRIPT = `(${wireTabSync})(document, () => window.localStorage);
@@ -111,4 +156,8 @@ if (/<\/script|<!--/i.test(TABS_SCRIPT)) throw new Error('the tabs script would 
 export const TABS_STYLE = `<style>
 .bp-tabs__panel[hidden], .bp-code-tabs__panel[hidden] { display: none; }
 .bp-tabs__tab:focus-visible, .bp-code-tabs__tab:focus-visible, .bp-tabs__panel:focus-visible, .bp-code-tabs__panel:focus-visible { outline: 2px solid var(--pd-accent, currentColor); outline-offset: 2px; }
+@media print {
+.bp-tabs__panel[hidden], .bp-code-tabs__panel[hidden] { display: block !important; }
+.bp-tabs__panel[data-pd-tab]::before, .bp-code-tabs__panel[data-pd-tab]::before { content: attr(data-pd-tab); display: block; margin: 0 0 .25rem; font-weight: 700; break-after: avoid; }
+}
 </style>`;
