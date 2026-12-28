@@ -127,3 +127,91 @@ test('strings export leaves a filetree block out: its file names are not words t
   assert.equal(po.status, 0, po.stderr);
   assert.doesNotMatch(po.stdout, /msgctxt "\/blocks\/0\/text"/);
 });
+
+test('strings round-trips four nested reader texts once each', async () => {
+  const make = (summary, label, item, cite) => ({
+    blocks: [{ type: 'expandable', summary, blocks: [
+      { type: 'tabs', tabs: [{ label, blocks: [{ type: 'list', items: [item] }, { type: 'blockquote', cite }] }] },
+    ] }],
+  });
+  fs.writeFileSync(at('nested.json'), JSON.stringify(make('More', 'Kit', 'Lamp', 'Guide')));
+  const out = await call(['strings', 'export', at('nested.json'), '--to', 'nb']);
+  assert.equal(out.status, 0, out.stderr);
+  const tab = '/blocks/0/blocks/0/tabs/0';
+  assert.deepEqual([...out.stdout.matchAll(/<unit [^>]*name="([^"]+)"/g)].map((m) => m[1]), [
+    '/blocks/0/summary', `${tab}/label`, `${tab}/blocks/0/items/0`, `${tab}/blocks/1/cite`,
+  ]);
+  const words = { More: 'Mer', Kit: 'Utstyr', Lamp: 'Lampe', Guide: 'Veileder' };
+  const filled = out.stdout.replace(/<source>(.*?)<\/source>/g, (s, word) => s + '<target>' + words[word] + '</target>');
+  fs.writeFileSync(at('nested.xlf'), filled);
+  const back = await call(['strings', 'import', at('nested.json'), at('nested.xlf')]);
+  assert.equal(back.status, 0, back.stderr);
+  assert.equal(back.stderr, '');
+  assert.deepEqual(JSON.parse(back.stdout), { ...make('Mer', 'Utstyr', 'Lampe', 'Veileder'), meta: { lang: 'nb' } });
+});
+
+test('an older XLIFF still translates the rich item and reports the missing plain item', async () => {
+  const items = ['Lamp', { content: [{ type: 'text', value: 'Map' }] }];
+  fs.writeFileSync(at('old.json'), JSON.stringify({ blocks: [{ type: 'list', items }] }));
+  const unit = '<unit id="u1" name="/blocks/0/items/1/content">';
+  fs.writeFileSync(at('old.xlf'), '<xliff version="2.0" srcLang="en" trgLang="nb"><file id="f1">' +
+    unit + '<segment><source>Map</source><target>Kart</target></segment></unit></file></xliff>');
+  const back = await call(['strings', 'import', at('old.json'), at('old.xlf')]);
+  assert.equal(back.status, 0, back.stderr);
+  assert.deepEqual(JSON.parse(back.stdout).blocks[0].items, ['Lamp', { content: [{ type: 'text', value: 'Kart' }] }]);
+  assert.equal(back.stderr, 'untranslated: /blocks/0/items/0, source words kept\n');
+  const out = await call(['strings', 'export', at('old.json'), '--to', 'nb']);
+  assert.equal(out.status, 0, out.stderr);
+  assert.ok(out.stdout.includes(unit));
+});
+
+test('strings distinguishes reader labels and cells from keys, addresses, dates and code', async () => {
+  const blocks = [
+    { type: 'action', label: 'Read', href: 'https://example.test', priority: 'high' },
+    { type: 'quote', attribution: 'Ranger' },
+    { type: 'blockquote', cite: 'https://example.test/source' },
+    { type: 'byline', items: ['Editor', '2025-01-01'] },
+    { type: 'note', label: 'Tip', lead: 'First' },
+    { type: 'notes', items: [{ label: 'Hint', lead: 'Next' }] },
+    { type: 'bulletList', items: ['Trail', 7, '  ', { text: 'Camp' }] },
+    { type: 'table', columns: [{ key: 'a/b~', label: 'Place' }], rows: [{ 'a/b~': 'Hill', id: 'row' }] },
+    { type: 'table', header: ['Name'], rows: [['Lake', 3], { cells: ['Path', '2025-02-01'] }] },
+    { type: 'code', text: 'run()' },
+    { type: 'diagram', source: 'graph', caption: 'Plan' },
+    { type: 'table', columns: [{ type: 'text', key: 's', label: 'Stop' }] },
+    { type: 'paragraph', content: [{ type: 'text', value: '2025-01-01' }] },
+    { type: 'heading', text: 'End' },
+    { type: 'blockquote', cite: 'Sailor', attribution: 'Sailor' },
+  ];
+  fs.writeFileSync(at('fields.json'), JSON.stringify({ blocks }));
+  const out = await call(['strings', 'export', at('fields.json'), '--to', 'nb']);
+  assert.equal(out.status, 0, out.stderr);
+  assert.deepEqual([...out.stdout.matchAll(/<source>(.*?)<\/source>/g)].map((m) => m[1]), [
+    'Read', 'Ranger', 'Editor', 'Tip', 'First', 'Hint', 'Next', 'Trail', 'Camp', 'Place', 'Hill', 'Name', 'Lake', 'Path', 'Plan', 'Stop', 'End', 'Sailor',
+  ]);
+  assert.ok(out.stdout.includes('name="/blocks/7/rows/0/a~1b~0"'));
+  assert.ok(out.stdout.includes('id="u4" name="/blocks/13/text"'));
+});
+
+test('old PO placeholders still import when code is protected and a typed column gains a label', async () => {
+  const code = { type: 'text', marks: ['code'], value: 'go()' };
+  const blocks = [
+    { type: 'paragraph', content: [{ type: 'text', value: 'Use ' }, code] },
+    { type: 'table', columns: [{ type: 'text', key: 'a', text: 'City' }, { type: 'text', key: 'b', label: 'Road' }] },
+  ];
+  fs.writeFileSync(at('mixed.json'), JSON.stringify({ blocks }));
+  const out = await call(['strings', 'export', at('mixed.json'), '--to', 'nb', '--format', 'po']);
+  assert.equal(out.status, 0, out.stderr);
+  assert.ok(out.stdout.includes('msgid "Use <1/>"'));
+  assert.ok(out.stdout.includes('msgid "Road"'));
+  fs.writeFileSync(at('old.po'), [
+    'msgctxt "/blocks/0/content"\nmsgid "Use <1>go()</1>"\nmsgstr "Bruk <1>go()</1>"',
+    'msgctxt "/blocks/1/columns"\nmsgid "<1>City</1><2/>"\nmsgstr "<1>By</1><2/>"',
+  ].join('\n\n'));
+  const back = await call(['strings', 'import', at('mixed.json'), at('old.po'), '--to', 'nb']);
+  assert.equal(back.status, 0, back.stderr);
+  assert.equal(back.stderr, 'untranslated: /blocks/1/columns/1/label, source words kept\n');
+  const result = JSON.parse(back.stdout);
+  assert.deepEqual(result.blocks[0].content, [{ type: 'text', value: 'Bruk ' }, code]);
+  assert.equal(result.blocks[1].columns[0].text, 'By');
+});
