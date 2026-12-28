@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
+import { CHECK_NAMES, RUN } from './commands/check.js';
 import { watchFolder } from './commands/watch.js';
 import { main } from './index.js';
 import { loadCommands } from './registry.js';
@@ -176,6 +177,31 @@ for (const name of Object.keys(RUNS).sort()) {
     assert.deepEqual(mismatches(shapeOf(name), output).map((m) => `${name}: ${m}`), []);
   });
 }
+
+// The run above has no portable-doc.json, so it shows only the checks that need none. This one sets what the rest need.
+test('watch --json with settings gives a row from every check it runs, each named in json-shapes/watch.json and check.json', async () => {
+  const names = ['read', ...CHECK_NAMES.filter((c) => RUN[c])].sort();
+  const dir = samples();
+  const png = Buffer.from('89504e470d0a1a0a0000000d49484452000001900000012c0802000000', 'hex'); // a PNG's first bytes: 400 by 300
+  fs.writeFileSync(path.join(dir, 'boat.png'), png);
+  fs.writeFileSync(path.join(dir, 'half.json'), '{ "blocks": [');
+  fs.writeFileSync(path.join(dir, 'c.json'), JSON.stringify({ blocks: [
+    { type: 'nope' },
+    { type: 'paragraph', content: [text('Moor the the boat at {{harbour}}, then read '), { type: 'link', href: './gone.json', children: [text('the tides')] }] },
+    { type: 'image', src: './boat.png', alt: 'A boat', width: 400, height: 400 },
+  ] }));
+  const configFile = path.join(dir, 'portable-doc.json');
+  fs.writeFileSync(configFile, JSON.stringify({ budget: { docWords: 3 }, kinds: { log: { match: 'c.json', sections: [{ heading: 'Weather' }] } }, vars: { place: 'Harbour' }, approvals: { required: ['c.json'] } }));
+  let stdout = '';
+  const io = { stdout: (t) => void (stdout += t), stderr() {} };
+  assert.equal(await watchFolder(dir, { json: true, configFile }, io, { watch: () => ({ close() {}, on() {} }), stopped: Promise.resolve() }), 0);
+  const lines = stdout.trimEnd().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual([...new Set(lines.flatMap((l) => l.problems).map((p) => p.check))].sort(), names, 'the docs show a problem from every check watch runs');
+  assert.deepEqual(mismatches(shapeOf('watch'), lines), []);
+  const named = (shape) => shape.properties.check.enum;
+  assert.deepEqual([...named(shapeOf('watch').items.properties.problems.items)].sort(), names, 'json-shapes/watch.json names what watch gives, no more');
+  assert.deepEqual(names.filter((c) => !named(shapeOf('check').items).includes(c)), [], 'json-shapes/check.json names them too');
+});
 
 // --format ndjson: check, lint and links --check print the lines json-shapes/ndjson/problems.json names.
 const NDJSON = {

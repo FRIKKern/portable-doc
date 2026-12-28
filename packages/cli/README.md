@@ -4734,7 +4734,9 @@ differ from before, `file: clean now` when they went away, and the new total.
 A save that changes nothing prints nothing, and saves within 150 ms count as
 one. Dot folders, `node_modules`, `portable-doc.json` and editor temp files
 are left out. `--skip`, `--ignore`, `--max-words`, `--no-config` and
-`portable-doc.json` work as for `check`. Ctrl-C stops it with exit 0.
+`portable-doc.json` work as for `check`. Restart `watch` after changing
+`portable-doc.json`; the `references` doc it names is read again as it changes.
+Ctrl-C stops it with exit 0.
 
 `--fix` tidies each doc as it is saved, before the check: it moves old field
 names as `upgrade --write` does, applies `lint --fix` (left out with

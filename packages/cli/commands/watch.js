@@ -6,15 +6,13 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isFolder, jsonFiles } from '../check.js';
-import { CONFIG_FILE, CONFIG_FLAGS, CONFIG_HELP, configOf, excluder, withLint } from '../config.js';
-import { offRules } from '../config-parse.js';
+import { CONFIG_FILE, CONFIG_FLAGS, CONFIG_HELP, configOf, excluder, outside } from '../config.js';
+import { citations } from '../citations.js';
 import { lossyAt } from '../json.js';
 import { fixDoc } from '../lint-fix.js';
 import { UsageError, isRenderable, jsonSafe, jsonText, load, parseArgs, parseDoc, read, readWords, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
-import { CHECKS, RUN, line, skipped } from './check.js';
-import { ignored, maxSentenceWords, maxWords, only } from './lint.js';
-import { limitsOf } from '../lint-table-image.js';
+import { CHECK_NAMES, RUN, citeKeysOf, line, lintOptionsOf, ownConfigs, rowOf, runOptionsOf, skipped, unsetIn } from './check.js';
 import { MAX_DOCS, baselineFor, reportData, reportPage } from './report.js';
 import { findToc, writeToc } from './toc.js';
 import { upgraded } from './upgrade.js';
@@ -31,6 +29,7 @@ within 150 ms counts once) it checks that doc again and prints only what changed
 when they differ from before, file: clean now when they went away, and the new total. A save that
 changes nothing prints nothing. Dot folders, node_modules and editor temp files are left out.
   --skip, --ignore, --max-words and --no-config work as for check, portable-doc.json included.
+  Restart watch after changing portable-doc.json; the references doc it names is read again as it changes.
 ${CONFIG_HELP}
   --fix  first tidy each saved doc in place, as upgrade --write, lint --fix (not with --skip lint,
          --ignore rules left), toc --write (a doc with a toc block) and format --write do, writing it
@@ -69,12 +68,14 @@ export function isDoc(rel) {
  * `watch` is fs.watch, `clock` holds setTimeout and clearTimeout: both replaceable in tests.
  */
 export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = globalThis, stopped }) {
-  const skip = skipped(opts.skip);
+  const skip = skipped(opts.skip, CHECK_NAMES);
   if (skip.has('lint') && (opts.ignore !== undefined || opts.maxWords !== undefined)) throw new UsageError('--ignore and --max-words set lint, so they cannot go with --skip lint');
   const config = configOf(opts);
-  const o = withLint(opts, config);
-  const lintOptions = { ignore: offRules(o.only !== undefined ? only(o.only) : ignored(o.ignore), o.severity), maxWords: maxWords(o.maxWords), maxSentenceWords: maxSentenceWords(o.maxSentenceWords), terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, headingMaxWords: o.headingMaxWords, ...limitsOf(o) };
-  const checks = CHECKS.filter((c) => !skip.has(c));
+  const lintOptions = lintOptionsOf(opts, config); // --fix's and --report's, the run's for every doc as check's and report's are
+  const options = runOptionsOf(lintOptions, config, skip);
+  const { ownOf, byFile } = ownConfigs(opts, config, (c) => runOptionsOf(lintOptionsOf(opts, c), c, skip));
+  const unset = unsetIn(options);
+  const checks = CHECK_NAMES.filter((c) => RUN[c] && !skip.has(c) && !unset[c]);
   const excluded = excluder(config);
   if (opts.reportRefresh && opts.report === undefined) throw new UsageError('--report-refresh needs --report <file>');
   if (opts.report === '' || opts.report === '-') throw new UsageError('--report takes a file to write the page to');
@@ -92,14 +93,17 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
   const loaded = new Map(); // file -> its last load, for --report
 
   const names = new Map(); // file -> the name its rows give it
-  /** One doc's problems, as the rows check --json prints; a file it cannot read or parse is one read row. */
-  async function rowsOf(file) {
+  const checked = new Map(); // file -> what it was last checked with, { options, citeKeys } (options' then), and keys: each [@key] in it held against them; none when it could not be read
+  /** One doc's problems with `own` options, as the rows check --json prints; a file it cannot read or parse is one read row. */
+  async function rowsOf(file, own = options) {
     const input = await load(file, io);
     if (report) loaded.set(file, input);
     names.set(file, input.name);
+    checked.delete(file);
     const f = input.failure;
     if (f) return [{ file: input.name, check: 'read', rule: f.kind, path: '', message: f.message, ...(f.line ? { line: f.line, column: f.column } : {}) }];
-    return checks.flatMap((check) => RUN[check](file, input.doc, lintOptions).map((p) => ({ file: input.name, check, rule: p.rule, path: p.path, message: p.message, ...(check === 'lint' && o.severity?.[p.rule] ? { severity: o.severity[p.rule] } : {}) })));
+    checked.set(file, { options: own, citeKeys: own.citeKeys, keys: new Set(own.citeKeys ? citations(input.doc).map((c) => c.key) : []) });
+    return checks.flatMap((check) => RUN[check](file, input.doc, own).map((p) => rowOf(input.name, check, p, own)));
   }
   /** A row as the line check prints for it; an unreadable file as its name and why. */
   const textOf = (row) => (row.check === 'read' ? `${row.file}: ${row.message}\n` : line(row));
@@ -112,7 +116,7 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
   /**
    * --fix: rewrite one saved doc tidied, only when its bytes change, and name what changed.
    * Returns what it fixed (upgrade 1, lint 2, toc, layout; none: []), or false when the save is
-   * the one --fix itself wrote, so it needs no check again.
+   * the one --fix itself wrote, so it needs no check again unless its sources or settings changed.
    */
   async function tidy(file) {
     let bytes;
@@ -160,15 +164,16 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
 
   let files = [];
   try {
-    files = jsonFiles(folder, config).filter((f) => !isBaseline(f));
+    files = jsonFiles(folder, config);
   } catch (error) {
     if (!(error instanceof UsageError)) throw error; // none there yet: watch for the first
   }
+  files = files.filter((f) => !isBaseline(f) && !ownOf(f)?.excluded(f)); // a folder's portable-doc.json it cannot read is a usage error, as for check
   if (report) {
     if (files.some((f) => sameFile(f, report))) throw new UsageError('--report would overwrite a doc');
     if (files.length > MAX_DOCS) throw new UsageError(`${files.length} docs is more than one report reads (${MAX_DOCS}); give a smaller folder`);
   }
-  for (const file of files) seen.set(file, await rowsOf(file));
+  for (const file of files) seen.set(file, await rowsOf(file, ownOf(file)?.options));
   if (!opts.json) io.stdout([...seen.values()].flat().map(textOf).join('') + total());
 
   let reported = null; // the JSON of the data last written to the report
@@ -205,27 +210,96 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
   if (opts.json) for (const [file, rows] of seen) emit('initial', names.get(file), rows, [], first);
   if (!first) return 2;
 
-  /** Check a saved doc again and print what changed; under --json, resolves to its line's parts for after the report. */
-  async function recheck(file) {
+  const unsettled = new Map(); // file -> why its folder's portable-doc.json could not be read when it was last checked
+  /** ownOf while watching: a portable-doc.json it cannot read (half written, say) is named, and the doc checked with the nearest above it until the next save. */
+  function ownNow(file) {
+    const top = path.resolve(folder);
+    let why = null;
+    let own = null;
+    for (let at = path.resolve(file); at !== top && at !== path.dirname(at); at = path.dirname(at)) {
+      try {
+        own = ownOf(at);
+        break;
+      } catch (error) {
+        if (!(error instanceof UsageError)) throw error;
+        why ??= error.message;
+      }
+    }
+    if (why === null) unsettled.delete(file);
+    else {
+      if (unsettled.get(file) !== why) io.stderr(`${shown(file)}: ${shown(why)}\n`);
+      unsettled.set(file, why);
+    }
+    return own;
+  }
+
+  /** The configs read so far that name a references doc links holds citations against: { config, options }. */
+  const citing = () => [{ config, options }, ...byFile.values()].filter((c) => c.options.citeKeys);
+  const stamps = new Map(); // options -> what stat said of its references doc when its keys were last read
+  const kept = new Map(); // options -> why its references doc could not be read last time
+  /** Read each references doc that changed again: options -> the keys added or taken out. One half written or gone keeps its last keys and is tried again at the next save. */
+  function newKeys() {
+    const moved = new Map();
+    for (const { config: c, options: o } of citing()) {
+      let stamp;
+      try {
+        const stat = fs.statSync(c.references, { bigint: true });
+        stamp = `${stat.ino} ${stat.size} ${stat.mtimeNs} ${stat.ctimeNs}`;
+      } catch {
+        // citeKeysOf says why it cannot be read
+      }
+      if (stamp && stamps.get(o) === stamp) continue;
+      let keys;
+      try {
+        keys = citeKeysOf(c);
+      } catch (error) {
+        if (!(error instanceof UsageError)) throw error;
+        if (kept.get(o) !== error.message) io.stderr(`${shown(error.message)}; its last keys are kept\n`);
+        kept.set(o, error.message);
+        continue;
+      }
+      kept.delete(o);
+      stamps.set(o, stamp);
+      const changed = [...new Set([...keys, ...o.citeKeys])].filter((k) => keys.has(k) !== o.citeKeys.has(k));
+      if (!changed.length) continue;
+      o.citeKeys = keys;
+      moved.set(o, changed);
+    }
+    return moved;
+  }
+
+  /** Check a doc again, tidied first when `fix`, and print what changed; under --json, resolves to its line's parts for after the report. */
+  async function recheck(file, fix) {
     const before = seen.get(file);
     let gone = !fs.existsSync(file) || isFolder(file);
+    let own = null;
     try {
       gone ||= excluded(file);
+      if (!gone) own = ownNow(file);
+      gone ||= Boolean(own?.excluded(file));
     } catch {
       gone = true; // its folder went away
     }
     if (gone) {
       seen.delete(file);
       loaded.delete(file);
+      checked.delete(file);
+      unsettled.delete(file);
       const name = names.get(file) ?? shown(file);
       names.delete(file);
       if (opts.json) return before === undefined ? null : { event: 'removed', name, rows: [], fixed: [], news: true };
       if (before?.length) io.stdout(`${shown(file)}: gone\n${total()}`);
       return null;
     }
-    const fixed = opts.fix ? await tidy(file) : [];
-    if (!fixed) return null;
-    const now = await rowsOf(file);
+    let fixed = fix ? await tidy(file) : [];
+    if (!fixed) {
+      // --fix's own write: skipped, unless this round read new sources or settings for the doc, as no later one will.
+      const last = checked.get(file);
+      const held = own?.options ?? options;
+      if (last?.options === held && last.citeKeys === held.citeKeys) return null;
+      fixed = [];
+    }
+    const now = await rowsOf(file, own?.options);
     seen.set(file, now);
     const same = before !== undefined && JSON.stringify(now) === JSON.stringify(before);
     if (opts.json) return { event: 'changed', name: names.get(file), rows: now, fixed, news: !same || fixed.length > 0 };
@@ -233,29 +307,79 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
     io.stdout((now.length ? now.map(textOf).join('') : `${shown(file)}: clean now\n`) + total());
     return null;
   }
-  /** Recheck a saved doc, rewrite the report, and under --json print its line when anything changed. */
+  /**
+   * After a save: recheck the doc (`file`, null when it was a references doc or portable-doc.json that is none), then each
+   * doc the save may have changed the problems of: those citing a key added or taken out, and those whose settings could not
+   * be read. Then rewrite the report, and under --json print a line for each when anything changed.
+   */
   async function afterSave(file) {
-    const change = await recheck(file);
+    const moved = newKeys();
+    const also = [...seen.keys()].filter((f) => f !== file && (unsettled.has(f) || moved.get(checked.get(f)?.options)?.some((k) => checked.get(f).keys.has(k))));
+    const changes = [];
+    for (const f of file === null ? also : [file, ...also]) {
+      try {
+        const change = await recheck(f, opts.fix && f === file);
+        if (change) changes.push({ ...change, saved: f === file });
+      } catch (error) {
+        io.stderr(`${shown(f)}: ${shown(error?.message ?? error)}\n`); // the rest are still checked
+      }
+    }
     const wrote = writeReport();
-    if (change && (change.news || wrote === 'written')) emit(change.event, change.name, change.rows, change.fixed, wrote);
+    for (const c of changes) if (c.news || (c.saved && wrote === 'written')) emit(c.event, c.name, c.rows, c.fixed, wrote);
+    followSources();
   }
 
   let queue = Promise.resolve(); // one recheck at a time, in save order
   const pending = new Map(); // file -> its debounce timer
-  const saved = (_event, name) => {
-    if (name == null || !isDoc(String(name))) return;
-    const file = path.join(folder, String(name));
-    if (report && path.resolve(file) === report) return; // --report's own page
-    if (isBaseline(file)) return; // read once, at the start
+  /** Run afterSave(doc) once the saves of `file` have rested. */
+  const later = (file, doc) => {
     clock.clearTimeout(pending.get(file));
     pending.set(
       file,
       clock.setTimeout(() => {
         pending.delete(file);
-        return (queue = queue.then(() => afterSave(file)).catch((error) => io.stderr(`${shown(file)}: ${shown(error?.message ?? error)}\n`)));
+        return (queue = queue.then(() => afterSave(doc)).catch((error) => io.stderr(`${shown(file)}: ${shown(error?.message ?? error)}\n`)));
       }, DEBOUNCE_MS),
     );
   };
+  const saved = (_event, name) => {
+    if (name == null) return;
+    const file = path.join(folder, String(name));
+    // --report's own page is never checked, and the baseline is read once, at the start.
+    if (isDoc(String(name)) && !(report && path.resolve(file) === report) && !isBaseline(file)) later(file, file);
+    else if (isSource(file) || (unsettled.size && path.basename(file) === CONFIG_FILE)) later(file, null);
+  };
+
+  /** `file` with its folder's symlinks resolved, so one place has one name; as given when its folder is gone. */
+  const placed = (file) => {
+    try {
+      return path.join(fs.realpathSync(path.dirname(file)), path.basename(file));
+    } catch {
+      return path.resolve(file);
+    }
+  };
+  const isSource = (file) => citing().some((c) => path.basename(c.config.references) === path.basename(file) && placed(c.config.references) === placed(file));
+  let root; // the watched folder's real path
+  const besides = new Map(); // a references doc outside the watched folder -> the watcher of its folder
+  /** Watch the folder of each references doc the watched folder does not hold. */
+  function followSources() {
+    for (const { config: c } of citing()) {
+      const source = placed(c.references);
+      root ??= fs.realpathSync(folder);
+      if (besides.has(source) || !outside(path.relative(root, source))) continue;
+      const lost = (error) => io.stderr(`portable-doc watch: cannot watch ${shown(source)} for changes, so it is read again at the next save: ${readWords(error)}\n`);
+      besides.set(source, null);
+      try {
+        const beside = watch(path.dirname(source), {}, (_event, name) => {
+          if (name == null || String(name) === path.basename(source)) later(source, null);
+        });
+        beside.on?.('error', lost);
+        besides.set(source, beside);
+      } catch (error) {
+        lost(error);
+      }
+    }
+  }
 
   let watcher;
   try {
@@ -264,6 +388,7 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
     io.stderr(`portable-doc watch: cannot watch ${shown(folder)} for changes: ${readWords(error)}\n`);
     return 2;
   }
+  followSources();
   io.stderr(`Watching ${shown(folder)} (Ctrl-C stops)\n`);
   const failed = new Promise((resolve) =>
     watcher.on?.('error', (error) => {
@@ -273,6 +398,7 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
   );
   const code = await Promise.race([stopped.then(() => 0), failed]);
   watcher.close();
+  for (const beside of besides.values()) beside?.close();
   for (const timer of pending.values()) clock.clearTimeout(timer);
   await queue;
   return code;
@@ -314,7 +440,9 @@ differ from before, \`file: clean now\` when they went away, and the new total.
 A save that changes nothing prints nothing, and saves within 150 ms count as
 one. Dot folders, \`node_modules\`, \`portable-doc.json\` and editor temp files
 are left out. \`--skip\`, \`--ignore\`, \`--max-words\`, \`--no-config\` and
-\`portable-doc.json\` work as for \`check\`. Ctrl-C stops it with exit 0.
+\`portable-doc.json\` work as for \`check\`. Restart \`watch\` after changing
+\`portable-doc.json\`; the \`references\` doc it names is read again as it changes.
+Ctrl-C stops it with exit 0.
 
 \`--fix\` tidies each doc as it is saved, before the check: it moves old field
 names as \`upgrade --write\` does, applies \`lint --fix\` (left out with
