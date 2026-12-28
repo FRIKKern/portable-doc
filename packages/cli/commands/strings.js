@@ -126,11 +126,11 @@ export function extract(doc, older = false) {
     const id = existing ? ++number : undefined;
     if (existing || !machine(value)) units.push({ pointer, note, tokens: [{ text: value }], nodesById: new Map(), plain: true, id });
   };
-  const walk = (node, at, type, field, rowKeys) => {
+  // `head`: `node` is a table block's own head field, so in a run each node is one column. A row's cell
+  // under a column key such as "header" is not.
+  const walk = (node, at, type, field, rowKeys, head = false) => {
     const column = type === 'table' && field === 'columns';
     if (isRun(node)) {
-      // A run that is a table's head itself: each node is one column.
-      const head = type === 'table' && HEADS.has(field) && at.endsWith(`/${field}`);
       const unit = { pointer: at, note: type, ...encode(node), nodes: node, head };
       if (hasWords(unit.tokens)) units.push({ ...unit, id: ++number });
       else {
@@ -173,7 +173,8 @@ export function extract(doc, older = false) {
         // A record row displays only values selected by column keys.
         const columns = here === 'table' && key === 'rows' && !node.head?.length && !node.header?.length && node.columns;
         const keyed = Array.isArray(columns) && columns.length && columns.every((c) => typeof c?.key === 'string' && c.key);
-        walk(v, p, here, key, keyed ? new Set(columns.map((c) => c.key)) : undefined);
+        const ownHead = !column && !rowKeys && node.type === 'table' && HEADS.has(key);
+        walk(v, p, here, key, keyed ? new Set(columns.map((c) => c.key)) : undefined, ownHead);
       }
     }
   };
