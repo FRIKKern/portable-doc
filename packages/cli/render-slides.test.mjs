@@ -265,9 +265,12 @@ test('a turn starts the slide at its top and moves focus out of the slide that w
   const page = await present(map);
   assert.equal(page.document.activeElement, page.document.body, 'opening the deck takes no focus');
   page.slides[1].scrollTop = 400;
-  page.press('ArrowRight');
-  assert.equal(page.slides[1].scrollTop, 0);
-  assert.equal(page.document.activeElement, page.slides[1].querySelector('h2'), 'the new slide\'s heading');
+  // Checked at once, then the turn's own hashchange is waited out, or the wait for the link below would end on it.
+  await page.moves(() => {
+    page.press('ArrowRight');
+    assert.equal(page.slides[1].scrollTop, 0);
+    assert.equal(page.document.activeElement, page.slides[1].querySelector('h2'), 'the new slide\'s heading');
+  });
   page.link('#detaljer').focus();
   await page.moves(() => page.link('#detaljer').click());
   assert.equal(page.document.activeElement.id, 'detaljer', 'the heading linked to');
