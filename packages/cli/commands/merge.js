@@ -8,7 +8,7 @@ import { isHeading, levelOf } from '../block-walk.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { lossyAt } from '../json.js';
 import { droppedKeys } from '../merge-dropped.js';
-import { relinkInputs, targetsOf } from '../merge-links.js';
+import { placed, relinkInputs, targetsOf } from '../merge-links.js';
 import { UsageError, isRenderable, jsonText, number, parseArgs, parseDoc, read, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { slug } from './ids.js';
@@ -34,7 +34,10 @@ A folder gives every .json under it, sorted by name, leaving out the
 index.json split --index writes (one line on stderr). A block id (nested ones too) already used by an earlier block gets -2, -3,
 and so on; each rename is one line on stderr: <file>: <path>: id <old> -> <new>. A link from one input
 to another (b.json, b.json#setup) or to its own #name becomes that place's #anchor in the merged doc
-(a bare file: its --headings heading, else its first block); one line each: <file>: <path>: link <old> -> <new>.
+(a bare file: its --headings heading, else its first block); any other relative image or file link is
+rewritten to name the same file from the -o file's folder. Left as written: all on stdout (/dev/stdout
+too) or from stdin, one holding a {{name}} from vars, one that names no file beside its input but does
+in the -o folder; meta.image and meta.cover too. One line each: <file>: <path>: link <old> -> <new>.
   -o, --output <file>   write the doc to this file, not stdout; never one of the inputs
   --title <t>           the merged doc's title, in place of the first doc's
   --headings            put a heading above each input's blocks: its title, else its file name
@@ -157,8 +160,19 @@ async function readDocs(files, io) {
   return docs;
 }
 
-/** `docs` joined in order, each block id free, each link between them relinked: { blocks, parts, renames, held, relinks, used }. */
-function join(docs, opts, level) {
+/** The file whose folder the addresses in `output` are read from: `output`, or null for the screen, a pipe or a device. */
+function placeOf(output) {
+  if (output === null || placed(output) === null) return null;
+  try {
+    const at = fs.statSync(output, { throwIfNoEntry: false });
+    return at && !at.isFile() ? null : output;
+  } catch {
+    return output; // cannot be written either, and the write says why
+  }
+}
+
+/** `docs` joined in order, each block id free, each link between them relinked, each other relative address written for `output` (null: stdout) in a run that writes `made`: { blocks, parts, renames, held, relinks, used }. */
+function join(docs, opts, level, output, made) {
   const used = new Set();
   const renames = [];
   const held = [];
@@ -177,15 +191,15 @@ function join(docs, opts, level) {
     parts.push({ name: partName(file, doc, first, i), first });
     for (const b of list) blocks.push(b);
   }
-  const relinks = inputs ? relinkInputs(blocks, inputs) : [];
+  const relinks = inputs ? relinkInputs(blocks, inputs, output, made) : [];
   return { blocks, parts, renames, held, relinks, used };
 }
 
 /** --by-tag and --all-tags: one topic doc per tag, from the parts topicParts finds, joined as merge joins docs. */
-export function topicDoc(docs, tag, opts, { level, depth, output }) {
+export function topicDoc(docs, tag, opts, { level, depth, output, made }) {
   const parts = topicParts(docs, tag, { withSections: opts.sections, byDate: opts.byDate });
   if (!parts.length) return null;
-  const joined = join(parts, { ...opts, headings: true }, level);
+  const joined = join(parts, { ...opts, headings: true }, level, output, made);
   // Each part's heading links back to the doc it came from.
   for (const [i, p] of joined.parts.entries()) if (p.first) p.first.content[0].marks = [{ type: 'link', href: backHref(output, parts[i].file) }];
   const blocks = joined.blocks;
@@ -201,11 +215,14 @@ export function topicDoc(docs, tag, opts, { level, depth, output }) {
 /** Write the topic doc of --by-tag, or each one --all-tags finds; the exit code. */
 function writeTopics(docs, opts, { level, depth, output }, io) {
   const tags = opts.allTags ? topicTags(docs, opts.sections) : [opts.byTag];
+  // Every page is named first, so a link from one to another of this run is known as such.
   const taken = new Set();
+  const outs = tags.map((tag) => (opts.allTags ? topicFile(output, tag, taken) : output));
+  const made = new Set(outs.filter((out) => out !== null).map((out) => path.resolve(out)));
   let code = 0;
-  for (const tag of tags) {
-    const out = opts.allTags ? topicFile(output, tag, taken) : output;
-    const topic = topicDoc(docs, tag, opts, { level, depth, output: out });
+  for (const [i, tag] of tags.entries()) {
+    const out = outs[i];
+    const topic = topicDoc(docs, tag, opts, { level, depth, output: placeOf(out), made });
     if (topic === null) return io.stderr(`no input doc carries the tag ${shown(tag)}${opts.sections ? '' : ' in meta.tags; --sections reads #tag headings too'}\n`), 1;
     const text = jsonText(topic.doc);
     if (out === null) io.stdout(text);
@@ -254,7 +271,7 @@ export async function run(args, io) {
   const docs = await readDocs(files, io);
   if (typeof docs === 'number') return docs;
   if (topics) return writeTopics(docs, opts, { level, depth, output }, io);
-  const { blocks, parts, renames, held, relinks, used } = join(docs, opts, level);
+  const { blocks, parts, renames, held, relinks, used } = join(docs, opts, level, placeOf(output));
   // The title page and toc come after relinking, so their #anchors are left as written.
   if (opts.titlePage !== undefined) {
     const [h1, list] = titlePage(opts.titlePage.trim(), parts, blocks, used);
@@ -326,7 +343,14 @@ A link from one input to another (\`./02-setup.json#setup\`), or to its own
 \`#name\`, becomes the \`#anchor\` that place has in the merged doc: \`#setup\`,
 or \`#setup-2\` when merge renamed it, so the parts \`split\` wrote link each
 other again once joined. A bare file link goes to that input's \`--headings\`
-heading, else its first block. Each is one line on stderr (\`link <old> ->
+heading, else its first block. Any other relative image or file link in the
+blocks is rewritten to name the same file from the \`-o\` file's folder, so
+\`./img/a.png\` in \`a/x.json\` and in \`b/y.json\` become \`./a/img/a.png\` and
+\`./b/img/a.png\`; topic pages do the same. One that holds a \`{{name}}\` from
+\`vars\`, or that names no file beside its input but does in the \`-o\` folder,
+stays as written, and so do all on stdout or from stdin. \`meta.image\` and
+\`meta.cover\` are not rewritten.
+Each is one line on stderr (\`link <old> ->
 <new>\`); \`--keep-links\` leaves every address as it was.
 
 \`--title-page T\` starts the merged doc with an h1 of T and a list naming
