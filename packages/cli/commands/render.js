@@ -1098,12 +1098,15 @@ missing); an invalid doc is listed and skipped, with exit 1, unless \`--force\`.
   to the next; blocks before the first heading make a title slide under the
   doc's title. \`--heading-level 3\` starts a slide at each heading of level 3 or
   higher instead. \`paper-surface.css\` and a small script are inline, and a
-  Content-Security-Policy runs only that script, by its hash. Arrow keys,
-  space and Page Up and Down move, Home and End jump, and the slide number is
-  the address's hash (\`talk.html#3\`), so a link opens that slide. Printing
-  gives one slide per page. A slide of more than 150 words is kept whole and
-  named on stderr with its word count, to split by hand. \`lang\` and \`dir\` come
-  from \`meta\` as for \`--standalone\`. \`-o\` and \`--section\` work as for html.
+  Content-Security-Policy runs only that script, by its hash. Previous and
+  Next buttons under the slide, arrow keys, space and Page Up and Down move,
+  Home and End jump, and the slide number is the address's hash
+  (\`talk.html#3\`), so a link opens that slide; a heading's id
+  (\`talk.html#prices\`) opens the slide holding it. With scripts off every
+  slide shows, one after the other. Printing gives one slide per page. A
+  slide of more than 150 words is kept whole and named on stderr with its word
+  count, to split by hand. \`lang\` and \`dir\` come from \`meta\` as for
+  \`--standalone\`. \`-o\` and \`--section\` work as for html.
 - \`--format pptx -o talk.pptx\` writes the same slides as a PowerPoint deck for
   PowerPoint and Keynote: each slide's heading is its title, and its blocks fill
   the body: paragraphs, lists as bullets (a nested list one level in), bold,
