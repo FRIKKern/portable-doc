@@ -36,6 +36,15 @@ const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 export const LANG = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/;
 /** Keys whose string a reader sees, wherever they sit: an image's alt, a figure's caption. */
 const TEXT_KEYS = new Set(['alt', 'caption', 'title', 'text']);
+const LABELS = new Set([
+  'action.label', 'blockquote.cite', 'blockquote.attribution', 'quote.cite', 'quote.attribution',
+  'expandable.summary', 'tabs.label', 'note.label', 'note.lead', 'notes.label', 'notes.lead', 'table.label',
+]);
+const STRING_ITEMS = new Set(['list', 'bulletList', 'bullet_list', 'bulleted-list', 'bulleted_list', 'numbered_list', 'ordered-list', 'byline']);
+const CELLS = new Set(['columns', 'head', 'header', 'rows', 'cells']);
+const METADATA = new Set(['meta', 'binding', 'layout', 'marks', 'attrs']);
+// A byline, citation or cell can itself be an address, ISO date or number.
+const machine = (s) => /^(?:(?:[a-z][\w+.-]*:\/\/|mailto:|tel:|www\.)\S+|[^\s@]+@[^\s@]+|\d{4}-\d\d-\d\d(?:T\S+)?|[+-]?\d+(?:\.\d+)?)$/i.test(s.trim());
 /** Blocks whose strings are code or maths, not words to translate. */
 const NOT_WORDS = new Set(['code', 'code-tabs', 'diff', 'equation', 'filetree', 'terminal']);
 /** Inline nodes that hold words in children: a list holding one of them, or a text leaf, is an inline run. */
@@ -50,19 +59,22 @@ const isRun = (v) => Array.isArray(v) && v.length > 0 && v.every((n) => isMap(n)
  * id stands for: a text leaf with more than its words (marks, an id), a node with children, or
  * any other inline node, kept whole.
  */
-function encode(nodes) {
+function encode(nodes, legacy = false) {
   const tokens = [];
   const nodesById = new Map();
   const walk = (list, depth) => {
     for (const n of list) {
-      const key = leafKey(n);
+      const code = n.type === 'code' || (Array.isArray(n.marks) && n.marks.some((m) => (m?.type ?? m) === 'code'));
+      const leaf = leafKey(n);
+      const opaque = !legacy && (code || (leaf && machine(n[leaf])));
+      const key = opaque ? null : leaf;
       if (key && Object.keys(n).length === 2) {
         tokens.push({ text: n[key] });
         continue;
       }
       const id = nodesById.size + 1;
       if (key) nodesById.set(id, { kind: 'leaf', key, node: n });
-      else if (Array.isArray(n.children) && n.children.length && n.children.every(isMap) && depth < 50) nodesById.set(id, { kind: 'wrap', node: n });
+      else if (!opaque && Array.isArray(n.children) && n.children.length && n.children.every(isMap) && depth < 50) nodesById.set(id, { kind: 'wrap', node: n });
       else {
         nodesById.set(id, { kind: 'ph', node: n });
         tokens.push({ ph: id });
@@ -81,23 +93,54 @@ function encode(nodes) {
 /** Each text a reader sees in `doc`: [{ pointer, note, tokens, nodesById }], in reading order. */
 export function extract(doc) {
   const units = [];
-  const walk = (node, at, type) => {
+  // Reserve the old XLIFF numbers in reading order, even for a skipped date or address.
+  let number = 0;
+  const plain = (value, pointer, note, existing = false) => {
+    if (!value.trim()) return;
+    const id = existing ? ++number : undefined;
+    if (!machine(value)) units.push({ pointer, note, tokens: [{ text: value }], nodesById: new Map(), plain: true, id });
+  };
+  const walk = (node, at, type, field, rowKeys) => {
+    const column = type === 'table' && field === 'columns';
     if (isRun(node)) {
       const { tokens, nodesById } = encode(node);
-      if (tokens.some((t) => t.text?.trim())) units.push({ pointer: at, note: type, tokens, nodesById });
+      const words = (t) => t.text?.trim();
+      if (tokens.some(words)) units.push({ pointer: at, note: type, tokens, nodesById, id: ++number, nodes: node });
+      else if (encode(node, true).tokens.some(words)) number++;
+      // Typed columns with a text leaf already share a run. Its placeholders hide sibling labels.
+      if (column) node.forEach((c, i) => {
+        if (c.text == null && typeof c.label === 'string') plain(c.label, `${at}/${i}/label`, type);
+      });
       return;
     }
-    if (Array.isArray(node)) return node.forEach((v, i) => walk(v, `${at}/${i}`, type));
-    if (!isMap(node) || NOT_WORDS.has(node.type)) return;
-    const here = typeof node.type === 'string' ? node.type : type;
+    if (Array.isArray(node)) {
+      const strings = (field === 'items' && STRING_ITEMS.has(type)) || (type === 'table' && CELLS.has(field));
+      return node.forEach((v, i) => {
+        const p = `${at}/${i}`;
+        if (strings && typeof v === 'string') plain(v, p, type);
+        else walk(v, p, type, field, isMap(v) ? rowKeys : undefined);
+      });
+    }
+    if (!isMap(node) || (!rowKeys && NOT_WORDS.has(node.type))) return;
+    const here = !column && !rowKeys && typeof node.type === 'string' ? node.type : type;
     for (const [key, v] of Object.entries(node)) {
-      if (at === '' && key === 'meta') continue;
+      if (rowKeys ? !rowKeys.has(key) : METADATA.has(key)) continue;
+      if (column && key === 'label' && node.text != null) continue;
       const p = `${at}/${step(key)}`;
-      if (typeof v === 'string' && v.trim() !== '' && TEXT_KEYS.has(key)) units.push({ pointer: p, note: at === '' ? key : here, tokens: [{ text: v }], nodesById: new Map(), plain: true });
-      else walk(v, p, here);
+      if (typeof v === 'string') {
+        if (key === 'attribution' && typeof node.cite === 'string' && node.cite.trim() && !machine(node.cite)) continue;
+        if (TEXT_KEYS.has(key)) plain(v, p, at === '' ? key : here, true);
+        else if (rowKeys || LABELS.has(`${here}.${key}`)) plain(v, p, here);
+      } else {
+        // A record row displays only values selected by column keys.
+        const columns = here === 'table' && key === 'rows' && !node.head?.length && !node.header?.length && node.columns;
+        const keyed = Array.isArray(columns) && columns.length && columns.every((c) => typeof c?.key === 'string' && c.key);
+        walk(v, p, here, key, keyed ? new Set(columns.map((c) => c.key)) : undefined);
+      }
     }
   };
   walk(doc, '', 'doc');
+  for (const unit of units) unit.id ??= ++number;
   return units;
 }
 
@@ -139,7 +182,7 @@ const unxml = (s) => s.replace(/&(lt|gt|amp|quot|apos|#[0-9]+|#x[0-9A-Fa-f]+);/g
 const xliffText = (tokens) => tokens.map((t) => (t.text !== undefined ? xml(t.text) : t.ph ? `<ph id="${t.ph}"/>` : t.open ? `<pc id="${t.open}">` : '</pc>')).join('');
 
 export function toXliff(units, from, to, original) {
-  const body = units.map((u, i) => `    <unit id="u${i + 1}" name="${xml(u.pointer)}">\n      <notes><note category="type">${xml(u.note)}</note></notes>\n      <segment>\n        <source>${xliffText(u.tokens)}</source>\n      </segment>\n    </unit>\n`);
+  const body = units.map((u, i) => `    <unit id="u${u.id ?? i + 1}" name="${xml(u.pointer)}">\n      <notes><note category="type">${xml(u.note)}</note></notes>\n      <segment>\n        <source>${xliffText(u.tokens)}</source>\n      </segment>\n    </unit>\n`);
   return `<?xml version="1.0" encoding="UTF-8"?>\n<xliff xmlns="urn:oasis:names:tc:xliff:document:2.0" version="2.0" srcLang="${xml(from)}" trgLang="${xml(to)}">\n  <file id="f1" original="${xml(original)}">\n${body.join('')}  </file>\n</xliff>\n`;
 }
 
@@ -259,9 +302,15 @@ export function applyStrings(doc, file, lang) {
     if (!entry) { untranslated.push(u.pointer); continue; }
     let value;
     try {
-      if (!sameTokens(file.tokens(entry.source), u.tokens)) { stale.push(u.pointer); continue; }
+      const source = file.tokens(entry.source);
+      let encoding = u;
+      // An older file may wrap inline code or a date instead of using a placeholder.
+      if (!sameTokens(source, u.tokens)) {
+        encoding = u.nodes && encode(u.nodes, true);
+        if (!encoding || !sameTokens(source, encoding.tokens)) { stale.push(u.pointer); continue; }
+      }
       if (entry.target.trim() === '') { untranslated.push(u.pointer); continue; }
-      value = build(file.tokens(entry.target), u.nodesById, u.plain);
+      value = build(file.tokens(entry.target), encoding.nodesById, u.plain);
     } catch (error) {
       bad.push([u.pointer, error.message]);
       continue;
