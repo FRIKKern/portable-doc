@@ -45,22 +45,23 @@ The [specification](SPEC.md) defines the blocks. [Conformance reports](conforman
 ## News
 
 <!-- news:start -->
+**Monday 28 December.** Pages made with Portable Doc are easier to read. A slide deck has buttons and can be read on a phone, print shows every tab, and a search hit or a link opens the tab it is in. The command line tool keeps pictures and links right when you split, merge or import, and a translator now also gets tab names, show-more titles, quote sources and list items. All of it is on main. [The full day](docs/news/2026-12-28.md)
+- **Slides and tabs:** Previous and Next under each slide, long slides that scroll, every tab on paper, and links that open the right slide or tab. ([#3793](https://github.com/FRIKKern/portable-doc/pull/3793), [#3795](https://github.com/FRIKKern/portable-doc/pull/3795))
+- **Files in step:** split, merge and import --watch keep links pointing at the right files, and watch finds what check finds. ([#3792](https://github.com/FRIKKern/portable-doc/pull/3792), [#3794](https://github.com/FRIKKern/portable-doc/pull/3794), [#3791](https://github.com/FRIKKern/portable-doc/pull/3791))
+- **Translation, licence and news:** strings export carries more of what a reader sees, the editor has the official licence text, and Sunday’s recap is on the project front page. ([#3796](https://github.com/FRIKKern/portable-doc/pull/3796), [#3790](https://github.com/FRIKKern/portable-doc/pull/3790), [#3797](https://github.com/FRIKKern/portable-doc/pull/3797))
+
 **Sunday 27 December.** The paper editor, which is copied here from Barkpark, came in three times on Sunday. Table buttons act where you stand, a block you turn or move keeps your cursor in place, and a picture lands beside its list item or the page says why not. An app that shows the editor can be asked for the same upload twice. Nothing changed in the format, the imports or the exports. [The full day](docs/news/2026-12-27.md)
 - **The paper editor:** Tables, blocks and pictures behave as in Barkpark’s main, and the editor’s contract goes from 1.27.0 to 1.29.0. ([#3785](https://github.com/FRIKKern/portable-doc/pull/3785), [#3787](https://github.com/FRIKKern/portable-doc/pull/3787), [#3789](https://github.com/FRIKKern/portable-doc/pull/3789))
 - **News:** Open the recap for 26 December from the project front page. ([#3786](https://github.com/FRIKKern/portable-doc/pull/3786))
-
-**Saturday 26 December.** A quiet Saturday with two merges. A sync from Barkpark added one name to the list of editor calls that its Studio uses, and Friday’s recap reached the README. Nothing changed in the format, the imports or the exports. [The full day](docs/news/2026-12-26.md)
-- **Barkpark sync and news:** The list of editor calls is up to date with Barkpark, and the recap for 25 December can be opened from the project front page. ([#3783](https://github.com/FRIKKern/portable-doc/pull/3783), [#3782](https://github.com/FRIKKern/portable-doc/pull/3782))
 <!-- news:end -->
 
 ## What happened
 
 <!-- timeline:start -->
-- **Today** · 1 change · docs(news): the day 2026-12-26 ([#3786](https://github.com/FRIKKern/portable-doc/pull/3786))
-- **Yesterday** · 1 change · docs(news): the day 2026-12-25 ([#3782](https://github.com/FRIKKern/portable-doc/pull/3782))
-- **This week** · 71 changes, 1 milestone closed · An .xlsx import keeps a listed currency or unit a cell shows ([#3781](https://github.com/FRIKKern/portable-doc/pull/3781))
-- **Last week** · 504 changes, 3 milestones closed
-- **This month** · 1315 changes, 1 milestone closed
+- **Today** · 7 changes · docs(news): Sunday 27 December ([#3797](https://github.com/FRIKKern/portable-doc/pull/3797))
+- **Yesterday** · 1 change · docs(news): the day 2026-12-26 ([#3786](https://github.com/FRIKKern/portable-doc/pull/3786))
+- **Last week** · 72 changes, 1 milestone closed
+- **This month** · 1819 changes, 4 milestones closed
 - **Last month** · 477 changes, 101 milestones closed
 - **Earlier** · 3 changes, 5 milestones closed
 <!-- timeline:end -->
