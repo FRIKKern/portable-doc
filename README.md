@@ -58,9 +58,9 @@ The [specification](SPEC.md) defines the blocks. [Conformance reports](conforman
 ## What happened
 
 <!-- timeline:start -->
-- **Today** · 7 changes · docs(news): Sunday 27 December ([#3797](https://github.com/FRIKKern/portable-doc/pull/3797))
-- **Yesterday** · 1 change · docs(news): the day 2026-12-26 ([#3786](https://github.com/FRIKKern/portable-doc/pull/3786))
-- **Last week** · 72 changes, 1 milestone closed
+- **Today** · 1 change · docs(news): Monday 28 December ([#3800](https://github.com/FRIKKern/portable-doc/pull/3800))
+- **Yesterday** · 7 changes · docs(news): Sunday 27 December ([#3797](https://github.com/FRIKKern/portable-doc/pull/3797))
+- **Last week** · 73 changes, 1 milestone closed
 - **This month** · 1819 changes, 4 milestones closed
 - **Last month** · 477 changes, 101 milestones closed
 - **Earlier** · 3 changes, 5 milestones closed
