@@ -1,6 +1,6 @@
 {
   "repo": "FRIKKern/barkpark",
-  "commit": "ac9d996542c5a50f174b6397dbe13cf7a4bd08e8",
+  "commit": "1b7bae303432f44d190a21b92b742839065e1729",
   "path": "api/priv/portable_doc",
   "license": "Apache-2.0",
   "files": {
@@ -8,7 +8,7 @@
     "spec/core.schema.json": "74d349916ebaccd88e545a228aa6609e9eac26c42e9a654ef59822de97112921",
     "spec/packs/data-viz.schema.json": "185f6c31156ad1c9daba2293526378598438afbb7084e18556b43d7c23b8d525",
     "spec/packs/developer-docs.schema.json": "de27cd74969d7fb5cb4dd38fb1e2f359ea12236545e95be5cf5bd50b32ac62bb",
-    "spec/raw-render-shapes.json": "2e88d432da6381086720096aa73f145162be8bccee36c1d771af55f7898a7c8f",
+    "spec/raw-render-shapes.json": "888d5d70af4a1d071c206bcf77dc3acc1dc2378453a512d57eeaeaaf74699ecf",
     "goldens/blocks/action.golden.json": "5bde37b1cb3fd5ff82ee0efca094f3c365faf9ce42a7adfb818936bf9dcdbc9f",
     "goldens/blocks/api-endpoint.golden.json": "7277f99f4da5f250a0b2e8f32a4aff6b528a06d13e076f0918578dc8b1a2a9d6",
     "goldens/blocks/asciicast.golden.json": "96718e047befc274cfb245101eb1dc77872660e994555528d3340270781b0a8a",
