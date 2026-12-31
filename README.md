@@ -45,14 +45,13 @@ The [specification](SPEC.md) defines the blocks. [Conformance reports](conforman
 ## News
 
 <!-- news:start -->
+**Wednesday 30 December.** The paper editor in Portable Doc got better at links. An address typed without https:// becomes a link, and Edit and Remove change only the link you point at. The menus for links, tags and emoji also stay inside the window. All of it came from Barkpark and is on main. [The full day](docs/news/2026-12-30.md)
+- **The paper editor:** Type an address without https:// and get a link, change one of two links to the same address, and see the whole menu near the bottom of the window. ([#3806](https://github.com/FRIKKern/portable-doc/pull/3806))
+- **Shared examples:** The examples that Barkpark’s readers are tested against now say that the mobile reader shows all the words in older papers. ([#3802](https://github.com/FRIKKern/portable-doc/pull/3802))
+
 **Tuesday 29 December.** The paper editor in Portable Doc got two improvements from Barkpark. Moving a block is now its own Undo step, and search and replace finds words that are only partly bold or linked. Both are on main. The other two merges were Monday’s recap and a refresh of the front page. [The full day](docs/news/2026-12-29.md)
 - **The paper editor:** Undo a move without losing the words you typed before it, and replace words that are partly formatted. ([#3799](https://github.com/FRIKKern/portable-doc/pull/3799))
 - **News and front page:** Monday’s recap is on the project front page, and its timeline is up to date. ([#3800](https://github.com/FRIKKern/portable-doc/pull/3800), [#3798](https://github.com/FRIKKern/portable-doc/pull/3798))
-
-**Monday 28 December.** Pages made with Portable Doc are easier to read. A slide deck has buttons and can be read on a phone, print shows every tab, and a search hit or a link opens the tab it is in. The command line tool keeps pictures and links right when you split, merge or import, and a translator now also gets tab names, show-more titles, quote sources and list items. All of it is on main. [The full day](docs/news/2026-12-28.md)
-- **Slides and tabs:** Previous and Next under each slide, long slides that scroll, every tab on paper, and links that open the right slide or tab. ([#3793](https://github.com/FRIKKern/portable-doc/pull/3793), [#3795](https://github.com/FRIKKern/portable-doc/pull/3795))
-- **Files in step:** split, merge and import --watch keep links pointing at the right files, and watch finds what check finds. ([#3792](https://github.com/FRIKKern/portable-doc/pull/3792), [#3794](https://github.com/FRIKKern/portable-doc/pull/3794), [#3791](https://github.com/FRIKKern/portable-doc/pull/3791))
-- **Translation, licence and news:** strings export carries more of what a reader sees, the editor has the official licence text, and Sunday’s recap is on the project front page. ([#3796](https://github.com/FRIKKern/portable-doc/pull/3796), [#3790](https://github.com/FRIKKern/portable-doc/pull/3790), [#3797](https://github.com/FRIKKern/portable-doc/pull/3797))
 <!-- news:end -->
 
 ## What happened
